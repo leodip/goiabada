@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 const (
@@ -150,4 +151,64 @@ func (m *BearerToken) RequireRecentAuthentication(maxAge time.Duration, minimum 
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// RequireAdminVerification runs after liveness and ability checks. Machine grants
+// have no user proof. Malformed claims still fail on every previously guarded route.
+func (m *BearerToken) RequireAdminVerification(guarded, selective bool, now func() time.Time) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			settings, ok := reqctx.SettingsFrom(r.Context())
+			if !ok {
+				m.refusals.internalError(w, r, reqctx.ErrNoSettings, "")
+				return
+			}
+			token, ok := reqctx.BearerTokenFrom(r.Context())
+			if !ok {
+				m.refusals.missing(w, r)
+				return
+			}
+			_, malformed := checkAMR(token.Claims)
+			entry := settings.AdminVerification == record.AdminVerifyAtEntry
+			if (guarded && malformed) || ((entry || selective) && AdminVerificationDue(r, now())) {
+				ChallengeAdminVerification(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// AdminVerificationDue is also used for operations whose sensitivity depends on
+// the target. Only a real factor satisfies an enrolled administrator's proof.
+func AdminVerificationDue(r *http.Request, now time.Time) bool {
+	settings, ok := reqctx.SettingsFrom(r.Context())
+	if !ok || settings.AdminVerification == record.AdminTrust {
+		return false
+	}
+	token, ok := reqctx.BearerTokenFrom(r.Context())
+	if !ok {
+		return false
+	}
+	if _, user := reqctx.ActingUserIDFrom(r.Context()); !user {
+		return false
+	}
+	remembered, malformed := checkAMR(token.Claims)
+	if remembered || malformed {
+		return true
+	}
+	if reqctx.ActingUserOTP(r.Context()) && !token.HasAuthMethod(oidc.AuthMethodOTP.String()) && !token.HasAuthMethod(oidc.AuthMethodRecoveryCode.String()) {
+		return true
+	}
+	return settings.AdminVerification == record.AdminSelective &&
+		(!token.HasAuthMethod(oidc.AuthMethodPassword.String()) || !token.WithinAdminVerificationWindow(now))
+}
+
+func ChallengeAdminVerification(w http.ResponseWriter, r *http.Request) {
+	age := stepUpDefaultMaxAge
+	if settings, ok := reqctx.SettingsFrom(r.Context()); ok && settings.AdminVerification == record.AdminSelective {
+		// RFC 9470 max_age is inclusive. The window is open only before minute 30.
+		age = oauth.AdminVerificationWindow - time.Second
+	}
+	apiBearerRefusals{}.insufficientUserAuthentication(w, r, stepUpErrorDescription, record.ACRLevel2Optional.String(), age, schemesOf(r.Context()))
 }

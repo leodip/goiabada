@@ -325,7 +325,7 @@ func TestHandleRememberBrowserPost_ValidationAndBodyOnlyParsing(t *testing.T) {
 			req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
 
 			rec := httptest.NewRecorder()
-			HandleRememberBrowserPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
+			HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
 
 			assert.Equal(t, 0, apiClient.getCalls, "validation refusal must not call API")
 			assert.Empty(t, apiClient.putCalls, "validation refusal must not write")
@@ -372,7 +372,7 @@ func TestHandleRememberBrowserPost_ReviewThresholdAndDirectSaves(t *testing.T) {
 					handlertest.WithForm(form))
 
 				rec := httptest.NewRecorder()
-				HandleRememberBrowserPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
+				HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
 
 				require.Equal(t, http.StatusFound, rec.Code)
 				assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath, rec.Header().Get("Location"))
@@ -421,7 +421,7 @@ func TestHandleRememberBrowserPost_ReviewThresholdAndDirectSaves(t *testing.T) {
 					handlertest.WithForm(form))
 
 				rec := httptest.NewRecorder()
-				handleRememberBrowserPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
+				handleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
 
 				assert.Equal(t, http.StatusOK, rec.Code)
 				assert.Empty(t, rec.Header().Get("Location"), "review must render directly without redirect")
@@ -468,7 +468,7 @@ func TestHandleRememberBrowserPost_ReviewThresholdAndDirectSaves(t *testing.T) {
 			jwtWithSubject("admin-sub-1"),
 			handlertest.WithForm(form))
 
-		HandleRememberBrowserPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.Error(t, gotErr)
 		assert.Empty(t, apiClient.putCalls)
@@ -506,7 +506,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			req.AddCookie(c)
 		}
 		rec := httptest.NewRecorder()
-		handleRememberBrowserPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
+		handleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
 		require.NotNil(t, rendered)
 		outCookies := rec.Result().Cookies()
 		if len(outCookies) == 0 {
@@ -546,7 +546,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 		}
 		rec := httptest.NewRecorder()
 		// Still valid at 29m59s.
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(29*time.Minute + 59*time.Second) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, form, ""))
 
@@ -559,7 +559,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		// Replaying the already-used draft must make zero additional PUTs and set draftExpired.
 		replayRec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(29*time.Minute + 59*time.Second) }).
 			ServeHTTP(replayRec, confirmReq("sub-1", cookies, form, ""))
 
@@ -585,7 +585,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			"proposedLifetimeDays":        {"14"},
 		}
 		rec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(30 * time.Minute) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, form, ""))
 
@@ -622,7 +622,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		// First (evicted) draft is rejected.
 		recEvicted := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(recEvicted, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {ids[0]},
@@ -636,7 +636,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		// Second (oldest surviving) draft still succeeds.
 		recSurviving := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(recSurviving, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {ids[1]},
@@ -789,7 +789,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 					rawQuery = "draft=" + url.QueryEscape(draftID)
 				}
 				rec := httptest.NewRecorder()
-				handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+				handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 					func() time.Time { return t0.Add(time.Minute) }).
 					ServeHTTP(rec, confirmReq(tc.sub, submitCookies, tc.mutateForm(draftID), rawQuery))
 
@@ -823,7 +823,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			Return(nil).Once()
 
 		rec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {draftID},
@@ -844,7 +844,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		// Confirming the fresh review succeeds with one PUT.
 		rec2 := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(2 * time.Minute) }).
 			ServeHTTP(rec2, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {newDraftID},
@@ -878,7 +878,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			Return(nil).Once()
 
 		rec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {draftID},
@@ -912,7 +912,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 		httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).
 			Run(func(args mock.Arguments) { gotErr = args.Get(2).(error) }).Once()
 
-		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(httptest.NewRecorder(), confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {draftID},
@@ -958,11 +958,13 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 			req.AddCookie(c)
 		}
 		rec := httptest.NewRecorder()
-		HandleRememberBrowserPost(handlersmocks.NewHTTPHelper(t), store, apiClient, signIn, consoleBaseURL).ServeHTTP(rec, req)
+		h := handlersmocks.NewHTTPHelper(t)
+		handlertest.ExpectRender(h, "/layouts/no_menu_layout.html", "/verify.html").Once()
+		HandleRememberBrowserPost(h, store, apiClient, nil, signIn, consoleBaseURL).ServeHTTP(rec, req)
 
 		assert.True(t, signIn.called)
 		assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath+"?signed_in_again=1", signIn.back)
-		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Empty(t, rec.Header().Get("Location"))
 		assert.Empty(t, readSessionDrafts(t, store, cookies), "pending drafts must be cleared on step-up")
 	})
 
@@ -981,7 +983,7 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 			jwtWithSubject("sub-1"),
 			handlertest.WithForm(url.Values{"rememberBrowserEnabled": {"true"}, "lifetimeDays": {"30"}}))
 		rec := httptest.NewRecorder()
-		HandleRememberBrowserPost(handlersmocks.NewHTTPHelper(t), store, apiClient, signIn, consoleBaseURL).ServeHTTP(rec, req)
+		HandleRememberBrowserPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, signIn, consoleBaseURL).ServeHTTP(rec, req)
 
 		assert.False(t, signIn.called)
 		require.Equal(t, http.StatusFound, rec.Code)
@@ -1009,7 +1011,7 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 			jwtWithSubject("sub-1"),
 			handlertest.WithForm(url.Values{"rememberBrowserEnabled": {"true"}, "lifetimeDays": {"45"}}))
 		req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
-		HandleRememberBrowserPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NotNil(t, rendered)
 		assert.Empty(t, rendered["errorField"])
@@ -1039,7 +1041,7 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 		req := handlertest.Request(http.MethodPost, rememberBrowserSettingsPath,
 			jwtWithSubject("sub-1"),
 			handlertest.WithForm(url.Values{"rememberBrowserEnabled": {"true"}, "lifetimeDays": {"45"}}))
-		HandleRememberBrowserPost(httpHelper, store, apiClient, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NotNil(t, rendered)
 		assert.Equal(t, "lifetimeDays", rendered["errorField"])

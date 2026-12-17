@@ -320,6 +320,7 @@ func TestHandleDeleteAccountPost_SendsWhitespaceOnlyPasswordUnchanged(t *testing
 
 func TestHandleDeleteAccountPost_StepUpRedirectsToSignInLeavingSessionIntact(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	client := &deleteAccountAPI{otpEnabled: true, refusal: stepUpRefusal}
 	signIn := &signInRecorder{}
@@ -344,8 +345,7 @@ func TestHandleDeleteAccountPost_StepUpRedirectsToSignInLeavingSessionIntact(t *
 		ACRValues:       "urn:goiabada:level2_optional",
 		ExpectedSubject: "user-sub-delete-1",
 	}, signIn.options)
-	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rec.Header().Get("Location"))
+	assert.Empty(t, rec.Header().Get("Location"))
 
 	// Handshake cookie is written, and the console session itself is NOT deleted.
 	cookies := rec.Result().Cookies()

@@ -93,3 +93,32 @@ func (t JWTToken) HasScope(scope string) bool {
 	}
 	return false
 }
+
+// HasAuthMethod checks an exact amr member on an already verified token.
+func (t JWTToken) HasAuthMethod(method string) bool {
+	switch methods := t.Claims["amr"].(type) {
+	case []any:
+		for _, value := range methods {
+			if value == method {
+				return true
+			}
+		}
+	case []string:
+		for _, value := range methods {
+			if value == method {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+const AdminVerificationWindow = 30 * time.Minute
+
+// WithinAdminVerificationWindow uses the original authentication instant, including
+// after a token refresh. At exactly 30 minutes the proof has expired.
+func (t JWTToken) WithinAdminVerificationWindow(now time.Time) bool {
+	seconds, ok := t.IntClaim("auth_time")
+	age := now.Sub(time.Unix(seconds, 0))
+	return ok && age >= 0 && age < AdminVerificationWindow
+}

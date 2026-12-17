@@ -2099,6 +2099,7 @@ func TestHandlePermissionsConfirmPost_StepUpDeletesOnlyChallengedDraftAndKeepsSe
 	}
 
 	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	sessStore := sessionstoremocks.NewStore(t)
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
@@ -2129,8 +2130,7 @@ func TestHandlePermissionsConfirmPost_StepUpDeletesOnlyChallengedDraftAndKeepsSe
 	rec := httptest.NewRecorder()
 	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, signIn, "https://console.example.com").ServeHTTP(rec, req)
 
-	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "https://auth.example.test/auth/authorize?prompt=login", rec.Header().Get("Location"))
+	assert.Empty(t, rec.Header().Get("Location"))
 	assert.Equal(t, "https://console.example.com/admin/roles/7/permissions?signed_in_again=1", signIn.redirectBack)
 
 	remaining, _ := loadRolePermissionsDrafts(sess, time.Now())

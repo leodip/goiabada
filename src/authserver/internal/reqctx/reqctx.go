@@ -1,4 +1,4 @@
-// Package reqctx holds the auth server's eleven request-scoped values: the settings, the browser's
+// Package reqctx holds the auth server's twelve request-scoped values: the settings, the browser's
 // session identifier and that session's user, the bearer token read off the request, the token a
 // scope guard validated, the credential reservation a failures-only rate-limit tier holds
 // (#439), the user whose token the session guard found live (#780), the client whose token the
@@ -37,6 +37,7 @@ const (
 	pageClientKey
 	brandSafeModeKey
 	validatedClientIDKey
+	actingUserOTPKey
 )
 
 // ErrNoSettings is what a reader answers its request with when the settings middleware did
@@ -146,6 +147,16 @@ func WithCredentialReservation(ctx context.Context, res *CredentialReservation) 
 func CredentialReservationFrom(ctx context.Context) (*CredentialReservation, bool) {
 	res, ok := ctx.Value(credentialReservationKey).(*CredentialReservation)
 	return res, ok && res != nil
+}
+
+// WithActingUserOTP records whether the live user has an authenticator.
+func WithActingUserOTP(ctx context.Context, enabled bool) context.Context {
+	return context.WithValue(ctx, actingUserOTPKey, enabled)
+}
+
+func ActingUserOTP(ctx context.Context) bool {
+	enabled, _ := ctx.Value(actingUserOTPKey).(bool)
+	return enabled
 }
 
 // WithActingUserID records the user whose access token made the request, which the session guard

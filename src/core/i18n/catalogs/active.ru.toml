@@ -665,7 +665,7 @@
 "adminconsole.error.title" = "Что-то пошло не так"
 "adminconsole.error.body" = "Консоль администратора не смогла выполнить ваш запрос. Повторите попытку через минуту. Журнал сервера записывает причину под указанным ниже ID запроса."
 "adminconsole.error.request_id_label" = "ID запроса:"
-"adminconsole.error.settings_unavailable_title" = "Сервер аутентификации недоступен"
+"adminconsole.error.settings_unavailable_title" = "Не удалось загрузить настройки консоли"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -692,8 +692,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "Войдите снова, чтобы продолжить"
 "adminconsole.sign_in_error.step_up_retry.body" = "Этой странице нужен повторный вход, и автоматическое перенаправление остановлено, чтобы избежать цикла. Попробуйте войти снова или вернитесь на главную страницу."
 "adminconsole.sign_in_error.try_again" = "Войти снова"
-"adminconsole.step_up.signed_in_again" = "Вы вошли снова. Проверьте текущие данные, введите изменения заново и повторите действие."
+"adminconsole.step_up.signed_in_again" = "Вы вошли снова. Если у вас остались несохраненные изменения, внесите их заново и сохраните."
 "adminconsole.step_up.required" = "Войдите снова, чтобы продолжить."
+"adminconsole.admin_settings.verification.label" = "Проверка администраторов"
+"adminconsole.admin_settings.verification.trust" = "Доверять запомненным браузерам"
+"adminconsole.admin_settings.verification.entry" = "Проверять при входе в консоль"
+"adminconsole.admin_settings.verification.selective" = "Выборочная проверка"
+"adminconsole.admin_settings.verification.hint" = "Доверие позволяет выполнять все разрешенные действия без кода, включая просмотр секретов. Для важных действий выборочная проверка требует входа в течение последних 30 минут с кодом, если включен второй фактор, иначе с паролем."
+"adminconsole.step_up.advance" = "Для некоторых действий на этой странице нужен недавний вход. Вы можете войти еще раз сейчас или когда появится запрос."
+"adminconsole.step_up.advance_skipped" = "В этом браузере вы пропустили ввод кода. Вы можете подтвердить личность сейчас или когда появится запрос."
+"adminconsole.step_up.admin" = "Подтвердите личность для доступа к этому разделу консоли администратора."
+"adminconsole.step_up.skipped" = "В этом браузере вы пропустили ввод кода. Подтвердите личность, чтобы продолжить."
+"adminconsole.step_up.secret" = "В этом браузере вы пропустили ввод кода. Подтвердите личность для просмотра или замены client secret."
+"adminconsole.step_up.fresh" = "Для этого действия нужен недавний вход. Подтвердите личность, чтобы продолжить."
+"adminconsole.step_up.last_admin" = "Помощь последнему администратору"
+"adminconsole.step_up.recovery" = "Потеряли телефон? При запросе кода выберите ввод кода восстановления. Если кода нет, обратитесь к администратору."
+"adminconsole.step_up.verified" = "Вы уже подтвердили личность. Если вы потеряли телефон, введите пароль, чтобы отключить двухфакторную аутентификацию, и настройте ее заново."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -705,6 +719,7 @@
 "adminconsole.refusal.not_found" = "К сожалению, запрашиваемый элемент не найден. Возможно, он удален или адрес указан неверно."
 "adminconsole.refusal.insufficient_scope" = "У вас нет разрешения на выполнение этого действия."
 "adminconsole.refusal.manage_scope_required" = "Внести это изменение может только пользователь с authserver:manage."
+"adminconsole.refusal.self_change_requires_account" = "Чтобы изменить свой адрес электронной почты, пароль или двухфакторную аутентификацию, перейдите в раздел «Аккаунт»."
 "adminconsole.admin_common.manage_only_change_notice" = "Изменить это может только пользователь с authserver:manage."
 "adminconsole.admin_common.next_sign_in_note" = "Если пользователь уже вошел в систему, он получит это при следующем входе."
 "adminconsole.admin_common.builtin_permission_help.label" = "Что позволяет это разрешение"

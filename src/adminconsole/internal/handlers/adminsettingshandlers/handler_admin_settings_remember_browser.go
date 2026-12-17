@@ -32,6 +32,8 @@ const (
 )
 
 type rememberBrowserDraft struct {
+	CurrentVerification  string `json:"curVerification"`
+	ProposedVerification string `json:"propVerification"`
 	ID                   string `json:"id"`
 	Subject              string `json:"sub"`
 	CurrentEnabled       bool   `json:"curEnabled"`
@@ -107,16 +109,18 @@ func HandleRememberBrowserPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsRememberBrowserWriteAPI,
+	settingsCache SettingsInvalidator,
 	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
-	return handleRememberBrowserPost(httpHelper, httpSession, apiClient, signIn, baseURL, utcNow)
+	return handleRememberBrowserPost(httpHelper, httpSession, apiClient, settingsCache, signIn, baseURL, utcNow)
 }
 
 func handleRememberBrowserPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsRememberBrowserWriteAPI,
+	settingsCache SettingsInvalidator,
 	signIn render.StepUpPreparer,
 	baseURL string,
 	nowFunc func() time.Time,
@@ -179,7 +183,7 @@ func handleRememberBrowserPost(
 				return
 			}
 
-			draft, draftErr := createAndSaveRememberBrowserDraft(httpSession, w, r, sess, subject, current.Enabled, current.LifetimeDays, proposedEnabled, proposedDays, nowFunc())
+			draft, draftErr := createAndSaveRememberBrowserDraft(httpSession, w, r, sess, subject, current.Enabled, current.LifetimeDays, proposedEnabled, proposedDays, current.AdminVerification, form.AdminVerification, nowFunc())
 			if draftErr != nil {
 				httpHelper.InternalServerError(w, r, draftErr)
 				return
@@ -192,6 +196,9 @@ func handleRememberBrowserPost(
 		updateReq := &api.UpdateSettingsRememberBrowserRequest{
 			Enabled:      &proposedEnabled,
 			LifetimeDays: &proposedDays,
+		}
+		if form.AdminVerification != "" {
+			updateReq.AdminVerification = &form.AdminVerification
 		}
 		if _, err = apiClient.UpdateSettingsRememberBrowser(r.Context(), accessToken, updateReq); err != nil {
 			if render.IsStepUpRequired(err) {
@@ -213,6 +220,9 @@ func handleRememberBrowserPost(
 			httpHelper.InternalServerError(w, r, err)
 			return
 		}
+		if settingsCache != nil {
+			settingsCache.Invalidate()
+		}
 		sess.SetFlash(rememberBrowserSettingsPath, "savedSuccessfully", "true")
 		if err = httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, err)
@@ -227,16 +237,18 @@ func HandleRememberBrowserConfirmPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsRememberBrowserWriteAPI,
+	settingsCache SettingsInvalidator,
 	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
-	return handleRememberBrowserConfirmPost(httpHelper, httpSession, apiClient, signIn, baseURL, utcNow)
+	return handleRememberBrowserConfirmPost(httpHelper, httpSession, apiClient, settingsCache, signIn, baseURL, utcNow)
 }
 
 func handleRememberBrowserConfirmPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsRememberBrowserWriteAPI,
+	settingsCache SettingsInvalidator,
 	signIn render.StepUpPreparer,
 	baseURL string,
 	nowFunc func() time.Time,
@@ -324,6 +336,7 @@ func handleRememberBrowserConfirmPost(
 		}
 
 		proposedForm := settingsRememberBrowserFromValues(draft.ProposedEnabled, draft.ProposedLifetimeDays)
+		proposedForm.AdminVerification = draft.ProposedVerification
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
 		// Re-read current settings before writing so any concurrent change since review stops the
@@ -344,12 +357,12 @@ func handleRememberBrowserConfirmPost(
 			return
 		}
 
-		if fresh.Enabled != draft.CurrentEnabled || fresh.LifetimeDays != draft.CurrentLifetimeDays {
+		if fresh.Enabled != draft.CurrentEnabled || fresh.LifetimeDays != draft.CurrentLifetimeDays || fresh.AdminVerification != draft.CurrentVerification {
 			if requiresRememberBrowserConfirmation(fresh.Enabled, fresh.LifetimeDays, draft.ProposedEnabled, draft.ProposedLifetimeDays) {
 				freshDraft, draftErr := createAndSaveRememberBrowserDraft(
 					httpSession, w, r, sess, subject,
 					fresh.Enabled, fresh.LifetimeDays,
-					draft.ProposedEnabled, draft.ProposedLifetimeDays,
+					draft.ProposedEnabled, draft.ProposedLifetimeDays, fresh.AdminVerification, draft.ProposedVerification,
 					nowFunc(),
 				)
 				if draftErr != nil {
@@ -375,6 +388,9 @@ func handleRememberBrowserConfirmPost(
 			Enabled:      &proposedEnabled,
 			LifetimeDays: &proposedDays,
 		}
+		if proposedForm.AdminVerification != "" {
+			updateReq.AdminVerification = &proposedForm.AdminVerification
+		}
 		if _, err = apiClient.UpdateSettingsRememberBrowser(r.Context(), accessToken, updateReq); err != nil {
 			if render.IsStepUpRequired(err) {
 				if clearErr := clearRememberBrowserDraftsOnStepUp(httpSession, w, r, jwtInfo); clearErr != nil {
@@ -390,6 +406,9 @@ func handleRememberBrowserConfirmPost(
 			return
 		}
 
+		if settingsCache != nil {
+			settingsCache.Invalidate()
+		}
 		sess.SetFlash(rememberBrowserSettingsPath, "savedSuccessfully", "true")
 		if err = httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, err)
@@ -425,7 +444,9 @@ func settingsRememberBrowserFromAPI(resp *api.SettingsRememberBrowserResponse) S
 	if resp == nil {
 		return SettingsRememberBrowser{}
 	}
-	return settingsRememberBrowserFromValues(resp.Enabled, resp.LifetimeDays)
+	form := settingsRememberBrowserFromValues(resp.Enabled, resp.LifetimeDays)
+	form.AdminVerification = resp.AdminVerification
+	return form
 }
 
 func settingsRememberBrowserFromValues(enabled bool, lifetimeDays int) SettingsRememberBrowser {
@@ -447,6 +468,7 @@ func parseRememberBrowserSubmission(
 		return form, false, 0, i18n.T(ctx, "handler.settings_remember_browser.enabled_required"), "rememberBrowserEnabled"
 	}
 
+	form.AdminVerification = postForm.Get("adminVerification")
 	enabledVals := postForm["rememberBrowserEnabled"]
 	daysVals := postForm["lifetimeDays"]
 
@@ -547,6 +569,7 @@ func createAndSaveRememberBrowserDraft(
 	currentDays int,
 	proposedEnabled bool,
 	proposedDays int,
+	currentVerification, proposedVerification string,
 	now time.Time,
 ) (rememberBrowserDraft, error) {
 	draftID, err := confirmationdraft.NewID()
@@ -560,6 +583,8 @@ func createAndSaveRememberBrowserDraft(
 		CurrentLifetimeDays:  currentDays,
 		ProposedEnabled:      proposedEnabled,
 		ProposedLifetimeDays: proposedDays,
+		CurrentVerification:  currentVerification,
+		ProposedVerification: proposedVerification,
 		ExpiresAt:            now.Add(rememberBrowserDraftTTL).Unix(),
 	}
 	if err = upsertRememberBrowserDraft(sess, draft, now); err != nil {
@@ -581,6 +606,7 @@ func renderRememberBrowserConfirmPage(
 	isDisabling := draft.CurrentEnabled && !draft.ProposedEnabled
 	bind := map[string]interface{}{
 		"draftId":                 draft.ID,
+		"proposedVerification":    draft.ProposedVerification,
 		"currentEnabled":          strconv.FormatBool(draft.CurrentEnabled),
 		"currentEnabledBool":      draft.CurrentEnabled,
 		"currentLifetimeDays":     strconv.Itoa(draft.CurrentLifetimeDays),

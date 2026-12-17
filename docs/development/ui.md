@@ -954,18 +954,18 @@ or at the Admin API (when a grant changed since sign-in or a stale form hits an 
 ceiling). Both are answered as refusals rather than as server errors (#1127 decisions 18–20):
 
 - **Shared API error classifiers**: `render.HandleAPIError`, `render.HandleAPIErrorWithCallback`
-  and `render.HandleAPIErrorJSON` recognize `403 INSUFFICIENT_SCOPE` and `403
-  MANAGE_SCOPE_REQUIRED` (leaving any other 403 on the 500 path):
+  and `render.HandleAPIErrorJSON` recognize `403 INSUFFICIENT_SCOPE`, `403 MANAGE_SCOPE_REQUIRED` and
+  `403 SELF_CHANGE_REQUIRES_ACCOUNT` (leaving any other 403 on the 500 path):
   - on a page read (`HandleAPIError`), the browser redirects to `/unauthorized` carrying the
     bounded console path in `return_to`;
   - on a form submission (`HandleAPIErrorWithCallback`), the form is redrawn with the console's
-    localized refusal sentence (`adminconsole.refusal.insufficient_scope` or
-    `adminconsole.refusal.manage_scope_required`) while keeping what was typed (except passwords,
+    localized refusal sentence (`adminconsole.refusal.insufficient_scope`,
+    `adminconsole.refusal.manage_scope_required` or `adminconsole.refusal.self_change_requires_account`) while keeping what was typed (except passwords,
     which are never written back, a user's Enabled switch, which shows the stored state, and
     Remembered browsers when a confirmation detects concurrent drift that no longer needs review,
     which shows the fresh stored settings);
   - on a script request (`HandleAPIErrorJSON`), the console answers `403` JSON with
-    `insufficient_scope` or `manage_scope_required` and the localized sentence.
+    `insufficient_scope`, `manage_scope_required` or `self_change_requires_account` and the localized sentence.
 - **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresScope` answer
   an authenticated page script (`X-Requested-With: XMLHttpRequest`) with the `403`
   `insufficient_scope` JSON refusal (`render.ForbiddenError`), while a script whose session holds
@@ -994,8 +994,18 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   (#1208). On GET pages returning with `?signed_in_again=1`,
   `menu_layout.html` draws a shared localized retry-guidance notice (`adminconsole.step_up.signed_in_again`)
   unless the page binds its own `signedInAgain` notice (as **Your data** does), and
-  `render.HandleStepUpRedirect` stops repeated automatic GET challenges (such as `/account/otp` or
-  `/admin/clients/{id}/authentication`) with a visible manual retry page. Every protected admin
+  `render.HandleStepUpRedirect` offers Continue and Cancel before navigation, stopping a
+  repeated GET challenge with a manual retry. Cancel on a challenged GET goes home so the
+  same read cannot immediately prompt again. The layout offers verification before a protected
+  edit. The dismissible notice explains that verification can wait until prompted.
+  A live entry challenge can require a code even on a recent sign-in.
+  Notices also cover reads and advance verification, so only users with unsaved
+  edits are asked to re-enter them. Account keeps recovery instructions outside the
+  dismissible notice. The authentication tab reads a stored secret only on an explicit
+  Show or Copy POST. Copy starts a clipboard write during the click and supplies the
+  text when the read succeeds. An unnamed field allows a manual copy if the browser
+  refuses the write. Only a generated replacement participates in form submission.
+  Every protected admin
   write (including `adminuserhandlers.HandleSessionsForgetRememberedBrowserPost` and
   `HandleSessionsForgetAllRememberedBrowsersPost`, which check `render.IsStepUpRequired(err)` ahead
   of `render.HandleAPIErrorJSON` and return to `/admin/users/{userId}/sessions` without replaying
@@ -1013,9 +1023,9 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   `render.HandleHolderRolesSaveError`. For scripted JSON and upload routes,
   `render.HandleStepUpJSON` sets the same sealed handshake cookie
   and answers `403` JSON with `error="step_up_required"`, localized `error_description`
-  (`adminconsole.step_up.required`) and `redirectUrl`; `utils.js`'s `sendAjaxRequest`,
+  (the reason for verification) and `redirectUrl`; `utils.js`'s `sendAjaxRequest`,
   `image-upload.js`, and `pages/brand-assets.js` recognize that exact status and code via
-  `isStepUpRequired`/`goToStepUp`, navigate the full page once to the validated `http(s)`
+  `isStepUpRequired`/`goToStepUp`, ask for confirmation before navigating to the validated `http(s)`
   `redirectUrl` without firing success callbacks or replaying, and fail visibly if `redirectUrl` is
   unusable (`pages/brand-palette.js` leaves the unsaved form untouched) (#1171 decision 6). When a
   token is refused (`401 invalid_token`), the API error classifiers clear the refused token set

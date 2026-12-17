@@ -639,7 +639,7 @@
 "adminconsole.error.title" = "出现问题"
 "adminconsole.error.body" = "管理控制台无法完成您的请求。请稍后重试。服务器日志已按下方的请求 ID 记录原因。"
 "adminconsole.error.request_id_label" = "请求 ID："
-"adminconsole.error.settings_unavailable_title" = "无法连接认证服务器"
+"adminconsole.error.settings_unavailable_title" = "无法加载控制台设置"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -666,8 +666,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "请重新登录以继续"
 "adminconsole.sign_in_error.step_up_retry.body" = "此页面需要重新登录，自动跳转已停止以避免循环。请尝试重新登录，或返回首页。"
 "adminconsole.sign_in_error.try_again" = "重新登录"
-"adminconsole.step_up.signed_in_again" = "您已重新登录。请检查当前信息，重新输入所需更改并再次提交操作。"
+"adminconsole.step_up.signed_in_again" = "您已重新登录。如果之前有未保存的更改，请重新输入并保存。"
 "adminconsole.step_up.required" = "请重新登录以继续。"
+"adminconsole.admin_settings.verification.label" = "管理员身份验证"
+"adminconsole.admin_settings.verification.trust" = "信任已记住的浏览器"
+"adminconsole.admin_settings.verification.entry" = "登录控制台时验证"
+"adminconsole.admin_settings.verification.selective" = "选择性验证"
+"adminconsole.admin_settings.verification.hint" = "信任浏览器后，即使跳过验证码也可执行所有获准的操作，包括查看密钥。选择性验证要求在执行敏感操作前的 30 分钟内登录。已启用双重身份验证时需输入验证码，否则使用密码。"
+"adminconsole.step_up.advance" = "此页面上的部分操作需要近期登录。您可以现在重新登录，也可以等到收到提示时再登录。"
+"adminconsole.step_up.advance_skipped" = "您在此浏览器中跳过了验证码。您可以现在验证身份，也可以等到收到提示时再验证。"
+"adminconsole.step_up.admin" = "请验证身份以访问管理控制台的这一部分。"
+"adminconsole.step_up.skipped" = "您在此浏览器中跳过了验证码。请验证身份以继续。"
+"adminconsole.step_up.secret" = "您在此浏览器中跳过了验证码。请先验证身份再查看或更换 client secret。"
+"adminconsole.step_up.fresh" = "此操作需要近期登录。请验证身份以继续。"
+"adminconsole.step_up.last_admin" = "最后一位管理员的帮助"
+"adminconsole.step_up.recovery" = "手机丢失了？请在提示输入验证码时选择使用恢复码。没有恢复码时，请联系管理员。"
+"adminconsole.step_up.verified" = "您的身份已经验证。如果手机丢失，请输入密码关闭双重身份验证，然后重新设置。"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -679,6 +693,7 @@
 "adminconsole.refusal.not_found" = "抱歉，找不到您要查找的项目。它可能已被删除，或地址有误。"
 "adminconsole.refusal.insufficient_scope" = "您没有执行此操作的权限。"
 "adminconsole.refusal.manage_scope_required" = "只有拥有 authserver:manage 的人员才能进行此更改。"
+"adminconsole.refusal.self_change_requires_account" = "请在“账户”中更改自己的电子邮件地址、密码或双因素认证设置。"
 "adminconsole.admin_common.manage_only_change_notice" = "只有拥有 authserver:manage 的人员才能更改此项。"
 "adminconsole.admin_common.next_sign_in_note" = "如果对方已登录，将在下次登录时生效。"
 "adminconsole.admin_common.builtin_permission_help.label" = "此权限允许的操作"

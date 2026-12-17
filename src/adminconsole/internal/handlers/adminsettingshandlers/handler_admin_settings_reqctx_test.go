@@ -61,10 +61,10 @@ func TestAdminSettingsHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 			return HandleRememberBrowserGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/remember-browser")},
 		{"HandleRememberBrowserPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleRememberBrowserPost(h, nil, c, nil, consoleBaseURL)
+			return HandleRememberBrowserPost(h, nil, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/remember-browser", handlertest.WithForm(url.Values{}))},
 		{"HandleRememberBrowserConfirmPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleRememberBrowserConfirmPost(h, nil, c, nil, consoleBaseURL)
+			return HandleRememberBrowserConfirmPost(h, nil, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/remember-browser/confirm", handlertest.WithForm(url.Values{}))},
 		{"HandleKeysGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleKeysGet(h, nil, c)

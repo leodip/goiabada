@@ -75,6 +75,19 @@
       </header>
 
       <main id="main" class="app-main" tabindex="-1">
+        {{ with .verificationReason }}
+        <div class="notice notice-caution mb-6">
+          <form action="/auth/verify" method="post" class="grid gap-2">
+            <input type="hidden" name="return_to" value="{{ $.urlPath }}">
+            <p>{{ T $.ctx . }}</p>
+            {{ if ne $.urlPath "/account/otp" }}<p>{{ template "verification_help" $ }}</p>{{ end }}
+            <div class="flex gap-2">
+              <button class="button button-primary" type="submit">{{ T $.ctx "auth.recovery_codes.continue" }}</button>
+              <button class="button" type="button" data-dismiss-verification>{{ T $.ctx "common.button.cancel" }}</button>
+            </div>
+          </form>
+        </div>
+        {{ end }}
         <noscript>
           <p class="notice notice-caution mb-6">{{ T $.ctx "adminconsole.layout.noscript" }}</p>
         </noscript>
@@ -118,6 +131,17 @@
       {{- end }}
     </div>
   </div>
+  <dialog id="verifyAction_modalDialog" class="dialog" aria-labelledby="verifyAction_modalDialogTitle" aria-describedby="verifyAction_modalDialogMessage">
+    <div class="dialog-panel">
+      <h2 id="verifyAction_modalDialogTitle" class="dialog-title">{{ T $.ctx "adminconsole.step_up.required" }}</h2>
+      <div id="verifyAction_modalDialogMessage" class="dialog-message"></div>
+      <p class="field-hint">{{ template "verification_help" $ }}</p>
+      <div class="dialog-actions">
+        <button type="button" id="verifyAction_btnModal1" class="button">{{ T $.ctx "common.button.cancel" }}</button>
+        <button type="button" id="verifyAction_btnModal2" class="button button-primary">{{ T $.ctx "auth.recovery_codes.continue" }}</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 
 {{ versionComment }}

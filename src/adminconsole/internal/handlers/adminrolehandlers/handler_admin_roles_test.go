@@ -2562,12 +2562,13 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		}
 	})
 
-	t.Run("409 CONCURRENT_UPDATE reload requiring step-up redirects to step-up sign-in", func(t *testing.T) {
+	t.Run("409 CONCURRENT_UPDATE reload requiring step-up offers verification", func(t *testing.T) {
 		initial := &api.GetRoleResponse{
 			Role:      api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old", IncludeInIDToken: true, VisibleToAllClients: true, ClientIDs: []int64{}},
 			CallerCan: api.RoleCallerCanResponse{Change: true},
 		}
 		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		signIn := &roleStepUpPreparerStub{}
 
@@ -2596,8 +2597,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		rec := httptest.NewRecorder()
 		HandleDetailsPost(httpHelper, nil, apiClient, signIn, "https://console.example.com").ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusFound, rec.Code)
-		assert.Equal(t, "https://auth.example/authorize?prompt=login", rec.Header().Get("Location"))
+		assert.Empty(t, rec.Header().Get("Location"))
 		assert.Equal(t, "https://console.example.com/admin/roles/7/details?signed_in_again=1", signIn.returnTo)
 	})
 }

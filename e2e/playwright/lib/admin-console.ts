@@ -563,6 +563,8 @@ export async function saveResourcePermissions(page: Page) {
 // The confidential client's secret, as the Authentication tab holds it.
 export async function readClientSecret(page: Page, id: number): Promise<string> {
   await page.goto(clientUrl(id, "authentication"));
+  await page.getByRole("button", { name: "Show client secret", exact: true }).click();
+  await expect(page.locator("#clientSecret")).toHaveAttribute("type", "text");
   const secret = await page.locator("#clientSecret").inputValue();
   expect(secret, "a confidential client has a secret").not.toBe("");
   return secret;

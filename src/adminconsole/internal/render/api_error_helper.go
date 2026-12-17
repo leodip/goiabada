@@ -56,12 +56,11 @@ func SessionEndedError(ctx context.Context) error {
 // insufficient_user_authentication, which RequireRecentAuthentication answers 401 with (#782).
 const stepUpRequiredCode = "INSUFFICIENT_USER_AUTHENTICATION"
 
-// insufficientScopeCode and manageScopeRequiredCode are the two Admin API 403 codes a partial
-// administrator can meet (#1127 decision 18): a route's scope gate and the administrative policy.
-// Any other 403 remains an unexpected server error.
+// Known Admin API refusals. Unknown 403 responses remain unexpected server errors.
 const (
 	insufficientScopeCode   = "INSUFFICIENT_SCOPE"
 	manageScopeRequiredCode = "MANAGE_SCOPE_REQUIRED"
+	selfChangeCode          = "SELF_CHANGE_REQUIRES_ACCOUNT"
 )
 
 // ForbiddenError is the JSON answer when a page's script is refused by its console route's ability
@@ -85,10 +84,14 @@ func IsManageScopeRequired(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden && apiErr.Code == manageScopeRequiredCode
 }
 
-// IsAccessRefused reports whether err is one of the two Admin API 403 refusals a partial
-// administrator can meet: INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED (#1127 decision 18).
+func isSelfChange(err error) bool {
+	var apiErr *apiclient.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden && apiErr.Code == selfChangeCode
+}
+
+// IsAccessRefused recognizes the Admin API's permission and self-service refusals.
 func IsAccessRefused(err error) bool {
-	return IsInsufficientScope(err) || IsManageScopeRequired(err)
+	return IsInsufficientScope(err) || IsManageScopeRequired(err) || isSelfChange(err)
 }
 
 // IsPageStopAPIError reports whether err is an authentication, authorization, or missing-resource
@@ -103,6 +106,9 @@ func IsPageStopAPIError(err error) bool {
 }
 
 func accessRefusedDetail(ctx context.Context, err error) (code string, message string) {
+	if isSelfChange(err) {
+		return "self_change_requires_account", i18n.T(ctx, "adminconsole.refusal.self_change_requires_account")
+	}
 	if IsManageScopeRequired(err) {
 		return "manage_scope_required", i18n.T(ctx, "adminconsole.refusal.manage_scope_required")
 	}
@@ -149,9 +155,8 @@ func IsSessionEnded(err error) bool {
 // hands off to HandleStepUpRedirect (for navigations and form posts) or HandleStepUpJSON (for page
 // scripts, which answer 403 JSON carrying step_up_required and redirectUrl), binding the sign-in
 // to the current verified subject and sending the browser through the console's sign-in with
-// prompt=login and StepUpACRValues, as the Your data page does. Only the page knows its canonical
-// return path, so the classifiers answer an unhandled refusal as the page's own fault, with the
-// 500 writer (stepUpUnhandled).
+// StepUpACRValues. For ordinary admin reads CheckConsoleEntry supplies the fallback.
+// Outside that group an unhandled refusal is a wiring error (stepUpUnhandled).
 func IsStepUpRequired(err error) bool {
 	var apiErr *apiclient.APIError
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized && apiErr.Code == stepUpRequiredCode
@@ -210,12 +215,15 @@ func redirectAfterTokenRefusal(httpHelper ErrorWriter, w http.ResponseWriter, r 
 // log record and a request id saying so (#279).
 //
 // A 401 sends the browser to sessionEndedPath carrying the console page path (see IsSessionEnded),
-// except the step-up refusal, which is the 500 page (see IsStepUpRequired).
+// except a step-up refusal, which uses the admin challenge when mounted.
 //
-// A 403 INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED redirects to the unauthorized page carrying the
+// A known 403 refusal redirects to the unauthorized page carrying the
 // console page path (#1127 decisions 18 and 19); any other 403 stays a 500.
 func HandleAPIError(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Request, err error) {
 	if IsStepUpRequired(err) {
+		if reqctx.AnswerAdminChallenge(r.Context(), false) {
+			return
+		}
 		httpHelper.InternalServerError(w, r, stepUpUnhandled(err))
 		return
 	}
@@ -253,17 +261,19 @@ func HandleAPIError(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Reque
 // this answered before threw the form away and blamed the server (#425).
 //
 // A 401 sends the browser to sessionEndedPath, as HandleAPIError does: no resubmission of the form
-// can succeed with a token the admin API has refused. The step-up refusal is the 500 page here too
-// (see IsStepUpRequired).
+// can succeed with a token the admin API has refused. Step-up uses the same admin challenge.
 //
 // A 429 re-renders the form too, with RateLimitedMessage rather than the API's sentence (see
 // IsRateLimited).
 //
-// A 403 INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED re-renders the form with the console's own
+// A known 403 refusal re-renders the form with the console's own
 // localized refusal sentence so what the administrator typed is kept (#1127 decision 18); any
 // other 403 stays a 500.
 func HandleAPIErrorWithCallback(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Request, err error, renderErrorFunc func(string)) {
 	if IsStepUpRequired(err) {
+		if reqctx.AnswerAdminChallenge(r.Context(), false) {
+			return
+		}
 		httpHelper.InternalServerError(w, r, stepUpUnhandled(err))
 		return
 	}
@@ -322,17 +332,19 @@ func HandleAPIErrorWithCallback(httpHelper ErrorWriter, w http.ResponseWriter, r
 // rather than forwarding the API's, matching what the page beside it shows (#279 decision 11).
 //
 // A 401 is answered with SessionEndedError, which the browser follows to sessionEndedPath (see
-// IsSessionEnded). The step-up refusal is not: it takes JSONError's 500 branch, the detail in the
-// server log and a request id on screen (see IsStepUpRequired).
+// IsSessionEnded). The admin challenge answers a step-up refusal with step_up_required.
 //
 // A 429 opens the dialog too, answered 429 with the console's own code and RateLimitedMessage
 // rather than the API's sentence (see IsRateLimited). The status keeps JSONError silent and the
 // dialog's title "Error" rather than "Server error".
 //
-// A 403 INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED answers 403 JSON with the console's own
+// A known 403 refusal answers 403 JSON with the console's own
 // localized refusal sentence (#1127 decision 18); any other 403 stays a 500.
 func HandleAPIErrorJSON(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Request, err error) {
 	if IsStepUpRequired(err) {
+		if reqctx.AnswerAdminChallenge(r.Context(), true) {
+			return
+		}
 		httpHelper.JSONError(w, r, stepUpUnhandled(err))
 		return
 	}

@@ -239,6 +239,7 @@ func TestHandleDataPost_TheStepUpRefusalSendsTheBrowserToSignInAgain(t *testing.
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			client := &accountExportAPI{err: stepUpRefusal}
 			signIn := &signInRecorder{}
@@ -256,9 +257,7 @@ func TestHandleDataPost_TheStepUpRefusalSendsTheBrowserToSignInAgain(t *testing.
 			assert.Equal(t, consoleBaseURL+"/account/data?signed_in_again=1", signIn.redirectBack,
 				"back to the page, with its notice")
 
-			assert.Equal(t, http.StatusFound, rec.Code)
-			assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rec.Header().Get("Location"),
-				"the sign-in's redirect, not the session-ended page")
+			assert.Empty(t, rec.Header().Get("Location"))
 			cookies := rec.Result().Cookies()
 			require.Len(t, cookies, 1)
 			assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)

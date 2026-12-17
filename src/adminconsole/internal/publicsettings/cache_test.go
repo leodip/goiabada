@@ -89,7 +89,7 @@ func (f *fakeFetcher) awaitFetchStart(t *testing.T) {
 }
 
 type getResult struct {
-	settings *api.PublicSettingsResponse
+	settings *Settings
 	err      error
 }
 
@@ -364,4 +364,33 @@ func TestCache_AnEarlierFetchEndingLeavesTheLaterOneShared(t *testing.T) {
 		assert.Equal(t, "after the save", result.settings.AppName)
 	}
 	assert.Equal(t, 2, fetcher.fetches())
+}
+
+func TestCache_VerificationPolicySharesInvalidationAndFailuresAreNotCached(t *testing.T) {
+	fetch := newFakeFetcher(fetchAnswer{appName: "Test"})
+	unavailable := errors.New("policy unavailable")
+	var calls int
+	cache := NewCache(fetch, time.Hour, metrics.NewRegistry()).WithVerificationPolicy(func(context.Context) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return "entry", nil
+		case 2:
+			return "", unavailable
+		default:
+			return "selective", nil
+		}
+	})
+	for range 2 {
+		settings, err := cache.Get(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "entry", settings.AdminVerification)
+	}
+	cache.Invalidate()
+	missing, err := cache.Get(t.Context())
+	require.ErrorIs(t, err, unavailable)
+	assert.Nil(t, missing)
+	settings, err := cache.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "selective", settings.AdminVerification)
 }

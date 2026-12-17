@@ -78,7 +78,7 @@ var pageGroups = []pageGroup{
 		"account-delete", "account-deleted",
 	}},
 	{Name: "Other console pages", Server: AdminConsole, Pages: []string{
-		"console-home", "console-sign-out", "console-sign-out-form-post", "console-sign-in-error",
+		"console-home", "console-sign-out", "console-sign-out-form-post", "console-sign-in-error", "console-verification",
 		"console-unauthorized", "console-error", "console-not-found", "console-method-not-allowed",
 	}},
 }

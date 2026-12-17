@@ -125,8 +125,6 @@ func TestRender_AdminClientAuthentication_ARefusedSaveKeepsTheStoredClient(t *te
 		storedPublic    bool
 		form            url.Values
 		wantIsPublic    string
-		wantOriginal    string
-		wantSecretReads int
 		wantPublicRadio bool
 		wantSecretTyped string
 	}{
@@ -134,16 +132,12 @@ func TestRender_AdminClientAuthentication_ARefusedSaveKeepsTheStoredClient(t *te
 			name:            "a new secret for a confidential client",
 			form:            url.Values{"publicConfidential": {"confidential"}, "clientSecret": {typedSecret}},
 			wantIsPublic:    "false",
-			wantOriginal:    storedSecret,
-			wantSecretReads: 1,
 			wantSecretTyped: typedSecret,
 		},
 		{
 			name:            "a confidential client switched to public",
 			form:            url.Values{"publicConfidential": {"public"}},
 			wantIsPublic:    "false",
-			wantOriginal:    storedSecret,
-			wantSecretReads: 1,
 			wantPublicRadio: true,
 		},
 		{
@@ -151,8 +145,6 @@ func TestRender_AdminClientAuthentication_ARefusedSaveKeepsTheStoredClient(t *te
 			storedPublic:    true,
 			form:            url.Values{"publicConfidential": {"confidential"}, "clientSecret": {typedSecret}},
 			wantIsPublic:    "true",
-			wantOriginal:    "",
-			wantSecretReads: 0,
 			wantSecretTyped: typedSecret,
 		},
 	}
@@ -168,7 +160,8 @@ func TestRender_AdminClientAuthentication_ARefusedSaveKeepsTheStoredClient(t *te
 
 			assert.Contains(t, out, "The client secret is invalid.")
 			assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, "the page heading names the stored client")
-			assert.Equal(t, tc.wantSecretReads, apiClient.secretReads, "a public client holds no secret to read")
+			assert.Zero(t, apiClient.secretReads)
+			assert.NotContains(t, out, storedSecret)
 
 			publicRadio := inputRe("publicClientRadio").FindString(out)
 			confidentialRadio := inputRe("confidentialClientRadio").FindString(out)
@@ -187,7 +180,7 @@ func TestRender_AdminClientAuthentication_ARefusedSaveKeepsTheStoredClient(t *te
 			secret := inputRe("clientSecret").FindString(out)
 			require.NotEmpty(t, secret)
 			assert.Contains(t, secret, `value="`+tc.wantSecretTyped+`"`, "the secret input keeps what was submitted")
-			assert.Contains(t, secret, `data-stored-value="`+tc.wantOriginal+`"`, "the original secret is the stored one")
+			assert.NotContains(t, secret, "data-stored-value")
 		})
 	}
 }
@@ -461,11 +454,11 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 		{
 			name: "client authentication",
 			handler: adminclienthandlers.HandleAuthenticationGet(renderer, newRenderSessionStore(t),
-				&authenticationTabAPI{stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal"}, storedSecret: "s3cret"}, nil, ""),
+				&authenticationTabAPI{stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal"}, storedSecret: "s3cret"}),
 			target:  "/admin/clients/7/authentication",
 			options: []handlertest.Option{handlertest.WithPathValue("clientId", "7")},
 			want: []string{`<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, `data-stored-checked="false"`,
-				`data-stored-value="s3cret"`, `value="s3cret"`},
+				`data-secret-url="/admin/clients/7/authentication/secret"`, `value=""`},
 		},
 		{
 			name: "group settings",

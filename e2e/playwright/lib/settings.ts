@@ -153,6 +153,7 @@ const baseline: Record<string, FormValues> = {
     accountDeletionEnabled: true,
   },
   "/admin/settings/remember-browser": {
+    adminVerification: "trust",
     rememberBrowserEnabled: "true",
     lifetimeDays: "30",
   },

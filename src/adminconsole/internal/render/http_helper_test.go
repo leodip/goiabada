@@ -46,6 +46,20 @@ func assertNoStore(t *testing.T, header http.Header) {
 	assert.Equal(t, "no-cache", header.Get("Pragma"))
 }
 
+func TestVerificationHint_SelectiveEditors(t *testing.T) {
+	token := &oauth.JWTToken{Claims: map[string]any{"amr": []string{"pwd", "remembered_browser"}}}
+	for _, tc := range []struct{ path, scope string }{
+		{"/admin/resources/4/users-with-permission", "authserver:manage-users"},
+		{"/admin/resources/4/users-with-permission/add/7", "authserver:manage-users"},
+		{"/admin/resources/4/groups-with-permission", "authserver:manage-users"},
+		{"/admin/clients/4/backchannel-logout", "authserver:manage-clients"},
+	} {
+		req := newRequest(http.MethodGet, tc.path, nil)
+		assert.True(t, verificationHint(req, "selective", token, abilities.FromScope(tc.scope), true), tc.path)
+		assert.False(t, verificationHint(req, "selective", token, abilities.FromScope("authserver:admin-read"), true), tc.path)
+	}
+}
+
 func TestInternalServerError(t *testing.T) {
 	templateFS := fstest.MapFS{
 		"layouts/no_menu_layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},

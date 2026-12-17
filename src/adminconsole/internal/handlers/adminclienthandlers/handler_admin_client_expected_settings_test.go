@@ -595,7 +595,7 @@ func TestHandleSettingsPost_ValidationFailureRetainsOriginalBaselineAndReloadFai
 			updateErr:    conflictErr,
 		}
 		rr := postClientSettingsRecovery(t, apiStub, &stubHTTPHelper{}, stepUp, form, "", manageGrant)
-		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Empty(t, rr.Header().Get("Location"))
 		assert.Equal(t, consoleBaseURL+"/admin/clients/7/settings?signed_in_again=1", stepUp.returnTo)
 
 		// Missing record on conflict reload returns 404.

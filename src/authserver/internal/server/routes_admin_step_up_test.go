@@ -219,18 +219,61 @@ func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []st
 	return expected
 }
 
-// TestAdminRoutes_StepUpInventory pairs the independent protected Admin API inventory with real
-// router enumeration and tests every walked /api/v1/admin route's real middleware chain for:
-//   - parity between every non-preview admin write + the 2 sensitive reads and the independent
-//     inventory (98 without #1168's policy route, 99 when #1168's policy routes exist), so a new
-//     write cannot be missed;
-//   - 401 INSUFFICIENT_USER_AUTHENTICATION with RFC 9470's challenge on every protected route for
-//     a scoped remembered_browser or malformed-amr user token (handler never runs);
-//   - 403 INSUFFICIENT_SCOPE before step-up for an under-scoped remembered_browser token;
-//   - 200 OK on every protected route for an unmarked user grant (even old/level1) and a machine
-//     client_credentials grant;
-//   - 200 OK on every ordinary read (including GET /settings/remember-browser when registered) and
-//     both pure preview exceptions for a remembered_browser user token (#1171 decision 4).
+// The selective inventory covers operations whose sensitivity is known at routing
+// time. Credential resets and client settings updates depend on the target or changed fields.
+var selectiveAdminOperations = map[string]bool{
+	"DELETE /api/v1/admin/clients/{id}":                          true,
+	"DELETE /api/v1/admin/groups/{id}":                           true,
+	"DELETE /api/v1/admin/groups/{id}/client-members/{clientId}": true,
+	"DELETE /api/v1/admin/groups/{id}/members/{userId}":          true,
+	"DELETE /api/v1/admin/roles/{id}":                            true,
+	"DELETE /api/v1/admin/roles/{id}/clients/{clientId}":         true,
+	"DELETE /api/v1/admin/roles/{id}/groups/{groupId}":           true,
+	"DELETE /api/v1/admin/roles/{id}/users/{userId}":             true,
+	"DELETE /api/v1/admin/settings/keys/{id}":                    true,
+	"DELETE /api/v1/admin/users/{id}":                            true,
+	"GET /api/v1/admin/clients/{id}/secret":                      true,
+	"GET /api/v1/admin/users/{id}/export":                        true,
+	"POST /api/v1/admin/clients":                                 true,
+	"POST /api/v1/admin/groups/{id}/client-members":              true,
+	"POST /api/v1/admin/groups/{id}/members":                     true,
+	"POST /api/v1/admin/roles":                                   true,
+	"POST /api/v1/admin/roles/{id}/clients":                      true,
+	"POST /api/v1/admin/roles/{id}/groups":                       true,
+	"POST /api/v1/admin/roles/{id}/users":                        true,
+	"POST /api/v1/admin/settings/keys/rotate":                    true,
+	"PUT /api/v1/admin/clients/{id}/administrative-scopes":       true,
+	"PUT /api/v1/admin/clients/{id}/authentication":              true,
+	"PUT /api/v1/admin/clients/{id}/backchannel-logout":          true,
+	"PUT /api/v1/admin/clients/{id}/dpop":                        true,
+	"PUT /api/v1/admin/clients/{id}/groups":                      true,
+	"PUT /api/v1/admin/clients/{id}/introspection-resources":     true,
+	"PUT /api/v1/admin/clients/{id}/oauth2-flows":                true,
+	"PUT /api/v1/admin/clients/{id}/permissions":                 true,
+	"PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris":   true,
+	"PUT /api/v1/admin/clients/{id}/redirect-uris":               true,
+	"PUT /api/v1/admin/clients/{id}/roles":                       true,
+	"PUT /api/v1/admin/clients/{id}/tokens":                      true,
+	"PUT /api/v1/admin/clients/{id}/web-origins":                 true,
+	"PUT /api/v1/admin/groups/{id}/permissions":                  true,
+	"PUT /api/v1/admin/groups/{id}/roles":                        true,
+	"PUT /api/v1/admin/roles/{id}/permissions":                   true,
+	"PUT /api/v1/admin/settings/audit-logs":                      true,
+	"PUT /api/v1/admin/settings/email":                           true,
+	"PUT /api/v1/admin/settings/general":                         true,
+	"PUT /api/v1/admin/settings/new-user-defaults":               true,
+	"PUT /api/v1/admin/settings/remember-browser":                true,
+	"PUT /api/v1/admin/settings/sessions":                        true,
+	"PUT /api/v1/admin/settings/tokens":                          true,
+	"PUT /api/v1/admin/settings/turnstile":                       true,
+	"PUT /api/v1/admin/users/{id}/enabled":                       true,
+	"PUT /api/v1/admin/users/{id}/groups":                        true,
+	"PUT /api/v1/admin/users/{id}/permissions":                   true,
+	"PUT /api/v1/admin/users/{id}/roles":                         true,
+}
+
+// TestAdminRoutes_StepUpInventory checks all three policies against real route
+// middleware, including the ability check and malformed method claims.
 func TestAdminRoutes_StepUpInventory(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -298,8 +341,7 @@ func TestAdminRoutes_StepUpInventory(t *testing.T) {
 		"scope":     scopeTableManageAccount,
 	})
 
-	// Deliberately 2 hours old and at level1: Admin API step-up checks AMR alone, never imposing
-	// self-export's 300-second age cap or ACR floor (#1171 decision 2).
+	// Deliberately 2 hours old and at level1: trust and entry have no maximum age.
 	unmarkedUserToken := signToken(jwt.MapClaims{
 		"iss":       "http://localhost:9090",
 		"sub":       "admin-step-up-user",
@@ -331,9 +373,10 @@ func TestAdminRoutes_StepUpInventory(t *testing.T) {
 	db := &adminStepUpStubDB{
 		adminGateStubDB: adminGateStubDB{
 			settings: &record.Settings{
-				ID:      1,
-				AppName: "Goiabada",
-				Issuer:  "http://localhost:9090",
+				ID:                1,
+				AdminVerification: record.AdminTrust,
+				AppName:           "Goiabada",
+				Issuer:            "http://localhost:9090",
 			},
 			keyPair: record.KeyPair{
 				ID:            1,
@@ -446,29 +489,32 @@ func TestAdminRoutes_StepUpInventory(t *testing.T) {
 
 	for _, wr := range walked {
 		// 1. Under-scoped remembered_browser token must hit 403 INSUFFICIENT_SCOPE first on every
-		//    admin route, proving RequireAbility runs before RequireNoRememberedBrowser.
+		//    admin route, proving RequireAbility runs before verification.
 		rr := send(wr, underScopedMarkedToken)
 		assert.Equal(t, http.StatusForbidden, rr.Code, "%s: under-scoped remembered_browser token must get 403 before step-up", wr.key)
 		assert.Contains(t, rr.Body.String(), `"INSUFFICIENT_SCOPE"`, "%s: body=%s", wr.key, rr.Body.String())
 		assert.False(t, *wr.called, "%s: handler must not run on 403", wr.key)
 
-		// 2. Scoped remembered_browser and malformed-amr user tokens.
+		// Trust allows remembered tokens, while entry applies even to direct reads.
+		assert.Equal(t, http.StatusOK, send(wr, markedUserToken).Code, wr.key)
+		db.settings.AdminVerification = record.AdminVerifyAtEntry
+		assert.Equal(t, http.StatusUnauthorized, send(wr, markedUserToken).Code, wr.key)
+		db.settings.AdminVerification = record.AdminSelective
+		want := http.StatusOK
+		if selectiveAdminOperations[wr.key] {
+			want = http.StatusUnauthorized
+		}
+		assert.Equal(t, want, send(wr, markedUserToken).Code, wr.key)
+		assert.Equal(t, want, send(wr, unmarkedUserToken).Code, wr.key)
+		assert.Equal(t, http.StatusOK, send(wr, machineToken).Code, wr.key)
+		db.settings.AdminVerification = record.AdminTrust
+		// Malformed methods still fail on the guarded inventory.
 		if expectedProtected[wr.key] {
-			for _, tc := range []struct {
-				label string
-				token string
-			}{
-				{"remembered_browser", markedUserToken},
-				{"malformed amr", malformedAMRUserToken},
-			} {
-				rr := send(wr, tc.token)
-				assert.Equal(t, http.StatusUnauthorized, rr.Code, "%s: %s token must receive 401 step-up", wr.key, tc.label)
-				assert.Equal(t, wantStepUpChallenge, rr.Header().Get("WWW-Authenticate"), "%s: %s WWW-Authenticate", wr.key, tc.label)
-				assert.JSONEq(t,
-					`{"error_code":"INSUFFICIENT_USER_AUTHENTICATION","error_description":"`+adminStepUpErrorDescription+`"}`,
-					rr.Body.String(), "%s: %s body", wr.key, tc.label)
-				assert.False(t, *wr.called, "%s: handler must not run on %s refusal", wr.key, tc.label)
-			}
+			rr := send(wr, malformedAMRUserToken)
+			assert.Equal(t, http.StatusUnauthorized, rr.Code, wr.key)
+			assert.Equal(t, wantStepUpChallenge, rr.Header().Get("WWW-Authenticate"), wr.key)
+			assert.JSONEq(t, `{"error_code":"INSUFFICIENT_USER_AUTHENTICATION","error_description":"`+adminStepUpErrorDescription+`"}`, rr.Body.String(), wr.key)
+			assert.False(t, *wr.called, wr.key)
 		} else {
 			rr := send(wr, markedUserToken)
 			assert.Equal(t, http.StatusOK, rr.Code, "%s: ordinary read or pure preview must admit remembered_browser token (body=%s)", wr.key, rr.Body.String())
@@ -490,28 +536,9 @@ func TestAdminRoutes_StepUpInventory(t *testing.T) {
 	}
 }
 
-// TestOpenAPI_AdminStepUpMatchesRouter holds web/openapi.yaml to documenting the 401 step-up
-// response and description on every protected Admin API operation (98 without #1168's policy route,
-// 99 when #1168's policy routes exist) without suggesting an unguarded read or pure preview can
-// challenge (#1171 decision 4, #1170 decision 11).
+// Entry can challenge every operation. Only the selective inventory requires
+// a recent sign-in independent of the target.
 func TestOpenAPI_AdminStepUpMatchesRouter(t *testing.T) {
-	s := newRoutingTestServer(t, newRoutingDatabase(t))
-	walkedKeys := make(map[string]bool)
-	err := s.router.Walk(func(method string, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if route != adminAPIGroupRoute && !strings.HasPrefix(route, adminAPISubtreeStart) {
-			return nil
-		}
-		walkedKeys[method+" "+route] = true
-		return nil
-	})
-	require.NoError(t, err)
-
-	expectedProtectedList := expectedProtectedAdminRoutes(t, walkedKeys)
-	expectedProtected := make(map[string]bool, len(expectedProtectedList))
-	for _, k := range expectedProtectedList {
-		expectedProtected[k] = true
-	}
-
 	doc := specDocument(t)
 	checked := 0
 	var findings []string
@@ -525,20 +552,11 @@ func TestOpenAPI_AdminStepUpMatchesRouter(t *testing.T) {
 		ref401 := yamlString(yamlMapField(resp401, "$ref"))
 		desc := yamlString(yamlMapField(&op.node, "description"))
 
-		if expectedProtected[label] {
-			if ref401 != "#/components/responses/UnauthorizedStepUp" {
-				findings = append(findings, fmt.Sprintf("%s (%s): 401 response $ref is %q, want #/components/responses/UnauthorizedStepUp", label, op.operationID, ref401))
-			}
-			if !strings.Contains(desc, "INSUFFICIENT_USER_AUTHENTICATION") || !strings.Contains(desc, "remembered_browser") {
-				findings = append(findings, fmt.Sprintf("%s (%s): description must document remembered_browser / INSUFFICIENT_USER_AUTHENTICATION step-up", label, op.operationID))
-			}
-		} else {
-			if ref401 != "#/components/responses/Unauthorized" {
-				findings = append(findings, fmt.Sprintf("%s (%s): unguarded operation 401 $ref is %q, want #/components/responses/Unauthorized", label, op.operationID, ref401))
-			}
-			if strings.Contains(desc, "INSUFFICIENT_USER_AUTHENTICATION") || strings.Contains(desc, "remembered_browser") {
-				findings = append(findings, fmt.Sprintf("%s (%s): unguarded operation description must not suggest step-up refusal", label, op.operationID))
-			}
+		if ref401 != "#/components/responses/UnauthorizedStepUp" {
+			findings = append(findings, fmt.Sprintf("%s: 401 response does not cover verification at entry", label))
+		}
+		if strings.Contains(desc, "Selective verification requires") != selectiveAdminOperations[label] {
+			findings = append(findings, fmt.Sprintf("%s: incorrect selective verification requirement", label))
 		}
 	}
 	slices.Sort(findings)

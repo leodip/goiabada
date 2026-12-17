@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/middleware"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/guard"
@@ -120,7 +121,7 @@ func TestAdminRoutes_AbilityGuard_PassesValidRouter(t *testing.T) {
 
 	// Verify adminRoutes both dispatches to the wrapped handler and enforces the ability gate.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/1", nil)
-	req = req.WithContext(reqctx.WithBearerToken(req.Context(), oauth.JWTToken{
+	req = req.WithContext(reqctx.WithBearerToken(reqctx.WithSettings(req.Context(), &record.Settings{AdminVerification: record.AdminTrust}), oauth.JWTToken{
 		Claims: map[string]any{"scope": "authserver:manage"},
 	}))
 	rr := httptest.NewRecorder()

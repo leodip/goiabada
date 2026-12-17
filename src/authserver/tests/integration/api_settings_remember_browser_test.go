@@ -40,13 +40,16 @@ func TestAPISettingsRememberBrowser_GetPutAndAudit(t *testing.T) {
 
 	var initial api.SettingsRememberBrowserResponse
 	require.NoError(t, json.NewDecoder(getResp.Body).Decode(&initial))
+	assert.Equal(t, "trust", initial.AdminVerification)
 	assert.True(t, initial.Enabled)
 	assert.Equal(t, 30, initial.LifetimeDays)
 
 	// Authenticated PUT updates both values, returns committed row, and records audit event.
+	policy := "selective"
 	putResp, requestID := sendAdmin(t, accessToken, http.MethodPut, "/api/v1/admin/settings/remember-browser", api.UpdateSettingsRememberBrowserRequest{
-		Enabled:      boolPtr(false),
-		LifetimeDays: intPtr(14),
+		AdminVerification: &policy,
+		Enabled:           boolPtr(false),
+		LifetimeDays:      intPtr(14),
 	})
 	putBody, err := io.ReadAll(putResp.Body)
 	_ = putResp.Body.Close()
@@ -65,6 +68,7 @@ func TestAPISettingsRememberBrowser_GetPutAndAudit(t *testing.T) {
 	require.Equal(t, http.StatusOK, readBackResp.StatusCode)
 	var readBack api.SettingsRememberBrowserResponse
 	require.NoError(t, json.NewDecoder(readBackResp.Body).Decode(&readBack))
+	assert.Equal(t, "selective", readBack.AdminVerification)
 	assert.False(t, readBack.Enabled)
 	assert.Equal(t, 14, readBack.LifetimeDays)
 
@@ -75,12 +79,14 @@ func TestAPISettingsRememberBrowser_GetPutAndAudit(t *testing.T) {
 	assert.Equal(t, []map[string]any{{
 		"logged_in_user": adminClient.ClientIdentifier,
 		"old": map[string]any{
-			"enabled":       true,
-			"lifetime_days": float64(30),
+			"enabled":            true,
+			"lifetime_days":      float64(30),
+			"admin_verification": "trust",
 		},
 		"new": map[string]any{
-			"enabled":       false,
-			"lifetime_days": float64(14),
+			"enabled":            false,
+			"lifetime_days":      float64(14),
+			"admin_verification": "selective",
 		},
 	}}, auditRows(t, accessToken, "updated_remember_browser_settings", requestID))
 }

@@ -72,6 +72,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `ACCOUNT_DELETION_DISABLED` | `403` | The account can't be deleted by its user, because an administrator turned that off. An administrator can still delete it. |
 | `FORBIDDEN` | `403` | The token is valid, but the consent or session it names belongs to another user. |
 | `MANAGE_SCOPE_REQUIRED` | `403` | The request attempts an operation reserved to `authserver:manage`. See [Administrators](/reference/api/administrators/). |
+| `SELF_CHANGE_REQUIRES_ACCOUNT` | `403` | Use Account to change your own email address, password or two-factor authentication. |
 | `NOT_FOUND` | `404` | Nothing has that id. |
 | `CONCURRENT_UPDATE` | `409` | Another request changed what yours was based on. Nothing was saved: read it again and retry. |
 | `EMAIL_ALREADY_EXISTS` | `409` | Another user already has that email address. |

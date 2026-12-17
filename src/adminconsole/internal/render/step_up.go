@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -90,7 +92,7 @@ func StepUpReturnURL(baseURL, returnPath string) (string, error) {
 // ?signed_in_again=1), without writing to an HTTP response (#1171 decisions 5 and 6).
 //
 // It binds the handshake to the verified ID token's subject, computes ordinary console scopes from
-// the request's public settings, and asks for prompt=login and StepUpACRValues (omitting max_age
+// the request's public settings, and asks for StepUpACRValues (omitting max_age
 // so an over-age session is not replaced and other apps stay signed in). Safe mode propagates via
 // the preparer's context hook.
 func PrepareStepUp(r *http.Request, preparer StepUpPreparer, baseURL, returnPath string) (oauthclient.PreparedSignIn, error) {
@@ -113,13 +115,19 @@ func PrepareStepUp(r *http.Request, preparer StepUpPreparer, baseURL, returnPath
 
 	settings, _ := reqctx.SettingsFrom(r.Context())
 	signInScope := oauthclient.SignInScope(settings)
+	prompt := "login"
+	// Explicit level 2 prevents another remembered skip. With a recent password
+	// the issuer can adopt the live SSO session and request only the missing code.
+	if jwtInfo.IDToken.HasAuthMethod("remembered_browser") && jwtInfo.IDToken.WithinAdminVerificationWindow(time.Now()) && returnPath != "/account/data" {
+		prompt = ""
+	}
 	return preparer.PrepareSignIn(
 		r.Context(),
 		builtin.AdminConsoleClientIdentifier,
 		signInScope,
 		redirectBack,
 		oauthclient.SignInOptions{
-			Prompt:          "login",
+			Prompt:          prompt,
 			ACRValues:       StepUpACRValues,
 			ExpectedSubject: subject,
 		},
@@ -132,8 +140,7 @@ func PrepareStepUp(r *http.Request, preparer StepUpPreparer, baseURL, returnPath
 //     redirects and renders a visible manual retry page pointing at the clean canonical GET path.
 //   - When the request lacks a verified user subject, it renders a localized 400 refusal without a
 //     500 and leaves the console session untouched.
-//   - Otherwise it writes the sealed handshake cookie and redirects 302 to the auth server's
-//     authorize endpoint.
+//   - Otherwise it offers Continue and Cancel, keeping the form out of the handshake.
 func HandleStepUpRedirect(
 	httpHelper StepUpRenderer,
 	w http.ResponseWriter,
@@ -142,6 +149,10 @@ func HandleStepUpRedirect(
 	baseURL string,
 	returnPath string,
 ) {
+	offerVerification(httpHelper, w, r, preparer, baseURL, returnPath, false)
+}
+
+func offerVerification(httpHelper StepUpRenderer, w http.ResponseWriter, r *http.Request, preparer StepUpPreparer, baseURL, returnPath string, entryChallenge bool) {
 	safePath := SafeStepUpReturnPath(returnPath)
 	if safePath == "" {
 		httpHelper.InternalServerError(w, r, errs.Wrapf(ErrInvalidStepUpReturnPath, "invalid step-up return path %q", returnPath))
@@ -192,7 +203,20 @@ func HandleStepUpRedirect(
 	}
 
 	http.SetCookie(w, prepared.HandshakeCookie)
-	http.Redirect(w, r, prepared.AuthorizeURL, http.StatusFound)
+	cancelPath := safePath
+	// Cancelling a challenged GET must not immediately request the same guarded page.
+	if entryChallenge || r.Method == http.MethodGet || (reqctx.AdminVerificationFrom(r.Context()) == "entry" && strings.HasPrefix(safePath, "/admin/")) {
+		cancelPath = "/"
+	}
+	// Opening the Authentication tab is not a request to view a client secret.
+	reasonPath := safePath
+	if entryChallenge {
+		reasonPath = "/admin"
+	}
+	data := map[string]interface{}{"continueURL": prepared.AuthorizeURL, "cancelURL": cancelPath, "verificationReason": verificationReason(r, reasonPath)}
+	if err := httpHelper.RenderTemplate(w, r, "/layouts/no_menu_layout.html", "/verify.html", data); err != nil {
+		httpHelper.InternalServerError(w, r, err)
+	}
 }
 
 // HandleStepUpJSON answers an API step-up challenge (401 INSUFFICIENT_USER_AUTHENTICATION) for a
@@ -244,7 +268,7 @@ func HandleStepUpJSON(
 		RedirectURL      string `json:"redirectUrl"`
 	}{
 		Error:            StepUpScriptErrorCode,
-		ErrorDescription: i18n.T(r.Context(), "adminconsole.step_up.required"),
+		ErrorDescription: i18n.T(r.Context(), verificationReason(r, safePath)),
 		RedirectURL:      prepared.AuthorizeURL,
 	})
 	if err != nil {
@@ -258,4 +282,173 @@ func HandleStepUpJSON(
 	w.Header().Set("Pragma", "no-cache")
 	w.WriteHeader(http.StatusForbidden)
 	_, _ = w.Write(body)
+}
+
+// CheckConsoleEntry runs after the route's abilities. The early check handles
+// remembered sessions on pages without API reads. The live API can also challenge
+// a previously valid session after enrollment or a policy change on another replica.
+func CheckConsoleEntry(h interface {
+	StepUpRenderer
+	StepUpJSONWriter
+}, preparer StepUpPreparer, baseURL string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			challenge := func(script bool) {
+				path := "/admin"
+				if script {
+					// A script endpoint is never a page to return to by GET.
+					HandleStepUpJSON(h, w, r, preparer, baseURL, path)
+					return
+				}
+				if page := SafeStepUpReturnPath(r.URL.Path); page != "" {
+					path = page
+				}
+				offerVerification(h, w, r, preparer, baseURL, path, true)
+			}
+			info, _ := reqctx.JWTInfoFrom(r.Context())
+			if r.Method == http.MethodGet && reqctx.AdminVerificationFrom(r.Context()) == "entry" && info.IDToken != nil && info.IDToken.HasAuthMethod("remembered_browser") {
+				challenge(IsScriptRequest(r) || adminScriptGET(r.URL.Path))
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(reqctx.WithAdminChallenge(r.Context(), challenge)))
+		})
+	}
+}
+
+// HandleVerifyPost starts verification on request before the user edits a form.
+// It accepts only a local page, never a draft or the form being edited.
+func HandleVerifyPost(h StepUpRenderer, preparer StepUpPreparer, baseURL string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		path := SafeStepUpReturnPath(r.PostFormValue(ReturnToParam))
+		if path == "" {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		prepared, err := PrepareStepUp(r, preparer, baseURL, path)
+		if errors.Is(err, ErrStepUpMissingSubject) {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if err != nil {
+			h.InternalServerError(w, r, err)
+			return
+		}
+		http.SetCookie(w, prepared.HandshakeCookie)
+		http.Redirect(w, r, prepared.AuthorizeURL, http.StatusSeeOther)
+	}
+}
+
+// An advance notice is optional. No request has been refused yet.
+func verificationNotice(token *oauth.JWTToken, path string) string {
+	if !token.HasAuthMethod("remembered_browser") {
+		return "adminconsole.step_up.advance"
+	}
+	if isClientAuthenticationPage(path) {
+		return "adminconsole.step_up.secret"
+	}
+	return "adminconsole.step_up.advance_skipped"
+}
+
+func isClientAuthenticationPage(path string) bool {
+	return strings.HasPrefix(path, "/admin/clients/") && strings.HasSuffix(path, "/authentication")
+}
+
+func verificationReason(r *http.Request, path string) string {
+	info, ok := reqctx.JWTInfoFrom(r.Context())
+	if ok && info.IDToken != nil && info.IDToken.HasAuthMethod("remembered_browser") {
+		if isClientAuthenticationPage(path) {
+			return "adminconsole.step_up.secret"
+		}
+		return "adminconsole.step_up.skipped"
+	}
+	// The live API can require a code after enrollment even on a recent sign-in.
+	if path == "/admin" || strings.HasPrefix(path, "/admin/") {
+		recent := ok && info.IDToken != nil && info.IDToken.WithinAdminVerificationWindow(time.Now())
+		if reqctx.AdminVerificationFrom(r.Context()) != "selective" || recent {
+			return "adminconsole.step_up.admin"
+		}
+	}
+	return "adminconsole.step_up.fresh"
+}
+
+// These hints are advisory. The API judges the live policy again on every action.
+func verificationHint(r *http.Request, policy string, token *oauth.JWTToken, held abilities.Set, verifyCredentials bool) bool {
+	path := SafeStepUpReturnPath(r.URL.Path)
+	if path == "" || token == nil || r.Method != http.MethodGet {
+		return false
+	}
+	skipped := token.HasAuthMethod("remembered_browser")
+	switch path {
+	case "/account/otp", "/account/change-password", "/account/delete", "/account/email", "/account/email-verification":
+		return skipped
+	}
+	if !strings.HasPrefix(path, "/admin/") || policy != "selective" || (!skipped && token.WithinAdminVerificationWindow(time.Now())) {
+		return false
+	}
+	switch path {
+	case "/admin/settings/general":
+		return held.Has(abilities.SettingsWrite) || held.Has(abilities.NewUserDefaultsWrite)
+	case "/admin/settings/email", "/admin/settings/audit-logs":
+		return held.Has(abilities.FullAdministrator)
+	case "/admin/settings/keys":
+		return held.Has(abilities.KeysWrite)
+	case "/admin/settings/turnstile", "/admin/settings/sessions", "/admin/settings/remember-browser", "/admin/settings/tokens":
+		return held.Has(abilities.SettingsWrite)
+	case "/admin/clients/new", "/admin/roles/new":
+		return true
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) < 5 {
+		return false
+	}
+	switch parts[2] {
+	case "clients":
+		switch parts[4] {
+		case "authentication":
+			return verifyCredentials
+		case "backchannel-logout":
+			return held.Has(abilities.ClientsWrite) && verifyCredentials
+		case "settings", "tokens", "oauth2-flows", "redirect-uris", "sign-out-redirect-uris", "web-origins", "permissions", "roles", "groups", "introspection", "delete":
+			return held.Has(abilities.ClientsWrite) && len(parts) == 5
+		}
+	case "resources":
+		switch parts[4] {
+		case "users-with-permission":
+			return held.Has(abilities.UsersAccessWrite)
+		case "groups-with-permission":
+			return held.Has(abilities.GroupsAccessWrite)
+		}
+	case "users":
+		switch parts[4] {
+		case "authentication", "email":
+			return verifyCredentials
+		case "details":
+			return held.Has(abilities.UsersSupport)
+		case "roles", "permissions", "groups":
+			return held.Has(abilities.UsersAccessWrite)
+		case "delete":
+			return held.Has(abilities.UsersWrite)
+		}
+	case "groups":
+		switch parts[4] {
+		case "members":
+			return held.Has(abilities.GroupsAccessWrite) || held.Has(abilities.ClientsWrite)
+		case "permissions", "roles":
+			return held.Has(abilities.GroupsAccessWrite)
+		case "delete":
+			return held.Has(abilities.GroupsWrite)
+		}
+	case "roles":
+		switch parts[4] {
+		case "users":
+			return held.Has(abilities.UsersAccessWrite)
+		case "clients":
+			return held.Has(abilities.ClientsWrite)
+		case "groups":
+			return held.Has(abilities.GroupsAccessWrite)
+		case "permissions", "delete":
+			return held.Has(abilities.RolesWrite)
+		}
+	}
+	return false
 }

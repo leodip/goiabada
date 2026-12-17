@@ -51,7 +51,7 @@ This page helps you prepare the internal certificates for a Kubernetes deploymen
 
 ## Check the connections
 
-The admin console requests a token directly from `https://goiabada-authserver:9443` before it starts listening. It can start before the public routes are ready. Check [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/) if it stays unready.
+The admin console requests a token directly from `https://goiabada-authserver:9443` before it starts listening. It can start before the public routes are ready. Check [Can't load console settings](/troubleshooting/cant-reach-the-auth-server/) if it stays unready.
 
 Verify both public URLs and sign in to the console, then open **Clients**. Before going live, check in staging that each route fails when the backend certificate has the wrong name or an untrusted issuer. An HTTPS [health probe](/deploy/kubernetes/probes-and-shutdown/#health-endpoints) skips certificate verification.
 

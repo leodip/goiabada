@@ -265,9 +265,10 @@ func TestMain_HandsTheInternalRootsToEveryClientItBuilds(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	for path, client := range map[string]string{
-		"/auth/token":           "the token client, over main's HTTP client",
-		"/api/public/settings":  "the public settings client",
-		"/api/v1/sessions/load": "the session backend",
+		"/auth/token":                          "the token client, over main's HTTP client",
+		"/api/public/settings":                 "the public settings client",
+		"/api/v1/sessions/load":                "the session backend",
+		"/api/v1/sessions/verification-policy": "the console verification policy read",
 	} {
 		assert.Positivef(t, arrived[path], "%s never reached the peer at %s, so it was not handed the internal roots; arrived: %v\n%s",
 			client, path, arrived, dumpRecords(records))
@@ -304,6 +305,8 @@ func TestMain_HandsTheInternalRootsToTheServer(t *testing.T) {
 		switch r.URL.Path {
 		case "/auth/token":
 			_, _ = w.Write([]byte(`{"access_token":"a-session-token","token_type":"Bearer","expires_in":3600}`))
+		case "/api/v1/sessions/verification-policy":
+			_, _ = w.Write([]byte(`{"adminVerification":"trust"}`))
 		case "/api/public/settings":
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"` + oauthclienttest.Issuer + `"}`))
 		case "/certs":

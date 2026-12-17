@@ -2101,14 +2101,9 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     `forgotten_all`) via `rememberedbrowser.LogOwnerForgotten` with `actor_source` set to `self`
     (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
     only when the committing attempt deleted at least one row.
-- **Step-up enforcement (#1170 decisions 1 and 11, #1171):** Both Admin forget writes
-  (`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}` and
-  `POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`) and both personal-data exports
-  mount `RequireNoRememberedBrowser` (RFC 9470 section 3) and are included in the protected Admin
-  API route inventory and OpenAPI. Both list reads (`GET /api/v1/account/remembered-browsers`,
-  `GET /api/v1/admin/users/{id}/remembered-browsers`) and both own-account forget writes (`DELETE
-  /api/v1/account/remembered-browsers/{managementId}`, `POST /api/v1/account/remembered-browsers/forget-all`)
-  remain available under normal guards without step-up. In the admin console, both admin forget POST
+- **Step-up enforcement (#1229)**. Admin forget writes and lists follow the deployment's
+  administrator verification policy. Own-account forget writes and lists stay available without
+  step-up. The Account API export keeps its independent five-minute guard. Both admin forget POST
   handlers check `render.IsStepUpRequired` ahead of `render.HandleAPIErrorJSON` and return safely to
   `/admin/users/{userId}/sessions` via `render.HandleStepUpJSON` without replaying the POST.
 
@@ -2305,25 +2300,29 @@ have plain names, which section 2.2.2 allows.
   `TestAdminRoutes_EveryRouteDeclaresItsAbility` walks the router and fails any `/api/v1/admin`
   route registered without a valid ability. From #1127, the admin console's pages and controls will
   read the same table (#1131)
-  - **Admin step-up by default** (`routes.go`, `routes_admin_step_up_test.go`, #1171 decision 4):
-    `adminRoutes.route` mounts `apiBearer.RequireNoRememberedBrowser()` by default immediately
-    after `apiBearer.RequireAbility` and before the handler—covering every Admin API write (including
-    #1168's `PUT /api/v1/admin/settings/remember-browser` and #1170's two administrator
-    remembered-browser forget writes) and `GET /api/v1/admin/clients/{id}/secret`—unless explicitly
-    marked with `withoutStepUp(...)`, which is reserved for the two pure preview endpoints
-    (`POST /api/v1/admin/legal-documents/preview` and
-    `POST /api/v1/admin/email-templates/{email}/{language}/preview`; `validateAdminRouteCeilings`
-    refuses `withoutStepUp` on any ceiling-guarded route). `GET /api/v1/admin/users/{id}/export`
-    mounts `apiBearer.RequireNoRememberedBrowser()` through `adminRoutes.readWith`. Ordinary Admin
-    API reads stay open, and machine grants (`client_credentials`, carrying no `amr`) pass
-    untouched. Because the guard sits between `RequireAbility` and the handler, under-scoped tokens
-    keep `403 INSUFFICIENT_SCOPE` first, while scope-qualified callers with a marked or malformed
-    `amr` receive `401 INSUFFICIENT_USER_AUTHENTICATION` ahead of handler target/grant ceilings
-    (`403 MANAGE_SCOPE_REQUIRED`), including when acting on themselves; replacement grants enforce
-    all handler ceilings as before. `TestAdminRoutes_StepUpInventory` pairs an independent protected
-    route inventory with real router enumeration (98 without #1168's policy route; 99 when
-    `GET /api/v1/admin/settings/remember-browser` is registered), and
-    `TestOpenAPI_AdminStepUpMatchesRouter` keeps `web/openapi.yaml` in sync.
+  - **Administrator verification** (#1229). After token liveness and ability checks,
+    `RequireAdminVerification` applies the live deployment policy to user-bound grants.
+    `trust` accepts a remembered sign-in. `entry` checks every call, including reads, and
+    prevents remembered skips and reuse at console authorization. `selectiveOperation` classifies
+    the registered API pattern and grant ceiling. Keep its mapping in
+    `site/src/content/docs/reference/api/authentication.mdx` in sync. Email, password and OTP
+    changes check the target under the administrators' lock when verification is due.
+    Issuing an email verification code counts as an email change because it clears
+    the verified flag and discards any pending address.
+    Changes to the caller's own email, password or OTP belong to Account.
+    The console reads the deployment policy through `POST /api/v1/sessions/verification-policy`
+    with its own client token and the browser-sessions scope. The anonymous public settings
+    response omits it. The console caches both reads together for entry checks and advance
+    notices. During a rolling upgrade, a 404 on the policy endpoint leaves the policy
+    unknown until the next cache refresh. Other errors still fail the settings fetch.
+    The Admin API enforces the current policy independently of that cache.
+    Client settings updates compare policy fields against the required baseline, which
+    must match the locked row before a write.
+    The user row supplies current enrollment. A qualifying grant has a password and, if
+    enrolled, OTP or recovery-code proof. Selective proof expires at 1,800 seconds from the
+    original `auth_time`, so the inclusive RFC 9470 challenge uses `max_age="1799"`.
+    Token refresh and subsequent actions do not extend it. Machine grants have no user proof.
+    Malformed method claims still fail on the previously guarded routes.
   - **User search marks** (`routes.go`, #1131 decision 8): `GET /api/v1/admin/users/search` is
     registered under `users.find`, and mounts `apiBearer.RequireAbilityWhen(abilities.UsersAccessRead, userSearchRequestsMarks)`
     ahead of `HandleUsersSearchGet`. A search carrying a non-empty `annotateGroupMembership` or
@@ -2492,7 +2491,7 @@ have plain names, which section 2.2.2 allows.
     confirmations intact (#1171 decisions 5 and 9). Scripted requests such as
     `HandleEmailSendVerificationPost` (`/account/email-send-verification`) hand off to
     `render.HandleStepUpJSON`, which sets the same sealed handshake cookie and answers 403 JSON
-    with `error="step_up_required"`, localized `error_description` (`adminconsole.step_up.required`)
+    with `error="step_up_required"`, localized `error_description` (the reason for verification)
     and `redirectUrl` for full-page navigation (#1171 decision 6).
   - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
@@ -2517,9 +2516,11 @@ have plain names, which section 2.2.2 allows.
     `render.HandleStepUpRedirect` (`render.PrepareStepUp` + `oauthclient.AuthHelper.PrepareSignIn`),
     which binds the sealed handshake cookie to the verified ID token's subject
     (`sessionkeys.ExpectedSubject`), validates a canonical local GET destination within
-    `render.MaxReturnPathLen` (512 bytes) carrying `?signed_in_again=1`, and sends the browser
-    through the console's own sign-in with `prompt=login` and `acr_values=urn:goiabada:level2_optional`,
-    never `max_age`, which would replace the session past the window (#782, #1171 decision 5). The
+    `render.MaxReturnPathLen` (512 bytes) carrying `?signed_in_again=1`, and offers Continue or Cancel.
+    Continue requests `acr_values=urn:goiabada:level2_optional`, excluding remembered skips.
+    A recent skipped password can use SSO for just the missing code. Other challenges and the
+    personal data download request `prompt=login`. None set `max_age`, which could replace the
+    session. The
     ordinary sign-in omits `prompt`, `acr_values`, and `ExpectedSubject`. On return,
     `HandleAuthCallbackPost` rejects a missing or different verified subject with a localized 400
     refusal leaving the console session untouched, keeps unrelated role-permission confirmation

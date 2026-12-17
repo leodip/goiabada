@@ -400,6 +400,7 @@ func TestHandleEmailPendingCancelPost_RefusalRedrawsTargetPage(t *testing.T) {
 
 func TestHandleEmailPost_StepUpRedirectsToSignInDiscardingInputs(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := &emailRecordingAPIClient{refusal: stepUpRefusal}
 	signIn := &signInRecorder{}
@@ -427,8 +428,7 @@ func TestHandleEmailPost_StepUpRedirectsToSignInDiscardingInputs(t *testing.T) {
 		ACRValues:       "urn:goiabada:level2_optional",
 		ExpectedSubject: "user-sub-email-1",
 	}, signIn.options)
-	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+	assert.Empty(t, rr.Header().Get("Location"))
 	cookies := rr.Result().Cookies()
 	require.Len(t, cookies, 1)
 	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
@@ -451,6 +451,7 @@ func TestHandleEmailPendingCancelPost_StepUpDerivesDestinationFromServerSettings
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			apiClient := &emailPendingCancelAPIClient{cancelErr: stepUpRefusal}
 			signIn := &signInRecorder{}
@@ -474,8 +475,7 @@ func TestHandleEmailPendingCancelPost_StepUpDerivesDestinationFromServerSettings
 				ACRValues:       "urn:goiabada:level2_optional",
 				ExpectedSubject: "user-sub-cancel-1",
 			}, signIn.options)
-			assert.Equal(t, http.StatusFound, rr.Code)
-			assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+			assert.Empty(t, rr.Header().Get("Location"))
 
 			sess := readAccountSession(t, store, jar)
 			_, hasFlash := sess.TakeFlash(tc.wantReturn, "emailChangeCancelled")

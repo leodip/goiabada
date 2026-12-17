@@ -694,8 +694,8 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 
 		assert.Equal(t, []map[string]any{{
 			"logged_in_user": adminClient.ClientIdentifier,
-			"old":            map[string]any{"enabled": true, "lifetime_days": float64(30)},
-			"new":            map[string]any{"enabled": false, "lifetime_days": float64(30)},
+			"old":            map[string]any{"enabled": true, "admin_verification": "trust", "lifetime_days": float64(30)},
+			"new":            map[string]any{"enabled": false, "admin_verification": "trust", "lifetime_days": float64(30)},
 		}}, auditDetailsByRequestID(t, audit.EventUpdatedRememberBrowserSettings, offRequestID))
 
 		forgottenOnOff := auditDetailsByRequestID(t, audit.EventRememberedBrowserForgotten, offRequestID)
@@ -784,8 +784,8 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 
 		assert.Equal(t, []map[string]any{{
 			"logged_in_user": adminClient.ClientIdentifier,
-			"old":            map[string]any{"enabled": false, "lifetime_days": float64(30)},
-			"new":            map[string]any{"enabled": true, "lifetime_days": float64(30)},
+			"old":            map[string]any{"enabled": false, "admin_verification": "trust", "lifetime_days": float64(30)},
+			"new":            map[string]any{"enabled": true, "admin_verification": "trust", "lifetime_days": float64(30)},
 		}}, auditDetailsByRequestID(t, audit.EventUpdatedRememberBrowserSettings, onRequestID))
 		assert.Empty(t, auditDetailsByRequestID(t, audit.EventRememberedBrowserForgotten, onRequestID),
 			"re-enabling must not emit remembered_browser_forgotten")

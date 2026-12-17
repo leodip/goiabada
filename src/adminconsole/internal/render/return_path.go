@@ -161,9 +161,19 @@ func SafeStepUpReturnTarget(raw string) string {
 	return raw
 }
 
+// Script-only GET routes cannot receive a browser after verification.
+func adminScriptGET(path string) bool {
+	return path == "/admin/get-permissions" || path == "/admin/clients/generate-new-secret" ||
+		(strings.HasPrefix(path, "/admin/clients/") && strings.HasSuffix(path, "/holdings")) ||
+		strings.HasSuffix(path, "/search") || strings.Contains(path, "/users-with-permission/search/")
+}
+
 // isDisallowedStepUpReturnPath rejects console confirmation and submission-only routes that must
 // never be sealed as step-up GET return targets.
 func isDisallowedStepUpReturnPath(path string) bool {
+	if adminScriptGET(path) {
+		return true
+	}
 	switch path {
 	case "/account/deleted",
 		"/account/email-cancel-pending",
@@ -183,6 +193,7 @@ func isDisallowedStepUpReturnPath(path string) bool {
 		return true
 	}
 	for _, suffix := range []string{
+		"/authentication/secret",
 		"/confirm",
 		"/export",
 		"/rotate",

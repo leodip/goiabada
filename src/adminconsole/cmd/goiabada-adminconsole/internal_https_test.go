@@ -149,6 +149,8 @@ func newRecordingTLSAuthServer(t *testing.T, leaf tls.Certificate, record func(p
 		switch r.URL.Path {
 		case "/auth/token":
 			_, _ = w.Write([]byte(`{"access_token":"at","token_type":"Bearer","expires_in":3600}`))
+		case "/api/v1/sessions/verification-policy":
+			_, _ = w.Write([]byte(`{"adminVerification":"trust"}`))
 		case "/api/public/settings":
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","smtpEnabled":false,"issuer":"https://auth.example.test"}`))
 		case "/api/v1/admin/settings/general":

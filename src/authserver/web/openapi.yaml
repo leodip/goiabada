@@ -6,6 +6,13 @@ info:
 
     ## Authentication
 
+    Administrator verification applies to user access tokens after permission checks.
+    The default, `trust`, accepts an eligible remembered sign-in. With `entry`, every
+    Admin API call including reads requires an enrolled user to have supplied a code.
+    With `selective`, the operations marked below require a sign-in less than 30 minutes
+    old, with a code if enrolled. A remembered skip does not qualify. Client credentials
+    tokens are unaffected. A refusal returns `401 INSUFFICIENT_USER_AUTHENTICATION`.
+
     Every operation under `/api/v1` requires a valid JWT access token in the
     `Authorization` header:
     ```
@@ -114,12 +121,9 @@ tags:
     description: Self-service account management (Account API)
   - name: Browser Sessions
     description: |
-      Browser session storage for the admin console (Internal API). The admin console keeps no
-      database connection of its own, so the browser session it used to hold in a cookie lives in
-      a row on the auth server and it reaches that row through these operations. Not a public
-      surface: it is the network transport of one internal interface between the two applications
-      that ship together, and it is authenticated with a permission of its own that grants nothing
-      else.
+      Internal API for the admin console's browser sessions and verification policy.
+      The console uses its client credentials grant with the `authserver:browser-sessions`
+      scope. Reading the verification policy also requires the console's own client ID.
 
 security:
   - BearerAuth: []
@@ -190,7 +194,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -208,11 +212,6 @@ paths:
         setPasswordType "email", the setup email is sent while the request waits; a setup email
         that cannot be sent still answers 201 with the user, and setupEmailSent says whether it
         went out.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUser
@@ -273,7 +272,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -287,10 +286,8 @@ paths:
         Delete a user by ID. The user is emailed that an administrator deleted their account, when
         SMTP is configured and their address is verified.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUser
@@ -322,11 +319,6 @@ paths:
       summary: Update user profile
       description: |
         Update user profile information
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserProfile
@@ -366,10 +358,10 @@ paths:
         also clears any outstanding password reset code, so a reset link mailed
         to the previous address stops working.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Requests for your own account return `403 SELF_CHANGE_REQUIRES_ACCOUNT`.
+        Use the Account API for those changes. Under selective verification,
+        changing another administrator's email address or verification status
+        requires a sign-in within the last 30 minutes and a code if enrolled.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserEmail
@@ -421,10 +413,10 @@ paths:
         The code is 8 characters, four uppercase letters then four digits, and expires 5
         minutes after it is generated, at `verificationCodeExpiresAt`.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Requests for your own account return `403 SELF_CHANGE_REQUIRES_ACCOUNT`.
+        Use the Account API to verify your own email address. Under selective
+        verification, generating a code for another administrator requires
+        a sign-in within the last 30 minutes and a second factor if enrolled.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: generateUserEmailVerificationCode
@@ -464,11 +456,6 @@ paths:
       description: |
         Update user phone number
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
-
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserPhone
       parameters:
@@ -503,11 +490,6 @@ paths:
       summary: Update user address
       description: |
         Update user address information
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAddress
@@ -544,10 +526,9 @@ paths:
       description: |
         Set a new password for the user
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Use the Account API for your own credentials. A self-reset returns
+        `403 SELF_CHANGE_REQUIRES_ACCOUNT`. Selective verification covers another
+        administrator's credentials.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -585,10 +566,8 @@ paths:
       description: |
         Enable or disable a user account
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -631,10 +610,9 @@ paths:
         read; when another request removed it first, the answer is 400 OTP_NOT_ENABLED, and when it
         was replaced, 409 CONCURRENT_UPDATE with nothing removed.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Use the Account API for your own credentials. A self-reset returns
+        `403 SELF_CHANGE_REQUIRES_ACCOUNT`. Selective verification covers another
+        administrator's credentials.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -697,7 +675,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -713,11 +691,6 @@ paths:
         Send it as `multipart/form-data` in the field `picture`: a still JPEG, PNG, GIF or WebP
         image, from 10x10 to 512x512 pixels, of at most `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`
         bytes, 3 MiB by default. An animated image is refused.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: uploadUserProfilePicture
@@ -758,11 +731,6 @@ paths:
       summary: Delete user profile picture
       description: |
         Remove the user's profile picture
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserProfilePicture
@@ -808,7 +776,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -821,10 +789,8 @@ paths:
       description: |
         Replace all groups for a user
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -890,7 +856,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -903,10 +869,8 @@ paths:
       description: |
         Replace all permissions for a user
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -978,7 +942,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1011,7 +975,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1025,11 +989,6 @@ paths:
       summary: Create user attribute
       description: |
         Create a new custom attribute for a user
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUserAttribute
@@ -1085,7 +1044,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1097,11 +1056,6 @@ paths:
       summary: Update user attribute
       description: |
         Update a user attribute
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAttribute
@@ -1141,11 +1095,6 @@ paths:
       summary: Delete user attribute
       description: |
         Delete a user attribute
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserAttribute
@@ -1205,7 +1154,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1241,7 +1190,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1263,11 +1212,6 @@ paths:
         `managementId` was malformed, matched no entry, was already forgotten, or belonged to
         another user. Only a token with `authserver:manage` can forget remembered browsers for an
         administrator account, including the caller's own account.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -1311,11 +1255,6 @@ paths:
         returns `200` with `{"success": true}` even when the user has no remembered browsers. Only
         a token with `authserver:manage` can forget remembered browsers for an administrator
         account, including the caller's own account.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -1374,7 +1313,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1389,11 +1328,6 @@ paths:
         refresh tokens they led to, offline ones included. A session that has passed the configured idle timeout or
         maximum lifetime is already gone: it is answered with 404, as an id naming no session is,
         and nothing is revoked.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -1449,7 +1383,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1469,11 +1403,6 @@ paths:
         to tell the client with a logout token. Only `authserver:manage` revokes a consent of an
         administrator. Answers 404 when the consent does not exist, or another request deleted it
         first and left nothing to end.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConsent
@@ -1542,7 +1471,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1573,11 +1502,6 @@ paths:
 
         Answers 404 when the user or the client does not exist, or when the user held nothing with
         the client to end; such a call changes nothing and tells nobody.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConnectedClient
@@ -1637,7 +1561,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1680,10 +1604,8 @@ paths:
         The document holds the user's audit events, so the route needs a token that reads both
         users and the audit log.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:admin-read`, `authserver:manage`, both
         `authserver:manage-users` and `authserver:manage-settings`, both `authserver:manage-users`
@@ -1754,7 +1676,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -1764,11 +1686,6 @@ paths:
       summary: Create group
       description: |
         Create a new group
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroup
@@ -1826,7 +1743,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1857,7 +1774,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1888,11 +1805,6 @@ paths:
         `groupIdentifier` or `description` values return their catalog keys; when all checked
         expectations match and another group already uses the desired `groupIdentifier`,
         `error_code` is `handler.group.identifier_in_use`.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroup
@@ -1949,10 +1861,8 @@ paths:
         requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
         INSUFFICIENT_SCOPE`.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroup
@@ -2005,7 +1915,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2038,7 +1948,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2051,10 +1961,8 @@ paths:
       description: |
         Add a user to a group
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2092,10 +2000,8 @@ paths:
       description: |
         Remove a user from a group
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2155,7 +2061,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2172,10 +2078,8 @@ paths:
         adding any client to a group holding an administrative permission (directly or through a
         role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: addGroupClientMember
@@ -2214,10 +2118,8 @@ paths:
         a group holding an administrative permission (directly or through a role), requires
         `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: removeGroupClientMember
@@ -2270,7 +2172,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2289,10 +2191,8 @@ paths:
         defaults is refused with `400` (`handler.group.new_user_default_administrative_permission`)
         even for `authserver:manage`; create a new group for administrative access instead.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2361,7 +2261,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2375,11 +2275,6 @@ paths:
       summary: Create group attribute
       description: |
         Create a new custom attribute for a group
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroupAttribute
@@ -2435,7 +2330,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2447,11 +2342,6 @@ paths:
       summary: Update group attribute
       description: |
         Update a group attribute
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroupAttribute
@@ -2491,11 +2381,6 @@ paths:
       summary: Delete group attribute
       description: |
         Delete a group attribute
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroupAttribute
@@ -2548,7 +2433,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -2558,11 +2443,6 @@ paths:
       summary: Create resource
       description: |
         Create a new resource
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2611,7 +2491,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2642,11 +2522,6 @@ paths:
         return their catalog keys; when all checked expectations match and another resource or
         client already uses a new `resourceIdentifier`, `error_code` is
         `handler.resource.identifier_in_use` or `handler.resource.identifier_names_client`.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2696,11 +2571,6 @@ paths:
       summary: Delete resource
       description: |
         Delete a resource
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2757,7 +2627,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -2787,11 +2657,6 @@ paths:
         description of one of its administrative permissions needs `authserver:manage`,
         because the admin console shows that description to an operator choosing a permission
         to grant: another scope is refused with 403 MANAGE_SCOPE_REQUIRED.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2878,7 +2743,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2917,7 +2782,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2986,7 +2851,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3021,7 +2886,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/GetRolesResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -3038,10 +2903,8 @@ paths:
         IDs are collapsed. Only `authserver:manage` may create a role containing an administrative
         permission.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3098,7 +2961,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3144,11 +3007,6 @@ paths:
         a `description` failing length or angle-bracket validation also returns its catalog key.
         When all checked expectations match and another role already uses the desired
         `roleIdentifier`, `error_code` is `handler.role.identifier_in_use`.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3213,10 +3071,8 @@ paths:
         counts last read. If any count differs, the response is
         `409 ROLE_HOLDERS_CHANGED` with the current counts and nothing is deleted.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3295,7 +3151,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3317,10 +3173,8 @@ paths:
         (`expectedUserCount`, `expectedGroupCount`, `expectedClientCount`), and—when adding an
         administrative permission—`expectedReachFingerprint` from `GET /api/v1/admin/roles/{id}/reach`.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3388,7 +3242,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3437,7 +3291,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3467,7 +3321,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3485,10 +3339,8 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3550,7 +3402,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3573,10 +3425,8 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3641,7 +3491,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3658,10 +3508,8 @@ paths:
         group holding an administrative permission (directly or through a role), requires
         `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientGroups
@@ -3724,7 +3572,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3747,10 +3595,8 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRoles
@@ -3812,7 +3658,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3827,10 +3673,8 @@ paths:
         an administrative permission, or give any role to an administrator user. Returns `400` if
         the user already holds the role directly.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3870,10 +3714,8 @@ paths:
         containing an administrative permission, or take any role from an administrator user.
         Returns `400` if the user does not hold the role directly.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3931,7 +3773,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3952,10 +3794,8 @@ paths:
         a new group for administrative access instead. Returns `400` if the group already holds the
         role.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3997,10 +3837,8 @@ paths:
         role also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
         INSUFFICIENT_SCOPE`. Returns `400` if the group does not hold the role.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -4060,7 +3898,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4080,10 +3918,8 @@ paths:
         the client is public, and an administrative role stored on such a client still makes it an
         administrator.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: addRoleClient
@@ -4125,10 +3961,8 @@ paths:
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: removeRoleClient
@@ -4183,7 +4017,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4199,11 +4033,6 @@ paths:
         The short name is the document's public address, `/legal/<short-name>`: lowercase
         letters, digits and hyphens, starting and ending with a letter or a digit, at most 64
         characters, and unique among documents.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4259,7 +4088,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4289,7 +4118,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4301,11 +4130,6 @@ paths:
       summary: Delete legal document
       description: |
         Delete a legal document that was never published. Retire a published one instead.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4337,11 +4161,6 @@ paths:
       description: |
         Replace the document's draft, or start one, with as many saves as you like before
         publishing.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4380,11 +4199,6 @@ paths:
         Freeze the draft as the document's next version, numbered from 1, and make it current.
         The draft is cleared, and a published version is never changed. Each version of a
         document users must accept is asked of them again.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4426,11 +4240,6 @@ paths:
         Retire a published document: it applies to no one from then on, and its versions are
         kept. A document that was never published is deleted instead.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
-
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
       operationId: retireLegalDocument
@@ -4460,11 +4269,6 @@ paths:
       summary: Restore legal document
       description: |
         Restore a retired document as it was, with its current version.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4503,11 +4307,6 @@ paths:
         deleting a document's last app leaves it the same way. It never becomes `all_apps` by
         itself. The admin console's own client can't be listed, since users are never asked to
         accept a document when they sign in to it.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4576,7 +4375,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4609,7 +4408,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4632,11 +4431,6 @@ paths:
         Creating a brand with footer links, a support contact or custom CSS needs
         `authserver:manage`: a token without `authserver:manage` is refused with 403
         `MANAGE_SCOPE_REQUIRED`. It can still create a brand without them.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4722,7 +4516,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4745,11 +4539,6 @@ paths:
         brand's look with `authserver:manage-settings` or `authserver:manage-branding`, send
         `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` and `customCss` back as read;
         leaving them out is refused once the brand has any.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4792,11 +4581,6 @@ paths:
         Delete a brand. The clients given the brand move to the default brand, which they then
         follow. The default brand cannot be deleted: make another brand the default first.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
-
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
       operationId: deleteBrand
@@ -4834,11 +4618,6 @@ paths:
         Make a brand the default. The pages of every client with no brand of its own, and the
         pages that belong to no client, are then drawn in it. A brand that already is the default
         is answered unchanged.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4885,7 +4664,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4903,11 +4682,6 @@ paths:
         Send it as `multipart/form-data` in the field `file`. A logo or a dark logo: a still
         PNG or JPEG image, each side from 10 to 512 pixels, of at most 1 MiB (1048576 bytes).
         An animated image, a WebP, a GIF and an SVG are refused.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4959,11 +4733,6 @@ paths:
         image from 48x48 to 512x512 pixels, of at most 1 MiB (1048576 bytes). An animated image
         is refused.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
-
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
       operationId: uploadBrandFavicon
@@ -5014,11 +4783,6 @@ paths:
         JPEG or WebP image, each side from 10 to 3840 pixels, of at most 2 MiB (2097152 bytes).
         An animated image, a GIF and an SVG are refused.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
-
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
       operationId: uploadBrandBackground
@@ -5067,11 +4831,6 @@ paths:
 
         Send it as `multipart/form-data` in the field `file`. A regular or bold font: a WOFF2
         file, told by its signature, of at most 2 MiB (2097152 bytes).
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -5139,7 +4898,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5172,7 +4931,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -5204,7 +4963,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5236,11 +4995,6 @@ paths:
         mail your administrators trust: `authserver:manage-settings` is refused with 403
         MANAGE_SCOPE_REQUIRED. A save that leaves an edit stored is audited as
         `updated_email_template`, and one that removes an edit as `reset_email_template`.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: saveEmailTemplate
@@ -5277,11 +5031,6 @@ paths:
         Reset one language to the built-in text, removing its edit. Answered 204 also when there
         was no edit. A reset needs `authserver:manage`, as a save does. One that removes an edit
         is audited as `reset_email_template`.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: resetEmailTemplate
@@ -5343,7 +5092,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5372,11 +5121,6 @@ paths:
         SEND_FAILED with the same fixed messages. The
         full error of a failed send goes to the auth server's log, at Warn, as "unable to send
         the email template test".
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendEmailTemplateTest
@@ -5427,7 +5171,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -5443,10 +5187,8 @@ paths:
         (`urn:goiabada:level2_optional`) authorization-code sign-ins over HTTPS while the client is
         enabled and the deployment's remembered-browser switch is on.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: createClient
@@ -5502,7 +5244,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5547,10 +5289,9 @@ paths:
         recorded as the `revoked_client_grants` audit event with the reason
         `client_identifier_changed`.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Under selective verification, changing the identifier, enabled state, consent
+        settings, default ACR or remembered-browser policy requires a sign-in within
+        the last 30 minutes and a code if enrolled. Presentation-only edits are exempt.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientSettings
@@ -5643,10 +5384,8 @@ paths:
         cannot be deleted: the request is refused with 400 and error_code
         handler.client.system_level_delete_not_allowed.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClient
@@ -5692,10 +5431,8 @@ paths:
         record naming the client and the caller. A read of a client holding none
         leaves no record.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: getClientSecret
@@ -5750,10 +5487,8 @@ paths:
         still make such a client public, which empties its introspection resources, and it sets
         the secret of a client listed only for other resources.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAuthentication
@@ -5811,10 +5546,8 @@ paths:
         `defaultAcrLevel`. Two overlapping saves to the same flow field leave the last write
         committed.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientOAuth2Flows
@@ -5871,10 +5604,8 @@ paths:
         `expectedRedirectURIs`. Any other entry is trimmed. The client needs the authorization code flow or the
         implicit flow. On an administrator client, only `authserver:manage` may save it.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRedirectURIs
@@ -5931,10 +5662,8 @@ paths:
         flow or the implicit flow. On an administrator client, only `authserver:manage` may save
         it.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPostLogoutRedirectURIs
@@ -6001,10 +5730,8 @@ paths:
         change `backchannelLogoutSessionRequired` alone. On an administrator client, only
         `authserver:manage` may save at all.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBackchannelLogout
@@ -6041,10 +5768,8 @@ paths:
       description: |
         Replace web origins for a client
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientWebOrigins
@@ -6113,10 +5838,8 @@ paths:
         URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
         changes. Two overlapping saves to the same token field leave the last write committed.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientTokens
@@ -6173,7 +5896,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -6191,10 +5914,8 @@ paths:
         tokens carrying these permissions only when the client is confidential and its client
         credentials flow is on.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPermissions
@@ -6274,7 +5995,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -6306,7 +6027,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -6328,10 +6049,8 @@ paths:
 
         A public client can't introspect, so it lists none. Making a client public empties its list.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientIntrospectionResources
@@ -6394,7 +6113,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -6434,10 +6153,8 @@ paths:
         as it now is, with `administrativeScopesAllowed` holding the new value. No other
         operation sets or clears that field.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAdministrativeScopes
@@ -6484,10 +6201,8 @@ paths:
         answer is the client as it now is. No other operation sets or clears
         `dpopBoundAccessTokens`.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientDPoP
@@ -6532,11 +6247,6 @@ paths:
 
         On an administrator client, only `authserver:manage` may save it. The answer is the
         client as it now is.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBrand
@@ -6612,7 +6322,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -6642,7 +6352,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -6659,11 +6369,6 @@ paths:
         image, from 10x10 to 512x512 pixels, of at most `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`
         bytes, 3 MiB by default. An animated image is refused.
         The limit is the one profile pictures have.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: uploadClientLogo
@@ -6704,11 +6409,6 @@ paths:
       summary: Delete client logo
       description: |
         Remove the client logo
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClientLogo
@@ -7037,7 +6737,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7048,10 +6748,8 @@ paths:
       description: |
         Update general system settings.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsGeneral
@@ -7096,7 +6794,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SettingsNewUserDefaultsResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7124,10 +6822,8 @@ paths:
         administrative permission directly or through any of its roles answers `400` with
         `handler.new_user_defaults.group_administrative`, even for `authserver:manage`.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage`, both `authserver:manage-settings` and
         `authserver:manage-users`, or both `authserver:manage-settings` and
@@ -7229,7 +6925,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7263,10 +6959,8 @@ paths:
         something answers there: it does not speak SMTP, negotiate TLS or authenticate, which is what
         the send-test operation is for. A connection that fails is a 400; see that response.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsEmail
@@ -7342,11 +7036,6 @@ paths:
         The send waits up to 10 seconds to connect, including the TLS handshake for SSL/TLS.
         After that, each step of the SMTP conversation fails if the SMTP server sends or takes
         nothing for 20 seconds, and the whole send ends 40 seconds after it started connecting.
-
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendTestEmail
@@ -7453,7 +7142,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7475,10 +7164,8 @@ paths:
         can't be reached. Turning the challenge off and removing the secret key never call
         Cloudflare.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTurnstile
@@ -7526,7 +7213,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7544,10 +7231,8 @@ paths:
         value end at that user's next sign-in, their expired sessions first and then the least
         recently used.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsSessions
@@ -7593,7 +7278,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SettingsRememberBrowserResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7616,10 +7301,8 @@ paths:
         ends active sessions, or revokes grants. Re-enabling or increasing `lifetimeDays` never
         restores deleted entries or extends earlier deadlines.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsRememberBrowser
@@ -7665,7 +7348,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7676,10 +7359,8 @@ paths:
       description: |
         Update default token expiration settings
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTokens
@@ -7725,7 +7406,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7743,10 +7424,8 @@ paths:
         in the `audit_logs` table, which `getAuditLogs` reads. A background worker deletes entries
         older than `auditLogRetentionDays`.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsAuditLogs
@@ -7792,7 +7471,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7805,10 +7484,8 @@ paths:
       description: |
         Generate a new signing key. Old key remains for validation.
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-keys`.
@@ -7861,10 +7538,8 @@ paths:
       description: |
         Delete a signing key
 
-        A malformed `amr` claim or one containing `remembered_browser` triggers a
-        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
-        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
-        This check sets no age limit and doesn't affect client credentials tokens.
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-keys`.
@@ -7928,7 +7603,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7995,7 +7670,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -8024,7 +7699,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -8053,7 +7728,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/GetLookupResourcesResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -8091,7 +7766,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -8120,7 +7795,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/GetLookupClientsResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -8146,7 +7821,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/GetLookupBrandsResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -8173,7 +7848,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/GetLookupGroupsResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -9430,7 +9105,30 @@ paths:
   # =============================================================================
   # INTERNAL API - BROWSER SESSIONS
   # =============================================================================
-  # Five operations, one per method of the store interface behind them. Every one is a POST
+  /api/v1/sessions/verification-policy:
+    post:
+      tags: [Browser Sessions]
+      summary: Read the console verification policy
+      description: |
+        The admin console uses this policy for entry checks and advance notices.
+        Requires a token issued to the admin console's own client with the
+        `authserver:browser-sessions` scope. No browser session ID is needed.
+      operationId: getConsoleVerificationPolicy
+      responses:
+        '200':
+          description: The current administrator verification policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleVerificationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # Five storage operations, one per method of the store interface. Every one is a POST
   # carrying the session identifier in the body and never in the request line: a session handle
   # in a path lands in this server's access log, in the Referer of anything a page loads, and in
   # every proxy in front of the deployment.
@@ -9827,7 +9525,7 @@ components:
       description: |
         Missing or invalid access token (`ACCESS_TOKEN_REQUIRED`, `INVALID_TOKEN`), a refused DPoP
         proof (`INVALID_DPOP_PROOF`), or a step-up refusal (`INSUFFICIENT_USER_AUTHENTICATION`)
-        because the token's `amr` claim carries `remembered_browser` or a malformed value. The
+        because the sign-in lacks required proof, is too old, or has malformed methods. The
         challenge names the `acr_values` and `max_age` a new authorization grant must meet.
       headers:
         WWW-Authenticate:
@@ -9835,7 +9533,7 @@ components:
             A Bearer challenge, then a DPoP challenge naming the accepted proof algorithms, the
             error in the challenge of the scheme the token was sent with. For
             `INSUFFICIENT_USER_AUTHENTICATION` it is `error="insufficient_user_authentication"`
-            with `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`.
+            with `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` or `max_age="1799"` for selective verification.
           schema:
             type: string
       content:
@@ -10016,6 +9714,14 @@ components:
         authenticated:
           type: boolean
           description: As for SessionWriteRequest.
+
+    ConsoleVerificationResponse:
+      type: object
+      required: [adminVerification]
+      properties:
+        adminVerification:
+          type: string
+          enum: [trust, entry, selective]
 
     SessionLoadResponse:
       type: object
@@ -10332,12 +10038,11 @@ components:
 
     UserCallerCanResponse:
       type: object
-      description: >-
-        Guarded actions on a user that the administrative policy lets the caller take. Each flag is
-        false only when the administrative policy would refuse this caller with
-        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
-        with `authserver:manage` gets true.
+      description: Administrative policy hints. The caller still needs the appropriate write scope.
       properties:
+        credentialVerificationRequired:
+          type: boolean
+          description: On a single user read, true if verification is required before changing this administrator's email, password or two-factor authentication.
         change:
           type: boolean
           description: >-
@@ -14639,6 +14344,14 @@ components:
     SettingsRememberBrowserResponse:
       type: object
       properties:
+        adminVerification:
+          type: string
+          enum: [trust, entry, selective]
+          description: >-
+            Administrator verification policy. Trust allows eligible remembered sign-ins,
+            entry requires enrolled administrators to verify at sign-in, and selective
+            requires verification within 30 minutes for protected actions. Omission on
+            update preserves the current policy.
         enabled:
           type: boolean
           description: Whether remembering a browser is enabled globally for the deployment.
@@ -14654,6 +14367,14 @@ components:
     UpdateSettingsRememberBrowserRequest:
       type: object
       properties:
+        adminVerification:
+          type: string
+          enum: [trust, entry, selective]
+          description: >-
+            Administrator verification policy. Trust allows eligible remembered sign-ins,
+            entry requires enrolled administrators to verify at sign-in, and selective
+            requires verification within 30 minutes for protected actions. Omission on
+            update preserves the current policy.
         enabled:
           type: boolean
           description: >-

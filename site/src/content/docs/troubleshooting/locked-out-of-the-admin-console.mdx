@@ -9,7 +9,8 @@ This page helps you get back into the admin console when signing in to it stops 
 
 Find your case first:
 
-- **Signing in fails for every administrator** with **Sign-in failed** or **Something went wrong**: [the admin console's client secret changed](#the-admin-consoles-client-secret-changed).
+- **Signing in fails for every administrator** with **Sign-in failed** or **Something went wrong**. Check whether [the admin console's client secret changed](#the-admin-consoles-client-secret-changed).
+- **Every page shows Can't load console settings.** [Check the connection and the console's credentials](/troubleshooting/cant-reach-the-auth-server/).
 - **The password you set in `GOIABADA_ADMIN_PASSWORD` is refused:** [you changed it after the first start](#you-changed-goiabada_admin_password).
 - **The only administrator can't sign in**, because they forgot their password, lost their authenticator, or their authenticator refuses every code: [the last administrator can't sign in](#the-last-administrator-cant-sign-in).
 - **The sign-in form refuses everyone since the Turnstile challenge was turned on**: [the Turnstile challenge refuses every sign-in](#the-turnstile-challenge-refuses-every-sign-in).
@@ -18,13 +19,13 @@ Find your case first:
 
 ## The admin console's client secret changed
 
-The admin console uses `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` to sign users in and access its sessions. The value must meet the [client secret requirements](/deploy/rotate-secrets/#the-admin-consoles-client-secret) and match either the current secret of `admin-console-client` or its staged replacement.
+The admin console uses `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` to sign users in, access its sessions and read the administrator verification policy. The value must meet the [client secret requirements](/deploy/rotate-secrets/#the-admin-consoles-client-secret) and match either the current secret of `admin-console-client` or its staged replacement.
 
 You may see any of these symptoms.
 
 - You see **Sign-in failed** after entering your password.
 - Administrators who are already signed in get signed out when their access tokens expire.
-- When the token the admin console uses to access its sessions expires (within 5 minutes by default), every page that needs a session returns `500` and shows **Something went wrong**. This includes the page where you start a sign-in.
+- When the console can't renew its own token (within 5 minutes by default), pages that need a session may show **Something went wrong**. At the next settings refresh, every page returns `500` and shows **Can't load console settings**.
 - The admin console won't start. On Kubernetes, the new pod never becomes ready, so the rollout waits while the earlier pods keep serving. Under Docker Compose, the container keeps restarting.
 
 The auth server and every other client keep working.

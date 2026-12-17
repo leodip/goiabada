@@ -69,7 +69,7 @@ The client's page has these tabs: **Settings**, **Logo**, **Tokens**, **Authenti
 
 ## Public and confidential clients
 
-A confidential client proves who it is at the token endpoint with its client secret. If you can [read the secret](/reference/api/scopes/#reads-with-narrower-rules), opening **Authentication** records a [secret read](/concepts/audit-log/#who-is-an-administrator). Click **Show** to see it. **Generate a new secret** replaces the old one when you save, so update your app straight away.
+A confidential client proves who it is at the token endpoint with its client secret. If you can [read the secret](/reference/api/scopes/#reads-with-narrower-rules), click **Show** or **Copy** to fetch it. Each fetch records a [secret read](/concepts/audit-log/#who-is-an-administrator). Opening **Authentication** leaves the secret on the server. **Generate a new secret** replaces the old one when you save, so update your app straight away.
 
 For the [admin console's own client](#the-admin-consoles-client), follow the [staged rotation procedure](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
 
@@ -223,7 +223,7 @@ The default is a floor. An authorization request can ask for a stronger level wi
 
 - **Clients you create in the admin console** start with **Allow remembering a browser** on. You can untick it on **New client** before clicking **Create client**, or send `"allowRememberedBrowser": false` to [`POST /api/v1/admin/clients`](/reference/api/admin/operations/createclient/) (omitting it or sending `null` defaults to `true`).
 - **Self-registered clients (DCR)** start with **Allow remembering a browser** off and can't ask to turn it on during registration. An administrator can enable it on the client's **Settings** tab after reviewing the client.
-- **The admin console's client (`admin-console-client`)** starts with **Allow remembering a browser** on in a new installation. Changing it takes `authserver:manage`. A skipped sign-in is challenged for a fresh sign-in before sensitive Admin and Account API operations: see [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the covered operations and where a sign-in age limit also applies.
+- **The admin console's client (`admin-console-client`)** starts with **Allow remembering a browser** on in a new installation. Changing it takes `authserver:manage`. [Administrator verification](/guides/require-two-factor-authentication/#administrator-verification) controls when the console requires a code.
 
 The preference appears on every client's **Settings** tab beside **Default ACR level** (when that field is shown). You can change and save it even while another setting overrides it, and turning off the global remembered-browser switch never rewrites any client's saved preference. Through the Admin API, update `allowRememberedBrowser` on [`PUT /api/v1/admin/clients/{id}`](/reference/api/admin/operations/updateclientsettings/); omitting the field or sending `null` keeps the stored choice.
 

@@ -162,6 +162,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		// that can end a session, which is what brings it under the origin check (#411).
 		r.Get("/logout", accounthandlers.HandleLogoutConfirmGet(httpHelper, baseURL))
 		r.Post("/logout", accounthandlers.HandleLogoutPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Post("/verify", render.HandleVerifyPost(httpHelper, authHelper, baseURL))
 		// Sign in again from the unauthorized page (#1127 decision 19): POST under the origin
 		// check, dropping the console session and re-authorizing with the carried console path.
 		r.Post("/sign-in-again", handlers.HandleSignInAgainPost(httpHelper, authHelper, s.sessionStore, baseURL))
@@ -221,6 +222,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 
 		admin := &adminRoutes{
 			router:        r,
+			checkEntry:    render.CheckConsoleEntry(httpHelper, authHelper, baseURL),
 			middlewareJWT: middlewareJWT,
 			pageAccess:    pageAccess,
 		}
@@ -234,7 +236,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.ClientsRead, abilities.LookupBrands, abilities.ClientsWrite).uses(abilities.FullAdministrator)).Post("/clients/{clientId}/settings", adminclienthandlers.HandleSettingsPost(httpHelper, s.sessionStore, apiClient, s.settingsCache, authHelper, baseURL))
 		admin.require(needs(abilities.ClientsRead)).Get("/clients/{clientId}/tokens", adminclienthandlers.HandleTokensGet(httpHelper, s.sessionStore, apiClient))
 		admin.require(needs(abilities.ClientsRead, abilities.ClientsWrite)).Post("/clients/{clientId}/tokens", adminclienthandlers.HandleTokensPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-		admin.require(needs(abilities.ClientsRead).uses(abilities.ClientsSecret)).Get("/clients/{clientId}/authentication", adminclienthandlers.HandleAuthenticationGet(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
+		admin.require(needs(abilities.ClientsRead)).Get("/clients/{clientId}/authentication", adminclienthandlers.HandleAuthenticationGet(httpHelper, s.sessionStore, apiClient))
+		admin.require(needs(abilities.ClientsRead, abilities.ClientsSecret)).Post("/clients/{clientId}/authentication/secret", adminclienthandlers.HandleSecretPost(httpHelper, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.ClientsRead, abilities.ClientsWrite).uses(abilities.ClientsSecret)).Post("/clients/{clientId}/authentication", adminclienthandlers.HandleAuthenticationPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.ClientsRead)).Get("/clients/{clientId}/oauth2-flows", adminclienthandlers.HandleOAuth2FlowsGet(httpHelper, s.sessionStore, apiClient))
 		admin.require(needs(abilities.ClientsRead, abilities.ClientsWrite)).Post("/clients/{clientId}/oauth2-flows", adminclienthandlers.HandleOAuth2FlowsPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
@@ -412,8 +415,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.SettingsRead, abilities.SettingsWrite).uses(abilities.RolesRead, abilities.GroupsRead)).Post("/settings/general", adminsettingshandlers.HandleGeneralPost(httpHelper, s.sessionStore, apiClient, s.settingsCache, authHelper, baseURL))
 		admin.require(needs(abilities.SettingsRead, abilities.NewUserDefaultsWrite).uses(abilities.RolesRead, abilities.GroupsRead)).Post("/settings/new-user-defaults", adminsettingshandlers.HandleNewUserDefaultsPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.SettingsRead)).Get("/settings/remember-browser", adminsettingshandlers.HandleRememberBrowserGet(httpHelper, s.sessionStore, apiClient))
-		admin.require(needs(abilities.SettingsRead, abilities.SettingsWrite)).Post("/settings/remember-browser", adminsettingshandlers.HandleRememberBrowserPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-		admin.require(needs(abilities.SettingsRead, abilities.SettingsWrite)).Post("/settings/remember-browser/confirm", adminsettingshandlers.HandleRememberBrowserConfirmPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
+		admin.require(needs(abilities.SettingsRead, abilities.SettingsWrite)).Post("/settings/remember-browser", adminsettingshandlers.HandleRememberBrowserPost(httpHelper, s.sessionStore, apiClient, s.settingsCache, authHelper, baseURL))
+		admin.require(needs(abilities.SettingsRead, abilities.SettingsWrite)).Post("/settings/remember-browser/confirm", adminsettingshandlers.HandleRememberBrowserConfirmPost(httpHelper, s.sessionStore, apiClient, s.settingsCache, authHelper, baseURL))
 		admin.require(needs(abilities.BrandsRead)).Get("/settings/branding", adminsettingshandlers.HandleBrandingGet(httpHelper, apiClient))
 		admin.require(needs(abilities.BrandsRead, abilities.BrandsWrite)).Get("/settings/branding/new", adminsettingshandlers.HandleBrandNewGet(httpHelper, apiClient))
 		admin.require(needs(abilities.BrandsRead, abilities.BrandsWrite)).Post("/settings/branding/new", adminsettingshandlers.HandleBrandNewPost(httpHelper, apiClient, s.settingsCache, authHelper, baseURL))

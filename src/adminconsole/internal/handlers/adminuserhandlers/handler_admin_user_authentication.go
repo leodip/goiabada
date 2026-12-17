@@ -83,6 +83,7 @@ func HandleAuthenticationGet(
 		bind := map[string]interface{}{
 			"user":              user,
 			"callerCan":         userResp.CallerCan,
+			"verifyCredentials": userResp.CallerCan.CredentialVerificationRequired,
 			"otpEnabled":        user.OTPEnabled,
 			"page":              r.URL.Query().Get("page"),
 			"query":             r.URL.Query().Get("query"),

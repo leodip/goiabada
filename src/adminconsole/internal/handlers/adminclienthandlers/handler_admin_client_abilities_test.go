@@ -54,7 +54,7 @@ func TestHandleAuthentication_SecretGatingAndReservedConfidentialSave(t *testing
 		req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
 			withTestScope("openid authserver:read-clients"), handlertest.WithPathValue("clientId", "7"))
 
-		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub, nil, "").ServeHTTP(httptest.NewRecorder(), req)
+		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Zero(t, stub.secretReads)
@@ -74,7 +74,7 @@ func TestHandleAuthentication_SecretGatingAndReservedConfidentialSave(t *testing
 		req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
 			withTestScope("openid authserver:manage-clients"), handlertest.WithPathValue("clientId", "7"))
 
-		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub, nil, "").ServeHTTP(httptest.NewRecorder(), req)
+		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Zero(t, stub.secretReads)

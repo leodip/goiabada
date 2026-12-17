@@ -628,7 +628,7 @@
 "adminconsole.error.title" = "Something went wrong"
 "adminconsole.error.body" = "The admin console couldn't complete your request. Try again in a moment. The server log records the cause under the request ID below."
 "adminconsole.error.request_id_label" = "Request ID:"
-"adminconsole.error.settings_unavailable_title" = "Can't reach the auth server"
+"adminconsole.error.settings_unavailable_title" = "Can't load console settings"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -655,8 +655,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "Sign in again to continue"
 "adminconsole.sign_in_error.step_up_retry.body" = "This page needs a fresh sign-in, and the automatic redirect stopped to avoid a loop. Try signing in again, or go back to the home page."
 "adminconsole.sign_in_error.try_again" = "Sign in again"
-"adminconsole.step_up.signed_in_again" = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+"adminconsole.step_up.signed_in_again" = "You've signed in again. If you had unsaved changes, re-enter them and save."
 "adminconsole.step_up.required" = "Sign in again to continue."
+"adminconsole.admin_settings.verification.label" = "Administrator verification"
+"adminconsole.admin_settings.verification.trust" = "Trust remembered browsers"
+"adminconsole.admin_settings.verification.entry" = "Verify at console sign-in"
+"adminconsole.admin_settings.verification.selective" = "Selective verification"
+"adminconsole.admin_settings.verification.hint" = "Trust allows all authorized actions, including viewing secrets, after a skipped code. Selective verification requires a sign-in with a code if enrolled, or a password otherwise, within the last 30 minutes for sensitive actions."
+"adminconsole.step_up.advance" = "Some actions on this page require a recent sign-in. You can sign in again now or when prompted."
+"adminconsole.step_up.advance_skipped" = "You skipped the code on this browser. You can verify your identity now or when prompted."
+"adminconsole.step_up.admin" = "Verify your identity to access this part of the admin console."
+"adminconsole.step_up.skipped" = "You skipped the code on this browser. Verify your identity to continue."
+"adminconsole.step_up.secret" = "You skipped the code on this browser. Verify your identity to view or replace the client secret."
+"adminconsole.step_up.fresh" = "This action requires a recent sign-in. Verify your identity to continue."
+"adminconsole.step_up.last_admin" = "Help for the last administrator"
+"adminconsole.step_up.recovery" = "Lost your phone? When asked for a code, choose to use a recovery code instead. Without a code, ask an administrator for help."
+"adminconsole.step_up.verified" = "You already verified your identity. If you lost your phone, enter your password to turn off two-factor authentication, then set it up again."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -668,6 +682,7 @@
 "adminconsole.refusal.not_found" = "Sorry, the item you are looking for could not be found. It may have been deleted, or the address may be incorrect."
 "adminconsole.refusal.insufficient_scope" = "You don't have permission to perform this action."
 "adminconsole.refusal.manage_scope_required" = "Only a person who holds authserver:manage can make this change."
+"adminconsole.refusal.self_change_requires_account" = "Use Account to change your own email address, password or two-factor authentication."
 "adminconsole.admin_common.manage_only_change_notice" = "Only a person who holds authserver:manage can change this."
 "adminconsole.admin_common.next_sign_in_note" = "If they are signed in, they get this the next time they sign in."
 "adminconsole.admin_common.builtin_permission_help.label" = "What this permission allows"

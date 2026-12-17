@@ -2437,3 +2437,17 @@ func TestSignInPolicy_TrustedInputsAndRestrictions(t *testing.T) {
 	assert.Equal(t, Decision{Allowed: false, Reason: ReasonInsecureTransport, LifetimeDays: 0},
 		stillHTTP.Evaluate(baseOfferInput()))
 }
+
+func TestAdminVerificationOnlyBlocksRememberingTheConsoleAtEntry(t *testing.T) {
+	for _, policy := range []string{record.AdminTrust, record.AdminSelective, record.AdminVerifyAtEntry} {
+		for _, client := range []*record.Client{baseAdminConsoleClient(), baseClient()} {
+			settings := baseSettings()
+			settings.AdminVerification = policy
+			req := baseAuthorizedRequest(client)
+			req.RememberBrowserMaxDays = 0
+			decision := FreezeMaxDays(AuthorizationCeilingInput{CookieSecure: true, Settings: settings, Client: client, Request: req, Methods: DefaultMethodAcceptance()})
+			want := policy != record.AdminVerifyAtEntry || client.ClientIdentifier != baseAdminConsoleClient().ClientIdentifier
+			assert.Equal(t, want, decision.Allowed, "%s %s: %v", policy, client.ClientIdentifier, decision)
+		}
+	}
+}

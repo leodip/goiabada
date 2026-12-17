@@ -386,6 +386,7 @@ func consoleCardAndAccountPages(t *testing.T) []string {
 
 // titleBinds are what a page needs bound to draw at all.
 var titleBinds = map[string]map[string]interface{}{
+	"/verify.html":        {"verificationReason": "adminconsole.step_up.fresh"},
 	"/sign_in_error.html": {"titleKey": "adminconsole.sign_in_error.session.title", "messageKey": "adminconsole.sign_in_error.session.body"},
 	"/account_profile.html": {"user": &api.UserResponse{}, "locales": []locales.Locale{},
 		"pageLanguages": render.PageLanguageOptions()},
@@ -394,7 +395,7 @@ var titleBinds = map[string]map[string]interface{}{
 
 func layoutOf(page string) string {
 	switch page {
-	case "/index.html", "/error.html", "/not_found.html", "/method_not_allowed.html", "/unauthorized.html", "/sign_in_error.html",
+	case "/index.html", "/error.html", "/not_found.html", "/method_not_allowed.html", "/unauthorized.html", "/sign_in_error.html", "/verify.html",
 		"/account_deleted.html", "/account_logout_confirm.html", "/account_logout_form_post.html":
 		return "/layouts/no_menu_layout.html"
 	}

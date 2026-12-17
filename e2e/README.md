@@ -338,14 +338,14 @@ and the focused field kept clear of the console's header). Every spec runs in Ch
 `tests/admin-console/branding/preview.spec.ts` (except its 60 per-language Custom and full-footer fits,
 tagged `@chromium-only`, while every engine still checks all 15 languages in the four all-language fits),
 `tests/admin-console/branding/font-and-logo.spec.ts`, `tests/admin-console/branding/footer-languages.spec.ts`,
-`tests/admin-console/early-submit.spec.ts`, `tests/admin-console/settings/duration-keyboard.spec.ts`,
+`tests/admin-console/clients/secret-copy.spec.ts`, `tests/admin-console/early-submit.spec.ts`, `tests/admin-console/settings/duration-keyboard.spec.ts`,
 the persistent script-off remembered-browser restart journeys
 in `tests/auth-pages/remember-browser.spec.ts` (its unchecked/setup/recovery matrix tagged `@chromium-only`),
 and the password sign-in journey in
 `tests/testapp/web-sign-in.spec.ts` (its other two tests tagged `@chromium-only`) run in Firefox and
 WebKit too, as the `firefox` and `webkit` projects. How a browser scrolls a focused
 field into view, where focus lands after showing or hiding a control, how it restores a form after
-Back, how it parses scripts and fires submit events before deferred scripts run, how its native
+Back, how it handles clipboard writes during a network request, how it parses scripts and fires submit events before deferred scripts run, how its native
 `<select>` handles keyboard navigation and how the hidden input submits the fixed duration unit when
 scripts are off, how it reads a font and picks a picture's source, how it lays a page out right to
 left, how it persists a `__Host-` cookie across a real profile restart without JavaScript, and how a

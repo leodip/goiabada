@@ -238,12 +238,14 @@ func TestSettingsRememberBrowserPut_SavesBoundariesExplicitFalseAndUnchanged(t *
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedRememberBrowserSettings, map[string]interface{}{
 				"logged_in_user": wantCaller,
 				"old": map[string]interface{}{
-					"enabled":       true,
-					"lifetime_days": 30,
+					"enabled":            true,
+					"admin_verification": "",
+					"lifetime_days":      30,
 				},
 				"new": map[string]interface{}{
-					"enabled":       tc.wantEnabled,
-					"lifetime_days": tc.wantLifetime,
+					"enabled":            tc.wantEnabled,
+					"admin_verification": "",
+					"lifetime_days":      tc.wantLifetime,
 				},
 			}).Return().Once()
 			wantCalls := 1
@@ -323,12 +325,14 @@ func TestSettingsRememberBrowserPut_PolicyTransitionErrorsFailWithoutAuditAndRer
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedRememberBrowserSettings, map[string]interface{}{
 			"logged_in_user": grantCaller,
 			"old": map[string]interface{}{
-				"enabled":       false,
-				"lifetime_days": 30,
+				"enabled":            false,
+				"admin_verification": "",
+				"lifetime_days":      30,
 			},
 			"new": map[string]interface{}{
-				"enabled":       true,
-				"lifetime_days": 14,
+				"enabled":            true,
+				"admin_verification": "",
+				"lifetime_days":      14,
 			},
 		}).Return().Once()
 
@@ -361,12 +365,14 @@ func TestSettingsRememberBrowserPut_PolicyTransitionErrorsFailWithoutAuditAndRer
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedRememberBrowserSettings, map[string]interface{}{
 			"logged_in_user": "admin-user-subject",
 			"old": map[string]interface{}{
-				"enabled":       true,
-				"lifetime_days": 30,
+				"enabled":            true,
+				"admin_verification": "",
+				"lifetime_days":      30,
 			},
 			"new": map[string]interface{}{
-				"enabled":       false,
-				"lifetime_days": 30,
+				"enabled":            false,
+				"admin_verification": "",
+				"lifetime_days":      30,
 			},
 		}).Return().Once()
 		auditLogger.On("Log", mock.Anything, "remembered_browser_forgotten", map[string]interface{}{
@@ -496,6 +502,7 @@ func TestSettingsRememberBrowserPut_RefusesMalformedAndWrongTypeBodies(t *testin
 		name string
 		body string
 	}{
+		{name: "unknown policy", body: `{"enabled":true,"lifetimeDays":30,"adminVerification":"other"}`},
 		{name: "empty body", body: ``},
 		{name: "malformed json", body: `{`},
 		{name: "trailing garbage", body: `{"enabled":true,"lifetimeDays":30} trailing`},

@@ -55,7 +55,8 @@ type SearchUsersResponse struct {
 // UserCallerCanResponse reports which guarded actions on a user the administrative policy lets the
 // caller take, returned beside user on GET /api/v1/admin/users/{id} (#1131).
 type UserCallerCanResponse struct {
-	Change bool `json:"change"`
+	CredentialVerificationRequired bool `json:"credentialVerificationRequired,omitempty"`
+	Change                         bool `json:"change"`
 }
 
 type GetUserResponse struct {

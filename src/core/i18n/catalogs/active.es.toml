@@ -623,7 +623,7 @@
 "adminconsole.error.title" = "Algo salió mal"
 "adminconsole.error.body" = "La consola de administración no pudo completar tu solicitud. Vuelve a intentarlo en unos instantes. El registro del servidor recoge la causa con el ID de solicitud que aparece a continuación."
 "adminconsole.error.request_id_label" = "ID de solicitud:"
-"adminconsole.error.settings_unavailable_title" = "No se puede conectar con el servidor de autenticación"
+"adminconsole.error.settings_unavailable_title" = "No se pudo cargar la configuración de la consola"
 # The two middleware.SettingsCache refusals. Plain text rather than the error page
 # above: both mean the settings the page layout renders from are the thing that is
 # missing, so there is no page to render.
@@ -650,8 +650,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "Vuelve a iniciar sesión para continuar"
 "adminconsole.sign_in_error.step_up_retry.body" = "Esta página necesita un inicio de sesión reciente y la redirección automática se detuvo para evitar un bucle. Intenta volver a iniciar sesión o regresa a la página de inicio."
 "adminconsole.sign_in_error.try_again" = "Volver a iniciar sesión"
-"adminconsole.step_up.signed_in_again" = "Volviste a iniciar sesión. Revisa los datos actuales, vuelve a introducir cualquier cambio y envía la acción de nuevo."
+"adminconsole.step_up.signed_in_again" = "Volviste a iniciar sesión. Si tenías cambios sin guardar, vuelve a introducirlos y guárdalos."
 "adminconsole.step_up.required" = "Vuelve a iniciar sesión para continuar."
+"adminconsole.admin_settings.verification.label" = "Verificación de administradores"
+"adminconsole.admin_settings.verification.trust" = "Confiar en los navegadores recordados"
+"adminconsole.admin_settings.verification.entry" = "Verificar al entrar en la consola"
+"adminconsole.admin_settings.verification.selective" = "Verificación selectiva"
+"adminconsole.admin_settings.verification.hint" = "Confiar permite todas las acciones autorizadas, incluso ver secretos, sin introducir el código. Para acciones sensibles, la verificación selectiva exige iniciar sesión en los últimos 30 minutos con un código si se activó el segundo factor o con la contraseña en caso contrario."
+"adminconsole.step_up.advance" = "Algunas acciones de esta página requieren un inicio de sesión reciente. Puedes volver a iniciar sesión ahora o cuando se te solicite."
+"adminconsole.step_up.advance_skipped" = "Omitiste el código en este navegador. Puedes verificar tu identidad ahora o cuando se te solicite."
+"adminconsole.step_up.admin" = "Verifica tu identidad para acceder a esta parte de la consola de administración."
+"adminconsole.step_up.skipped" = "Omitiste el código en este navegador. Verifica tu identidad para continuar."
+"adminconsole.step_up.secret" = "Omitiste el código en este navegador. Verifica tu identidad para ver o sustituir el client secret."
+"adminconsole.step_up.fresh" = "Esta acción requiere un inicio de sesión reciente. Verifica tu identidad para continuar."
+"adminconsole.step_up.last_admin" = "Ayuda para el último administrador"
+"adminconsole.step_up.recovery" = "¿Perdiste el teléfono? Cuando se te pida el código, elige usar un código de recuperación. Si no tienes uno, pide ayuda a un administrador."
+"adminconsole.step_up.verified" = "Ya verificaste tu identidad. Si perdiste el teléfono, introduce tu contraseña para desactivar la autenticación de dos factores y vuelve a configurarla."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -663,6 +677,7 @@
 "adminconsole.refusal.not_found" = "No se encontró el elemento que buscas. Puede haberse eliminado o puede que la dirección sea incorrecta."
 "adminconsole.refusal.insufficient_scope" = "No tienes permiso para realizar esta acción."
 "adminconsole.refusal.manage_scope_required" = "Solo una persona con authserver:manage puede hacer este cambio."
+"adminconsole.refusal.self_change_requires_account" = "Usa Cuenta para cambiar tu dirección de correo electrónico, tu contraseña o la autenticación de dos factores."
 "adminconsole.admin_common.manage_only_change_notice" = "Solo una persona con authserver:manage puede cambiar esto."
 "adminconsole.admin_common.next_sign_in_note" = "Si ha iniciado sesión, lo recibirá la próxima vez que inicie sesión."
 "adminconsole.admin_common.builtin_permission_help.label" = "Qué permite este permiso"

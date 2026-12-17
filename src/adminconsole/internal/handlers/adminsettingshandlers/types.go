@@ -233,10 +233,11 @@ var rememberBrowserErrorFields = map[string]string{
 // refusal. Enabled carries "true" or "false" (or "" when missing/malformed) and LifetimeDays
 // preserves the typed string on refusal.
 type SettingsRememberBrowser struct {
-	Enabled         string
-	LifetimeDays    string
-	EnabledBool     bool
-	LifetimeDaysInt int
+	AdminVerification string
+	Enabled           string
+	LifetimeDays      string
+	EnabledBool       bool
+	LifetimeDaysInt   int
 }
 
 type SettingsSessionGet struct {

@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/errcode"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
@@ -125,6 +127,17 @@ func clientMatchesExpectedSettings(current *record.Client, expected api.Expected
 		current.AllowRememberedBrowser == expected.AllowRememberedBrowser &&
 		current.IsPublic == expected.IsPublic &&
 		current.AuthorizationCodeEnabled == expected.AuthorizationCodeEnabled
+}
+
+// A successful save must match this entire baseline under the client row lock
+// (clientMatchesExpectedSettings). An omitted optional field keeps its value.
+func (s *clientSettingsSave) changesPolicy() bool {
+	e := s.expected
+	return s.identifier != e.ClientIdentifier || s.enabled != e.Enabled ||
+		s.consentRequired != e.ConsentRequired ||
+		(s.rememberConsent != nil && (*s.rememberConsent || !e.IsPublic) != e.RememberConsent) ||
+		(s.defaultACRLevel != nil && string(*s.defaultACRLevel) != e.DefaultACRLevel) ||
+		(s.allowRememberedBrowser != nil && *s.allowRememberedBrowser != e.AllowRememberedBrowser)
 }
 
 func (s *clientSettingsSave) apply(target *record.Client) {
@@ -1305,6 +1318,10 @@ func HandleClientUpdatePut(
 			defaultACRLevel:        defaultACRLevel,
 			allowRememberedBrowser: cloneBoolPtr(updateReq.AllowRememberedBrowser),
 			expected:               &expected,
+		}
+		if settings.changesPolicy() && middleware.AdminVerificationDue(r, time.Now()) {
+			middleware.ChallengeAdminVerification(w, r)
+			return
 		}
 		saveResult, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{settings: settings}, true, !holdsManage)
 		if handleAdministratorChangeRefused(w, r, auditLogger, saveErr) {

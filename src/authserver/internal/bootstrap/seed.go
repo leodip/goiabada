@@ -454,6 +454,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		// existing deployments to the same values (#1168 decision 2).
 		RememberBrowserEnabled:      true,
 		RememberBrowserLifetimeDays: 30,
+		AdminVerification:           record.AdminTrust,
 		// Users may delete their own account; migration 000083 gives an existing installation the
 		// same (#783 decision 5).
 		AccountDeletionEnabled:                  true,

@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	// sessionEndpointPrefix is where the auth server publishes the five operations. The
+	// sessionEndpointPrefix is where the auth server publishes the session operations. The
 	// identifier never appears in it: it travels in the JSON body on every call, because
 	// a handle in a request line lands in the auth server's access log and in the log of
 	// every proxy between here and it (#266).
@@ -84,7 +84,7 @@ type httpBackend struct {
 // system roots alone; main hands it the pool it built, so an https internal URL a private CA
 // signed verifies once the operator names the CA through GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE
 // (#525).
-func New(baseURL string, tokens TokenSource, rootCAs *x509.CertPool, upstream *upstreammetrics.Recorder) sessionstore.Backend {
+func New(baseURL string, tokens TokenSource, rootCAs *x509.CertPool, upstream *upstreammetrics.Recorder) *httpBackend {
 	// The transport is the default one carrying the configured roots, so the file's authorities
 	// are trusted beside the system roots rather than in their place (#525).
 	client := &http.Client{Timeout: httpBackendTimeout}
@@ -98,6 +98,25 @@ func New(baseURL string, tokens TokenSource, rootCAs *x509.CertPool, upstream *u
 		client:  noredirect.Client(upstream.Client(upstreammetrics.Sessions, client)),
 		tokens:  tokens,
 	}
+}
+
+// VerificationPolicy reads the console's policy with the same client token and
+// bounded retry as a session read. It never sends a browser session identifier.
+func (b *httpBackend) VerificationPolicy(ctx context.Context) (string, error) {
+	var response api.ConsoleVerificationResponse
+	if err := b.post(ctx, "verification-policy", struct{}{}, &response); err != nil {
+		// Older auth servers lack this route during a rolling upgrade. Keep
+		// serving pages without a policy hint until the next cache refresh.
+		// The Admin API enforces its own policy on every call.
+		if errors.Is(err, sessionstore.ErrNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	if response.AdminVerification == "" {
+		return "", errs.New("the auth server did not report its administrator verification policy")
+	}
+	return response.AdminVerification, nil
 }
 
 func (b *httpBackend) Load(ctx context.Context, id string) (*sessionstore.Record, error) {

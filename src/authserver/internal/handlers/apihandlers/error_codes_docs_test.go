@@ -79,6 +79,7 @@ var apiErrorCodes = map[string]string{
 	"INSUFFICIENT_USER_AUTHENTICATION": "401 from RequireRecentAuthentication or RequireNoRememberedBrowser, RFC 9470 section 3's step-up refusal: the token's sign-in is too old, below the route's level, marked remembered_browser in amr, or carries malformed amr, so the caller obtains a new grant with the challenge's acr_values and max_age (#782, #1171).",
 	"FORBIDDEN":                        "403: the caller may not act on this resource.",
 	"MANAGE_SCOPE_REQUIRED":            "403 from the administrative policy: the request acts on an administrator or an administrative permission, which only authserver:manage may do, so no granular scope will ever be enough (#402).",
+	"SELF_CHANGE_REQUIRES_ACCOUNT":     "403 when an administrator tries to change their own email, password or OTP through Users.",
 
 	// Key rotation, kept by decision 7 where every other 500-adjacent code went: a caller acts on
 	// each, and openapi.yaml documents them.

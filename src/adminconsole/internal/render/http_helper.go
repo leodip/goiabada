@@ -238,7 +238,13 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	data["ctx"] = r.Context()
 
 	if jwtInfo, ok := reqctx.JWTInfoFrom(r.Context()); ok {
+		held := jwtInfo.Abilities()
+		verifyCredentials, _ := data["verifyCredentials"].(bool)
+		if verificationHint(r, reqctx.AdminVerificationFrom(r.Context()), jwtInfo.IDToken, held, verifyCredentials) {
+			data["verificationReason"] = verificationNotice(jwtInfo.IDToken, r.URL.Path)
+		}
 		if jwtInfo.IDToken != nil && jwtInfo.IDToken.Claims["sub"] != nil {
+			data["verifiedFactor"] = jwtInfo.IDToken.HasAuthMethod("otp") || jwtInfo.IDToken.HasAuthMethod("recovery_code")
 			// Extract user info from ID token claims instead of database lookup
 			// The ID token contains: sub, name, email, email_verified, etc.
 			claims := jwtInfo.IDToken.Claims
@@ -280,7 +286,6 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 		// The grant the token response records, not the access token, which the console carries
 		// without decoding (#427). canOpenAdmin and adminMenu follow the route declarations in
 		// pageAccess rather than a single hardcoded scope.
-		held := jwtInfo.Abilities()
 		data["canOpenAdmin"] = h.pageAccess.CanOpenAdmin(held)
 		data["adminMenu"] = h.pageAccess.MenuFor(held)
 	} else {

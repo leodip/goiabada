@@ -29,10 +29,16 @@ type fetcher interface {
 	GetPublicSettings(ctx context.Context) (*api.PublicSettingsResponse, error)
 }
 
+// Settings keeps the authenticated console policy separate from the public wire type.
+type Settings struct {
+	*api.PublicSettingsResponse
+	AdminVerification string
+}
+
 // flight is one fetch in progress, and its result once done is closed.
 type flight struct {
 	done     chan struct{}
-	settings *api.PublicSettingsResponse
+	settings *Settings
 	err      error
 }
 
@@ -43,13 +49,14 @@ type flight struct {
 // the fetch: until #441 it was held across the HTTP call, so while the auth server hung every page
 // load queued behind the one ahead of it, each for up to the client's timeout (decision 4).
 type Cache struct {
-	fetch fetcher
-	ttl   time.Duration
+	fetch              fetcher
+	verificationPolicy func(context.Context) (string, error)
+	ttl                time.Duration
 	// requests counts every Get by whether it found a fresh value (#400 decision 6).
 	requests *metrics.Counter
 
 	mu        sync.Mutex
-	settings  *api.PublicSettingsResponse
+	settings  *Settings
 	fetchedAt time.Time
 	// generation counts invalidations. A fetch stores what it read only when the generation it
 	// started under is still current, so a fetch already in flight when a save invalidates the
@@ -78,6 +85,13 @@ func NewCache(fetch fetcher, ttl time.Duration, reg *metrics.Registry) *Cache {
 	}
 }
 
+// WithVerificationPolicy configures the console's authenticated policy read before
+// the cache is first used. Both reads share one expiry and invalidation generation.
+func (c *Cache) WithVerificationPolicy(read func(context.Context) (string, error)) *Cache {
+	c.verificationPolicy = read
+	return c
+}
+
 // Get returns the cached settings, or waits on a fetch when they are expired or absent: the one in
 // flight if there is one, else one it starts. The fetch is detached from ctx's cancellation,
 // keeping its values, because it is shared by every request that arrives while it runs and is no
@@ -86,7 +100,7 @@ func NewCache(fetch fetcher, ttl time.Duration, reg *metrics.Registry) *Cache {
 //
 // Every call is counted once: a hit when a fresh value answers it, and a miss otherwise, whether it
 // starts the fetch or joins the one in flight (#400 decision 6).
-func (c *Cache) Get(ctx context.Context) (*api.PublicSettingsResponse, error) {
+func (c *Cache) Get(ctx context.Context) (*Settings, error) {
 	c.mu.Lock()
 	if c.settings != nil && time.Since(c.fetchedAt) < c.ttl {
 		settings := c.settings
@@ -114,7 +128,17 @@ func (c *Cache) Get(ctx context.Context) (*api.PublicSettingsResponse, error) {
 // run makes one fetch for f and publishes its result to every waiter. It stores the settings only
 // when the fetch succeeded and no Invalidate landed since it started.
 func (c *Cache) run(ctx context.Context, f *flight, generation uint64) {
-	settings, err := c.fetch.GetPublicSettings(ctx)
+	public, err := c.fetch.GetPublicSettings(ctx)
+	var settings *Settings
+	if err == nil {
+		var policy string
+		if c.verificationPolicy != nil {
+			policy, err = c.verificationPolicy(ctx)
+		}
+		if err == nil {
+			settings = &Settings{PublicSettingsResponse: public, AdminVerification: policy}
+		}
+	}
 
 	c.mu.Lock()
 	if err == nil && c.generation == generation {

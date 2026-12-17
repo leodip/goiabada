@@ -40,6 +40,8 @@ const (
 	settingsKey
 	safeModeKey
 	clearRefusedTokensKey
+	adminChallengeKey
+	adminVerificationKey
 )
 
 func WithJWTInfo(ctx context.Context, jwtInfo oauthclient.JWTInfo) context.Context {
@@ -62,6 +64,16 @@ func WithSettings(ctx context.Context, s *api.PublicSettingsResponse) context.Co
 func SettingsFrom(ctx context.Context) (*api.PublicSettingsResponse, bool) {
 	s, ok := ctx.Value(settingsKey).(*api.PublicSettingsResponse)
 	return s, ok && s != nil
+}
+
+// WithAdminVerification records the policy obtained over the private session transport.
+func WithAdminVerification(ctx context.Context, policy string) context.Context {
+	return context.WithValue(ctx, adminVerificationKey, policy)
+}
+
+func AdminVerificationFrom(ctx context.Context) string {
+	policy, _ := ctx.Value(adminVerificationKey).(string)
+	return policy
 }
 
 // WithSafeMode records whether the request is in safe mode: its console session is, its URL asks
@@ -91,4 +103,18 @@ func ClearRefusedTokens(ctx context.Context) error {
 		return nil
 	}
 	return clearTokens()
+}
+
+// WithAdminChallenge binds the fallback for API challenges on ordinary admin reads.
+func WithAdminChallenge(ctx context.Context, challenge func(script bool)) context.Context {
+	return context.WithValue(ctx, adminChallengeKey, challenge)
+}
+
+// AnswerAdminChallenge reports whether this request has an admin challenge handler.
+func AnswerAdminChallenge(ctx context.Context, script bool) bool {
+	challenge, ok := ctx.Value(adminChallengeKey).(func(bool))
+	if ok {
+		challenge(script)
+	}
+	return ok
 }

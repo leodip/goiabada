@@ -80,7 +80,7 @@ func HandleLogoGet(
 			// The page renders without the logo, but not past a 401 that ends the session: the
 			// administrator's session has ended, and nothing on the page would work (#427
 			// decision 17).
-			if render.IsSessionEnded(err) {
+			if render.IsSessionEnded(err) || render.IsStepUpRequired(err) {
 				render.HandleAPIError(httpHelper, w, r, err)
 				return
 			}

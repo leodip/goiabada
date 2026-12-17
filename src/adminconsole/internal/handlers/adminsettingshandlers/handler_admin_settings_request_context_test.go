@@ -327,7 +327,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleRememberBrowserPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleRememberBrowserPost(h, newSettingsTestStore(), c, nil, consoleBaseURL)
+				return HandleRememberBrowserPost(h, newSettingsTestStore(), c, nil, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/remember-browser",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -338,7 +338,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleRememberBrowserConfirmPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleRememberBrowserConfirmPost(h, confirmStore, c, nil, consoleBaseURL)
+				return HandleRememberBrowserConfirmPost(h, confirmStore, c, nil, nil, consoleBaseURL)
 			},
 			request: confirmReq,
 		},

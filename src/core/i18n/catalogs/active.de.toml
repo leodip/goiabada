@@ -623,7 +623,7 @@
 "adminconsole.error.title" = "Etwas ist schiefgelaufen"
 "adminconsole.error.body" = "Die Verwaltungskonsole konnte Ihre Anfrage nicht abschließen. Versuchen Sie es gleich noch einmal. Die Ursache steht im Serverprotokoll unter der folgenden Anfrage-ID."
 "adminconsole.error.request_id_label" = "Anfrage-ID:"
-"adminconsole.error.settings_unavailable_title" = "Authentifizierungsserver nicht erreichbar"
+"adminconsole.error.settings_unavailable_title" = "Einstellungen der Verwaltungskonsole konnten nicht geladen werden"
 # The two middleware.SettingsCache refusals. Plain text rather than the error page
 # above: both mean the settings the page layout renders from are the thing that is
 # missing, so there is no page to render.
@@ -650,8 +650,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "Erneut anmelden, um fortzufahren"
 "adminconsole.sign_in_error.step_up_retry.body" = "Diese Seite erfordert eine erneute Anmeldung, und die automatische Weiterleitung wurde beendet, um eine Schleife zu vermeiden. Melden Sie sich erneut an oder kehren Sie zur Startseite zurück."
 "adminconsole.sign_in_error.try_again" = "Erneut anmelden"
-"adminconsole.step_up.signed_in_again" = "Sie haben sich erneut angemeldet. Prüfen Sie die aktuellen Angaben, geben Sie eventuelle Änderungen erneut ein und senden Sie die Aktion erneut ab."
+"adminconsole.step_up.signed_in_again" = "Sie haben sich erneut angemeldet. Falls Sie Änderungen noch nicht gespeichert hatten, geben Sie sie erneut ein und speichern Sie sie."
 "adminconsole.step_up.required" = "Melden Sie sich erneut an, um fortzufahren."
+"adminconsole.admin_settings.verification.label" = "Administratorprüfung"
+"adminconsole.admin_settings.verification.trust" = "Gespeicherten Browsern vertrauen"
+"adminconsole.admin_settings.verification.entry" = "Bei der Anmeldung an der Konsole prüfen"
+"adminconsole.admin_settings.verification.selective" = "Selektive Prüfung"
+"adminconsole.admin_settings.verification.hint" = "Bei Vertrauen sind alle erlaubten Aktionen auch ohne Code möglich, einschließlich der Anzeige von Geheimnissen. Die selektive Prüfung verlangt für sensible Aktionen eine Anmeldung innerhalb der letzten 30 Minuten, bei aktivem zweiten Faktor mit Code, sonst mit Passwort."
+"adminconsole.step_up.advance" = "Einige Aktionen auf dieser Seite erfordern eine kürzliche Anmeldung. Sie können sich jetzt erneut anmelden oder warten, bis Sie dazu aufgefordert werden."
+"adminconsole.step_up.advance_skipped" = "Sie haben den Code in diesem Browser übersprungen. Sie können Ihre Identität jetzt bestätigen oder warten, bis Sie dazu aufgefordert werden."
+"adminconsole.step_up.admin" = "Bestätigen Sie Ihre Identität, um auf diesen Bereich der Verwaltungskonsole zuzugreifen."
+"adminconsole.step_up.skipped" = "Sie haben den Code in diesem Browser übersprungen. Bestätigen Sie Ihre Identität, um fortzufahren."
+"adminconsole.step_up.secret" = "Sie haben den Code in diesem Browser übersprungen. Bestätigen Sie Ihre Identität, um das client secret anzuzeigen oder zu ersetzen."
+"adminconsole.step_up.fresh" = "Diese Aktion erfordert eine kürzliche Anmeldung. Bestätigen Sie Ihre Identität, um fortzufahren."
+"adminconsole.step_up.last_admin" = "Hilfe für den letzten Administrator"
+"adminconsole.step_up.recovery" = "Telefon verloren? Wählen Sie bei der Codeabfrage die Option für einen Wiederherstellungscode. Ohne Code hilft Ihnen ein Administrator."
+"adminconsole.step_up.verified" = "Ihre Identität ist bereits bestätigt. Wenn Sie Ihr Telefon verloren haben, deaktivieren Sie die Zwei-Faktor-Authentifizierung mit Ihrem Passwort und richten Sie sie erneut ein."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -663,6 +677,7 @@
 "adminconsole.refusal.not_found" = "Der gesuchte Eintrag wurde nicht gefunden. Er wurde möglicherweise gelöscht oder die Adresse ist falsch."
 "adminconsole.refusal.insufficient_scope" = "Sie haben nicht die Berechtigung, diese Aktion auszuführen."
 "adminconsole.refusal.manage_scope_required" = "Nur jemand mit authserver:manage kann diese Änderung vornehmen."
+"adminconsole.refusal.self_change_requires_account" = "Ändern Sie Ihre eigene E-Mail-Adresse, Ihr Passwort oder Ihre Zwei-Faktor-Authentifizierung unter „Konto“."
 "adminconsole.admin_common.manage_only_change_notice" = "Nur jemand mit authserver:manage kann dies ändern."
 "adminconsole.admin_common.next_sign_in_note" = "Wenn die Person angemeldet ist, erhält sie dies bei der nächsten Anmeldung."
 "adminconsole.admin_common.builtin_permission_help.label" = "Was diese Berechtigung erlaubt"

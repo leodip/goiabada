@@ -16,31 +16,30 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientAuthenticationGetAPI is what the client authentication page GET needs: the client with
-// callerCan, and its secret only when the caller holds clients.secret and
-// callerCan.readOrReplaceSecret (#403, #1127 decision 15).
 type clientAuthenticationGetAPI interface {
 	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+type clientSecretAPI interface {
+	clientAuthenticationGetAPI
 	GetClientSecret(ctx context.Context, accessToken string, clientID int64) (string, error)
 }
 
-// clientAuthenticationPostAPI is what the client authentication page POST needs.
 type clientAuthenticationPostAPI interface {
-	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
-	GetClientSecret(ctx context.Context, accessToken string, clientID int64) (string, error)
+	clientAuthenticationGetAPI
 	UpdateClientAuthentication(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientAuthenticationRequest) (*api.ClientResponse, error)
 }
 
 // ClientAuthentication is what the Authentication tab is drawn from. The tab binds two: "client",
 // the values its inputs show, and "storedClient", the client as the auth server holds it, which the
-// page title and the original state and secret its confirmation dialogs compare against are drawn
+// page title and the original state its confirmation dialogs compare against are drawn
 // from. They differ only when a refused save is drawn again, with the inputs keeping what was
 // submitted, so the same change attempted again is asked again (#562 decision 6).
 type ClientAuthentication struct {
 	ClientID            int64
 	ClientIdentifier    string
 	IsPublic            bool
-	ClientSecret        string
+	ClientSecret        string // Only a proposed replacement, never the stored credential.
 	IsSystemLevelClient bool
 	// TokenEndpointAuthMethod is the method a self-registered confidential client is held to,
 	// client_secret_basic or client_secret_post, which the tab names with the other one refused,
@@ -52,14 +51,11 @@ type ClientAuthentication struct {
 	SecretRotation *api.ClientSecretRotationStatusResponse
 }
 
-// clientAuthenticationFrom draws the Authentication tab from the client and its secret as the auth
-// server answers them.
-func clientAuthenticationFrom(c *api.ClientResponse, clientSecret string) ClientAuthentication {
+func clientAuthenticationFrom(c *api.ClientResponse) ClientAuthentication {
 	return ClientAuthentication{
 		ClientID:                c.ID,
 		ClientIdentifier:        c.ClientIdentifier,
 		IsPublic:                c.IsPublic,
-		ClientSecret:            clientSecret,
 		IsSystemLevelClient:     c.IsSystemLevelClient,
 		TokenEndpointAuthMethod: c.TokenEndpointAuthMethod,
 		SecretRotation:          c.SecretRotation,
@@ -70,8 +66,6 @@ func HandleAuthenticationGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientAuthenticationGetAPI,
-	signIn render.StepUpPreparer,
-	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -104,23 +98,7 @@ func HandleAuthenticationGet(
 		}
 		client := &clientEnvelope.Client
 
-		// Read the secret only on a confidential client for a caller holding clients.secret whose
-		// callerCan.readOrReplaceSecret is true (#1127 decision 15). Each read is audited as
-		// viewed_client_secret.
-		clientSecret := ""
-		if !client.IsPublic && jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret {
-			clientSecret, err = apiClient.GetClientSecret(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
-			if err != nil {
-				if render.IsStepUpRequired(err) {
-					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%v/authentication", id))
-					return
-				}
-				render.HandleAPIError(httpHelper, w, r, err)
-				return
-			}
-		}
-
-		adminClientAuthentication := clientAuthenticationFrom(client, clientSecret)
+		adminClientAuthentication := clientAuthenticationFrom(client)
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -138,8 +116,10 @@ func HandleAuthenticationGet(
 		}
 
 		bind := map[string]interface{}{
-			"client":            adminClientAuthentication,
-			"storedClient":      adminClientAuthentication,
+			"client":       adminClientAuthentication,
+			"storedClient": adminClientAuthentication,
+			"verifyCredentials": (jwtInfo.HasAbility(abilities.ClientsWrite) && clientEnvelope.CallerCan.Change && !client.IsSystemLevelClient) ||
+				(!client.IsPublic && jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret),
 			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		}
@@ -194,23 +174,8 @@ func HandleAuthenticationPost(
 
 		pagePath := fmt.Sprintf("/admin/clients/%v/authentication", client.ID)
 
-		// The stored secret is read only for a refusal and only when the caller may read it, so a
-		// save that succeeds records no viewed_client_secret of its own (#1127 decision 15).
 		renderPage := func(submitted *ClientAuthentication, message, errorField string) {
-			storedSecret := ""
-			if !client.IsPublic && canReadOrReplaceSecret {
-				var secretErr error
-				storedSecret, secretErr = apiClient.GetClientSecret(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID)
-				if secretErr != nil {
-					if render.IsStepUpRequired(secretErr) {
-						render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
-						return
-					}
-					render.HandleAPIError(httpHelper, w, r, secretErr)
-					return
-				}
-			}
-			storedClient := clientAuthenticationFrom(client, storedSecret)
+			storedClient := clientAuthenticationFrom(client)
 			shown := storedClient
 			if submitted != nil {
 				shown = *submitted
@@ -276,10 +241,9 @@ func HandleAuthenticationPost(
 			renderPage(&adminClientAuthentication, message, errorField)
 		}
 
-		// On a confidential client whose secret this caller may not read or replace, no secret
-		// control was drawn; a save that keeps the client confidential sends nothing, since the
-		// Admin API requires a secret for a confidential save and nothing changes (#1127 decision 15).
-		if !client.IsPublic && !isPublic && !canReadOrReplaceSecret {
+		// A saved confidential client with no replacement has nothing to write.
+		// The display field for a revealed value is never submitted.
+		if !client.IsPublic && !isPublic && (!canReadOrReplaceSecret || adminClientAuthentication.ClientSecret == "") {
 			http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
 			return
 		}
@@ -316,6 +280,46 @@ func HandleAuthenticationPost(
 		}
 
 		http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
+	}
+}
+
+// HandleSecretPost reads the credential only after an explicit Reveal or Copy.
+func HandleSecretPost(h HTTPHelper, apiClient clientSecretAPI, signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("clientId"), 10, 64)
+		if err != nil {
+			h.NotFound(w, r)
+			return
+		}
+		info, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			h.JSONError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+		token := info.TokenResponse.AccessToken
+		envelope, err := apiClient.GetClient(r.Context(), token, id)
+		if render.IsStepUpRequired(err) {
+			render.HandleStepUpJSON(h, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/authentication", id))
+			return
+		}
+		if err != nil {
+			render.HandleAPIErrorJSON(h, w, r, err)
+			return
+		}
+		if envelope == nil || envelope.Client.IsPublic || !info.HasAbility(abilities.ClientsSecret) || !envelope.CallerCan.ReadOrReplaceSecret {
+			h.JSONError(w, r, render.ForbiddenError(r.Context()))
+			return
+		}
+		secret, err := apiClient.GetClientSecret(r.Context(), token, id)
+		if render.IsStepUpRequired(err) {
+			render.HandleStepUpJSON(h, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/authentication", id))
+			return
+		}
+		if err != nil {
+			render.HandleAPIErrorJSON(h, w, r, err)
+			return
+		}
+		h.EncodeJSON(w, r, api.GetClientSecretResponse{ClientSecret: secret})
 	}
 }
 

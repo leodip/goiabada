@@ -40,6 +40,10 @@
       <dd>{{ TCount $.ctx "adminconsole.admin_settings.remember_browser.days_value" .currentLifetimeDaysInt }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.field.proposed_lifetime" }}</dt>
       <dd>{{ TCount $.ctx "adminconsole.admin_settings.remember_browser.days_value" .proposedLifetimeDaysInt }}</dd>
+      {{ with .proposedVerification }}
+      <dt>{{ T $.ctx "adminconsole.admin_settings.verification.label" }}</dt>
+      <dd>{{ if eq . "entry" }}{{ T $.ctx "adminconsole.admin_settings.verification.entry" }}{{ else if eq . "selective" }}{{ T $.ctx "adminconsole.admin_settings.verification.selective" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.verification.trust" }}{{ end }}</dd>
+      {{ end }}
     </dl>
   </div>
   <div class="panel-footer">

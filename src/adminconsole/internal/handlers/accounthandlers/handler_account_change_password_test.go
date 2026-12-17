@@ -100,6 +100,7 @@ func TestHandleChangePasswordPost_SendsWhitespaceOnlyPasswordsUnchanged(t *testi
 
 func TestHandleChangePasswordPost_StepUpRedirectsToSignInWithoutFlash(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := &passwordRecordingAPIClient{err: stepUpRefusal}
 	signIn := &signInRecorder{}
@@ -127,8 +128,7 @@ func TestHandleChangePasswordPost_StepUpRedirectsToSignInWithoutFlash(t *testing
 		ACRValues:       "urn:goiabada:level2_optional",
 		ExpectedSubject: "user-sub-pwd-1",
 	}, signIn.options)
-	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+	assert.Empty(t, rr.Header().Get("Location"))
 	cookies := rr.Result().Cookies()
 	require.Len(t, cookies, 1)
 	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)

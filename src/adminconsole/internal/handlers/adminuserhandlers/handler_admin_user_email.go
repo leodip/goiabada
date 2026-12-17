@@ -82,6 +82,7 @@ func HandleEmailGet(
 		bind := map[string]interface{}{
 			"user":              user,
 			"callerCan":         userResp.CallerCan,
+			"verifyCredentials": userResp.CallerCan.CredentialVerificationRequired,
 			"email":             user.Email,
 			"emailVerified":     user.EmailVerified,
 			"pendingEmail":      user.PendingEmail,

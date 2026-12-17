@@ -215,8 +215,8 @@ func getWhenUp(t *testing.T, ctx context.Context, url string, cookies ...*http.C
 	}
 }
 
-// stubAuthServer answers the public settings and a client credentials grant, and refuses the
-// browser-session endpoint, so a console page that loads a session reaches three of the clients
+// stubAuthServer answers the public settings, verification policy and a client credentials grant,
+// and refuses the session load, so a console page that loads a session reaches three of the clients
 // main builds: the settings client, the token client and the session backend.
 func stubAuthServer(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -224,6 +224,10 @@ func stubAuthServer(t *testing.T) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/api/v1/sessions/verification-policy":
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "Bearer a-session-token", r.Header.Get("Authorization"))
+			_, _ = w.Write([]byte(`{"adminVerification":"trust"}`))
 		case "/api/public/settings":
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"https://auth.example.test","smtpEnabled":false}`))
 		case "/auth/token":
@@ -251,9 +255,8 @@ func TestMain_ServesMetricsOnTheirOwnListenerAndDrainsIt(t *testing.T) {
 	assert.Equal(t, "text/plain; version=0.0.4; charset=utf-8", contentType)
 
 	// A browser returning with a session cookie reaching the console has its session loaded: the
-	// settings, then a token for the session endpoint, then the session endpoint itself, which
-	// this auth server refuses. A browser with none would reach no session endpoint at all, since
-	// the sign-in it starts writes no row (#620).
+	// public settings and authenticated verification policy, then the session load, which
+	// this auth server refuses. A browser with no cookie would skip the load (#620).
 	getWhenUp(t, ctx, "http://127.0.0.1:"+strconv.Itoa(httpPort)+"/admin/users", returningBrowserCookie(t))
 
 	status, _, body = getWhenUp(t, ctx, "http://127.0.0.1:"+strconv.Itoa(httpPort)+"/metrics")
@@ -276,6 +279,7 @@ func TestMain_ServesMetricsOnTheirOwnListenerAndDrainsIt(t *testing.T) {
 	for _, line := range []string{
 		`goiabada_upstream_requests_total{target="settings",status="200"} 1`,
 		`goiabada_upstream_requests_total{target="token",status="200"} 1`,
+		`goiabada_upstream_requests_total{target="sessions",status="200"} 1`,
 		`goiabada_upstream_requests_total{target="sessions",status="503"} 1`,
 		`goiabada_settings_cache_requests_total{result="miss"} 1`,
 	} {

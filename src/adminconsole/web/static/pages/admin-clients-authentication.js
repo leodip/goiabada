@@ -20,16 +20,73 @@ const secretToggle = showButton ? passwordToggle(showButton) : null;
 // restored from the back/forward cache mid-generation asks for a second secret that would replace
 // one already shown, and perhaps copied.
 let generating = false;
+const copyButton = document.getElementById("copySecretBtn");
+// A stored secret read and a generation both write to the same field.
+const secretControls = [showButton, copyButton, generateButton, saveButton].filter(Boolean);
+function setSecretBusy(busy) {
+  secretControls.forEach(function (control) { control.disabled = busy; });
+}
+
+// Only generated replacements have a name and participate in form submission.
+// An existing secret is fetched on demand, then discarded on Hide or navigation.
+if (secretField && secretField.dataset.secretUrl) {
+  const clearStored = function () {
+    if (!secretField.name) {
+      secretField.value = "";
+    }
+  };
+  window.addEventListener("pagehide", clearStored);
+  // A refused clipboard write leaves the value available for Show and manual copy.
+  copyButton.addEventListener("copied", function () {
+    if (secretField.type === "password") {
+      clearStored();
+    }
+  });
+  const loadSecret = function () {
+    setSecretBusy(true);
+    return new Promise(function (resolve) {
+      sendAjaxRequest({
+        url: secretField.dataset.secretUrl,
+        method: "POST",
+        bodyData: null,
+        statusRegion: secretStatus,
+        finished: function (succeeded) {
+          setSecretBusy(false);
+          if (!succeeded) {
+            resolve(null);
+          }
+        },
+        callback: function (result) {
+          secretField.value = result.clientSecret || "";
+          resolve(secretField.value || null);
+        }
+      });
+    });
+  };
+
+  copyTextLoaders.set(copyButton, function () {
+    return secretField.name || secretField.value ? null : loadSecret();
+  });
+  showButton.addEventListener("click", async function (event) {
+    if (secretField.name || secretField.value) {
+      if (secretField.type === "text") {
+        clearStored();
+      }
+      return;
+    }
+    event.stopImmediatePropagation();
+    if (await loadSecret()) {
+      secretToggle.show(true);
+    }
+  }, true);
+}
 
 function generateSecret() {
   if (generating || !generateButton || !secretField) {
     return;
   }
   generating = true;
-  generateButton.disabled = true;
-  if (saveButton) {
-    saveButton.disabled = true;
-  }
+  setSecretBusy(true);
   sendAjaxRequest({
     url: "/admin/clients/generate-new-secret",
     method: "GET",
@@ -37,13 +94,11 @@ function generateSecret() {
     statusRegion: secretStatus,
     finished: function () {
       generating = false;
-      generateButton.disabled = false;
-      if (saveButton) {
-        saveButton.disabled = false;
-      }
+      setSecretBusy(false);
     },
     callback: function (result) {
-      const hadSecret = secretField.value !== "";
+      const hadSecret = secretField.value !== "" || secretField.dataset.secretUrl;
+      secretField.name = "clientSecret";
       secretField.value = result.NewSecret;
       if (hadSecret) {
         if (secretToggle) {
@@ -62,7 +117,7 @@ function showType() {
     return;
   }
   secretPanel.hidden = !confidentialRadio.checked;
-  if (confidentialRadio.checked && secretField && secretField.value === "") {
+  if (confidentialRadio.checked && secretField && !secretField.dataset.secretUrl && secretField.value === "") {
     generateSecret();
   }
 }

@@ -479,7 +479,7 @@ test("resending from a refused verification form after another tab replaces the 
   await own.context.close();
 });
 
-test("Send code answering 403 step_up_required navigates the full page once to redirectUrl without replaying", async ({
+test("Send code answering 403 step_up_required asks before navigating once to redirectUrl without replaying", async ({
   browser,
   request,
   users,
@@ -519,10 +519,14 @@ test("Send code answering 403 step_up_required navigates the full page once to r
   });
 
   await own.page.getByRole("button", { name: "Send code", exact: true }).click();
+  const dialog = own.page.getByRole("dialog");
+  await expect(dialog).toContainText("Sign in again to continue.");
+  expect(authorizeNavigations).toEqual([]);
+  await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification?signed_in_again=1`);
   await expect(
     own.page.getByText(
-      "You've signed in again. Review the current details, re-enter any changes, and submit the action again.",
+      "You've signed in again. If you had unsaved changes, re-enter them and save.",
       { exact: true },
     ),
   ).toBeVisible();

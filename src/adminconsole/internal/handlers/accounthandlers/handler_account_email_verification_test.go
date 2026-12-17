@@ -304,7 +304,7 @@ func TestHandleEmailSendVerificationPost_StepUpAnswers403JSONWithRedirectUrl(t *
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	assert.Equal(t, map[string]any{
 		"error":             "step_up_required",
-		"error_description": "Sign in again to continue.",
+		"error_description": "This action requires a recent sign-in. Verify your identity to continue.",
 		"redirectUrl":       "https://auth.example.test/auth/authorize?from=the-helper",
 	}, body)
 
@@ -343,6 +343,7 @@ func TestHandleEmailSendVerificationPost_NonStepUp401StillAnswersSessionEnded(t 
 
 func TestHandleEmailVerificationPost_StepUpRedirectsToSignInWithoutFlashOrReRead(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := &emailVerificationStubAPI{
 		profile:   &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "new@example.com"},
@@ -370,8 +371,7 @@ func TestHandleEmailVerificationPost_StepUpRedirectsToSignInWithoutFlashOrReRead
 		ACRValues:       "urn:goiabada:level2_optional",
 		ExpectedSubject: "user-sub-verify-1",
 	}, signIn.options)
-	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+	assert.Empty(t, rr.Header().Get("Location"))
 
 	sess := readAccountSession(t, store, jar)
 	_, emailChanged := sess.TakeFlash("/account/email-verification", "emailChanged")

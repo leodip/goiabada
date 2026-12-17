@@ -134,6 +134,7 @@ func HandleBackchannelLogoutGet(
 			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 			"uriCleared":        uriCleared,
+			"verifyCredentials": clientEnvelope.CallerCan.Change && (client.CanManageBackchannelLogout || client.BackchannelLogoutURI != ""),
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_backchannel_logout.html", bind)

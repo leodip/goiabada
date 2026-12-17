@@ -738,6 +738,7 @@ func TestClassifiers_HandleAdminAPIAccessRefusals(t *testing.T) {
 			wantText string
 		}{
 			{"INSUFFICIENT_SCOPE", &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope.", StatusCode: http.StatusForbidden}, "en", insufficientEN},
+			{"SELF_CHANGE_REQUIRES_ACCOUNT", &apiclient.APIError{Code: "SELF_CHANGE_REQUIRES_ACCOUNT", StatusCode: http.StatusForbidden}, "en", "Use Account to change your own email address, password or two-factor authentication."},
 			{"MANAGE_SCOPE_REQUIRED", &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", Message: "This operation requires the authserver:manage scope.", StatusCode: http.StatusForbidden}, "en", manageEN},
 			{"wrapped MANAGE_SCOPE_REQUIRED in pt-BR", errs.Wrap(&apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", Message: "api msg", StatusCode: http.StatusForbidden}, "save failed"), "pt-BR", "Somente quem possui authserver:manage pode fazer esta alteração."},
 		} {

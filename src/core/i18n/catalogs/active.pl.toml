@@ -657,7 +657,7 @@
 "adminconsole.error.title" = "Coś poszło nie tak"
 "adminconsole.error.body" = "Konsola administracyjna nie mogła wykonać twojego żądania. Spróbuj ponownie za chwilę. Dziennik serwera zapisuje przyczynę pod poniższym identyfikatorem żądania."
 "adminconsole.error.request_id_label" = "Identyfikator żądania:"
-"adminconsole.error.settings_unavailable_title" = "Brak połączenia z serwerem uwierzytelniania"
+"adminconsole.error.settings_unavailable_title" = "Nie udało się wczytać ustawień konsoli"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -684,8 +684,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "Zaloguj się ponownie, aby kontynuować"
 "adminconsole.sign_in_error.step_up_retry.body" = "Ta strona wymaga ponownego logowania, a automatyczne przekierowanie zostało zatrzymane, aby uniknąć pętli. Spróbuj zalogować się ponownie lub wróć na stronę główną."
 "adminconsole.sign_in_error.try_again" = "Zaloguj się ponownie"
-"adminconsole.step_up.signed_in_again" = "Zalogowano ponownie. Sprawdź bieżące dane, wprowadź ewentualne zmiany jeszcze raz i ponownie prześlij akcję."
+"adminconsole.step_up.signed_in_again" = "Zalogowano ponownie. Jeśli były niezapisane zmiany, wprowadź je ponownie i zapisz."
 "adminconsole.step_up.required" = "Zaloguj się ponownie, aby kontynuować."
+"adminconsole.admin_settings.verification.label" = "Weryfikacja administratorów"
+"adminconsole.admin_settings.verification.trust" = "Ufaj zapamiętanym przeglądarkom"
+"adminconsole.admin_settings.verification.entry" = "Weryfikuj przy logowaniu do konsoli"
+"adminconsole.admin_settings.verification.selective" = "Weryfikacja wybranych działań"
+"adminconsole.admin_settings.verification.hint" = "Zaufanie pozwala na wszystkie dozwolone działania, w tym odczyt sekretów, bez kodu. Weryfikacja wybranych działań wymaga zalogowania się w ciągu ostatnich 30 minut z kodem, jeśli włączono drugi składnik, a w pozostałych przypadkach z hasłem."
+"adminconsole.step_up.advance" = "Niektóre działania na tej stronie wymagają niedawnego logowania. Możesz zalogować się ponownie teraz lub gdy pojawi się taka prośba."
+"adminconsole.step_up.advance_skipped" = "W tej przeglądarce pominięto kod. Możesz potwierdzić tożsamość teraz lub gdy pojawi się taka prośba."
+"adminconsole.step_up.admin" = "Potwierdź tożsamość, aby uzyskać dostęp do tej części konsoli administracyjnej."
+"adminconsole.step_up.skipped" = "W tej przeglądarce pominięto kod. Potwierdź tożsamość, aby kontynuować."
+"adminconsole.step_up.secret" = "W tej przeglądarce pominięto kod. Potwierdź tożsamość, aby wyświetlić lub zastąpić client secret."
+"adminconsole.step_up.fresh" = "To działanie wymaga niedawnego logowania. Potwierdź tożsamość, aby kontynuować."
+"adminconsole.step_up.last_admin" = "Pomoc dla ostatniego administratora"
+"adminconsole.step_up.recovery" = "Nie masz telefonu? Gdy pojawi się prośba o kod, wybierz kod odzyskiwania. Jeśli go nie masz, poproś administratora o pomoc."
+"adminconsole.step_up.verified" = "Tożsamość została już potwierdzona. Jeśli utracono telefon, podaj hasło, aby wyłączyć uwierzytelnianie dwuskładnikowe, a następnie skonfiguruj je ponownie."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -697,6 +711,7 @@
 "adminconsole.refusal.not_found" = "Nie znaleziono szukanego elementu. Mógł zostać usunięty albo adres jest nieprawidłowy."
 "adminconsole.refusal.insufficient_scope" = "Nie masz uprawnień do wykonania tej akcji."
 "adminconsole.refusal.manage_scope_required" = "Tylko osoba z uprawnieniem authserver:manage może wprowadzić tę zmianę."
+"adminconsole.refusal.self_change_requires_account" = "Aby zmienić własny adres e-mail, hasło lub uwierzytelnianie dwuskładnikowe, przejdź do sekcji Konto."
 "adminconsole.admin_common.manage_only_change_notice" = "Tylko osoba z uprawnieniem authserver:manage może to zmienić."
 "adminconsole.admin_common.next_sign_in_note" = "Jeśli jest zalogowana, otrzyma to przy następnym logowaniu."
 "adminconsole.admin_common.builtin_permission_help.label" = "Na co pozwala to uprawnienie"

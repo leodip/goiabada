@@ -19,7 +19,7 @@ import (
 // step-up notice banner while keeping destructive/secret confirmations intact, secret fields empty,
 // and role permission drafts discarded (#1171 decisions 5 and 6).
 func TestRender_AdminStepUp_ReturnPages(t *testing.T) {
-	const englishNotice = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+	const englishNotice = "You've signed in again. If you had unsaved changes, re-enter them and save."
 
 	settings := deletionOn(true)
 

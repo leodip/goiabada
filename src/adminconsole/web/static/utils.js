@@ -356,7 +356,8 @@ function goToStepUp(err, onCancel) {
       window.location.assign(target);
     }
   };
-  if (typeof stepUpNavigationConfirm === "function") {
+  const dialog = typeof document !== "undefined" && document.getElementById("verifyAction_modalDialog");
+  if (dialog || typeof stepUpNavigationConfirm === "function") {
     stepUpConfirmPending = true;
     stepUpCancelCallbacks = typeof onCancel === "function" ? [onCancel] : [];
     const cancel = function () {
@@ -365,7 +366,28 @@ function goToStepUp(err, onCancel) {
       stepUpCancelCallbacks = [];
       callbacks.forEach(function (fn) { fn(); });
     };
-    stepUpNavigationConfirm(navigate, cancel);
+    const proceed = function () {
+      if (typeof stepUpNavigationConfirm === "function") {
+        stepUpNavigationConfirm(navigate, cancel);
+      } else {
+        navigate();
+      }
+    };
+    if (dialog) {
+      const title = document.getElementById("verifyAction_modalDialogTitle").textContent;
+      let accepted = false;
+      dialog.addEventListener("close", function () {
+        if (!accepted) {
+          cancel();
+        }
+      }, { once: true });
+      showModalDialog("verifyAction", title, err.error_description, null, function () {
+        accepted = true;
+        proceed();
+      });
+    } else {
+      proceed();
+    }
     return true;
   }
   navigate();
@@ -561,6 +583,32 @@ function showNotice(region, tone, text) {
   region.replaceChildren(notice);
 }
 
+// A page can supply text on demand for a button whose field is still empty.
+// A cancelled or failed request resolves to null and handles its own feedback.
+const copyTextLoaders = new WeakMap();
+
+async function writePendingText(pending) {
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard.write) {
+    const text = await pending;
+    if (text !== null) {
+      await navigator.clipboard.writeText(text);
+    }
+    return;
+  }
+
+  // Start the write during the click. Waiting for the server first can outlast
+  // transient user activation. Never replace the clipboard on cancellation.
+  const blob = pending.then(function (text) {
+    if (text === null) {
+      throw new Error("Copy cancelled");
+    }
+    return new Blob([text], { type: "text/plain" });
+  });
+  // The browser can deny the write without ever consuming the item's promise.
+  blob.catch(function () {});
+  await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+}
+
 // setUpCopyButtons gives each button marked data-copy-target the copy of the text of the element it
 // names, or of its value when it is a field, for a secret a person would otherwise type again, such
 // as an authenticator key or a client secret, and says so for a moment on itself and in the status
@@ -594,10 +642,25 @@ function setUpCopyButtons() {
       }, 2000);
     };
     button.hidden = false;
-    button.addEventListener("click", function () {
-      navigator.clipboard.writeText((isField ? source.value : source.textContent).trim()).then(function () {
+    button.addEventListener("click", async function () {
+      const load = copyTextLoaders.get(button);
+      const pending = load && load();
+      try {
+        if (pending) {
+          await writePendingText(pending);
+          if (await pending === null) {
+            return;
+          }
+        } else {
+          await navigator.clipboard.writeText((isField ? source.value : source.textContent).trim());
+        }
         say(button.dataset.copiedLabel, button.dataset.copiedLabel);
-      }, function () {
+        button.dispatchEvent(new Event("copied"));
+      } catch {
+        // Permission may be refused before the field is ready for manual copy.
+        if (pending && await pending === null) {
+          return;
+        }
         const selection = window.getSelection();
         if (isField) {
           source.select();
@@ -605,7 +668,7 @@ function setUpCopyButtons() {
           selection.selectAllChildren(source);
         }
         say(button.dataset.copyFailedLabel, button.dataset.copyFailedStatus);
-      });
+      }
     });
   });
 }
@@ -1661,6 +1724,8 @@ function changesToConfirm(form) {
     if (control.type === "checkbox" || control.type === "radio") {
       const stored = control.dataset.storedChecked === "true";
       changed = control.dataset.confirmWhen === "unchecked" ? stored && !control.checked : !stored && control.checked;
+    } else if (control.dataset.confirmReplacement === "true") {
+      changed = control.name === "clientSecret" && control.value !== "";
     } else {
       const stored = control.dataset.storedValue || "";
       changed = stored !== "" && control.value !== stored && control.value.trim() !== stored;
@@ -1749,16 +1814,16 @@ const debounce = (func, wait) => {
 // request is still current, props.onError receives that parsed object after the notice or dialog
 // is drawn. A page that may stop wanting the answer, having asked again meanwhile, gives
 // props.current, and neither the failure nor the answer of a request it no longer wants is shown;
-// props.finished is told, once, that the request is over, however it ended.
+// props.finished is told once whether the request succeeded, before the callback.
 function sendAjaxRequest(props) {
 
   const stale = () => typeof props.current === "function" && !props.current();
   let over = false;
-  const finish = () => {
+  const finish = (succeeded = false) => {
     if (!over) {
       over = true;
       if (props.finished) {
-        props.finished();
+        props.finished(succeeded);
       }
     }
   };
@@ -1902,7 +1967,7 @@ function sendAjaxRequest(props) {
       })
       .then((result) => {
         if (result !== undefined) {
-          finish();
+          finish(true);
           if (!stale()) {
             props.callback(result);
           }

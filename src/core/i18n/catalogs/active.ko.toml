@@ -653,7 +653,7 @@
 "adminconsole.error.title" = "문제가 발생했습니다"
 "adminconsole.error.body" = "관리 콘솔에서 요청을 완료하지 못했습니다. 잠시 후 다시 시도하세요. 서버 로그에 아래 요청 ID로 원인이 기록되어 있습니다."
 "adminconsole.error.request_id_label" = "요청 ID:"
-"adminconsole.error.settings_unavailable_title" = "인증 서버에 연결할 수 없음"
+"adminconsole.error.settings_unavailable_title" = "관리 콘솔 설정을 불러올 수 없음"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -680,8 +680,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "계속하려면 다시 로그인하세요"
 "adminconsole.sign_in_error.step_up_retry.body" = "이 페이지에는 새 로그인이 필요하며, 반복을 막기 위해 자동 이동이 중지되었습니다. 다시 로그인하거나 홈으로 돌아가세요."
 "adminconsole.sign_in_error.try_again" = "다시 로그인"
-"adminconsole.step_up.signed_in_again" = "다시 로그인했습니다. 현재 내용을 확인하고 변경 사항을 다시 입력한 다음 작업을 다시 제출하세요."
+"adminconsole.step_up.signed_in_again" = "다시 로그인했습니다. 저장하지 않은 변경 사항이 있었다면 다시 입력하고 저장하세요."
 "adminconsole.step_up.required" = "계속하려면 다시 로그인하세요."
+"adminconsole.admin_settings.verification.label" = "관리자 인증"
+"adminconsole.admin_settings.verification.trust" = "기억된 브라우저 신뢰"
+"adminconsole.admin_settings.verification.entry" = "콘솔 로그인 시 인증"
+"adminconsole.admin_settings.verification.selective" = "선택적 인증"
+"adminconsole.admin_settings.verification.hint" = "신뢰하면 코드를 건너뛰어도 비밀 값 조회를 포함한 모든 허용된 작업을 수행할 수 있습니다. 선택적 인증은 민감한 작업 전 30분 이내에 로그인해야 합니다. 2단계 인증을 켠 경우 코드를, 아니면 비밀번호를 사용합니다."
+"adminconsole.step_up.advance" = "이 페이지의 일부 작업에는 최근 로그인이 필요합니다. 지금 다시 로그인하거나 요청을 받았을 때 다시 로그인할 수 있습니다."
+"adminconsole.step_up.advance_skipped" = "이 브라우저에서 코드를 건너뛰었습니다. 지금 본인 인증을 하거나 요청을 받았을 때 할 수 있습니다."
+"adminconsole.step_up.admin" = "관리 콘솔의 이 영역에 접근하려면 본인 인증을 해 주세요."
+"adminconsole.step_up.skipped" = "이 브라우저에서 코드를 건너뛰었습니다. 계속하려면 본인 인증을 해 주세요."
+"adminconsole.step_up.secret" = "이 브라우저에서 코드를 건너뛰었습니다. client secret을 보거나 교체하려면 본인 인증을 해 주세요."
+"adminconsole.step_up.fresh" = "이 작업에는 최근 로그인이 필요합니다. 계속하려면 본인 인증을 해 주세요."
+"adminconsole.step_up.last_admin" = "마지막 관리자를 위한 도움말"
+"adminconsole.step_up.recovery" = "휴대폰을 잃어버렸나요? 코드 입력 화면에서 복구 코드 사용을 선택하세요. 코드가 없으면 관리자에게 문의하세요."
+"adminconsole.step_up.verified" = "이미 본인 인증을 마쳤습니다. 휴대폰을 잃어버렸다면 비밀번호를 입력해 2단계 인증을 끈 다음 다시 설정하세요."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -693,6 +707,7 @@
 "adminconsole.refusal.not_found" = "찾으시는 항목을 찾을 수 없습니다. 삭제되었거나 주소가 잘못되었을 수 있습니다."
 "adminconsole.refusal.insufficient_scope" = "이 작업을 수행할 권한이 없습니다."
 "adminconsole.refusal.manage_scope_required" = "authserver:manage 권한이 있는 사용자만 이 변경을 수행할 수 있습니다."
+"adminconsole.refusal.self_change_requires_account" = "본인의 이메일 주소, 비밀번호 또는 2단계 인증은 계정에서 변경하세요."
 "adminconsole.admin_common.manage_only_change_notice" = "authserver:manage 권한이 있는 사용자만 이를 변경할 수 있습니다."
 "adminconsole.admin_common.next_sign_in_note" = "로그인된 상태라면 다음에 로그인할 때 적용됩니다."
 "adminconsole.admin_common.builtin_permission_help.label" = "이 권한이 허용하는 작업"
