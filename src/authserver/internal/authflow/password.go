@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 )
 
@@ -57,6 +58,30 @@ type PasswordPromptResult struct {
 	SaveErr  error
 }
 
+// passwordClient checks the current deployment and client before showing or accepting
+// a password. A nil client with no error means the ceremony needs a different method.
+func passwordClient(ctx context.Context, registry *signinmethods.Registry, db clientReader, settings *record.Settings, ac *ceremony.AuthContext) (*record.Client, error) {
+	policy, err := registry.ResolveUsablePolicy(ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	if !registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword) {
+		return nil, nil
+	}
+	client, err := readStepClient(ctx, db, ac)
+	if err != nil {
+		return nil, err
+	}
+	policy = policy.ForClient(client)
+	if !policy.IsUsable() {
+		return nil, errs.WithStack(signinmethods.ErrUnusablePolicy)
+	}
+	if !registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword) {
+		return nil, nil
+	}
+	return client, nil
+}
+
 // Run resolves the active deployment policy, restarts at /auth/level1 when password is no longer
 // accepted at level 1, and otherwise loads the ceremony's client display block (loadClientDisplay).
 // An unusable policy or failed client read is returned as an error and writes nothing (#1110
@@ -64,11 +89,11 @@ type PasswordPromptResult struct {
 func (o *PasswordPrompt) Run(ctx context.Context, browser stepSaver, settings *record.Settings,
 	authContext *ceremony.AuthContext) (PasswordPromptResult, error) {
 	registry := o.registryOrDefault()
-	policy, err := registry.ResolveUsablePolicy(ctx, settings)
+	client, err := passwordClient(ctx, registry, o.database, settings, authContext)
 	if err != nil {
 		return PasswordPromptResult{}, err
 	}
-	if !registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword) {
+	if client == nil {
 		slog.WarnContext(ctx, "the selected level 1 sign-in method is no longer allowed, restarting level 1",
 			"reason", "method_disallowed")
 		authContext.Restart()
@@ -77,10 +102,7 @@ func (o *PasswordPrompt) Run(ctx context.Context, browser stepSaver, settings *r
 			SaveErr:  browser.SaveAuthContext(authContext),
 		}, nil
 	}
-	display, err := loadClientDisplay(ctx, o.database, authContext)
-	if err != nil {
-		return PasswordPromptResult{}, err
-	}
+	display := getClientDisplayInfo(ctx, o.database, client)
 	return PasswordPromptResult{Display: display}, nil
 }
 
@@ -103,6 +125,7 @@ type passwordSubmissionBrowser interface {
 // the password and, when it is right and the account enabled, records level 1 as performed by this
 // ceremony. The route table builds one.
 type PasswordSubmission struct {
+	database        clientReader
 	accountResolver *signinmethods.AccountResolver
 	auditLogger     auditLogger
 	registry        *signinmethods.Registry
@@ -115,8 +138,9 @@ type PasswordSubmission struct {
 }
 
 // NewPasswordSubmission builds the operation over the database it reads and the audit log.
-func NewPasswordSubmission(database passwordSubmissionDatabase, auditLogger auditLogger) *PasswordSubmission {
+func NewPasswordSubmission(database passwordSubmissionDatabase, clients clientReader, auditLogger auditLogger) *PasswordSubmission {
 	return &PasswordSubmission{
+		database:        clients,
 		accountResolver: signinmethods.NewEmailAccountResolver(database),
 		auditLogger:     auditLogger,
 		registry:        signinmethods.Default(),
@@ -205,11 +229,11 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 	settings *record.Settings, authContext *ceremony.AuthContext, email string, password string) (PasswordSubmissionResult, error) {
 
 	registry := o.registryOrDefault()
-	policy, err := registry.ResolveUsablePolicy(ctx, settings)
+	client, err := passwordClient(ctx, registry, o.database, settings, authContext)
 	if err != nil {
 		return PasswordSubmissionResult{}, err
 	}
-	if !registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword) {
+	if client == nil {
 		slog.WarnContext(ctx, "the selected level 1 sign-in method is no longer allowed, restarting level 1",
 			"reason", "method_disallowed")
 		authContext.Restart()

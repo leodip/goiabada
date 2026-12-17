@@ -1163,6 +1163,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "Stufe 1: nur Passwort"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Stufe 2: Passwort und, falls erforderlich, ein Einmalcode"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Stufe 3: immer Passwort und Einmalcode"
+"adminconsole.admin_clients.settings.method_required" = "Erforderlich"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Merken eines Browsers erlauben"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Ermöglicht es berechtigten Benutzern, sich bei der Anmeldung an diesem Client mit optionaler Zwei-Faktor-Authentifizierung ihren Browser über HTTPS zu merken, wenn die globale Einstellung aktiviert ist. Das Speichern dieser Auswahl funktioniert auch dann, wenn eine andere Einstellung sie übersteuert."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Gespeicherter Status für gemerkte Browser"
@@ -3258,6 +3259,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "Geben Sie an, wie viele Tage ein Browser gemerkt bleibt."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "Die Dauer zum Merken eines Browsers muss zwischen {{.min}} und {{.max}} Tagen liegen."
 
+"handler.client.methods_blocked" = "Client {{.client}} benötigt eine nutzbare Anmeldemethode für Stufe {{.level}}. Auf Stufe 2 müssen Benutzer eine Methode einrichten können."
+"handler.client.invalid_methods" = "Nur primäre Anmeldemethoden können deaktiviert werden. Geben Sie jede Methode nur einmal an."
 "handler.settings_sign_in_methods.level_required" = "Anmeldemethoden für Stufe {{.level}} sind erforderlich."
 "handler.settings_sign_in_methods.level_invalid_list" = "Anmeldemethoden für Stufe {{.level}} müssen eine Liste von Methoden-IDs sein."
 "handler.settings_sign_in_methods.item_not_string" = "Jede Anmeldemethode für Stufe {{.level}} muss eine Zeichenkette sein."

@@ -114,6 +114,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 			"showWebsiteUrl":           c.ShowWebsiteURL,
 			"defaultAcrLevel":          string(c.DefaultACRLevel),
 			"allowRememberedBrowser":   c.AllowRememberedBrowser,
+			"disabledSignInMethods":    []string{},
 			"isPublic":                 c.IsPublic,
 			"authorizationCodeEnabled": c.AuthorizationCodeEnabled,
 		}

@@ -388,7 +388,7 @@ func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.T
 	if user == nil {
 		return nil, errs.Errorf("user %v not found", input.UserID)
 	}
-	lockedMethodPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+	lockedMethodPolicy, policyErr := registry.ResolveClientPolicy(ctx, locks.Settings, locks.Client)
 	if policyErr != nil {
 		return nil, policyErr
 	}

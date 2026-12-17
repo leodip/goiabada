@@ -1173,6 +1173,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "レベル 1：パスワードのみ"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "レベル 2：パスワードと、必要な場合にワンタイムコード"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "レベル 3：常にパスワードとワンタイムコード"
+"adminconsole.admin_clients.settings.method_required" = "必須"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "ブラウザーの記憶を許可する"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "グローバル設定が有効なとき、任意の二要素認証でこのクライアントにログインする対象ユーザーが HTTPS 上でブラウザーを記憶する選択をできるようにします。別の設定が優先されている状態でも、この設定を保存できます。"
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "保存済みのブラウザー記憶の状態"
@@ -3245,6 +3246,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "ブラウザーを記憶する日数を入力してください。"
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "ブラウザーを記憶する日数は {{.min}} から {{.max}} 日の範囲で指定してください。"
 
+"handler.client.methods_blocked" = "クライアント {{.client}} にはレベル {{.level}} で利用できるログイン方法が必要です。レベル 2 では、ユーザーが設定できる方法が必要です。"
+"handler.client.invalid_methods" = "無効にできるのは主要なログイン方法のみです。各方法は一度だけ指定してください。"
 "handler.settings_sign_in_methods.level_required" = "レベル {{.level}} のログイン方法は必須です。"
 "handler.settings_sign_in_methods.level_invalid_list" = "レベル {{.level}} のログイン方法はメソッド ID の一覧である必要があります。"
 "handler.settings_sign_in_methods.item_not_string" = "レベル {{.level}} の各ログイン方法は文字列である必要があります。"

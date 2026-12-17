@@ -74,6 +74,8 @@ const (
 	issuanceUserMissing
 	// issuanceRefuseUserDisabled answers access_denied: the ceremony's user has been disabled.
 	issuanceRefuseUserDisabled
+	// issuanceRefuseSecondProof means the second proof stopped fitting after adoption.
+	issuanceRefuseSecondProof
 	// issuanceRefuseRememberedBrowserDenied answers a marked optional grant whose remembered-browser
 	// skip permission no longer holds (or an implicit request attempting an optional shortcut):
 	// interactive ceremonies restart at level 1 and silent ceremonies answer interaction_required
@@ -130,7 +132,9 @@ type issuanceFacts struct {
 	// registry decides whether acrLevel claims an unnamed level-2 factor and evaluates the active
 	// policy; nil uses signinmethods.Default().
 	registry *signinmethods.Registry
-	// policySet, policyUsable, and policy hold the request's active deployment policy resolved from
+	// adoptedTarget is the requested level for a ceremony reusing an existing session.
+	adoptedTarget record.ACRLevel
+	// policySet, policyUsable, and policy hold the requesting client's effective policy resolved from
 	// settings; when policySet is false (direct unit-test fixtures), decideIssuance defaults to
 	// registry.DefaultPolicy().
 	policySet           bool
@@ -304,6 +308,17 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	if f.policySet {
 		activePolicy = f.policy
 	}
+	if f.adoptedTarget != "" {
+		if !registry.FreshLevel1ProofAllowed(activePolicy, "", f.authMethods, f.user) {
+			return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed}, issuanceFactNone
+		}
+		if ceremony.MissingSecondProof(registry, activePolicy, f.adoptedTarget, f.authMethods, f.user) {
+			return decided(issuanceRefuseSecondProof)
+		}
+		if ceremony.AcceptedSessionMethods(registry, activePolicy, f.authMethods) != f.authMethods {
+			return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed}, issuanceFactNone
+		}
+	}
 	if !f.level2Evidence.StandsForWithPolicy(registry, activePolicy, f.user) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale}, issuanceFactNone
 	}
@@ -312,6 +327,12 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	}
 	if registry.LevelClaimsUnnamedFactor(f.acrLevel, f.authMethods) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevelUnearned}, issuanceFactNone
+	}
+	// A lower target can inherit a mandatory ACR. If a dual-level proof
+	// lost its level-2 placement since completion, that ACR is stale.
+	if f.adoptedTarget != "" && f.acrLevel == record.ACRLevel2Mandatory && f.adoptedTarget != f.acrLevel &&
+		ceremony.MissingSecondProof(registry, activePolicy, f.acrLevel, f.authMethods, f.user) {
+		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed}, issuanceFactNone
 	}
 
 	if isMarkedOptionalGrant(f.acrLevel, f.authMethods) {

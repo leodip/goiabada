@@ -39,8 +39,13 @@ func (r *passwordVerifierRecorder) verify(hashedPassword string, password string
 
 // fakePasswordSubmissionDatabase answers the one lookup with the account it holds, or with none.
 type fakePasswordSubmissionDatabase struct {
+	client  record.Client
 	user    *record.User
 	lookups []string
+}
+
+func (f *fakePasswordSubmissionDatabase) GetClientByClientIdentifier(context.Context, *sql.Tx, string) (*record.Client, error) {
+	return &f.client, nil
 }
 
 func (f *fakePasswordSubmissionDatabase) GetUserByEmail(_ context.Context, _ *sql.Tx, email string) (*record.User, error) {
@@ -171,7 +176,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			browser := &fakePasswordSubmissionBrowser{}
 			recorder := &passwordVerifierRecorder{answer: tt.verifierAnswer}
 
-			operation := NewPasswordSubmission(database, auditLogger)
+			operation := NewPasswordSubmission(database, database, auditLogger)
 			operation.verifyPassword = recorder.verify
 
 			authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -225,7 +230,7 @@ func TestPasswordSubmission_AcceptedWithTheConstructorsVerifier(t *testing.T) {
 		SignInMethodsLevel2: `["otp"]`,
 	}
 
-	result, err := NewPasswordSubmission(database, auditLogger).
+	result, err := NewPasswordSubmission(database, database, auditLogger).
 		Run(context.Background(), browser, settings, authContext, "alice@example.com", "the-right-password")
 
 	require.NoError(t, err)
@@ -262,7 +267,7 @@ func TestPasswordSubmission_ClearsPriorKeepSignedInAnswer(t *testing.T) {
 				SignInMethodsLevel2: `["otp"]`,
 			}
 
-			result, err := NewPasswordSubmission(database, &fakeAuditLogger{}).
+			result, err := NewPasswordSubmission(database, database, &fakeAuditLogger{}).
 				Run(context.Background(), browser, settings, authContext, "alice@example.com", "the-right-password")
 
 			require.NoError(t, err)
@@ -343,7 +348,7 @@ func TestPasswordPromptAndSubmission_ActivePolicyEnforcement(t *testing.T) {
 		browser := &fakePasswordSubmissionBrowser{}
 		recorder := &passwordVerifierRecorder{answer: true}
 
-		op := NewPasswordSubmission(database, auditLogger).WithRegistry(reg)
+		op := NewPasswordSubmission(database, database, auditLogger).WithRegistry(reg)
 		op.verifyPassword = recorder.verify
 
 		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-pwd-sub", ClientID: "app"})
@@ -370,7 +375,7 @@ func TestPasswordPromptAndSubmission_ActivePolicyEnforcement(t *testing.T) {
 		browser := &fakePasswordSubmissionBrowser{}
 		recorder := &passwordVerifierRecorder{answer: true}
 
-		op := NewPasswordSubmission(database, auditLogger).WithRegistry(reg)
+		op := NewPasswordSubmission(database, database, auditLogger).WithRegistry(reg)
 		op.verifyPassword = recorder.verify
 
 		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-pwd-need", ClientID: "app"})

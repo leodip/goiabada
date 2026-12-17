@@ -137,7 +137,7 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 	ipAddress string) (SilentAuthenticationResult, error) {
 
 	registry := o.registryOrDefault()
-	resolvedPolicy := registry.ResolvePolicy(ctx, settings)
+	resolvedPolicy := registry.ResolvePolicy(ctx, settings).ForClient(client)
 	usablePolicy := resolvedPolicy.Usable
 
 	requestedMaxAge := authContext.RequestedMaxAge()
@@ -178,7 +178,8 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 
 		case silentFactValidity:
 			idleTimeout, maxLifetime := settings.UserSessionLifetimes(facts.Session)
-			valid := o.sessions.HasValidUserSession(facts.Session, idleTimeout, maxLifetime, requestedMaxAge)
+			grant := ceremony.SessionForGrant(registry, usablePolicy, facts.Session)
+			valid := o.sessions.HasValidUserSession(grant, idleTimeout, maxLifetime, requestedMaxAge)
 			facts.SessionValid = &valid
 
 		case silentFactValidityWithoutMaxAge:
@@ -234,14 +235,16 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 
 	userSession := facts.Session
 	authContext.AdoptSession(userSession)
+	grant := ceremony.SessionForGrant(registry, usablePolicy, userSession)
+	authContext.AuthMethods = grant.AuthMethods
 	authContext.SetScope(*facts.EffectiveScope)
-	if userSession.AuthTime.IsZero() {
+	if grant.AuthTime.IsZero() {
 		return SilentAuthenticationResult{}, errs.Errorf("user session %v has no auth time", userSession.ID)
 	}
-	projectedAuthTime := ceremony.ProjectedAuthTime(facts.Target, userSession)
+	projectedAuthTime := ceremony.ProjectedAuthTime(facts.Target, grant)
 	authContext.AuthenticatedAt = &projectedAuthTime
 
-	err := authContext.SetACRLevel(facts.Target, userSession)
+	err := authContext.SetACRLevel(facts.Target, grant)
 	if err != nil {
 		return SilentAuthenticationResult{}, err
 	}

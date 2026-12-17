@@ -189,6 +189,7 @@ func (f *preCompletionProofFixture) postKeepSignedInRequest(sessionID string, an
 
 func (f *preCompletionProofFixture) armValidSession(userID int64, acrLevel record.ACRLevel) *record.UserSession {
 	sess := &record.UserSession{
+		AuthMethods:       "pwd",
 		ID:                42,
 		SessionIdentifier: preCompletionSessionID,
 		UserID:            userID,

@@ -119,6 +119,7 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 		return AcquiredLocks{}, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)
 	}
 
+	var policy signinmethods.DeploymentPolicy
 	var settings *record.Settings
 	if req.SettingsID > 0 {
 		var err error
@@ -127,11 +128,11 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 			return AcquiredLocks{}, err
 		}
 		if req.Level2Evidence.Claimed && settings != nil {
-			lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
-			if policyErr != nil {
-				return AcquiredLocks{}, policyErr
+			policy, err = registry.ResolveUsablePolicy(ctx, settings)
+			if err != nil {
+				return AcquiredLocks{}, err
 			}
-			if !req.Level2Evidence.StandsForWithPolicy(registry, lockedPolicy.Usable, users[req.Level2EvidenceUserID]) {
+			if !req.Level2Evidence.StandsForWithPolicy(registry, policy.Usable, users[req.Level2EvidenceUserID]) {
 				return AcquiredLocks{}, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)
 			}
 		}
@@ -146,6 +147,15 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 		}
 	}
 
+	if req.Level2Evidence.Claimed && settings != nil && client != nil && client.DisabledSignInMethods != "" {
+		accepted := policy.ForClient(client)
+		if !accepted.IsUsable() {
+			return AcquiredLocks{}, errs.WithStack(signinmethods.ErrUnusablePolicy)
+		}
+		if !req.Level2Evidence.StandsForWithPolicy(registry, accepted.Usable, users[req.Level2EvidenceUserID]) {
+			return AcquiredLocks{}, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)
+		}
+	}
 	return AcquiredLocks{
 		Users:     users,
 		UserOrder: userIDs,

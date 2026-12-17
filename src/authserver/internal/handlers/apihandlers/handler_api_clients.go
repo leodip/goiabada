@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/clientsecret"
@@ -39,6 +41,8 @@ import (
 // held while it still had to authenticate, and a change of its identifier revokes them too, and
 // what the administrative policy reads to judge whether the client is an administrator.
 type clientsDatabase interface {
+	GetSettingsByIDForShare(context.Context, *sql.Tx, int64) (*record.Settings, error)
+	GetUserByIDForUpdate(context.Context, *sql.Tx, int64) (*record.User, error)
 	revocation.Database
 	clientTargetPolicyDatabase
 
@@ -90,6 +94,11 @@ var errClientSettingsChanged = errors.New("client settings changed")
 // the locked row after the target ceiling and locked defaultACRLevel applicability checks and
 // before any identifier validation, grant revocation, or write (#1202 decision 6).
 type clientSettingsSave struct {
+	registry               *signinmethods.Registry
+	disabledMethods        *string
+	checkMethods           bool
+	actorID                int64
+	actorSubject           string
 	identifier             string
 	identifierValidator    *inputvalidation.IdentifierValidator
 	description            string
@@ -110,7 +119,8 @@ type clientSettingsSave struct {
 }
 
 func clientMatchesExpectedSettings(current *record.Client, expected api.ExpectedClientSettings) bool {
-	return current.ClientIdentifier == expected.ClientIdentifier &&
+	disabled, _ := signinmethods.DisabledMethods(current)
+	return slices.Equal(disabled, expected.DisabledSignInMethods) && current.ClientIdentifier == expected.ClientIdentifier &&
 		current.Description == expected.Description &&
 		current.WebsiteURL == expected.WebsiteURL &&
 		current.PrivacyPolicyURL == expected.PrivacyPolicyURL &&
@@ -133,7 +143,7 @@ func clientMatchesExpectedSettings(current *record.Client, expected api.Expected
 // (clientMatchesExpectedSettings). An omitted optional field keeps its value.
 func (s *clientSettingsSave) changesPolicy() bool {
 	e := s.expected
-	return s.identifier != e.ClientIdentifier || s.enabled != e.Enabled ||
+	return s.checkMethods || s.identifier != e.ClientIdentifier || s.enabled != e.Enabled ||
 		s.consentRequired != e.ConsentRequired ||
 		(s.rememberConsent != nil && (*s.rememberConsent || !e.IsPublic) != e.RememberConsent) ||
 		(s.defaultACRLevel != nil && string(*s.defaultACRLevel) != e.DefaultACRLevel) ||
@@ -141,6 +151,9 @@ func (s *clientSettingsSave) changesPolicy() bool {
 }
 
 func (s *clientSettingsSave) apply(target *record.Client) {
+	if s.disabledMethods != nil {
+		target.DisabledSignInMethods = *s.disabledMethods
+	}
 	target.Description = resolveUpdatedDescription(target.Description, s.description)
 	target.WebsiteURL = s.websiteURL
 	target.PrivacyPolicyURL = s.privacyPolicyURL
@@ -285,7 +298,7 @@ func cloneClient(src *record.Client) *record.Client {
 // Client.ApplyPublicClientInvariants runs on every attempt after section.apply and before the write
 // so a public client always stores client_credentials_enabled false and pkce_required true (#245).
 //
-// Main general-settings saves (PUT /clients/{id}) compare all 17 expectedSettings fields
+// Main general-settings saves (PUT /clients/{id}) compare all 18 expectedSettings fields
 // byte-for-byte against the locked row (after the locked defaultACRLevel applicability check and
 // before identifier validation, rename revocation, or writes) and return errClientSettingsChanged
 // on mismatch (#1202 decision 6). Two concurrent saves of OAuth2 flows or token settings still
@@ -434,6 +447,29 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 			return nil, false, false, errs.Wrap(err, "unable to take the administrators' lock")
 		}
 	}
+	// Exclusion changes share the settings lock with deployment replacements.
+	// Take all locking reads before the ordinary client read on MySQL.
+	var deployment *record.Settings
+	var actor *record.User
+	if s := section.settings; s != nil && s.checkMethods {
+		var err error
+		if s.actorID > 0 {
+			actor, err = database.GetUserByIDForUpdate(ctx, tx, s.actorID)
+			if err != nil {
+				return nil, false, false, err
+			}
+			if err = checkSignInMethodsActor(actor, s.actorSubject); err != nil {
+				return nil, false, false, err
+			}
+		}
+		deployment, err = database.GetSettingsByIDForShare(ctx, tx, 1)
+		if err != nil {
+			return nil, false, false, err
+		}
+		if deployment == nil {
+			return nil, false, false, reqctx.ErrNoSettings
+		}
+	}
 	if err := database.AcquireClientRow(ctx, tx, clientID); err != nil {
 		return nil, false, false, err
 	}
@@ -468,6 +504,19 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 	attempt := cloneClient(current)
 	section.apply(attempt)
 	attempt.ApplyPublicClientInvariants()
+
+	if deployment != nil {
+		registry := settings.registry
+		policy := registry.ParsePolicy(deployment).Usable
+		if level := registry.BlockedLevel(policy.ForClient(attempt), deployment); level != 0 {
+			return nil, false, false, clientMethodRefusal(attempt, level, "disabledSignInMethods")
+		}
+		if attempt.IsSystemLevelClient() && actor != nil {
+			if accessErr := registry.ValidateAdminSignInAccess(policy, deployment, actor, attempt); accessErr != nil {
+				return nil, false, false, accessErr
+			}
+		}
+	}
 
 	// The settings save's narrow writes go ahead of the whole-row save. Each sets updated_at, and
 	// the whole-row save's is the one the answer carries, so it is the last to set it and the row
@@ -1106,10 +1155,15 @@ func HandleClientCreatePost(
 }
 
 // HandleClientUpdatePut - PUT /api/v1/admin/clients/{id}
-func HandleClientUpdatePut(
+func HandleClientUpdatePut(database clientsDatabase, identifierValidator *inputvalidation.IdentifierValidator, auditLogger AuditLogger) http.HandlerFunc {
+	return handleClientUpdatePutWithRegistry(database, identifierValidator, auditLogger, signinmethods.Default())
+}
+
+func handleClientUpdatePutWithRegistry(
 	database clientsDatabase,
 	identifierValidator *inputvalidation.IdentifierValidator,
 	auditLogger AuditLogger,
+	registry *signinmethods.Registry,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -1149,7 +1203,7 @@ func HandleClientUpdatePut(
 		}
 		updateReq := rawReq.UpdateClientSettingsRequest
 
-		expected, fieldErr := parseExpectedClientSettings(rootObj)
+		expected, fieldErr := parseExpectedClientSettings(rootObj, updateReq.DisabledSignInMethods != nil)
 		if fieldErr != nil {
 			writeExpectedFieldError(w, fieldErr)
 			return
@@ -1301,6 +1355,7 @@ func HandleClientUpdatePut(
 		holdsManage := callerHoldsManage(r)
 
 		settings := &clientSettingsSave{
+			registry:               registry,
 			identifier:             updateReq.ClientIdentifier,
 			identifierValidator:    identifierValidator,
 			description:            description,
@@ -1319,6 +1374,27 @@ func HandleClientUpdatePut(
 			allowRememberedBrowser: cloneBoolPtr(updateReq.AllowRememberedBrowser),
 			expected:               &expected,
 		}
+		if ids := updateReq.DisabledSignInMethods; ids != nil {
+			if !registry.ValidExclusions(*ids) {
+				writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeClientInvalidMethods, nil), "disabledSignInMethods"))
+				return
+			}
+			encoded, encErr := signinmethods.EncodeLevelMethods(*ids)
+			if encErr != nil {
+				writeInternalServerError(w, r, encErr)
+				return
+			}
+			settings.disabledMethods = &encoded
+			settings.checkMethods = !slices.Equal(expected.DisabledSignInMethods, *ids)
+		}
+		if client.IsSystemLevelClient() && (settings.checkMethods || (defaultACRLevel != nil && string(*defaultACRLevel) != expected.DefaultACRLevel)) {
+			settings.checkMethods = true
+			var ok bool
+			settings.actorID, settings.actorSubject, ok = signInMethodsActor(w, r)
+			if !ok {
+				return
+			}
+		}
 		if settings.changesPolicy() && middleware.AdminVerificationDue(r, time.Now()) {
 			middleware.ChallengeAdminVerification(w, r)
 			return
@@ -1336,9 +1412,21 @@ func HandleClientUpdatePut(
 			return
 		}
 		if saveErr != nil {
+			if refuseSignInMethodsActor(w, r, saveErr) {
+				return
+			}
+			var accessErr *signinmethods.AdminAccessError
+			if errors.As(saveErr, &accessErr) {
+				field := "disabledSignInMethods"
+				if updateReq.DisabledSignInMethods == nil || slices.Equal(*updateReq.DisabledSignInMethods, expected.DisabledSignInMethods) {
+					field = "defaultAcrLevel"
+				}
+				writeValidationError(w, r, signInMethodsAdminAccessRefusal(accessErr, field))
+				return
+			}
 			var refusal *i18n.LocalizedError
 			if errors.As(saveErr, &refusal) {
-				writeValidationError(w, r, refusal)
+				writeValidationError(w, r, saveErr)
 				return
 			}
 			writeInternalServerError(w, r, errs.Wrap(saveErr, "database error updating client"), "client_id", client.ID, "client_identifier", client.ClientIdentifier)
@@ -1354,15 +1442,17 @@ func HandleClientUpdatePut(
 			revocation.LogRevokedClientGrants(r.Context(), auditLogger, saved.ID,
 				revocation.ReasonClientIdentifierChanged, callerSubject(r), saveResult.revocation)
 		}
+		oldPolicy := map[string]any{"allow_remembered_browser": saveResult.oldAllowRememberedBrowser}
+		newPolicy := map[string]any{"allow_remembered_browser": saved.AllowRememberedBrowser}
+		if ids := updateReq.DisabledSignInMethods; ids != nil && !slices.Equal(*ids, expected.DisabledSignInMethods) {
+			oldPolicy["disabled_sign_in_methods"] = expected.DisabledSignInMethods
+			newPolicy["disabled_sign_in_methods"] = *ids
+		}
 		auditLogger.Log(r.Context(), audit.EventUpdatedClientSettings, map[string]interface{}{
 			"client_id":      saved.ID,
 			"logged_in_user": callerSubject(r),
-			"old": map[string]interface{}{
-				"allow_remembered_browser": saveResult.oldAllowRememberedBrowser,
-			},
-			"new": map[string]interface{}{
-				"allow_remembered_browser": saved.AllowRememberedBrowser,
-			},
+			"old":            oldPolicy,
+			"new":            newPolicy,
 		})
 
 		// Load related fields for response consistency

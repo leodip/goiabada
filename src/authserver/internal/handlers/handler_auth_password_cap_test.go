@@ -696,6 +696,7 @@ func TestPasswordCap_SessionBackedSignInIsNotCapped(t *testing.T) {
 		f := newOTPProofFixture(t, false, "")
 		f.authContext.Level1VerifiedAt = nil
 		f.authContext.AdoptedSessionAuthTime = &oldAdopted
+		f.authContext.AuthMethods = "pwd"
 		f.armValidSession(1)
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,

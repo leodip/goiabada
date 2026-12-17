@@ -292,6 +292,7 @@ func TestSettingsCeiling_ManageSettingsKeepsTheOtherSettings(t *testing.T) {
 
 	t.Run("sign-in methods", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
+		database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Once()
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		expectSettingsSave(database)
 		database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).Return(nil).Once()

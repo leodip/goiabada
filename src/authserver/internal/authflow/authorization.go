@@ -131,6 +131,7 @@ type authorizeBrowser interface {
 // AuthContext's unexported field, so the compiler refuses a direct write to an existing sign-in's
 // request outside ceremony. The route table builds one.
 type Authorization struct {
+	registry             *signinmethods.Registry
 	database             authorizationDatabase
 	sessions             sessionValidity
 	validator            authorizeRequestValidator
@@ -151,18 +152,19 @@ func NewAuthorization(database authorizationDatabase, sessions sessionValidity, 
 	tokenParser idTokenHintParser, redirects redirectEmission, auditLogger auditLogger,
 	silentAuthentication *SilentAuthentication, rememberBrowser rememberbrowser.SignInPolicy) *Authorization {
 
-	return &Authorization{database: database, sessions: sessions, validator: validator, tokenParser: tokenParser,
+	return &Authorization{registry: signinmethods.Default(), database: database, sessions: sessions, validator: validator, tokenParser: tokenParser,
 		redirects: redirects, auditLogger: auditLogger, silentAuthentication: silentAuthentication,
 		rememberBrowser: rememberBrowser}
 }
 
 // WithRegistry configures the sign-in method registry used to evaluate active deployment sign-in
-// methods when freezing the remembered-browser ceiling; nil uses signinmethods.Default() (#1110
+// methods for max_age and the remembered-browser ceiling. Nil uses signinmethods.Default() (#1110
 // decision 1).
 func (o *Authorization) WithRegistry(registry *signinmethods.Registry) *Authorization {
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
+	o.registry = registry
 	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
 }
@@ -398,6 +400,14 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 	// session holder is answered at once rather than sent to log in for a request that will be
 	// refused anyway (#243).
 	requestedMaxAge, _ := oidc.ParseMaxAge(req.MaxAge)
+	sessionValid := func(session *record.UserSession) bool {
+		idleTimeout, maxLifetime := settings.UserSessionLifetimes(session)
+		if requestedMaxAge != nil && session != nil {
+			policy := o.registry.ParsePolicy(settings).Usable.ForClient(client)
+			session = ceremony.SessionForGrant(o.registry, policy, session)
+		}
+		return o.sessions.HasValidUserSession(session, idleTimeout, maxLifetime, requestedMaxAge)
+	}
 
 	// Silence and forced re-authentication are read from the raw parameter, every copy of it, because
 	// a prompt the validator refuses is never assigned to the ceremony, and OIDC Core 1.0 section
@@ -432,8 +442,7 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 			if err != nil {
 				return known, err
 			}
-			idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
-			valid := o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, requestedMaxAge)
+			valid := sessionValid(userSession)
 			facts.sessionValid = &valid
 
 		case authorizeFactValidation:
@@ -536,8 +545,7 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 				if err != nil {
 					return known, err
 				}
-				idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
-				valid := o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, requestedMaxAge)
+				valid := sessionValid(userSession)
 				facts.sessionValid = &valid
 			}
 			if *facts.sessionValid {

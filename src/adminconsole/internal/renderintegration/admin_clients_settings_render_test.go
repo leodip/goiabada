@@ -228,8 +228,10 @@ func TestRender_AdminClientSettings_TheIdentifierIsReadOnlyWhereItCannotChange(t
 // settingsTabAPI is the auth server as the Settings tab reaches it: the client as stored, and a
 // save it refuses with a 400 the administrator can act on.
 type settingsTabAPI struct {
-	stored  *api.ClientResponse
-	refusal string
+	readOnly bool
+	methods  []api.ClientSignInMethod
+	stored   *api.ClientResponse
+	refusal  string
 	// code is the refusal's error_code; VALIDATION_ERROR when empty.
 	code   string
 	gotReq *api.UpdateClientSettingsRequest
@@ -237,10 +239,11 @@ type settingsTabAPI struct {
 
 func (s *settingsTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
 	return &api.GetClientResponse{
-		Client: *s.stored,
+		Client:         *s.stored,
+		GlobalSettings: api.ClientGlobalSettingsResponse{SignInMethods: s.methods},
 		CallerCan: api.ClientCallerCanResponse{
-			Change:                     true,
-			SwitchAdministrativeScopes: true,
+			Change:                     !s.readOnly,
+			SwitchAdministrativeScopes: !s.readOnly,
 		},
 	}, nil
 }
@@ -285,6 +288,7 @@ func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values
 		if _, hasExp := cloned["expectedSettings"]; !hasExp {
 			encoded, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
 				ExpectedClientSettings: api.ExpectedClientSettings{
+					DisabledSignInMethods:    append([]string{}, c.DisabledSignInMethods...),
 					ClientIdentifier:         c.ClientIdentifier,
 					Description:              c.Description,
 					WebsiteURL:               c.WebsiteURL,
@@ -1448,4 +1452,63 @@ func TestRender_AdminClientSettings_MultilineDisplayName(t *testing.T) {
 		assert.Contains(t, apps, "<span class=\"font-semibold\"><bdi>Acme\r\nPortal</bdi></span>")
 		assert.NotContains(t, apps, "whitespace-pre-line")
 	})
+}
+
+func TestRender_AdminClientSettings_RequiredAndOptionalMethods(t *testing.T) {
+	client := &settingsTabAPI{
+		stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AuthorizationCodeEnabled: true},
+		methods: []api.ClientSignInMethod{{ID: "pwd", Required: true}, {ID: "otp", Required: true}, {ID: "passkey"}},
+		refusal: "Review the attempted settings.",
+	}
+	out := postClientSettings(t, client, url.Values{"clientIdentifier": {"portal"}, "shownSignInMethod": {"passkey"}})
+	require.NotNil(t, client.gotReq)
+	require.NotNil(t, client.gotReq.DisabledSignInMethods)
+	assert.Equal(t, []string{"passkey"}, *client.gotReq.DisabledSignInMethods)
+	assert.Empty(t, client.gotReq.ExpectedSettings.DisabledSignInMethods)
+	inputs := regexp.MustCompile(`<input [^>]*name="allowedSignInMethod"[^>]*>`).FindAllString(out, -1)
+	require.Len(t, inputs, 3)
+	for _, input := range inputs[:2] {
+		assert.True(t, hasAttr(input, "disabled"), input)
+		assert.True(t, hasAttr(input, "checked"), input)
+	}
+	assert.Contains(t, inputs[2], `value="passkey"`)
+	assert.False(t, hasAttr(inputs[2], "checked"))
+	assert.False(t, hasAttr(inputs[2], "disabled"))
+	assert.Equal(t, 1, strings.Count(out, `name="shownSignInMethod"`))
+}
+
+func TestRender_AdminClientSettings_RestoreExcludedRequiredMethod(t *testing.T) {
+	client := &settingsTabAPI{
+		stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, DisabledSignInMethods: []string{"pwd"}},
+		methods: []api.ClientSignInMethod{{ID: "pwd", Required: true}},
+		refusal: "Review the attempted settings.",
+	}
+	get := func() string {
+		return servePage(t,
+			adminclienthandlers.HandleSettingsGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), client),
+			http.MethodGet, "/admin/clients/7/settings", handlertest.WithPathValue("clientId", "7"))
+	}
+	input := regexp.MustCompile(`<input [^>]*name="allowedSignInMethod"[^>]*>`)
+	check := func(page string, checked bool) {
+		t.Helper()
+		assert.Contains(t, page, `name="shownSignInMethod" value="pwd"`)
+		tag := input.FindString(page)
+		require.Contains(t, tag, `value="pwd"`)
+		assert.False(t, hasAttr(tag, "disabled"))
+		assert.Equal(t, checked, hasAttr(tag, "checked"))
+	}
+	check(get(), false)
+
+	// A refusal on another field must leave the restoration in the next submission.
+	out := postClientSettings(t, client, url.Values{"clientIdentifier": {"portal"}, "shownSignInMethod": {"pwd"}, "allowedSignInMethod": {"pwd"}})
+	require.NotNil(t, client.gotReq)
+	require.NotNil(t, client.gotReq.DisabledSignInMethods)
+	assert.Equal(t, []string{}, *client.gotReq.DisabledSignInMethods)
+	assert.Equal(t, []string{"pwd"}, client.gotReq.ExpectedSettings.DisabledSignInMethods)
+	check(out, true)
+
+	client.readOnly = true
+	readOnly := get()
+	assert.Regexp(t, `<dt><bdi>Senha</bdi></dt>\s*<dd>Não</dd>`, readOnly)
+	assert.NotContains(t, readOnly, `name="allowedSignInMethod"`)
 }

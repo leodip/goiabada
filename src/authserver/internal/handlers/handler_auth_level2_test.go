@@ -117,7 +117,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(nil, nil)
 
 		pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
-			return err.Error() == "client test-client not found"
+			return err.Error() == "client not found"
 		})).Return()
 
 		handler.ServeHTTP(rr, req)

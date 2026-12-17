@@ -9,7 +9,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
-	"github.com/leodip/goiabada/core/errs"
 )
 
 // level1CompletionDatabase is what Level1Completion reads: the browser's user session when the
@@ -175,12 +174,13 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 		}, nil
 	}
 
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
+	client, err := proof.stepClient(ctx, o.database, authContext)
 	if err != nil {
 		return Level1CompletionResult{}, err
 	}
-	if client == nil {
-		return Level1CompletionResult{}, errs.Errorf("client %v not found", req.ClientID)
+	if !proof.applyClient(registry, client, authContext) {
+		restart := restartStepProof(ctx, browser, authContext, "method_disallowed")
+		return Level1CompletionResult{NextStep: "/auth/level1", SaveErr: restart.SaveErr}, nil
 	}
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
 
@@ -211,6 +211,10 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 		}
 	}
 
+	if stepUp == ceremony.StepUpLevel1Method {
+		restart := restartStepProof(ctx, browser, authContext, "level1_method_disallowed")
+		return Level1CompletionResult{NextStep: "/auth/level1", SaveErr: restart.SaveErr}, nil
+	}
 	transition := captureRememberedBrowserTransition(authContext)
 	nextStep := "/auth/completed"
 	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted

@@ -1178,6 +1178,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "级别1：仅密码"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "级别2：密码，以及在需要时输入一次性验证码"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "级别3：始终需要密码和一次性验证码"
+"adminconsole.admin_clients.settings.method_required" = "必需"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "允许记住浏览器"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "在全局设置开启时，允许符合条件的用户在使用可选双因素认证通过 HTTPS 登录此客户端时选择记住浏览器。即使其他设置当前覆盖了此行为，仍可保存此偏好。"
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "已保存的记住浏览器状态"
@@ -3254,6 +3255,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "请输入记住浏览器的天数。"
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "记住浏览器的有效天数必须介于{{.min}}到{{.max}}天之间。"
 
+"handler.client.methods_blocked" = "客户端 {{.client}} 需要至少一种可用于级别 {{.level}} 的登录方式。级别 2 必须包含用户可以自行设置的方式。"
+"handler.client.invalid_methods" = "只能停用主要登录方式。每种方式只能列出一次。"
 "handler.settings_sign_in_methods.level_required" = "必须提供第 {{.level}} 级登录方式。"
 "handler.settings_sign_in_methods.level_invalid_list" = "第 {{.level}} 级登录方式必须是方式 ID 列表。"
 "handler.settings_sign_in_methods.item_not_string" = "第 {{.level}} 级的每项登录方式都必须是字符串。"

@@ -135,13 +135,14 @@ type ClientResponse struct {
 	// ResourceOwnerPasswordCredentialsEnabled: nil = use global setting, true = enabled, false = disabled
 	// RFC 6749 Section 4.3
 	// SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks
-	ResourceOwnerPasswordCredentialsEnabled *bool  `json:"resourceOwnerPasswordCredentialsEnabled"`
-	TokenExpirationInSeconds                int    `json:"tokenExpirationInSeconds"`
-	RefreshTokenOfflineIdleTimeoutInSeconds int    `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
-	RefreshTokenOfflineMaxLifetimeInSeconds int    `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
-	IncludeOpenIDConnectClaimsInAccessToken string `json:"includeOpenIDConnectClaimsInAccessToken"`
-	IncludeOpenIDConnectClaimsInIDToken     string `json:"includeOpenIDConnectClaimsInIdToken"`
-	DefaultACRLevel                         string `json:"defaultAcrLevel"`
+	ResourceOwnerPasswordCredentialsEnabled *bool    `json:"resourceOwnerPasswordCredentialsEnabled"`
+	TokenExpirationInSeconds                int      `json:"tokenExpirationInSeconds"`
+	RefreshTokenOfflineIdleTimeoutInSeconds int      `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
+	RefreshTokenOfflineMaxLifetimeInSeconds int      `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
+	IncludeOpenIDConnectClaimsInAccessToken string   `json:"includeOpenIDConnectClaimsInAccessToken"`
+	IncludeOpenIDConnectClaimsInIDToken     string   `json:"includeOpenIDConnectClaimsInIdToken"`
+	DefaultACRLevel                         string   `json:"defaultAcrLevel"`
+	DisabledSignInMethods                   []string `json:"disabledSignInMethods"`
 	// AllowRememberedBrowser is the client's stored participation choice in the deployment's
 	// remembered-browser policy, returned as stored rather than computed against the global switch
 	// or sign-in conditions (#1168 decision 4).
@@ -160,20 +161,28 @@ type GetClientsResponse struct {
 	Clients []ClientResponse `json:"clients"`
 }
 
+// ClientSignInMethod describes a primary method and whether excluding it would
+// remove the deployment's only method or setup route for a level.
+type ClientSignInMethod struct {
+	ID       string `json:"id"`
+	Required bool   `json:"required"`
+}
+
 // ClientGlobalSettingsResponse is the installation defaults a client can inherit and the
 // remembered-browser policy status for this client, returned beside client on
 // GET /api/v1/admin/clients/{id} so a clients administrator needs no read of the settings (#1131,
 // #1168, #1110 decision 10).
 type ClientGlobalSettingsResponse struct {
-	PKCERequired                            bool `json:"pkceRequired"`
-	ImplicitFlowEnabled                     bool `json:"implicitFlowEnabled"`
-	ResourceOwnerPasswordCredentialsEnabled bool `json:"resourceOwnerPasswordCredentialsEnabled"`
-	TokenExpirationInSeconds                int  `json:"tokenExpirationInSeconds"`
-	RefreshTokenOfflineIdleTimeoutInSeconds int  `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
-	RefreshTokenOfflineMaxLifetimeInSeconds int  `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
-	IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
-	IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
-	RememberBrowserEnabled                  bool `json:"rememberBrowserEnabled"`
+	SignInMethods                           []ClientSignInMethod `json:"signInMethods"`
+	PKCERequired                            bool                 `json:"pkceRequired"`
+	ImplicitFlowEnabled                     bool                 `json:"implicitFlowEnabled"`
+	ResourceOwnerPasswordCredentialsEnabled bool                 `json:"resourceOwnerPasswordCredentialsEnabled"`
+	TokenExpirationInSeconds                int                  `json:"tokenExpirationInSeconds"`
+	RefreshTokenOfflineIdleTimeoutInSeconds int                  `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
+	RefreshTokenOfflineMaxLifetimeInSeconds int                  `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
+	IncludeOpenIDConnectClaimsInAccessToken bool                 `json:"includeOpenIDConnectClaimsInAccessToken"`
+	IncludeOpenIDConnectClaimsInIDToken     bool                 `json:"includeOpenIDConnectClaimsInIdToken"`
+	RememberBrowserEnabled                  bool                 `json:"rememberBrowserEnabled"`
 	// RememberBrowserBlockedByPolicy is true when the deployment's active sign-in methods do not
 	// accept password at level 1 and TOTP at level 2 together, or when this client is the built-in
 	// admin console client under verify-at-entry administrator verification (#1110 decision 10).
@@ -224,23 +233,24 @@ type CreateClientResponse struct {
 // compares every field byte-for-byte under the administrators' and client row locks before writing
 // (#1202 decision 6).
 type ExpectedClientSettings struct {
-	ClientIdentifier         string `json:"clientIdentifier"`
-	Description              string `json:"description"`
-	WebsiteURL               string `json:"websiteUrl"`
-	PrivacyPolicyURL         string `json:"privacyPolicyUrl"`
-	TermsOfServiceURL        string `json:"termsOfServiceUrl"`
-	DisplayName              string `json:"displayName"`
-	Enabled                  bool   `json:"enabled"`
-	ConsentRequired          bool   `json:"consentRequired"`
-	RememberConsent          bool   `json:"rememberConsent"`
-	ShowLogo                 bool   `json:"showLogo"`
-	ShowDisplayName          bool   `json:"showDisplayName"`
-	ShowDescription          bool   `json:"showDescription"`
-	ShowWebsiteURL           bool   `json:"showWebsiteUrl"`
-	DefaultACRLevel          string `json:"defaultAcrLevel"`
-	AllowRememberedBrowser   bool   `json:"allowRememberedBrowser"`
-	IsPublic                 bool   `json:"isPublic"`
-	AuthorizationCodeEnabled bool   `json:"authorizationCodeEnabled"`
+	ClientIdentifier         string   `json:"clientIdentifier"`
+	Description              string   `json:"description"`
+	WebsiteURL               string   `json:"websiteUrl"`
+	PrivacyPolicyURL         string   `json:"privacyPolicyUrl"`
+	TermsOfServiceURL        string   `json:"termsOfServiceUrl"`
+	DisplayName              string   `json:"displayName"`
+	Enabled                  bool     `json:"enabled"`
+	ConsentRequired          bool     `json:"consentRequired"`
+	RememberConsent          bool     `json:"rememberConsent"`
+	ShowLogo                 bool     `json:"showLogo"`
+	ShowDisplayName          bool     `json:"showDisplayName"`
+	ShowDescription          bool     `json:"showDescription"`
+	ShowWebsiteURL           bool     `json:"showWebsiteUrl"`
+	DefaultACRLevel          string   `json:"defaultAcrLevel"`
+	DisabledSignInMethods    []string `json:"disabledSignInMethods"`
+	AllowRememberedBrowser   bool     `json:"allowRememberedBrowser"`
+	IsPublic                 bool     `json:"isPublic"`
+	AuthorizationCodeEnabled bool     `json:"authorizationCodeEnabled"`
 }
 
 type UpdateClientSettingsRequest struct {
@@ -266,6 +276,8 @@ type UpdateClientSettingsRequest struct {
 	// AllowRememberedBrowser is optional: nil or absent preserves the stored value; explicit true
 	// or false updates it (#1168 decision 4).
 	AllowRememberedBrowser *bool `json:"allowRememberedBrowser,omitempty"`
+	// Omitting the list keeps the current exclusions. An empty list restores inheritance.
+	DisabledSignInMethods *[]string `json:"disabledSignInMethods,omitempty"`
 	// ExpectedSettings is the client's settings and controlling mode/flow flags as read from
 	// GET /api/v1/admin/clients/{id}; required on every update (#1202 decision 6).
 	ExpectedSettings *ExpectedClientSettings `json:"expectedSettings,omitempty"`

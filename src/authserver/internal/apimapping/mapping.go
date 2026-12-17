@@ -716,7 +716,9 @@ func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientRes
 		return nil
 	}
 
+	disabled, _ := signinmethods.DisabledMethods(client)
 	resp := &api.ClientResponse{
+		DisabledSignInMethods:                   disabled,
 		ID:                                      client.ID,
 		ClientIdentifier:                        client.ClientIdentifier,
 		Description:                             client.Description,
@@ -822,7 +824,20 @@ func ToClientGlobalSettingsResponseWithRegistry(settings *record.Settings, clien
 	if settings == nil {
 		return api.ClientGlobalSettingsResponse{}
 	}
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	policy := registry.ParsePolicy(settings).Usable
+	methods := []api.ClientSignInMethod{}
+	for _, m := range registry.Methods() {
+		if !m.IsSelectable() {
+			continue
+		}
+		required := registry.BlockedLevel(policy.Excluding([]string{m.ID()}), settings) != 0
+		methods = append(methods, api.ClientSignInMethod{ID: m.ID(), Required: required})
+	}
 	return api.ClientGlobalSettingsResponse{
+		SignInMethods:                           methods,
 		PKCERequired:                            settings.PKCERequired,
 		ImplicitFlowEnabled:                     settings.ImplicitFlowEnabled,
 		ResourceOwnerPasswordCredentialsEnabled: settings.ResourceOwnerPasswordCredentialsEnabled,

@@ -5260,16 +5260,27 @@ paths:
         Writes only the general settings fields (`clientIdentifier`, `description`, `websiteUrl`,
         `privacyPolicyUrl`, `termsOfServiceUrl`, `displayName`, `enabled`, `consentRequired`,
         `rememberConsent`, `showLogo`, `showDisplayName`, `showDescription`, `showWebsiteUrl`,
-        `defaultAcrLevel`, and `allowRememberedBrowser`) onto the current client record, preserving
+        `defaultAcrLevel`, `disabledSignInMethods`, and `allowRememberedBrowser`) onto the current client record, preserving
         concurrent edits made through other client sections and returning the client settings as
         saved. Redirect URIs, sign-out redirect URIs, and web origins are read separately and may
         reflect later changes. Send `expectedSettings` copied verbatim from
-        `GET /api/v1/admin/clients/{id}` (all 17 general settings and controlling mode/flow flags,
+        `GET /api/v1/admin/clients/{id}` (all 18 general settings and controlling mode/flow flags,
         including empty strings, `false` values, and exact line endings). Exclude IDs, timestamps,
         secrets, grants, `brandId`, `administrativeScopesAllowed`, and unrelated tabs from
         `expectedSettings`. Omitting `allowRememberedBrowser` or sending null preserves the stored
         value; turning it off prevents remembered-browser skips on this client without deleting
         stored remembered browsers or ending sessions.
+
+        List primary method IDs in `disabledSignInMethods` to exclude them at both levels.
+        Fallbacks follow their primary method. All other methods follow the deployment, including
+        methods enabled later. Each level must retain a usable method and level 2 must retain
+        a setup route for new users. Changes apply to subsequent sign-ins and session reuse.
+        Existing sessions stay active and refreshes keep their original claims.
+
+        When replacing the list, include the previously read list in
+        `expectedSettings.disabledSignInMethods`, even when it was empty. Older callers
+        that omit both lists are treated as expecting no exclusions. If the client now
+        has exclusions, the save returns `409 CONCURRENT_UPDATE`.
 
         A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
         client when this save writes. If the flow is off — including when another save turned it off
@@ -5290,7 +5301,7 @@ paths:
         `client_identifier_changed`.
 
         Under selective verification, changing the identifier, enabled state, consent
-        settings, default ACR or remembered-browser policy requires a sign-in within
+        settings, default ACR, sign-in methods or remembered-browser policy requires a sign-in within
         the last 30 minutes and a code if enrolled. Presentation-only edits are exempt.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
@@ -5317,6 +5328,7 @@ paths:
               showDescription: true
               showWebsiteUrl: true
               defaultAcrLevel: urn:goiabada:level2_optional
+              disabledSignInMethods: []
               allowRememberedBrowser: true
               expectedSettings:
                 clientIdentifier: portal-app
@@ -5333,6 +5345,7 @@ paths:
                 showDescription: true
                 showWebsiteUrl: true
                 defaultAcrLevel: urn:goiabada:level2_optional
+                disabledSignInMethods: []
                 allowRememberedBrowser: true
                 isPublic: false
                 authorizationCodeEnabled: true
@@ -13226,6 +13239,12 @@ components:
             `urn:goiabada:level2_mandatory`). `urn:goiabada:level2_optional` alone does not prove a
             second factor was entered; choose `urn:goiabada:level2_mandatory` to require two-factor
             authentication.
+        disabledSignInMethods:
+          type: array
+          items:
+            type: string
+          uniqueItems: true
+          description: Primary method IDs excluded by this client. New clients start with an empty list.
         allowRememberedBrowser:
           type: boolean
           description: >-
@@ -13297,6 +13316,7 @@ components:
         - includeOpenIDConnectClaimsInAccessToken
         - includeOpenIDConnectClaimsInIdToken
         - defaultAcrLevel
+        - disabledSignInMethods
         - allowRememberedBrowser
         - redirectURIs
         - postLogoutRedirectURIs
@@ -13351,6 +13371,15 @@ components:
       required:
         - clients
 
+    ClientSignInMethod:
+      type: object
+      properties:
+        id:
+          type: string
+        required:
+          type: boolean
+      required: [id, required]
+
     ClientGlobalSettingsResponse:
       type: object
       description: Installation defaults a client can inherit and the remembered-browser status for this client
@@ -13377,10 +13406,15 @@ components:
         rememberBrowserEnabled:
           type: boolean
           description: Whether remembering a browser is enabled globally for the deployment
+        signInMethods:
+          type: array
+          description: Registered primary methods. A required method must stay enabled to keep a usable method and a level 2 setup route.
+          items:
+            $ref: '#/components/schemas/ClientSignInMethod'
         rememberBrowserBlockedByPolicy:
           type: boolean
           description: >-
-            Read-only. True when the deployment's active sign-in methods do not accept both
+            Read-only. True when the deployment or this client does not accept both
             password at level 1 and an authenticator app (TOTP) at level 2, or when this client is
             the built-in `admin-console-client` and administrator verification requires
             verification at entry (`entry`), preventing remembered browsers even while
@@ -13395,6 +13429,7 @@ components:
         - includeOpenIDConnectClaimsInAccessToken
         - includeOpenIDConnectClaimsInIdToken
         - rememberBrowserEnabled
+        - signInMethods
         - rememberBrowserBlockedByPolicy
 
     ClientCallerCanResponse:
@@ -13541,6 +13576,12 @@ components:
           type: boolean
         defaultAcrLevel:
           type: string
+        disabledSignInMethods:
+          type: array
+          items:
+            type: string
+          uniqueItems: true
+          description: Previously read exclusions in order. Required when replacing the list. Otherwise omission means an empty list.
         allowRememberedBrowser:
           type: boolean
         isPublic:
@@ -13619,6 +13660,13 @@ components:
             authorization code flow to be enabled when nonblank; omit or leave blank to keep the
             stored level. Choose `urn:goiabada:level2_mandatory` to require two-factor
             authentication.
+        disabledSignInMethods:
+          type: array
+          items:
+            type: string
+          uniqueItems: true
+          nullable: true
+          description: Primary method IDs to exclude. Omit or send null to keep the stored list. Send [] to follow the deployment.
         allowRememberedBrowser:
           type: boolean
           nullable: true

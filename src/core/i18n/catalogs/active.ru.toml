@@ -1207,6 +1207,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "Уровень 1: только пароль"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Уровень 2: пароль и, когда требуется, одноразовый код"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Уровень 3: пароль и одноразовый код, всегда"
+"adminconsole.admin_clients.settings.method_required" = "Обязательно"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Разрешить запоминать браузер"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Позволяет подходящим пользователям выбрать запоминание браузера по HTTPS при входе в этот клиент с необязательной двухфакторной аутентификацией, когда глобальная настройка включена. Сохранение этого выбора работает, даже если другая настройка его перекрывает."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Сохраненный статус запомненных браузеров"
@@ -3340,6 +3341,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "Укажите, на сколько дней запоминать браузер."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "Срок запоминания браузера должен быть от {{.min}} до {{.max}} дней."
 
+"handler.client.methods_blocked" = "Клиенту {{.client}} нужен доступный способ входа для уровня {{.level}}. На уровне 2 пользователи должны иметь возможность настроить способ входа."
+"handler.client.invalid_methods" = "Можно отключить только основные способы входа. Укажите каждый способ один раз."
 "handler.settings_sign_in_methods.level_required" = "Требуется указать способы входа для уровня {{.level}}."
 "handler.settings_sign_in_methods.level_invalid_list" = "Способы входа для уровня {{.level}} должны быть списком идентификаторов способов."
 "handler.settings_sign_in_methods.item_not_string" = "Каждый способ входа для уровня {{.level}} должен быть строкой."

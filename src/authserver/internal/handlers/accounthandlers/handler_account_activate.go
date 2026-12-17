@@ -125,6 +125,7 @@ func renderActivationLinkExpired(pageRenderer PageRenderer, w http.ResponseWrite
 // accountActivateDatabase is what the self-registration activation pages need: the pre-
 // registration they consume, and the account its address may have gained meanwhile.
 type accountActivateDatabase interface {
+	signInClientReader
 	DeletePreRegistration(ctx context.Context, tx *sql.Tx, preRegistrationID int64) error
 	DeletePreRegistrationHoldingCode(ctx context.Context, tx *sql.Tx, preRegistrationID int64, codeHash string) (bool, error)
 	GetPreRegistrationByVerificationCodeHash(ctx context.Context, tx *sql.Tx, codeHash string) (*record.PreRegistration, error)
@@ -571,7 +572,7 @@ func HandleActivatePost(
 		}
 
 		ceremonyID := registrationCeremonyID(r)
-		if carryOnSignIn(w, r, ceremonies, proof, baseURL, ceremonyID, createdUser) {
+		if carryOnSignIn(w, r, ceremonies, database, proof, baseURL, ceremonyID, createdUser) {
 			return
 		}
 

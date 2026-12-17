@@ -805,7 +805,7 @@ func buildSubmittedOnlyLevelView(
 	usedDOMIDs := make(map[string]struct{}, len(deduped))
 	total := len(deduped)
 	for i, id := range deduped {
-		name, nameIsID := localizedMethodName(ctx, id)
+		name, nameIsID := render.SignInMethodName(ctx, id)
 		showMove := total > 1
 		row := SignInMethodRow{
 			ID:        id,
@@ -904,7 +904,7 @@ func buildSignInMethodsLevelView(
 		byID[m.ID] = m
 		if m.FallbackOf != nil && *m.FallbackOf != "" {
 			if len(m.AllowedLevels) == 0 || slices.Contains(m.AllowedLevels, level) {
-				fbName, fbIsID := localizedMethodName(ctx, m.ID)
+				fbName, fbIsID := render.SignInMethodName(ctx, m.ID)
 				fallbacksByPrimary[*m.FallbackOf] = append(fallbacksByPrimary[*m.FallbackOf], SignInMethodFallbackItem{
 					ID:       m.ID,
 					Name:     fbName,
@@ -934,7 +934,7 @@ func buildSignInMethodsLevelView(
 
 	usedDOMIDs := make(map[string]struct{}, len(eligible))
 	makeRow := func(m api.SignInMethodResponse, checked bool, selectedIdx, totalSelected int) SignInMethodRow {
-		name, nameIsID := localizedMethodName(ctx, m.ID)
+		name, nameIsID := render.SignInMethodName(ctx, m.ID)
 		domID := uniqueMethodDOMID(level, m.ID, usedDOMIDs)
 		disabled := !m.Available && !checked
 		showMove := checked && totalSelected > 1
@@ -1035,19 +1035,6 @@ func uniqueMethodDOMID(level int, methodID string, used map[string]struct{}) str
 			return candidate
 		}
 		candidate = base + "-" + strconv.Itoa(suffix)
-	}
-}
-
-func localizedMethodName(ctx context.Context, methodID string) (string, bool) {
-	switch methodID {
-	case "pwd":
-		return i18n.T(ctx, "adminconsole.admin_settings.sign_in_methods.method.pwd"), false
-	case "otp":
-		return i18n.T(ctx, "adminconsole.admin_settings.sign_in_methods.method.otp"), false
-	case "recovery_code":
-		return i18n.T(ctx, "adminconsole.admin_settings.sign_in_methods.method.recovery_code"), false
-	default:
-		return methodID, true
 	}
 }
 

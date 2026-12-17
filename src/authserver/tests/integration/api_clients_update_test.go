@@ -19,6 +19,7 @@ import (
 
 func expectedSettingsFromClient(c *record.Client) *api.ExpectedClientSettings {
 	return &api.ExpectedClientSettings{
+		DisabledSignInMethods:    []string{},
 		ClientIdentifier:         c.ClientIdentifier,
 		Description:              c.Description,
 		WebsiteURL:               c.WebsiteURL,
@@ -49,6 +50,7 @@ func expectedSettingsFromClientByID(t *testing.T, clientID int64) *api.ExpectedC
 
 func expectedSettingsFromClientResponse(c api.ClientResponse) *api.ExpectedClientSettings {
 	return &api.ExpectedClientSettings{
+		DisabledSignInMethods:    append([]string{}, c.DisabledSignInMethods...),
 		ClientIdentifier:         c.ClientIdentifier,
 		Description:              c.Description,
 		WebsiteURL:               c.WebsiteURL,
@@ -116,6 +118,31 @@ func TestAPIClientUpdatePut_Success(t *testing.T) {
 	assert.Equal(t, updateReq.Enabled, refreshed.Enabled)
 	assert.Equal(t, updateReq.ConsentRequired, refreshed.ConsentRequired)
 	assert.Equal(t, record.ACRLevel1, refreshed.DefaultACRLevel)
+}
+
+func TestAPIClientUpdatePut_LegacyExpectedSettings(t *testing.T) {
+	token, _ := createAdminClientWithToken(t)
+	client := createTestClientUnique(t, true)
+	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
+
+	// v1.16 callers send the original 17 fields, without either list of methods.
+	raw, err := json.Marshal(expectedSettingsFromClient(client))
+	require.NoError(t, err)
+	var expected map[string]any
+	require.NoError(t, json.Unmarshal(raw, &expected))
+	delete(expected, "disabledSignInMethods")
+	require.Len(t, expected, 17)
+	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+	resp := makeAPIRequest(t, "PUT", url, token, map[string]any{
+		"clientIdentifier": client.ClientIdentifier, "description": "Legacy update",
+		"enabled": client.Enabled, "expectedSettings": expected,
+	})
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var saved api.UpdateClientResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&saved))
+	assert.Equal(t, "Legacy update", saved.Client.Description)
+	assert.Equal(t, []string{}, saved.Client.DisabledSignInMethods)
 }
 
 func TestAPIClientUpdatePut_ValidationErrors(t *testing.T) {
@@ -244,7 +271,7 @@ func TestAPIClientUpdatePut_NotFoundAndInvalidID(t *testing.T) {
 	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientSettingsRequest{
 		ClientIdentifier: "valid-ident",
 		Description:      "x",
-		ExpectedSettings: &api.ExpectedClientSettings{ClientIdentifier: "valid-ident"},
+		ExpectedSettings: &api.ExpectedClientSettings{DisabledSignInMethods: []string{}, ClientIdentifier: "valid-ident"},
 	})
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
@@ -1226,6 +1253,7 @@ func TestAPIClientUpdatePut_PreservesUnchangedMultilineDisplayNameAndAppliesEdit
 		var env api.GetClientResponse
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&env))
 		return &api.ExpectedClientSettings{
+			DisabledSignInMethods:    []string{},
 			ClientIdentifier:         env.Client.ClientIdentifier,
 			Description:              env.Client.Description,
 			WebsiteURL:               env.Client.WebsiteURL,

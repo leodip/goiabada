@@ -21,10 +21,11 @@ type AuditLogger interface {
 // Configured lists differ from New (including reorders and removal of unavailable choices).
 // Formatting-only differences between valid stored JSON and canonical JSON produce Changed == false.
 type PolicyChange struct {
-	Changed    bool
-	Old        LevelPolicy
-	OldInvalid []int
-	New        LevelPolicy
+	ConsoleReset bool
+	Changed      bool
+	Old          LevelPolicy
+	OldInvalid   []int
+	New          LevelPolicy
 }
 
 // PolicyChangeAudit describes a committed sign-in method policy change for auditing (#1110
@@ -75,7 +76,7 @@ func (r *Registry) DetectPolicyChange(settings *record.Settings, newPolicy Level
 // Both API and recovery callers share this function so old.invalid_levels (present only on
 // repairs), level1/level2 ordering, and data minimisation rules always agree.
 func LogPolicyChange(ctx context.Context, auditLogger AuditLogger, entry PolicyChangeAudit) {
-	if auditLogger == nil || !entry.Change.Changed {
+	if auditLogger == nil || (!entry.Change.Changed && !entry.Change.ConsoleReset) {
 		return
 	}
 
@@ -98,6 +99,9 @@ func LogPolicyChange(ctx context.Context, auditLogger AuditLogger, entry PolicyC
 		"actor_source": entry.ActorSource,
 	}
 
+	if entry.Change.ConsoleReset {
+		details["admin_console_exclusions_cleared"] = true
+	}
 	switch entry.ActorSource {
 	case audit.SignInMethodsActorSourceAdministrator, audit.SignInMethodsActorSourceClient:
 		details["logged_in_user"] = entry.LoggedInUser

@@ -236,6 +236,7 @@ func renderRegisterForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 // registration an address may already have, the pending registration it writes for a new one, and
 // the fresh code it gives a dead one.
 type accountRegisterDatabase interface {
+	signInClientReader
 	CreatePreRegistration(ctx context.Context, tx *sql.Tx, preRegistration *record.PreRegistration) error
 	GetPreRegistrationByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.PreRegistration, error)
 	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
@@ -533,7 +534,7 @@ func HandleRegisterPost(
 
 		// Registered from an app's sign-in the browser still holds: signed straight into it, and on into
 		// the app. Anywhere else, the page saying the account was created.
-		if carryOnSignIn(w, r, ceremonies, proof, baseURL, registrationCeremonyID(r), user) {
+		if carryOnSignIn(w, r, ceremonies, database, proof, baseURL, registrationCeremonyID(r), user) {
 			return
 		}
 

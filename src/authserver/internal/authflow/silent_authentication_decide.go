@@ -230,6 +230,10 @@ func silentStepUpRefusal(stepUp ceremony.StepUp, err error) (code, description s
 	switch stepUp {
 	case ceremony.StepUpNone:
 		return "", "", false
+	case ceremony.StepUpLevel1Method:
+		return oidc.ErrorLoginRequired, "Sign-in required", true
+	case ceremony.StepUpLevel2Method:
+		return oidc.ErrorInteractionRequired, "Additional authentication required", true
 	case ceremony.StepUpLevel2MethodMissing:
 		return oidc.ErrorInteractionRequired, "Additional authentication setup required", true
 	case ceremony.StepUpLevel2GenerationChanged:

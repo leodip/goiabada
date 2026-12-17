@@ -28,6 +28,7 @@ import (
 // /api/v1/admin/settings/sign-in-methods: the settings section save plus the locked acting-user
 // and built-in console client reads for user-bound administrator protection (#1110 decision 4).
 type settingsSignInMethodsDatabase interface {
+	GetAllClients(context.Context, *sql.Tx) ([]record.Client, error)
 	settingsSaveDatabase
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
@@ -96,11 +97,11 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 			return
 		}
 
-		jwtToken, hasToken := reqctx.ValidatedTokenFrom(r.Context())
-		if !hasToken {
-			writeInternalServerError(w, r, errs.New("an admin API request reached its handler with no validated access token"))
+		actingUserID, tokenSubject, ok := signInMethodsActor(w, r)
+		if !ok {
 			return
 		}
+		isUserGrant := actingUserID > 0
 
 		parsed, bodyErr := parseSignInMethodsPutBody(r.Body)
 		if bodyErr != nil {
@@ -114,18 +115,6 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 		proposed := signinmethods.LevelPolicy{
 			Level1: parsed.level1,
 			Level2: parsed.level2,
-		}
-
-		actingUserID, hasActingUser := reqctx.ActingUserIDFrom(r.Context())
-		isUserGrant := liveness.IsUserBoundToken(jwtToken) || hasActingUser
-		var tokenSubject string
-		if isUserGrant {
-			sub, hasSub := liveness.Subject(jwtToken)
-			if !hasActingUser || actingUserID <= 0 || !hasSub {
-				middleware.RefuseAPIAccessTokenVerdict(w, r, jwtToken, liveness.Verdict{Refusal: liveness.BlankSubject})
-				return
-			}
-			tokenSubject = sub
 		}
 
 		// For a user-bound grant, resolve the built-in console client's row ID as a hint only
@@ -186,20 +175,24 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 				}
 
 				if isUserGrant {
-					if lockedUser == nil {
-						return &errSignInMethodsTokenNotLive{verdict: liveness.Verdict{Refusal: liveness.UserNotFound}}
+					if identityErr := checkSignInMethodsActor(lockedUser, tokenSubject); identityErr != nil {
+						return identityErr
 					}
-					if !lockedUser.Enabled {
-						return &errSignInMethodsTokenNotLive{verdict: liveness.Verdict{Refusal: liveness.UserDisabled, User: lockedUser}}
-					}
-					if lockedUser.Subject != tokenSubject {
-						return errSignInMethodsIdentityMismatch
-					}
-					if accessErr := registry.ValidateAdminSignInAccess(proposed, stored, lockedUser, lockedConsole); accessErr != nil {
-						return accessErr
+					// If the console loses a whole level, report the first affected client below.
+					if registry.BlockedLevel(proposed.ForClient(lockedConsole), stored) == 0 {
+						if accessErr := registry.ValidateAdminSignInAccess(proposed, stored, lockedUser, lockedConsole); accessErr != nil {
+							return accessErr
+						}
 					}
 				}
 
+				clients, readErr := database.GetAllClients(r.Context(), tx)
+				if readErr != nil {
+					return readErr
+				}
+				if err := validateClientMethods(registry, proposed, stored, clients); err != nil {
+					return err
+				}
 				policyChange = registry.DetectPolicyChange(stored, proposed)
 				l1JSON, l2JSON, encErr := signinmethods.EncodePolicy(proposed)
 				if encErr != nil {
@@ -224,16 +217,10 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 			}
 			var accessErr *signinmethods.AdminAccessError
 			if errors.As(err, &accessErr) {
-				writeValidationError(w, r, signInMethodsAdminAccessRefusal(accessErr))
+				writeValidationError(w, r, signInMethodsAdminAccessRefusal(accessErr, signInMethodsLevelToken(accessErr.Level)))
 				return
 			}
-			var notLive *errSignInMethodsTokenNotLive
-			if errors.As(err, &notLive) {
-				middleware.RefuseAPIAccessTokenVerdict(w, r, jwtToken, notLive.verdict)
-				return
-			}
-			if errors.Is(err, errSignInMethodsIdentityMismatch) {
-				middleware.RefuseAPIInvalidToken(w, r, err)
+			if refuseSignInMethodsActor(w, r, err) {
 				return
 			}
 			writeInternalServerError(w, r, err)
@@ -252,6 +239,77 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 
 		writeJSON(w, r, http.StatusOK, apimapping.ToSettingsSignInMethodsResponseWithRegistry(saved, registry))
 	}
+}
+
+// Both deployment and console-client policy writes must protect the same administrator.
+// A zero ID is reserved for client credentials.
+func signInMethodsActor(w http.ResponseWriter, r *http.Request) (int64, string, bool) {
+	token, ok := reqctx.ValidatedTokenFrom(r.Context())
+	if !ok {
+		writeInternalServerError(w, r, errs.New("an admin API request reached its handler with no validated access token"))
+		return 0, "", false
+	}
+	id, hasActor := reqctx.ActingUserIDFrom(r.Context())
+	if !hasActor && !liveness.IsUserBoundToken(token) {
+		return 0, "", true
+	}
+	subject, hasSubject := liveness.Subject(token)
+	if !hasActor || id <= 0 || !hasSubject {
+		middleware.RefuseAPIAccessTokenVerdict(w, r, token, liveness.Verdict{Refusal: liveness.BlankSubject})
+		return 0, "", false
+	}
+	return id, subject, true
+}
+
+func refuseSignInMethodsActor(w http.ResponseWriter, r *http.Request, err error) bool {
+	var notLive *errSignInMethodsTokenNotLive
+	if errors.As(err, &notLive) {
+		token, _ := reqctx.ValidatedTokenFrom(r.Context())
+		middleware.RefuseAPIAccessTokenVerdict(w, r, token, notLive.verdict)
+		return true
+	}
+	if errors.Is(err, errSignInMethodsIdentityMismatch) {
+		middleware.RefuseAPIInvalidToken(w, r, err)
+		return true
+	}
+	return false
+}
+
+func checkSignInMethodsActor(actor *record.User, subject string) error {
+	if actor == nil {
+		return &errSignInMethodsTokenNotLive{verdict: liveness.Verdict{Refusal: liveness.UserNotFound}}
+	}
+	if !actor.Enabled {
+		return &errSignInMethodsTokenNotLive{verdict: liveness.Verdict{Refusal: liveness.UserDisabled, User: actor}}
+	}
+	if actor.Subject != subject {
+		return errSignInMethodsIdentityMismatch
+	}
+	return nil
+}
+
+// Client saves that change exclusions take the settings row for share. The
+// exclusive lock held by the deployment save therefore stabilizes this list.
+func validateClientMethods(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, settings *record.Settings, clients []record.Client) error {
+	var first *record.Client
+	var blocked int
+	for i := range clients {
+		c := &clients[i]
+		if c.DisabledSignInMethods == "" || c.DisabledSignInMethods == "[]" {
+			continue
+		}
+		if level := registry.BlockedLevel(policy.ForClient(c), settings); level != 0 && (first == nil || c.ID < first.ID) {
+			first, blocked = c, level
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	return clientMethodRefusal(first, blocked, "level"+strconv.Itoa(blocked))
+}
+
+func clientMethodRefusal(c *record.Client, level int, field string) error {
+	return refusalAt(i18n.NewLocalizedError(i18n.ErrCodeClientMethodsBlocked, map[string]any{"client": c.ClientIdentifier, "level": level}), field)
 }
 
 // lockAdminConsoleClientTx acquires the full policy shared lock on the built-in admin console
@@ -416,8 +474,7 @@ func signInMethodsValidationRefusal(valErr *signinmethods.ValidationError) error
 	return refusalAt(localized, token)
 }
 
-func signInMethodsAdminAccessRefusal(accessErr *signinmethods.AdminAccessError) error {
-	token := signInMethodsLevelToken(accessErr.Level)
+func signInMethodsAdminAccessRefusal(accessErr *signinmethods.AdminAccessError, token string) error {
 	switch accessErr.Reason {
 	case signinmethods.AdminAccessReasonConsoleClientUnavailable:
 		return refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsSignInMethodsAdminConsoleClientUnavailable, nil), token)

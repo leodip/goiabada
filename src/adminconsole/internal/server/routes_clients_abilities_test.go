@@ -111,6 +111,7 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 
 	expectedClientSettings, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
 		ExpectedClientSettings: api.ExpectedClientSettings{
+			DisabledSignInMethods:    []string{},
 			ClientIdentifier:         "orders-app",
 			Description:              "Orders",
 			Enabled:                  true,

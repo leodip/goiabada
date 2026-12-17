@@ -293,7 +293,6 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	if policyErr != nil {
 		return CompletionResult{}, policyErr
 	}
-	activePolicy := resolvedPolicy.Usable
 
 	userSession, err := o.database.GetUserSessionBySessionIdentifier(ctx, nil, sessionIdentifier)
 	if err != nil {
@@ -313,12 +312,24 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		return CompletionResult{}, errs.Errorf("client %v not found", req.ClientID)
 	}
 
+	resolvedPolicy = resolvedPolicy.ForClient(client)
+	if !resolvedPolicy.IsUsable() {
+		return CompletionResult{}, errs.WithStack(signinmethods.ErrUnusablePolicy)
+	}
+	activePolicy := resolvedPolicy.Usable
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
 	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
+	validitySession := userSession
+	maxAge := authContext.RequestedMaxAge()
+	if authContext.AdoptedSessionAuthTime != nil {
+		if maxAge != nil {
+			validitySession = sessionForCompletion(registry, activePolicy, userSession, authContext)
+		}
+		authContext.AuthMethods = ceremony.AcceptedSessionMethods(registry, activePolicy, authContext.AuthMethods)
+	}
 	plan := decideCompletion(completionFacts{
-		sessionPresent: userSession != nil,
-		sessionValid: o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime,
-			authContext.RequestedMaxAge()),
+		sessionPresent:  userSession != nil,
+		sessionValid:    o.sessions.HasValidUserSession(validitySession, idleTimeout, maxLifetime, maxAge),
 		sessionOwned:    authContext.OwnsSession(userSession),
 		level1Completed: authContext.Level1AuthCompleted,
 		// AuthenticatedAt is set by the password and the OTP steps when a credential is entered, and is
@@ -337,9 +348,12 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			return CompletionResult{}, err
 		}
 
-		freshProofDisallowed := user != nil && !checkFreshProofAllowed(registry, activePolicy, authContext, user)
+		proofDisallowed := user != nil && !checkFreshProofAllowed(registry, activePolicy, authContext, user)
+		if user != nil && authContext.AdoptedSessionAuthTime != nil && ceremony.MissingSecondProof(registry, activePolicy, targetACRLevel, authContext.AuthMethods, user) {
+			proofDisallowed = true
+		}
 		switch decideBeforeBindingWithRegistry(registry, user, authContext.AuthStateGeneration, level2Evidence,
-			req.IDTokenHintSub, authContext.Level1ProofExpired(nowUTC(o.now)), freshProofDisallowed) {
+			req.IDTokenHintSub, authContext.Level1ProofExpired(nowUTC(o.now)), proofDisallowed) {
 		case beforeBindingUserMissing:
 			return CompletionResult{}, errs.New("user not found")
 		case beforeBindingHintMismatch:
@@ -385,7 +399,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 				"user_id", authContext.UserID)
 			plan = restartAtLevel1()
 		case beforeBindingFreshProofDisallowed:
-			slog.WarnContext(ctx, "a fresh sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of binding a session",
+			slog.WarnContext(ctx, "a sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of binding a session",
 				"reason", "method_disallowed",
 				"user_id", authContext.UserID)
 			plan = restartAtLevel1()
@@ -524,7 +538,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			"user_id", authContext.UserID)
 		return restartCompletion(browser, authContext), nil
 	case errors.Is(err, signinmethods.ErrFreshProofDisallowed):
-		slog.WarnContext(ctx, "a fresh sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of binding a session",
+		slog.WarnContext(ctx, "a sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of binding a session",
 			"reason", "method_disallowed",
 			"user_id", authContext.UserID)
 		return restartCompletion(browser, authContext), nil
@@ -545,7 +559,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		return CompletionResult{}, err
 	}
 
-	if boundSession.AuthTime.IsZero() {
+	grant := boundSession
+	if authContext.AdoptedSessionAuthTime != nil {
+		grant = sessionForCompletion(registry, activePolicy, boundSession, authContext)
+	}
+	if grant.AuthTime.IsZero() {
 		authTimeErr := errs.Errorf("user session %v has no auth time", boundSession.ID)
 		skipResult.Discard()
 		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, authTimeErr)
@@ -554,7 +572,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	if skipResult.Confirmed {
 		authContext.AuthMethods = boundSession.AuthMethods
 	}
-	projectedAuthTime := ceremony.ProjectedAuthTime(targetACRLevel, boundSession)
+	projectedAuthTime := ceremony.ProjectedAuthTime(targetACRLevel, grant)
 	authContext.AuthenticatedAt = &projectedAuthTime
 
 	// Against the session this ceremony bound to, never the one the browser arrived with: the ACR is
@@ -562,7 +580,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	// expired one, would raise the acr of a token bound to a different session (#133). A ceremony that
 	// authenticated afresh has just written its target onto the session, so its ACR is the target
 	// (#537).
-	err = authContext.SetACRLevel(targetACRLevel, boundSession)
+	err = authContext.SetACRLevel(targetACRLevel, grant)
 	if err != nil {
 		skipResult.Discard()
 		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, err)

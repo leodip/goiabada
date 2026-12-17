@@ -1192,6 +1192,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "수준 1: 비밀번호만"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "수준 2: 비밀번호와 필요 시 일회용 코드"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "수준 3: 항상 비밀번호와 일회용 코드"
+"adminconsole.admin_clients.settings.method_required" = "필수"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "브라우저 기억 허용"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "전역 설정이 켜져 있을 때 선택적 2단계 인증으로 이 클라이언트에 로그인하는 자격 있는 사용자가 HTTPS에서 브라우저 기억을 선택할 수 있게 합니다. 다른 설정이 우선 적용되는 중에도 이 선택을 저장할 수 있습니다."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "저장된 브라우저 기억 상태"
@@ -3268,6 +3269,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "브라우저를 기억할 일수를 입력하세요."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "브라우저 기억 기간은 {{.min}}일에서 {{.max}}일 사이여야 합니다."
 
+"handler.client.methods_blocked" = "클라이언트 {{.client}}에 수준 {{.level}}에서 사용할 수 있는 로그인 방법이 필요합니다. 수준 2에서는 사용자가 방법을 설정할 수 있어야 합니다."
+"handler.client.invalid_methods" = "기본 로그인 방법만 끌 수 있습니다. 각 방법은 한 번만 지정하세요."
 "handler.settings_sign_in_methods.level_required" = "레벨 {{.level}} 로그인 방법은 필수입니다."
 "handler.settings_sign_in_methods.level_invalid_list" = "레벨 {{.level}} 로그인 방법은 메서드 ID 목록이어야 합니다."
 "handler.settings_sign_in_methods.item_not_string" = "레벨 {{.level}}의 각 로그인 방법은 문자열이어야 합니다."

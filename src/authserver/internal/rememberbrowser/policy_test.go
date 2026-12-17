@@ -2672,3 +2672,15 @@ func TestAdminVerificationOnlyBlocksRememberingTheConsoleAtEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestClientExclusionsBlockRememberedBrowser(t *testing.T) {
+	for _, build := range []func() EvaluationInput{baseOfferInput, baseCreateInput, baseNewSkipInput, baseReuseInput, baseIssueBoundSkipInput} {
+		in := build()
+		require.True(t, Evaluate(in).Allowed, in.Purpose)
+		for _, raw := range []string{`["pwd"]`, `["otp"]`} {
+			in.Client.DisabledSignInMethods = raw
+			assert.Equal(t, ReasonMethodsNotAccepted, Evaluate(in).Reason, "%v, %s", in.Purpose, raw)
+			assert.True(t, PolicyBlocksRememberedBrowser(signinmethods.Default(), in.Settings, in.Client))
+		}
+	}
+}

@@ -32,7 +32,7 @@ var (
 	charUpdateClient = &api.UpdateClientSettingsRequest{
 		ClientIdentifier:       "a-client",
 		AllowRememberedBrowser: &charBoolFalse,
-		ExpectedSettings:       &api.ExpectedClientSettings{ClientIdentifier: "a-client", DefaultACRLevel: "urn:goiabada:level2_optional"},
+		ExpectedSettings:       &api.ExpectedClientSettings{DisabledSignInMethods: []string{}, ClientIdentifier: "a-client", DefaultACRLevel: "urn:goiabada:level2_optional"},
 	}
 	charUpdateClientAuth  = &api.UpdateClientAuthenticationRequest{IsPublic: true}
 	charUpdateClientFlows = &api.UpdateClientOAuth2FlowsRequest{AuthorizationCodeEnabled: true}

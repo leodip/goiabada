@@ -746,6 +746,7 @@ func TestSettingsSignInMethodsPut_IdentityLockOrderPersonalProtectionAndMachineE
 				steps = append(steps, "lock_console_client")
 				return console, nil
 			}).Once()
+		database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Once()
 		database.EXPECT().UpdateSettings(mock.Anything, settingsSaveTx, mock.Anything).
 			RunAndReturn(func(_ context.Context, _ *sql.Tx, s *record.Settings) error {
 				steps = append(steps, "update_settings")
@@ -790,6 +791,7 @@ func TestSettingsSignInMethodsPut_IdentityLockOrderPersonalProtectionAndMachineE
 			SignInMethodsLevel1: `corrupt`,
 			SignInMethodsLevel2: `["otp"]`,
 		}, nil).Once()
+		database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Once()
 		database.EXPECT().UpdateSettings(mock.Anything, settingsSaveTx, mock.Anything).Return(nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedSignInMethodsSettings, map[string]interface{}{
 			"actor_source":   audit.SignInMethodsActorSourceClient,
@@ -818,6 +820,7 @@ func TestSettingsSignInMethodsPut_IdentityLockOrderPersonalProtectionAndMachineE
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		expectSettingsSave(database)
+		database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Once()
 		database.EXPECT().UpdateSettings(mock.Anything, settingsSaveTx, mock.Anything).Return(nil).Once()
 
 		rr := serveSignInMethodsPutMachine(database, auditLogger, signinmethods.Default(), storedSignInMethodsSettings(),
@@ -849,6 +852,7 @@ func TestSettingsSignInMethodsPut_DeadlockRetryAndRollbackAuditOnlyCommittedAtte
 			SignInMethodsLevel1: `corrupt`,
 			SignInMethodsLevel2: `["otp"]`,
 		}, nil).Once()
+		database.EXPECT().GetAllClients(mock.Anything, tx1).Return(nil, nil).Once()
 		database.EXPECT().UpdateSettings(mock.Anything, tx1, mock.Anything).Return(nil).Once()
 
 		database.EXPECT().AcquireSettingsRow(mock.Anything, tx2, int64(1)).Return(nil).Once()
@@ -857,6 +861,7 @@ func TestSettingsSignInMethodsPut_DeadlockRetryAndRollbackAuditOnlyCommittedAtte
 			SignInMethodsLevel1: `["pwd"]`,
 			SignInMethodsLevel2: `["otp","webauthn"]`,
 		}, nil).Once()
+		database.EXPECT().GetAllClients(mock.Anything, tx2).Return(nil, nil).Once()
 		database.EXPECT().UpdateSettings(mock.Anything, tx2, mock.Anything).Return(nil).Once()
 
 		// Committed attempt is a clean reorder: NO old.invalid_levels!
@@ -884,6 +889,7 @@ func TestSettingsSignInMethodsPut_DeadlockRetryAndRollbackAuditOnlyCommittedAtte
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		expectSettingsSave(database)
+		database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Once()
 		database.EXPECT().UpdateSettings(mock.Anything, settingsSaveTx, mock.Anything).
 			Return(errors.New("commit failed")).Once()
 
@@ -896,4 +902,20 @@ func TestSettingsSignInMethodsPut_DeadlockRetryAndRollbackAuditOnlyCommittedAtte
 		assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
+}
+
+func TestDeploymentMethodsRefuseFirstBlockedClient(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	expectSettingsSave(db)
+	db.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return([]record.Client{
+		{ID: 9, ClientIdentifier: "other", DisabledSignInMethods: `["pwd"]`},
+		{ID: 2, ClientIdentifier: "portal", DisabledSignInMethods: `["otp"]`},
+	}, nil).Once()
+	rr := serveSignInMethodsPutMachine(db, handlersmocks.NewAuditLogger(t), signinmethods.Default(), storedSignInMethodsSettings(), `{"level1":["pwd"],"level2":["otp"]}`, "en")
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	code, description, field := decodeClientErrorEnvelope(t, rr)
+	assert.Equal(t, "handler.client.methods_blocked", code)
+	assert.Equal(t, "/level2", field)
+	assert.Contains(t, description, "portal")
+	assert.Contains(t, description, "level 2")
 }

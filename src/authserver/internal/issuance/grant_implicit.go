@@ -112,7 +112,7 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 	// decision 6, #1110 decision 1).
 	registry := t.registryOrDefault()
 	if input.Level2Evidence.Claimed && input.Level2Evidence.Policy == nil && settings != nil {
-		resolvedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
+		resolvedPolicy, policyErr := registry.ResolveClientPolicy(ctx, settings, input.Client)
 		if policyErr != nil {
 			return nil, policyErr
 		}

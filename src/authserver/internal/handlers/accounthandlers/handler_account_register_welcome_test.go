@@ -61,6 +61,7 @@ type welcomeRegistration struct {
 
 func newWelcomeRegistration(t *testing.T, signIns signInCeremonies, rr *httptest.ResponseRecorder) *welcomeRegistration {
 	database := datamocks.NewDatabase(t)
+	database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "shop").Return(&record.Client{ClientIdentifier: "shop"}, nil).Maybe()
 	userCreator := accounthandlersmocks.NewUserCreator(t)
 	emailValidator := accounthandlersmocks.NewEmailValidator(t)
 	passwordValidator := accounthandlersmocks.NewPasswordValidator(t)

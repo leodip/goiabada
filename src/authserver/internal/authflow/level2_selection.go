@@ -11,7 +11,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
-	"github.com/leodip/goiabada/core/errs"
 )
 
 // level2SelectionDatabase is what Level2Selection reads: the browser's user session when the
@@ -140,15 +139,14 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 		}, nil
 	}
 
-	clientID := authContext.Request().ClientID
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, clientID)
+	client, err := proof.stepClient(ctx, o.database, authContext)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
-	if client == nil {
-		return Level2SelectionResult{}, errs.Errorf("client %v not found", clientID)
+	if !proof.applyClient(registry, client, authContext) {
+		restart := restartStepProof(ctx, browser, authContext, "method_disallowed")
+		return Level2SelectionResult{NextStep: "/auth/level1", SaveErr: restart.SaveErr}, nil
 	}
-
 	user := proof.User
 	level2Generation := user.Level2Generation
 	authContext.Level2Generation = &level2Generation

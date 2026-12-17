@@ -192,7 +192,7 @@ func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 				return OTPFormSubmission{Kind: OTPFormCode, Code: "123456"}
 			}
 
-			op := NewOTPSubmission(db, fakeSessionValidity{valid: tc.sessionValid}, auditLogger, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+			op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: tc.sessionValid}, auditLogger, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			res, err := op.Run(context.Background(), browser, settings, ac, tc.sessionID, readSubmission)
 
@@ -262,7 +262,7 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 				return tc.submission
 			}
 
-			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+			op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			res, err := op.Run(context.Background(), &fakeOTPSubmissionBrowser{}, settings, ac, "", readSubmission)
 
@@ -359,7 +359,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 			ac.Level1VerifiedAt = &recentPwd
 			ac.AuthStateGeneration = 3
 
-			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+			op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
 				return OTPFormSubmission{Kind: OTPFormCode, Code: tc.code}
@@ -420,7 +420,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		ac.Level1VerifiedAt = &recentPwd
 		ac.AuthStateGeneration = 3
 
-		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+		op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 			WithNow(func() time.Time { return now })
 		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
 			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}
@@ -476,7 +476,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		ac.AuthStateGeneration = 3
 		ac.OTPKeyURL = "otpauth://totp/Goiabada:user@example.com?secret=" + seed + "&issuer=Goiabada"
 
-		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+		op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 			WithNow(func() time.Time { return now })
 		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
 			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}
@@ -595,7 +595,7 @@ func TestOTP_ActivePolicyDisallowedRestartsWithoutReadingOrEnrolling(t *testing.
 
 			readCalls := 0
 			browser := &fakeOTPSubmissionBrowser{}
-			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil,
+			op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil,
 				rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithRegistry(reg).WithNow(func() time.Time { return now })
 

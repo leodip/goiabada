@@ -50,9 +50,10 @@ type issuanceWorld struct {
 	// acrLevel and methods are the level the ceremony would issue and the methods it names, level 1
 	// and a password unless a case says otherwise. A case naming otp or recovery_code sets claimsOTP
 	// too, as level2EvidenceOf reads the claim from the same methods.
-	acrLevel record.ACRLevel
-	methods  string
-	registry *signinmethods.Registry
+	adoptedTarget record.ACRLevel
+	acrLevel      record.ACRLevel
+	methods       string
+	registry      *signinmethods.Registry
 	// session is whether the identifier names a row; owned and valid are about that row, and valid
 	// is also HasValidUserSession's answer for no row, which is false.
 	session bool
@@ -87,6 +88,7 @@ func driveIssuance(t *testing.T, world issuanceWorld) (issuanceAnswer, []issuanc
 		authStateGeneration:      ceremonyGeneration,
 		level2Evidence:           signinmethods.Level2Evidence{Claimed: world.claimsOTP, Generation: evidenceGen},
 		sessionIdentifierPresent: world.identifier,
+		adoptedTarget:            world.adoptedTarget,
 		acrLevel:                 world.acrLevel,
 		authMethods:              world.methods,
 		registry:                 world.registry,
@@ -180,6 +182,43 @@ func TestDecideIssuance(t *testing.T) {
 			world:     ok,
 			want:      issuanceAnswer{outcome: issuanceIssueCode},
 			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+
+		{
+			name: "an adopted first method excluded before issuance requires a new sign-in",
+			world: with(func(w *issuanceWorld) {
+				w.adoptedTarget = record.ACRLevel1
+				w.methods = "retired otp"
+			}),
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed},
+			wantReads: []issuanceFact{registration, flows, session, validity, user},
+		},
+		{
+			name: "a mandatory second proof excluded before issuance requires interaction",
+			world: with(func(w *issuanceWorld) {
+				w.adoptedTarget = record.ACRLevel2Mandatory
+				w.acrLevel = record.ACRLevel2Mandatory
+				w.methods = "pwd retired"
+			}),
+			want:      issuanceAnswer{outcome: issuanceRefuseSecondProof},
+			wantReads: []issuanceFact{registration, flows, session, validity, user},
+		},
+
+		{
+			name: "an inherited mandatory level loses its second proof before issuance even if both methods remain accepted at level 1",
+			world: with(func(w *issuanceWorld) {
+				reg, err := signinmethods.NewRegistryWithDefaults(signinmethods.LevelPolicy{
+					Level1: []string{"pwd", "email_code"}, Level2: []string{"otp"},
+				}, activePolicyMultiMethodRegistry(t).Methods()...)
+				require.NoError(t, err)
+				w.registry = reg
+				w.adoptedTarget = record.ACRLevel1
+				w.acrLevel = record.ACRLevel2Mandatory
+				w.methods = "pwd email_code"
+				w.claimsOTP = true
+			}),
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed},
+			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 
 		// 1. The registration (#241).

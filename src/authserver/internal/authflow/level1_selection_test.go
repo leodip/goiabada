@@ -31,7 +31,7 @@ func TestLevel1Selection_Run(t *testing.T) {
 			SignInMethodsLevel2: `["otp"]`,
 		}
 
-		result, err := NewLevel1Selection(nil).Run(context.Background(), saver, settings, ac)
+		result, err := NewLevel1Selection(&fakePasswordSubmissionDatabase{}, nil).Run(context.Background(), saver, settings, ac)
 
 		require.NoError(t, err)
 		require.NoError(t, result.SaveErr)
@@ -78,7 +78,7 @@ func TestLevel1Selection_Run(t *testing.T) {
 			SignInMethodsLevel2: `["otp"]`,
 		}
 
-		result, err := NewLevel1Selection(reg).Run(context.Background(), saver, settings, ac)
+		result, err := NewLevel1Selection(&fakePasswordSubmissionDatabase{}, reg).Run(context.Background(), saver, settings, ac)
 
 		require.NoError(t, err)
 		require.NoError(t, result.SaveErr)
@@ -99,7 +99,7 @@ func TestLevel1Selection_Run(t *testing.T) {
 			SignInMethodsLevel2: `[]`,
 		}
 
-		_, err = NewLevel1Selection(reg).Run(context.Background(), saver, settings, ac)
+		_, err = NewLevel1Selection(&fakePasswordSubmissionDatabase{}, reg).Run(context.Background(), saver, settings, ac)
 
 		require.ErrorIs(t, err, signinmethods.ErrUnusablePolicy)
 		assert.Empty(t, saver.saves)
@@ -136,7 +136,7 @@ func TestLevel1Selection_Run(t *testing.T) {
 		saver1 := &spyLevel1StepSaver{}
 		ac1 := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c4"})
 		ac1.AuthState = ceremony.AuthStateRequiresLevel1
-		res1, err := NewLevel1Selection(reg).Run(context.Background(), saver1, &record.Settings{
+		res1, err := NewLevel1Selection(&fakePasswordSubmissionDatabase{}, reg).Run(context.Background(), saver1, &record.Settings{
 			SignInMethodsLevel1: `["email_otp","pwd"]`,
 			SignInMethodsLevel2: `["otp"]`,
 			SMTPEnabled:         true,
@@ -145,11 +145,19 @@ func TestLevel1Selection_Run(t *testing.T) {
 		assert.Equal(t, "/auth/email-otp", res1.NextStep)
 		assert.Equal(t, ceremony.AuthState("level1_email_otp"), ac1.AuthState)
 
+		// The client excludes the first choice even while it is usable globally.
+		db := &fakePasswordSubmissionDatabase{client: record.Client{DisabledSignInMethods: `["email_otp"]`}}
+		narrowed, err := NewLevel1Selection(db, reg).Run(context.Background(), &spyLevel1StepSaver{}, &record.Settings{
+			SignInMethodsLevel1: `["email_otp","pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true,
+		}, ceremony.NewAuthContext(ceremony.Request{CeremonyID: "narrowed"}))
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/pwd", narrowed.NextStep)
+
 		// With SMTP disabled, email_otp is excluded from usable list so selection falls through to pwd.
 		saver2 := &spyLevel1StepSaver{}
 		ac2 := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c5"})
 		ac2.AuthState = ceremony.AuthStateRequiresLevel1
-		res2, err := NewLevel1Selection(reg).Run(context.Background(), saver2, &record.Settings{
+		res2, err := NewLevel1Selection(&fakePasswordSubmissionDatabase{}, reg).Run(context.Background(), saver2, &record.Settings{
 			SignInMethodsLevel1: `["email_otp","pwd"]`,
 			SignInMethodsLevel2: `["otp"]`,
 			SMTPEnabled:         false,
@@ -162,7 +170,7 @@ func TestLevel1Selection_Run(t *testing.T) {
 		saver3 := &spyLevel1StepSaver{}
 		ac3 := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c6"})
 		ac3.AuthState = ceremony.AuthStateRequiresLevel1
-		_, err = NewLevel1Selection(reg).Run(context.Background(), saver3, &record.Settings{
+		_, err = NewLevel1Selection(&fakePasswordSubmissionDatabase{}, reg).Run(context.Background(), saver3, &record.Settings{
 			SignInMethodsLevel1: `["pwd"]`,
 			SignInMethodsLevel2: `[]`,
 		}, ac3)
