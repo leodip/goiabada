@@ -40,7 +40,7 @@ A user, group or client with an [administrative permission](/concepts/resources-
 
 ### AMR
 
-Authentication Methods References: which methods the user signed in with. Goiabada uses `pwd` (password), `otp` (one-time code) and `recovery_code` (a recovery code entered instead of a one-time code). When a remembered browser skips an optional second-factor step, `amr` also carries `remembered_browser`, which isn't an authentication factor. See [ACR and AMR](/concepts/acr-and-amr/).
+Authentication Methods References: which methods the user signed in with. Goiabada uses `pwd` (password), `otp` (one-time code) and `recovery_code` (a recovery code entered instead of a one-time code), and appends `mfa` when the sign-in proved more than one factor kind. When a remembered browser skips an optional second-factor step, `amr` carries `remembered_browser`, which isn't an authentication factor and never adds `mfa`. See [ACR and AMR](/concepts/acr-and-amr/).
 
 ### Attribute
 

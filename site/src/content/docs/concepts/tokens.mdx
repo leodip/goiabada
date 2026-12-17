@@ -143,7 +143,7 @@ Access tokens follow [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), the JWT
 | `nonce` | The `nonce` of the authorization request, when it had one. A refreshed ID token has none |
 | `at_hash` | A hash of the access token issued beside it, in the [implicit flow](/legacy-flows/implicit/) only |
 
-User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. `auth_time` is never simply when the token was issued: a sign-in that reused a session, [`prompt=none`](/concepts/prompt/) included, keeps the time the user last entered a credential, which is what `max_age` is measured against. Refreshed ID and access tokens keep the `acr`, `amr` and `auth_time` of the sign-in they came from. To verify that a sign-in included a second factor, don't rely on `urn:goiabada:level2_optional` alone: require `urn:goiabada:level2_mandatory`, or check `amr` for `otp` or `recovery_code` (see [ACR and AMR](/concepts/acr-and-amr/#methods)).
+User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. `auth_time` is never simply when the token was issued: a sign-in that reused a session, [`prompt=none`](/concepts/prompt/) included, keeps the time the user last entered a credential, which is what `max_age` is measured against. Refreshed ID and access tokens keep the `acr`, `amr` and `auth_time` of the sign-in they came from. To verify that a sign-in included a second factor, don't rely on `urn:goiabada:level2_optional` alone: require `urn:goiabada:level2_mandatory`, or check whether `amr` contains `mfa` (see [ACR and AMR](/concepts/acr-and-amr/#methods)).
 
 ## Role claims
 
