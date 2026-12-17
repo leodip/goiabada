@@ -233,6 +233,10 @@ func (r *Registry) register(name, help, typ string, labels []Label, buckets []fl
 		series:  map[string]*series{},
 	}
 
+	// A caller may recover from a failed deferred resolution. Replay the panic
+	// on every use so a later scrape cannot mistake that failure for no labels.
+	f.resolved = sync.OnceValue(f.resolve)
+
 	// Histogram metadata uses the base name even though only its samples carry suffixes.
 	names := []string{name}
 	if typ == typeHistogram {
@@ -283,44 +287,40 @@ type family struct {
 	// recorded into series.
 	read func() []Sample
 
-	once sync.Once
-	sets []labelSet
+	resolved func() []labelSet
 
 	mu     sync.RWMutex
 	series map[string]*series
 }
 
-// resolved reads every label's set once, checks it, and creates the one series an unlabeled family
+// resolve reads every label's set once, checks it, and creates the one series an unlabeled family
 // has, so it reads zero before anything is recorded in it.
-func (f *family) resolved() []labelSet {
-	f.once.Do(func() {
-		sets := make([]labelSet, len(f.labels))
-		for i, label := range f.labels {
-			values := label.values()
-			if len(values) == 0 {
-				panic(fmt.Sprintf("metrics: %s declares the label %s with no values", f.name, label.name))
-			}
-			members := make(map[string]bool, len(values))
-			for _, v := range values {
-				if v == "" {
-					panic(fmt.Sprintf("metrics: %s declares an empty value for %s", f.name, label.name))
-				}
-				if !utf8.ValidString(v) {
-					panic(fmt.Sprintf("metrics: %s declares invalid UTF-8 for %s", f.name, label.name))
-				}
-				if members[v] {
-					panic(fmt.Sprintf("metrics: %s declares the value %q for %s twice", f.name, v, label.name))
-				}
-				members[v] = true
-			}
-			sets[i] = labelSet{name: label.name, description: label.description, values: slices.Clone(values), members: members}
+func (f *family) resolve() []labelSet {
+	sets := make([]labelSet, len(f.labels))
+	for i, label := range f.labels {
+		values := label.values()
+		if len(values) == 0 {
+			panic(fmt.Sprintf("metrics: %s declares the label %s with no values", f.name, label.name))
 		}
-		f.sets = sets
-		if len(sets) == 0 && f.read == nil {
-			f.series[""] = f.newSeries(nil)
+		members := make(map[string]bool, len(values))
+		for _, v := range values {
+			if v == "" {
+				panic(fmt.Sprintf("metrics: %s declares an empty value for %s", f.name, label.name))
+			}
+			if !utf8.ValidString(v) {
+				panic(fmt.Sprintf("metrics: %s declares invalid UTF-8 for %s", f.name, label.name))
+			}
+			if members[v] {
+				panic(fmt.Sprintf("metrics: %s declares the value %q for %s twice", f.name, v, label.name))
+			}
+			members[v] = true
 		}
-	})
-	return f.sets
+		sets[i] = labelSet{name: label.name, description: label.description, values: slices.Clone(values), members: members}
+	}
+	if len(sets) == 0 && f.read == nil {
+		f.series[""] = f.newSeries(nil)
+	}
+	return sets
 }
 
 func (f *family) newSeries(values []string) *series {

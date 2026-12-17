@@ -64,7 +64,12 @@ func TestHTTPRequests_RefusesInvalidUTF8WhenResolvingRoutes(t *testing.T) {
 	router.Use(metrics.HTTPRequests(reg, router))
 	router.Get("/\xff", ok)
 
-	assert.Panics(t, func() { reg.Families() })
+	// Both HTTP families resolve the route label. Even after a caller recovers
+	// once per family, a scrape must still reject the invalid route table.
+	for range 2 {
+		assert.Panics(t, func() { reg.Families() })
+	}
+	assert.Panics(t, func() { scrape(t, reg) })
 }
 
 func TestHTTPRequests_RecordsByRouteMethodAndStatus(t *testing.T) {
