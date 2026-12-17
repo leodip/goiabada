@@ -3,7 +3,7 @@
 # drawn fresh for this checkout, so no file in the repository supplies one by literal (#501).
 # Compose reads .env from this directory when it interpolates docker-compose.yml, which hands the
 # values to the databases and to the devcontainer alike. devcontainer.json runs this as its
-# initializeCommand, and .placido/stack.sh before every `up`.
+# initializeCommand, and scripts/stack.sh before every `up`.
 #
 # An existing .env keeps every value it holds: PostgreSQL and SQL Server each keep the
 # password their volume was initialised with, and a dev database is sealed under the key it was

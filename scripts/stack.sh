@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The Docker stack of one placido issue: a compose project named after the issue
-# ($PLACIDO_NAME, such as goiabada-439) from src/.devcontainer, with every database,
+# The Docker stack of one worktree: a compose project named after the issue
+# ($GOIABADA_NAME, such as goiabada-439) from src/.devcontainer, with every database,
 # and no fixed published ports (docker-compose.worktree.yml), so issues never collide
 # with each other or with the human stack, `goiabada`. Tests run inside its devcontainer
 # with the environment devcontainer.json declares, which `docker exec` does not apply
 # by itself (see src/.devcontainer/README.md).
 #
-#   stack.sh up          build what changed, start the stack, and wait for every database (placido's setup)
+#   stack.sh up          build what changed, start the stack, and wait for every database
 #   stack.sh down        remove its containers, volumes, network and image (teardown)
 #   stack.sh run ARGS    src/authserver/run-tests.sh ARGS, in the devcontainer
 #   stack.sh vet         go vet and gofmt in every module, in the devcontainer
@@ -17,17 +17,18 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WT="${PLACIDO_WORKTREE:-$(cd "$here/.." && pwd)}"
-NAME="${PLACIDO_NAME:-goiabada-$(basename "$WT")}"
+WT="$(realpath -m "${GOIABADA_WORKTREE:-$here/..}")"
+NAME="${GOIABADA_NAME:-goiabada-$(basename "$WT")}"
 NAME="$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')"
-WAIT="${PLACIDO_STACK_WAIT:-300}"
+WAIT="${GOIABADA_STACK_WAIT:-300}"
 DC="$WT/src/.devcontainer"
 CONTAINER="$NAME-devcontainer-1"
 REPO_IN_CONTAINER=/workspaces/goiabada
 
 die() { echo "stack.sh: $*" >&2; exit 1; }
+[[ "$NAME" =~ ^[a-z0-9] ]] || die "the project name must start with a letter or digit."
 [[ "$NAME" != goiabada ]] || die "the project name goiabada belongs to the human stack."
-[[ -f "$DC/docker-compose.worktree.yml" ]] || die "$DC has no docker-compose.worktree.yml."
+[[ ${1:-} == down || -f "$DC/docker-compose.worktree.yml" ]] || die "$DC has no docker-compose.worktree.yml."
 
 # Builds use the Docker context's own builder, not the one `docker buildx use` picked
 # last: src/build/build-docker-images.sh picks goiabada-multiarch, a container that
@@ -39,6 +40,57 @@ compose() {
     docker compose -p "$NAME" --project-directory "$DC" \
         -f "$DC/docker-compose.yml" -f "$DC/docker-compose.worktree.yml" "$@"
 }
+
+check_mount() {
+    local mounted
+    # The devcontainer must mount this worktree, not another checkout. Docker Desktop
+    # on WSL can report the mount by its own proxy instead, named after the SHA-256
+    # of the host path compose gave it.
+    mounted=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "'"$REPO_IN_CONTAINER"'"}}{{.Source}}{{end}}{{end}}' "$CONTAINER")
+    if [[ "$mounted" == /run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/*/* \
+          && "${mounted##*/}" == "$(realpath -s "$WT" | tr -d '\n' | sha256sum | cut -d' ' -f1)" ]]; then
+        mounted="$WT"
+    fi
+    [[ -n "$mounted" && "$(realpath -m "$mounted")" == "$WT" ]] \
+        || die "$CONTAINER mounts $mounted, not $WT."
+}
+
+# Check every container, including stopped and partially created stacks, before
+# Compose can replace one or discard its volumes. A project name alone is ambiguous.
+label="label=com.docker.compose.project=$NAME"
+check_owner() {
+    local owner projects volumes networks
+    owners=$(docker ps -a --filter "$label" --format 'dir={{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
+    if [[ -n "$owners" ]]; then
+        while IFS= read -r owner; do
+            [[ "$owner" == "dir=$DC" ]] || die "$NAME belongs to ${owner#dir=}. Choose another GOIABADA_NAME for $WT."
+        done <<< "$owners"
+    else
+        volumes=$(docker volume ls -q --filter "$label")
+        networks=$(docker network ls -q --filter "$label")
+        [[ -z "$volumes$networks" ]] || die "$NAME has resources with no container to verify ownership. Inspect them before cleanup."
+    fi
+    if [[ -n "$(docker ps -aq --filter "name=^/${CONTAINER}$")" ]]; then
+        check_mount
+    fi
+    # A retained project may have been started with a different name. Never
+    # report a successful no-op teardown or silently start a second stack.
+    if [[ -z "${GOIABADA_NAME:-}" ]]; then
+        projects=$(docker ps -a --filter "label=com.docker.compose.project.working_dir=$DC" \
+            --format '{{.Label "com.docker.compose.project"}}' | sed "/^goiabada$/d; /^${NAME}$/d" | sort -u)
+        [[ -z "$projects" ]] || die "set GOIABADA_NAME to the original project for $WT: $projects"
+    fi
+}
+
+# Serialize the ownership check and changes across worktrees of this user.
+lock_dir="${XDG_RUNTIME_DIR:-$HOME/.cache}/goiabada"
+mkdir -p "$lock_dir"
+exec 9>"$lock_dir/$NAME.lock"
+case "${1:-}" in
+    up|down|serve) flock -x 9 ;;
+    *) flock -s 9 ;;
+esac
+check_owner
 
 # devcontainer.json is JSON with comments and trailing commas; read its containerEnv
 # and remoteEnv as `-e KEY=VALUE` arguments for docker exec.
@@ -137,7 +189,7 @@ wait_for_databases() {
 # starts empty each time, because the seed writes the admin console's sign-in address
 # from its base URL, which changes when the stack is created again. The servers embed
 # the stylesheets the worktree holds; serve does not regenerate them.
-SERVE_DIR=/tmp/placido-serve
+SERVE_DIR=/tmp/goiabada-serve
 
 host_port() {  # host_port CONTAINER_PORT: the loopback port the host reaches it on
     compose port devcontainer "$1" 2>/dev/null | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p' | head -1
@@ -156,15 +208,42 @@ serve_env() {  # serve_env AUTH_PORT CONSOLE_PORT: what differs from devcontaine
     done
 }
 
-wait_for_page() {  # wait_for_page NAME URL: until it answers, or die with its log
-    local deadline=$(( $(date +%s) + 60 ))
-    until curl -s -o /dev/null -m 3 "$2"; do
-        if [[ $(date +%s) -ge $deadline ]] || ! docker exec "$CONTAINER" pgrep -f "^$SERVE_DIR/goiabada-$1" >/dev/null; then
-            docker exec "$CONTAINER" tail -n 20 "$SERVE_DIR/$1.log" 2>&1 | sed 's/^/  /' >&2
-            die "the $1 did not answer at $2; its last lines are above"
+# A retained container can have preview binaries under an older directory.
+# Stop only those binaries. An unrelated listener must block the next launch.
+stop_preview() {
+    in_container / bash -eu -c '
+        pattern="^/tmp/[^/]+-serve/goiabada-(authserver|adminconsole)$"
+        pkill -f "$pattern" || [[ $? == 1 ]]
+        for attempt in {1..50}; do
+            ports=$(ss -H -ltn "sport = :19290 or sport = :19291")
+            if [[ -z "$ports" ]] && ! pgrep -f "$pattern" >/dev/null; then
+                rm -rf "$1"
+                mkdir -p "$1"
+                exit 0
+            fi
+            sleep 0.1
+        done
+        echo "Preview still running or ports 19290/19291 in use. Check ss -ltnp in the devcontainer." >&2
+        exit 1
+    ' bash "$SERVE_DIR"
+}
+
+wait_for_page() {  # wait_for_page NAME URL CONTAINER_PORT
+    local deadline=$(( SECONDS + 60 )) pid
+    # docker exec -d can return before the shell writes its PID. exec preserves
+    # that PID, so verify the process listening after the HTTP request succeeds.
+    while (( SECONDS < deadline )); do
+        if pid=$(docker exec "$CONTAINER" cat "$SERVE_DIR/$1.pid" 2>/dev/null); then
+            docker exec "$CONTAINER" kill -0 "$pid" 2>/dev/null || break
+            if curl -s -o /dev/null -m 3 "$2" &&
+                docker exec -u vscode "$CONTAINER" lsof -nP -a -p "$pid" -iTCP:"$3" -sTCP:LISTEN >/dev/null; then
+                return
+            fi
         fi
         sleep 1
     done
+    docker exec "$CONTAINER" tail -n 20 "$SERVE_DIR/$1.log" 2>&1 | sed 's/^/  /' >&2
+    die "the new $1 did not answer at $2; its last lines are above"
 }
 
 case "${1:-}" in
@@ -189,26 +268,20 @@ case "${1:-}" in
                 fi
             done
         fi
-        # --build: an image left from an earlier run, or built before placido merged main
+        # --build: an image left from an earlier run, or built before merging main
         # in, lacks what src/.devcontainer has since added, such as Node for #626's unit
         # gate. Docker's layer cache makes the build quick when nothing changed.
         compose up -d --build --wait --wait-timeout "$WAIT"
         wait_for_databases
-        # The devcontainer must mount this worktree, not another checkout. Docker Desktop
-        # on WSL can report the mount by its own proxy instead, named after the SHA-256
-        # of the host path compose gave it.
-        mounted=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "'"$REPO_IN_CONTAINER"'"}}{{.Source}}{{end}}{{end}}' "$CONTAINER")
-        if [[ "$mounted" == /run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/*/* \
-              && "${mounted##*/}" == "$(realpath -s "$WT" | tr -d '\n' | sha256sum | cut -d' ' -f1)" ]]; then
-            mounted="$WT"
-        fi
-        [[ "$(cd "$mounted" 2>/dev/null && pwd -P)" == "$(cd "$WT" && pwd -P)" ]] \
-            || die "$CONTAINER mounts $mounted, not $WT."
+        check_mount
         echo "stack $NAME is up"
         ;;
     down)
-        compose down -v --rmi local --remove-orphans || echo "stack.sh: compose down failed; removing by label" >&2
-        label="label=com.docker.compose.project=$NAME"
+        # The host may already have removed the worktree. Its original path
+        # still identifies the containers even when the Compose files are gone.
+        if [[ -n "$owners" && -f "$DC/docker-compose.worktree.yml" ]]; then
+            compose down -v --rmi local --remove-orphans || echo "stack.sh: compose down failed; removing by label" >&2
+        fi
         docker ps -aq --filter "$label" | xargs -r docker rm -f >/dev/null
         docker volume ls -q --filter "$label" | xargs -r docker volume rm -f >/dev/null
         docker network ls -q --filter "$label" | xargs -r docker network rm >/dev/null
@@ -242,7 +315,7 @@ case "${1:-}" in
         ;;
     serve)
         # The servers an earlier serve started stop, and their database goes with them.
-        in_container / bash -c "pkill -f '^$SERVE_DIR/' || true; rm -rf '$SERVE_DIR' && mkdir -p '$SERVE_DIR'"
+        stop_preview
         if [[ "${2:-}" == stop ]]; then echo "the auth server and admin console are stopped"; exit 0; fi
         auth=$(host_port 19290); console=$(host_port 19291)
         [[ -n "$auth" && -n "$console" ]] \
@@ -255,9 +328,12 @@ case "${1:-}" in
         while IFS= read -r -d '' item; do env+=("$item"); done < <(env_args; serve_env "$auth" "$console")
         for server in authserver adminconsole; do  # the console asks the auth server as it starts
             docker exec -d -u vscode -w "$SERVE_DIR" "${env[@]}" "$CONTAINER" \
-                bash -c "exec $SERVE_DIR/goiabada-$server >$SERVE_DIR/$server.log 2>&1"
-            if [[ $server == authserver ]]; then url="http://localhost:$auth/health"; else url="http://localhost:$console/"; fi
-            wait_for_page "$server" "$url"
+                bash -c "echo \$\$ >$server.pid && exec $SERVE_DIR/goiabada-$server >$server.log 2>&1"
+            if [[ $server == authserver ]]; then
+                wait_for_page "$server" "http://localhost:$auth/health" 19290
+            else
+                wait_for_page "$server" "http://localhost:$console/" 19291
+            fi
         done
         login=$(printf '%s\n' "${env[@]}" | sed -n 's/^GOIABADA_ADMIN_\(EMAIL\|PASSWORD\)=//p' | paste -sd ' ')
         echo "auth server    http://localhost:$auth"

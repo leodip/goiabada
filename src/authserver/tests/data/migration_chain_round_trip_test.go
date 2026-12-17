@@ -18,7 +18,7 @@ import (
 //
 // Every up migration stays walked on every engine, from the first migration to head. Down
 // migrations stop at migrator.RollbackFloor because `goiabada-authserver migrate to <version>`
-// refuses any target below it (#268, #1055).
+// refuses any target below it (#268).
 //
 // What it asserts, and what it deliberately does not. Catalog equality: columns with their types,
 // nullability, collations and defaults, indexes with their key columns and uniqueness, and

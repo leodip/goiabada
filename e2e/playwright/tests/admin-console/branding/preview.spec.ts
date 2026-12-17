@@ -27,7 +27,7 @@
 // A browser restores the form after Back without firing a change, each engine in its own way, so this
 // file runs in Chromium, Firefox and WebKit (playwright.config.ts, #811 decision 5): the sample, and on
 // a custom brand the list of failing pairs (#815 decisions 8 and 9), follow the form as it was restored.
-// The 60 per-language Custom and full-footer fits carry @chromium-only (#1057 decision 1); the four
+// The 60 per-language Custom and full-footer fits carry @chromium-only; the four
 // all-language fits and every other test here stay in all three engines.
 import type { Page } from "@playwright/test";
 import { expectFieldRefusal } from "../../../lib/admin-console";
@@ -755,7 +755,7 @@ for (const viewport of desktops) {
   });
 
   // The Colors section makes the form far longer, the preview staying beside it (#815). Run in
-  // Chromium only (#1057 decision 1); every engine still checks all 15 languages in the two
+  // Chromium only; every engine still checks all 15 languages in the two
   // "in every language" fits above and below.
   for (const locale of locales) {
     test(
@@ -777,7 +777,7 @@ for (const viewport of desktops) {
 
   // A footer of three links, each with a label in every built-in language, and the whole contact
   // (#814 decision 12): the footer is the last thing in the sample, the part that would otherwise
-  // fall off the screen. Run in Chromium only (#1057 decision 1); every engine still checks all 15
+  // fall off the screen. Run in Chromium only; every engine still checks all 15
   // languages in the two "in every language" fits above and below.
   for (const locale of locales) {
     test(

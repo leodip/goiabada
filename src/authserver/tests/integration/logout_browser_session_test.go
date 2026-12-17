@@ -119,7 +119,7 @@ var (
 //
 // Parallel waiting tests must call holdOffCleanupSweep in serial setup (before waitInParallel, or
 // in a serial parent before parallel subtests) so TryClaimCleanupRun never writes the shared
-// settings row during the parallel phase (#1056).
+// settings row during the parallel phase.
 func holdOffCleanupSweep(t *testing.T) {
 	t.Helper()
 	require.NoError(t, tryHoldOffCleanupSweep(t))

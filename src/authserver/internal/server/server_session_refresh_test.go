@@ -127,7 +127,7 @@ func TestInitMiddleware_OnlyThePageBranchRefreshesTheSessionAndSendsItsCookie(t 
 	require.NoError(t, err)
 	// MemoryBackend.Touch and ServerSideStore.cookieMaxAge both read time.Now().UTC() (stripping
 	// Go's monotonic clock) with unexported clocks outside this package, so tolerate a wall-clock
-	// step of up to one minute (#872 / #1053 decision 6 rule 3).
+	// step of up to one minute (#872).
 	assert.InDelta(t, time.Until(row.ExpiresAt).Seconds(), cookies[0].MaxAge, 60,
 		"with the row's new expiry as its Max-Age")
 	assert.InDelta(t, 3600, cookies[0].MaxAge, 60, "an hour, the in-memory backend's lifetime")

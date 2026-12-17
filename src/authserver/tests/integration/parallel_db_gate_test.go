@@ -20,7 +20,7 @@ import (
 	sqlitedriver "modernc.org/sqlite"
 )
 
-// Engine-specific harness gate for parallel waiting tests in the integration tier (#1056):
+// Engine-specific harness gate for parallel waiting tests in the integration tier:
 //
 // SQLite (two-process WAL): in this tier two OS processes write the same SQLite file — the
 // started goiabada-authserver binary and this test binary's direct database handle (for fixture
@@ -386,7 +386,7 @@ func (s *sqliteGatedStmt) CheckNamedValue(nv *driver.NamedValue) error {
 	return driver.ErrSkip
 }
 
-// TestParallelHarnessGates guards the harness gate used by parallel waiting tests (#1056):
+// TestParallelHarnessGates guards the harness gate used by parallel waiting tests:
 // the export helper's custom transport goes through wrapTransportForIntegrationGate, and on
 // SQLite direct row-returning writes (INSERT ... RETURNING) acquire sqliteProcessGate.Lock().
 func TestParallelHarnessGates(t *testing.T) {

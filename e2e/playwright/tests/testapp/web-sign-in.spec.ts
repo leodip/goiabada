@@ -1,6 +1,6 @@
 // Add sign-in to a web app, and Protect an API, through the test app's confidential web app: what the
 // guides tell a developer to build, working against the real auth server. The first journey runs in
-// Chromium, Firefox and WebKit (playwright.config.ts, #1057 decision 1); the rest carry @chromium-only.
+// Chromium, Firefox and WebKit (playwright.config.ts); the rest carry @chromium-only.
 import { grantUserPermission } from "../../lib/admin-console";
 import { declineKeepSignedInIfShown, submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";

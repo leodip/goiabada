@@ -62,7 +62,7 @@ func TestAPISettingsKeysGet_Success(t *testing.T) {
 
 // POST /api/v1/admin/settings/keys/rotate - success and ordering.
 // Can exceed 1 s because each rotation generates a 4096-bit RSA key pair in the server (variable
-// prime search time; server code is not changed for tests, #1056).
+// prime search time; server code is not changed for tests).
 func TestAPISettingsKeysRotatePost_Success(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
@@ -97,7 +97,7 @@ func TestAPISettingsKeysRotatePost_Success(t *testing.T) {
 
 // POST /api/v1/admin/settings/keys/rotate deletes existing previous.
 // Can exceed 1 s because the two rotations generate two 4096-bit RSA key pairs in the server
-// (variable prime search time; server code is not changed for tests, #1056).
+// (variable prime search time; server code is not changed for tests).
 func TestAPISettingsKeysRotatePost_DeletesPrevious(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
@@ -129,7 +129,7 @@ func TestAPISettingsKeysRotatePost_DeletesPrevious(t *testing.T) {
 
 // DELETE /api/v1/admin/settings/keys/{id} - success.
 // Can exceed 1 s because rotating to create a previous key generates a 4096-bit RSA key pair in
-// the server (variable prime search time; server code is not changed for tests, #1056).
+// the server (variable prime search time; server code is not changed for tests).
 func TestAPISettingsKeyDelete_Success(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 	// Ensure we have a previous key

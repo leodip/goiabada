@@ -96,7 +96,7 @@ fixed internal ports, and Compose prefixes the network, the volumes and the buil
 project name. Database configuration and storage (images, service names, internal ports, commands,
 volumes and tmpfs) are inherited unchanged, so `run-tests.sh` runs inside the second stack as it is.
 
-It also publishes the devcontainer's ports 19290 and 19291, where `.placido/stack.sh serve` starts
+It also publishes the devcontainer's ports 19290 and 19291, where `scripts/stack.sh serve` starts
 an auth server and an admin console for an agent to look at in a browser. They name no host port,
 so Docker picks a free one for each stack, on the loopback address only, and two stacks never
 collide; `docker compose port devcontainer 19290` tells which one it picked.

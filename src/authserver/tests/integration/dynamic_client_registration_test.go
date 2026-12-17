@@ -613,7 +613,7 @@ func TestDCR_PublicClient_PKCERequiredIsWrittenExplicitly(t *testing.T) {
 // countClients is how many client rows exist in the database. Refused registration tests compare
 // this count before and after (in a serial test) to prove nothing — even a nameless or partly
 // written client — was persisted, without paying GET /api/v1/admin/clients's 3N+1 child-table
-// queries over every client left by earlier tests (#1056).
+// queries over every client left by earlier tests.
 func countClients(t *testing.T) int {
 	t.Helper()
 	clients, err := database.GetAllClients(context.Background(), nil)

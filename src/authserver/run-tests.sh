@@ -1156,7 +1156,7 @@ go_max_procs() {
 # benefits from running at least eight tests at once (postgres and mssql): Go's
 # runtime.GOMAXPROCS(0), raised to 8 when lower. SQLite (in-process behind a
 # migration mutex) and MySQL (saturated at four on a four-core server) do not
-# speed up and keep go test's default command unchanged (#1055).
+# speed up and keep go test's default command unchanged.
 data_tier_parallel() {
     local db=$1
     case "$db" in
@@ -1560,7 +1560,7 @@ drop_test_database() {
 # finding appeared only once CI ran -- on a commit already reviewed and pushed.
 # gofmt runs here in each module's leg as CI's Lint job runs it (`gofmt -l .`
 # exits 0 and merely prints filenames, so non-empty output fails the module).
-# `go vet`, the remaining leg of that job, is run by `.placido/stack.sh vet`
+# `go vet`, the remaining leg of that job, is run by `scripts/stack.sh vet`
 # and CI's Lint job.
 if should_run_lint; then
     log="$LOG_DIR/00-lint.log"

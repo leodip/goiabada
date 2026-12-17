@@ -42,7 +42,7 @@ export default defineConfig({
   projects: [
     // Sweeps what earlier runs left, before any test starts.
     { name: "setup", testMatch: /.*\.setup\.ts/, teardown: "system" },
-    // Listed before chromium on purpose (#1057 decision 1): Playwright gives a free worker the
+    // Listed before chromium on purpose: Playwright gives a free worker the
     // first queued test whose project is under its worker limit, in the order projects appear here.
     // Putting firefox and webkit first starts each on one worker at once while chromium takes the
     // other six slots (and all eight once they finish), instead of queuing them after chromium with
