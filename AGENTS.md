@@ -11,7 +11,8 @@ the host. For interactive setup and test options see the [contributing guide](si
 
 In each worktree run `scripts/stack.sh up` from its root. It generates the ignored
 `src/.devcontainer/.env` if missing and starts isolated databases. Never copy credentials between
-worktrees. Keep the same `GOIABADA_NAME` throughout if overriding the default project name.
+worktrees. The default stack name uses the lowercased directory name with punctuation normalized.
+If names collide, export a distinct `GOIABADA_NAME` per worktree before `up` and keep it through `down`.
 Use [test tiers](scripts/tiers.toml) with `export GOIABADA_REPO="$PWD"`. Start with affected tests
 (`scripts/stack.sh run --type core --no-build --run 'Pattern'`). Before a PR and after fixes run
 `scripts/stack.sh vet`, then `scripts/stack.sh run` with each of `--type lint --no-build`,
