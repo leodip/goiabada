@@ -351,7 +351,7 @@ func createTestUserSessionOn(t *testing.T, db data.Database, userID int64) *reco
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          time.Now().UTC().Truncate(time.Microsecond),
-		PasswordAuthTime:  time.Now().UTC().Truncate(time.Microsecond),
+		Level1AuthTime:    time.Now().UTC().Truncate(time.Microsecond),
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -512,7 +512,7 @@ func TestDeleteIdleSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-10 * time.Minute),
-		PasswordAuthTime:  now.Add(-10 * time.Minute),
+		Level1AuthTime:    now.Add(-10 * time.Minute),
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -544,7 +544,7 @@ func TestDeleteIdleSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-3 * time.Hour),
-		PasswordAuthTime:  now.Add(-3 * time.Hour),
+		Level1AuthTime:    now.Add(-3 * time.Hour),
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -576,7 +576,7 @@ func TestDeleteIdleSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-5 * time.Hour),
-		PasswordAuthTime:  now.Add(-5 * time.Hour),
+		Level1AuthTime:    now.Add(-5 * time.Hour),
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -608,7 +608,7 @@ func TestDeleteIdleSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-3 * time.Hour),
-		PasswordAuthTime:  now.Add(-3 * time.Hour),
+		Level1AuthTime:    now.Add(-3 * time.Hour),
 		KeepSignedIn:      true,
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
@@ -640,7 +640,7 @@ func TestDeleteIdleSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-9 * time.Hour),
-		PasswordAuthTime:  now.Add(-9 * time.Hour),
+		Level1AuthTime:    now.Add(-9 * time.Hour),
 		KeepSignedIn:      true,
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
@@ -812,7 +812,7 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-1 * time.Hour),
-		PasswordAuthTime:  now.Add(-1 * time.Hour),
+		Level1AuthTime:    now.Add(-1 * time.Hour),
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -844,7 +844,7 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-48 * time.Hour),
-		PasswordAuthTime:  now.Add(-48 * time.Hour),
+		Level1AuthTime:    now.Add(-48 * time.Hour),
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -876,7 +876,7 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-120 * time.Hour),
-		PasswordAuthTime:  now.Add(-120 * time.Hour),
+		Level1AuthTime:    now.Add(-120 * time.Hour),
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -908,7 +908,7 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-48 * time.Hour),
-		PasswordAuthTime:  now.Add(-48 * time.Hour),
+		Level1AuthTime:    now.Add(-48 * time.Hour),
 		KeepSignedIn:      true,
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
@@ -940,7 +940,7 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-200 * time.Hour),
-		PasswordAuthTime:  now.Add(-200 * time.Hour),
+		Level1AuthTime:    now.Add(-200 * time.Hour),
 		KeepSignedIn:      true,
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
@@ -1078,7 +1078,7 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 	userSession.AuthStateGeneration = 7
 	// 5 rather than 7, so a mapping that crossed the two columns would be caught here rather
 	// than passing silently.
-	userSession.OTPConfigGeneration = 5
+	userSession.Level2Generation = 5
 	userSession.ID = 0
 	userSession.SessionIdentifier = fake.UUID()
 	if err := database.CreateUserSession(context.Background(), nil, userSession); err != nil {
@@ -1093,9 +1093,9 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 		t.Fatalf("CreateUserSession must persist auth_state_generation, got %d want 7",
 			created.AuthStateGeneration)
 	}
-	if created.OTPConfigGeneration != 5 {
+	if created.Level2Generation != 5 {
 		t.Fatalf("CreateUserSession must persist otp_config_generation, got %d want 5",
-			created.OTPConfigGeneration)
+			created.Level2Generation)
 	}
 
 	created.AuthStateGeneration = 0
@@ -1103,7 +1103,7 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 	// one this issue exists to close: BumpUserSession writes the whole row on every request,
 	// so in the ordinary update set a stale model would regress the snapshot and hand every
 	// session of the user a re-prompt it does not owe, or discharge one it does (#242).
-	created.OTPConfigGeneration = 0
+	created.Level2Generation = 0
 	created.DeviceName = "the rest of the update still applies"
 	if updateUserSessionErr := database.UpdateUserSession(context.Background(), nil, created); updateUserSessionErr != nil {
 		t.Fatalf("Failed to update user session: %v", updateUserSessionErr)
@@ -1117,9 +1117,9 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 		t.Errorf("UpdateUserSession regressed auth_state_generation to %d, want 7 (is the dont-update tag missing?)",
 			after.AuthStateGeneration)
 	}
-	if after.OTPConfigGeneration != 5 {
+	if after.Level2Generation != 5 {
 		t.Errorf("UpdateUserSession regressed otp_config_generation to %d, want 5 (is the dont-update tag missing?)",
-			after.OTPConfigGeneration)
+			after.Level2Generation)
 	}
 	if after.DeviceName != "the rest of the update still applies" {
 		t.Errorf("the rest of the update must still apply, DeviceName is %q", after.DeviceName)
@@ -1375,7 +1375,7 @@ func TestGetUserSessionsByClientIDPaginated_EnlistsInTheCallersTransaction(t *te
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now,
-		PasswordAuthTime:  now,
+		Level1AuthTime:    now,
 		IPAddress:         fake.IPv4Address(),
 		DeviceName:        fake.Name(),
 		DeviceType:        "desktop",
@@ -1445,7 +1445,7 @@ func TestUserSession_RememberedBrowserManagementIDSnapshotAndNarrowWrites(t *tes
 		AuthMethods:                   "pwd",
 		ACRLevel:                      record.ACRLevel1,
 		AuthTime:                      now,
-		PasswordAuthTime:              now,
+		Level1AuthTime:                now,
 		IPAddress:                     "127.0.0.1",
 		DeviceName:                    "Chrome",
 		DeviceType:                    "Desktop",
@@ -1466,7 +1466,7 @@ func TestUserSession_RememberedBrowserManagementIDSnapshotAndNarrowWrites(t *tes
 		AuthMethods:                   "pwd",
 		ACRLevel:                      record.ACRLevel1,
 		AuthTime:                      now,
-		PasswordAuthTime:              now,
+		Level1AuthTime:                now,
 		IPAddress:                     "127.0.0.1",
 		DeviceName:                    "Chrome",
 		DeviceType:                    "Desktop",

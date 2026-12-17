@@ -119,7 +119,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.Equal(t, client.ClientIdentifier, idClaims["aud"])
 	assert.NotContains(t, idClaims, "nonce", "a refreshed ID token has no nonce (OpenID Connect Core 1.0 section 12.2)")
 	assert.Equal(t, code.ACRLevel.String(), idClaims["acr"])
-	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), idClaims["amr"])
+	assert.Equal(t, []interface{}{"pwd"}, idClaims["amr"])
 	assert.Equal(t, sessionIdentifier, idClaims["sid"])
 	assertTimeClaimEqual(t, idClaims, "auth_time", now.Add(-300*time.Second), "auth_time should be 300 seconds ago")
 	assertTimeClaimEqual(t, idClaims, "exp", now.Add(900*time.Second), "exp should be 900 seconds from now")
@@ -142,7 +142,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.ElementsMatch(t, []string{builtin.AuthServerResourceIdentifier, "resource1"}, accessClaims["aud"])
 	assert.NotContains(t, accessClaims, "nonce", "no access token carries the sign-in's nonce")
 	assert.Equal(t, code.ACRLevel.String(), accessClaims["acr"])
-	assert.ElementsMatch(t, strings.Fields(code.AuthMethods), accessClaims["amr"])
+	assert.Equal(t, []interface{}{"pwd"}, accessClaims["amr"])
 	assert.Equal(t, sessionIdentifier, accessClaims["sid"])
 	assert.Equal(t, "Bearer", accessClaims["typ"])
 	assert.Equal(t, user.FamilyName, accessClaims["family_name"])
@@ -196,6 +196,57 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.True(t, now.Truncate(time.Second).Add(600*time.Second).Equal(capturedRefreshToken.ExpiresAt.Time))
 
 	mockDB.AssertExpectations(t)
+
+	// Saved code auth_methods are reproduced verbatim in order on refresh without re-projecting
+	// (#1109 decision 1).
+	amrRefreshCases := []struct {
+		name        string
+		saved       string
+		wantOrdered []interface{}
+	}{
+		{name: "pre-upgrade pwd otp stays two words", saved: "pwd otp", wantOrdered: []interface{}{"pwd", "otp"}},
+		{name: "new pwd otp mfa stays three words", saved: "pwd otp mfa", wantOrdered: []interface{}{"pwd", "otp", "mfa"}},
+		{name: "new pwd recovery_code mfa stays three words", saved: "pwd recovery_code mfa", wantOrdered: []interface{}{"pwd", "recovery_code", "mfa"}},
+		{name: "remembered browser skip stays two words", saved: "pwd remembered_browser", wantOrdered: []interface{}{"pwd", "remembered_browser"}},
+	}
+	for _, tc := range amrRefreshCases {
+		t.Run("preserves saved AMR on refresh: "+tc.name, func(t *testing.T) {
+			caseDB := datamocks.NewDatabase(t)
+			caseIssuer := NewTokenIssuer(caseDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			pinIssuerClock(caseIssuer, now)
+
+			caseCode := *code
+			caseCode.AuthMethods = tc.saved
+			caseCode.Client = *client
+			caseCode.User = *user
+
+			caseDB.On("CodeLoadClient", mock.Anything, mock.Anything, &caseCode).Return(nil).Once()
+			caseDB.On("CodeLoadUser", mock.Anything, mock.Anything, &caseCode).Return(nil).Once()
+			caseDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Times(2)
+			caseDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil).Once()
+			caseDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
+				KeyIdentifier: "test-key-id",
+				PrivateKeyPEM: encryptPEM(t, privateKeyBytes),
+			}, nil).Once()
+			caseDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
+				ID:           1,
+				UserID:       1,
+				Started:      now.Add(-30 * time.Minute),
+				LastAccessed: now.Add(-5 * time.Minute),
+			}, nil).Once()
+
+			resp, refreshErr := caseIssuer.mintCodeRefreshTokens(ctx, nil, settings, &caseCode, refreshToken, "openid profile resource1:read", "")
+			require.NoError(t, refreshErr)
+
+			caseIDClaims := verifyAndDecodeTokenAt(t, resp.IDToken, publicKeyBytes, now)
+			assert.Equal(t, tc.wantOrdered, caseIDClaims["amr"])
+
+			caseAccessClaims := verifyAndDecodeTokenAt(t, resp.AccessToken, publicKeyBytes, now)
+			assert.Equal(t, tc.wantOrdered, caseAccessClaims["amr"])
+
+			caseDB.AssertExpectations(t)
+		})
+	}
 }
 
 func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {

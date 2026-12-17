@@ -11,12 +11,12 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -64,25 +64,25 @@ type completionSessions interface {
 	AuthenticationIsStale(ctx context.Context, sessionIdentifier string,
 		authentication usersession.Authentication) (bool, error)
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)
+		authentication usersession.Authentication, replace bool, level2Generation *int64, ipAddress string) (*record.UserSession, error)
 	BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		authentication usersession.Authentication, replace bool, level2Generation *int64, ipAddress string,
 		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)
 	BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		authentication usersession.Authentication, replace bool, level2Generation *int64, ipAddress string,
 		skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)
 	BindUserSessionWithReuse(ctx context.Context, sessionIdentifier string, clientID int64,
 		authentication usersession.Authentication, ipAddress string,
 		reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error)
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
-		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		authStateGeneration int64, level2Generation *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
 	StartNewUserSessionWithOptIn(ctx context.Context, clientID int64, authentication usersession.Authentication,
-		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		authStateGeneration int64, level2Generation *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings,
 		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)
 	StartNewUserSessionWithSkip(ctx context.Context, clientID int64, authentication usersession.Authentication,
-		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		authStateGeneration int64, level2Generation *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings,
 		skip *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error)
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error
@@ -230,12 +230,12 @@ type CompletionResult struct {
 //     KeepSignedIn is still nil, checks whether the user holds an administrative permission: a
 //     non-administrator pauses at requires_keep_signed_in and saves only the ceremony towards
 //     /auth/keep-signed-in (no bind, rotation, or device cookie, #1167); an administrator
-//     pre-resolves the password entry's NeverOutlives policy (keepSignedInForPasswordEntry).
+//     pre-resolves the level-1 authentication's NeverOutlives policy (keepSignedInForLevel1Auth).
 //  5. A restart (restart route 1) discards the attempt (AuthContext.Restart) and saves the ceremony
 //     towards /auth/level1.
-//  6. Binds: the reuse arm (bindReusedSession) or the create arm (bindNewSession). A password entry
-//     resolves the effective keep-signed-in policy (resolveKeepSignedIn /
-//     keepSignedInForPasswordEntry, reusing any pre-resolved administrator result) before checking
+//  6. Binds: the reuse arm (bindReusedSession) or the create arm (bindNewSession). A fresh level-1
+//     ceremony resolves the effective keep-signed-in policy (resolveKeepSignedIn /
+//     keepSignedInForLevel1Auth, reusing any pre-resolved administrator result) before checking
 //     whether a reused session stays valid under the resulting lifetimes and replacing it when it
 //     does not. The write asking decideBeforeBinding's question again and finding the authenticator
 //     gone restarts; a stale bind is Stale; a browser session no longer holding this ceremony is
@@ -296,10 +296,10 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		level1Completed: authContext.Level1AuthCompleted,
 		// AuthenticatedAt is set by the password and the OTP steps when a credential is entered, and is
 		// nil on an SSO pass. It is no proof of level 1, since OTP alone sets it (#129 decision 15).
-		credentialEntered:           authContext.AuthenticatedAt != nil && !authContext.AuthenticatedAt.IsZero(),
-		raisesPrivilege:             usersession.WillRaisePrivilege(userSession, authContext.AuthMethods, targetACRLevel),
-		otpConfigGenerationCaptured: authContext.OTPConfigGeneration != nil,
-		target:                      targetACRLevel,
+		credentialEntered:        authContext.AuthenticatedAt != nil && !authContext.AuthenticatedAt.IsZero(),
+		raisesPrivilege:          usersession.WillRaisePrivilege(userSession, authContext.AuthMethods, targetACRLevel),
+		level2GenerationCaptured: authContext.Level2Generation != nil,
+		target:                   targetACRLevel,
 	})
 
 	var user *record.User
@@ -309,8 +309,8 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			return CompletionResult{}, err
 		}
 
-		switch decideBeforeBinding(user, authContext.AuthStateGeneration, otpClaimOf(authContext),
-			req.IDTokenHintSub, authContext.PasswordProofExpired(nowUTC(o.now))) {
+		switch decideBeforeBinding(user, authContext.AuthStateGeneration, level2EvidenceOf(authContext),
+			req.IDTokenHintSub, authContext.Level1ProofExpired(nowUTC(o.now))) {
 		case beforeBindingUserMissing:
 			return CompletionResult{}, errs.New("user not found")
 		case beforeBindingHintMismatch:
@@ -346,12 +346,12 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			slog.WarnContext(ctx, "the user's authentication generation has moved on since this ceremony authenticated, restarting level 1 instead of binding a session",
 				"ceremony_user_id", authContext.UserID)
 			plan = restartAtLevel1()
-		case beforeBindingAuthenticatorRemoved:
-			slog.WarnContext(ctx, "this ceremony names a one-time code from an authenticator the user no longer has, restarting level 1 instead of binding a session",
+		case beforeBindingLevel2EvidenceStale:
+			slog.WarnContext(ctx, "this ceremony names a level 2 proof from a credential the user no longer holds at that generation, restarting level 1 instead of binding a session",
 				"ceremony_user_id", authContext.UserID)
 			plan = restartAtLevel1()
-		case beforeBindingPasswordExpired:
-			slog.WarnContext(ctx, "the password entered in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
+		case beforeBindingLevel1ProofExpired:
+			slog.WarnContext(ctx, "the level 1 proof in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
 				"reason", "password_expired",
 				"user_id", authContext.UserID)
 			plan = restartAtLevel1()
@@ -374,7 +374,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 				SaveErr:  saveStepTransition(browser, transition, authContext),
 			}, nil
 		}
-		resolved := keepSignedInForPasswordEntry(settings.KeepSignedIn, authContext.KeepSignedIn, true)
+		resolved := keepSignedInForLevel1Auth(settings.KeepSignedIn, authContext.KeepSignedIn, true)
 		preResolvedKeepSignedIn = &resolved
 	}
 
@@ -484,15 +484,16 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}, nil
 	case errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid):
 		return restartCompletion(browser, authContext), nil
-	case errors.Is(err, usersession.ErrPasswordProofExpired):
-		slog.WarnContext(ctx, "the password entered in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
+	case errors.Is(err, usersession.ErrLevel1ProofExpired):
+		slog.WarnContext(ctx, "the level 1 proof in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
 			"reason", "password_expired",
 			"user_id", authContext.UserID)
 		return restartCompletion(browser, authContext), nil
-	case errors.Is(err, otpcredential.ErrAuthenticatorRemoved):
-		// decideBeforeBinding's question, asked again by the write under the user's row lock: an
-		// authenticator removed between the two is answered as it would have been there (#542).
-		slog.WarnContext(ctx, "this ceremony names a one-time code from an authenticator the user no longer has, restarting level 1 instead of binding a session",
+	case errors.Is(err, signinmethods.ErrLevel2EvidenceStale):
+		// decideBeforeBinding's question, asked again by the write under the user's row lock: a
+		// level-2 credential removed or replaced between the two is answered as it would have been
+		// there (#542, #1109 decision 6).
+		slog.WarnContext(ctx, "this ceremony names a level 2 proof from a credential the user no longer holds at that generation, restarting level 1 instead of binding a session",
 			"ceremony_user_id", authContext.UserID)
 		return restartCompletion(browser, authContext), nil
 	case errors.Is(err, usersession.ErrStaleAuthentication):
@@ -656,10 +657,10 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	pendingSkip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
 	authentication := usersession.Authentication{
-		UserID:      authContext.UserID,
-		AuthMethods: authContext.AuthMethods,
-		ACRLevel:    targetACRLevel,
-		OTPClaim:    otpClaimOf(authContext),
+		UserID:         authContext.UserID,
+		AuthMethods:    authContext.AuthMethods,
+		ACRLevel:       targetACRLevel,
+		Level2Evidence: level2EvidenceOf(authContext),
 		// The instant the ceremony adopted the session at, nil for one that authenticated afresh. The
 		// bind's ordering rule compares it with the locked row (#538).
 		AdoptedAuthTime: authContext.AdoptedSessionAuthTime,
@@ -668,7 +669,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		authentication.AuthTime = authContext.AuthenticatedAt
 	}
 	if plan.replaceAuthentication {
-		authentication.PasswordAuthTime = authContext.PasswordVerifiedAt
+		authentication.Level1AuthTime = authContext.Level1VerifiedAt
 		authentication.KeepSignedIn = keepSignedIn.SessionKept()
 	}
 
@@ -685,9 +686,9 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		}
 	}
 
-	var otpConfigGeneration *int64
-	if plan.promoteOTPConfigGeneration {
-		otpConfigGeneration = authContext.OTPConfigGeneration
+	var level2Generation *int64
+	if plan.promoteLevel2Generation {
+		level2Generation = authContext.Level2Generation
 	}
 
 	isMarkedOptionalReuse := !plan.replaceAuthentication &&
@@ -707,10 +708,10 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		optIn.BrowserName = device.Name
 		optIn.BrowserOS = device.OS
 		boundSession, optInResult, err = o.sessions.BindUserSessionWithOptIn(ctx, sessionIdentifier, client.ID,
-			authentication, plan.replaceAuthentication, otpConfigGeneration, ipAddress, &optIn)
+			authentication, plan.replaceAuthentication, level2Generation, ipAddress, &optIn)
 	case pendingSkip != nil:
 		boundSession, skipResult, err = o.sessions.BindUserSessionWithSkip(ctx, sessionIdentifier, client.ID,
-			authentication, plan.replaceAuthentication, otpConfigGeneration, ipAddress, pendingSkip)
+			authentication, plan.replaceAuthentication, level2Generation, ipAddress, pendingSkip)
 	case isMarkedOptionalReuse:
 		presentedSecret, _ := browser.ReadRememberedBrowserCookie()
 		settingsID := int64(0)
@@ -727,7 +728,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 			})
 	default:
 		boundSession, err = o.sessions.BindUserSession(ctx, sessionIdentifier, client.ID, authentication,
-			plan.replaceAuthentication, otpConfigGeneration, ipAddress)
+			plan.replaceAuthentication, level2Generation, ipAddress)
 	}
 	if err != nil {
 		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
@@ -825,13 +826,13 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 	// Level1AuthCompleted, and the password step sets both. StartNewUserSession refuses a nil or
 	// zero instant rather than invent one (#252 decision 8).
 	auth := usersession.Authentication{
-		UserID:           authContext.UserID,
-		AuthMethods:      authContext.AuthMethods,
-		ACRLevel:         targetACRLevel,
-		AuthTime:         authContext.AuthenticatedAt,
-		PasswordAuthTime: authContext.PasswordVerifiedAt,
-		KeepSignedIn:     keepSignedIn.SessionKept(),
-		OTPClaim:         otpClaimOf(authContext),
+		UserID:         authContext.UserID,
+		AuthMethods:    authContext.AuthMethods,
+		ACRLevel:       targetACRLevel,
+		AuthTime:       authContext.AuthenticatedAt,
+		Level1AuthTime: authContext.Level1VerifiedAt,
+		KeepSignedIn:   keepSignedIn.SessionKept(),
+		Level2Evidence: level2EvidenceOf(authContext),
 	}
 
 	var (
@@ -847,13 +848,13 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		optIn.BrowserName = device.Name
 		optIn.BrowserOS = device.OS
 		newSession, removedSessions, optInResult, err = o.sessions.StartNewUserSessionWithOptIn(ctx, client.ID,
-			auth, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings, &optIn)
+			auth, authContext.AuthStateGeneration, authContext.Level2Generation, device, ipAddress, replacing, settings, &optIn)
 	case pendingSkip != nil:
 		newSession, removedSessions, skipResult, err = o.sessions.StartNewUserSessionWithSkip(ctx, client.ID,
-			auth, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings, pendingSkip)
+			auth, authContext.AuthStateGeneration, authContext.Level2Generation, device, ipAddress, replacing, settings, pendingSkip)
 	default:
 		newSession, removedSessions, err = o.sessions.StartNewUserSession(ctx, client.ID,
-			auth, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings)
+			auth, authContext.AuthStateGeneration, authContext.Level2Generation, device, ipAddress, replacing, settings)
 	}
 	if err == nil {
 		rememberedbrowser.LogSignInRemovals(ctx, o.auditLogger, authContext.UserID, client.ID, optInResult.AuditRemovals)
@@ -1127,11 +1128,11 @@ func (o *Completion) resolveKeepSignedIn(ctx context.Context, settings *record.S
 	if settings != nil {
 		mode = settings.KeepSignedIn
 	}
-	return keepSignedInForPasswordEntry(mode, authContext.KeepSignedIn, holdsAdmin), nil
+	return keepSignedInForLevel1Auth(mode, authContext.KeepSignedIn, holdsAdmin), nil
 }
 
-// keepSignedInForPasswordEntry turns a password entry's Keep me signed in answer into what the
-// user session and browser session record under mode (#778, #1107 decision 7, #1167):
+// keepSignedInForLevel1Auth turns a fresh level-1 authentication's Keep me signed in answer into
+// what the user session and browser session record under mode (#778, #1107 decision 7, #1167):
 //
 //   - an administrator's session is always recorded as false and marked NeverOutlives so the
 //     cookie ends with the browser under every mode;
@@ -1140,7 +1141,7 @@ func (o *Completion) resolveKeepSignedIn(ctx context.Context, settings *record.S
 //     administrator mark are cleared, and switching back to Ask cannot revive a stale choice;
 //   - under KeepSignedInAsk, a non-administrator keeps their answer with NeverOutlives false so
 //     any earlier administrator mark is cleared.
-func keepSignedInForPasswordEntry(mode record.KeepSignedIn, answer *bool, holdsAdminPermission bool) ceremony.KeepSignedIn {
+func keepSignedInForLevel1Auth(mode record.KeepSignedIn, answer *bool, holdsAdminPermission bool) ceremony.KeepSignedIn {
 	if holdsAdminPermission {
 		return ceremony.KeepSignedIn{NeverOutlives: true}
 	}
@@ -1150,9 +1151,12 @@ func keepSignedInForPasswordEntry(mode record.KeepSignedIn, answer *bool, holdsA
 	return ceremony.KeepSignedIn{Answer: answer}
 }
 
-// otpClaimOf is the ceremony's claim to a one-time code: whether its methods name one, and the
-// generation of the authenticator it came from, adopted from the session or recorded when the code
-// was entered (#542).
-func otpClaimOf(authContext *ceremony.AuthContext) otpcredential.OTPClaim {
-	return otpcredential.OTPClaim{Claimed: authContext.ClaimsOTP(), Generation: authContext.OTPClaimGeneration}
+// level2EvidenceOf is the ceremony's claimed level-2 evidence: whether its methods name a
+// registered level-2 method (including a fallback), and the level-2 configuration generation
+// adopted from the session or recorded when the proof was verified (#542, #1109 decision 6).
+func level2EvidenceOf(authContext *ceremony.AuthContext) signinmethods.Level2Evidence {
+	return signinmethods.Level2Evidence{
+		Claimed:    authContext.ClaimsLevel2(),
+		Generation: authContext.Level2EvidenceGeneration,
+	}
 }

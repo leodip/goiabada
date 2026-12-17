@@ -66,7 +66,7 @@ type stepProofResult struct {
 	UserSession *record.UserSession
 
 	// Restart is true when the proof no longer stands (session gone, foreign or expired, the
-	// user's authentication generation moved on, or a password-backed sign-in before completion
+	// user's authentication generation moved on, or a fresh level-1 sign-in before completion
 	// passed the 30-minute cap). The ceremony was restarted (AuthContext.Restart) and saved towards
 	// /auth/level1; SaveErr is that save's failure.
 	Restart bool
@@ -98,7 +98,7 @@ func checkStepProof(
 // checkBoundStepProof checks whether a sign-in's proof still stands before a step after
 // /auth/completed (legal acceptance or consent) acts on it (#945 decisions 1 to 3). Every sign-in
 // relies on a valid owned session here, checked without max_age as /auth/issue checks it, and the
-// 30-minute password cap no longer applies (#945 decision 5).
+// 30-minute level-1 proof cap no longer applies (#945 decision 5, #1109 decision 5).
 func checkBoundStepProof(
 	ctx context.Context,
 	database stepProofDatabase,
@@ -130,9 +130,9 @@ func checkBoundStepProof(
 //  4. Generation: if the user's authentication generation no longer matches authContext's, logs a
 //     warning naming the reason and the user by id only, restarts from the password, saves the
 //     ceremony towards /auth/level1, and returns Restart: true.
-//  5. Password cap (when phase == stepProofBeforeSession): a sign-in that entered the password
-//     itself (Level1AuthCompleted) starts over once its PasswordVerifiedAt is missing or more than
-//     30 minutes old at now (ceremony.PasswordProofExpired, #945 decision 5).
+//  5. Level-1 proof cap (when phase == stepProofBeforeSession): a sign-in that verified level 1
+//     itself (Level1AuthCompleted) starts over once its Level1VerifiedAt is missing, zero, or more
+//     than 30 minutes old at now (ceremony.Level1ProofExpired, #945 decision 5, #1109 decision 5).
 //  6. Otherwise the proof stands and User (and UserSession, when checked) are returned for the
 //     step to use.
 func evaluateStepProof(
@@ -192,7 +192,7 @@ func evaluateStepProof(
 		return restartStepProof(ctx, browser, authContext, "generation_moved"), nil
 	}
 
-	if phase == stepProofBeforeSession && authContext.PasswordProofExpired(now) {
+	if phase == stepProofBeforeSession && authContext.Level1ProofExpired(now) {
 		return restartStepProof(ctx, browser, authContext, "password_expired"), nil
 	}
 

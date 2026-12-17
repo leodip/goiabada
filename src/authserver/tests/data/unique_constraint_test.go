@@ -152,7 +152,7 @@ func TestUnique_UserSessionSessionIdentifier(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          existing.ACRLevel,
 		AuthTime:          now,
-		PasswordAuthTime:  now,
+		Level1AuthTime:    now,
 		UserID:            user.ID,
 	}
 	err := database.CreateUserSession(context.Background(), nil, duplicate)

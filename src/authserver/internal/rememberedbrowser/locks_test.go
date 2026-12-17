@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -33,13 +33,13 @@ func TestAcquireLocksTx_RefusesMissingFactsBeforeTouchingDatabase(t *testing.T) 
 		{"negative settings id", tx, LockRequest{UserIDs: []int64{1}, SettingsID: -1}},
 		{"negative client id", tx, LockRequest{UserIDs: []int64{1}, ClientID: -1}},
 		{"claimed otp missing user id", tx, LockRequest{
-			UserIDs:  []int64{5},
-			OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+			UserIDs:        []int64{5},
+			Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 		}},
 		{"claimed otp user id not in locked user set", tx, LockRequest{
-			UserIDs:        []int64{5},
-			OTPClaimUserID: 9,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+			UserIDs:              []int64{5},
+			Level2EvidenceUserID: 9,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -106,8 +106,8 @@ func TestAcquireLocksTx_LocksSigningInUserWithoutOTPClaimAndOmitsOptionalLocks(t
 	db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(11)).Return(user, nil).Once()
 
 	acquired, err := AcquireLocksTx(ctx, db, tx, LockRequest{
-		UserIDs:  []int64{11},
-		OTPClaim: otpcredential.OTPClaim{Claimed: false},
+		UserIDs:        []int64{11},
+		Level2Evidence: signinmethods.Level2Evidence{Claimed: false},
 	})
 	require.NoError(t, err)
 	assert.Same(t, user, acquired.User(11))
@@ -125,7 +125,7 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 		db := datamocks.NewDatabase(t)
 
 		user := testEligibleUser(12)
-		user.OTPConfigGeneration = 6
+		user.Level2Generation = 6
 		gen := int64(6)
 		settings := &record.Settings{ID: 1}
 		client := &record.Client{ID: 3}
@@ -135,11 +135,11 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 		db.EXPECT().GetClientByIDForPolicyShare(ctx, tx, int64(3)).Return(client, nil).Once()
 
 		acquired, err := AcquireLocksTx(ctx, db, tx, LockRequest{
-			UserIDs:        []int64{12},
-			SettingsID:     1,
-			ClientID:       3,
-			OTPClaimUserID: 12,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+			UserIDs:              []int64{12},
+			SettingsID:           1,
+			ClientID:             3,
+			Level2EvidenceUserID: 12,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 		})
 		require.NoError(t, err)
 		assert.Same(t, user, acquired.User(12))
@@ -147,27 +147,27 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 		assert.Same(t, client, acquired.Client)
 	})
 
-	t.Run("stale claim returns ErrAuthenticatorRemoved before settings and client locks", func(t *testing.T) {
+	t.Run("stale claim returns ErrLevel2EvidenceStale before settings and client locks", func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		tx := new(sql.Tx)
 		db := datamocks.NewDatabase(t)
 
 		user := testEligibleUser(12)
-		user.OTPConfigGeneration = 7
+		user.Level2Generation = 7
 		staleGen := int64(6)
 
 		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
 		// Neither GetSettingsByIDForShare nor GetClientByIDForPolicyShare may be called.
 
 		_, err := AcquireLocksTx(ctx, db, tx, LockRequest{
-			UserIDs:        []int64{12},
-			SettingsID:     1,
-			ClientID:       3,
-			OTPClaimUserID: 12,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &staleGen},
+			UserIDs:              []int64{12},
+			SettingsID:           1,
+			ClientID:             3,
+			Level2EvidenceUserID: 12,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: &staleGen},
 		})
-		require.ErrorIs(t, err, otpcredential.ErrAuthenticatorRemoved)
+		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
 	})
 
 	t.Run("storage error stops acquisition immediately", func(t *testing.T) {

@@ -1288,11 +1288,11 @@ func TestRegenerateSession(t *testing.T) {
 		// The request's own session is the rotated one, so the step's save after it lands there.
 		authContext, err := ceremonyStore.GetAuthContext(stepReq)
 		require.NoError(t, err)
-		authContext.AuthState = AuthStateLevel1PasswordCompleted
+		authContext.AuthState = AuthStateLevel1Completed
 		require.NoError(t, ceremonyStore.SaveAuthContext(httptest.NewRecorder(), stepReq, authContext))
 		saved, err := ceremonyStore.LatestAuthContext(browserRequest(rotated))
 		require.NoError(t, err)
-		assert.Equal(t, AuthStateLevel1PasswordCompleted, saved.AuthState)
+		assert.Equal(t, AuthStateLevel1Completed, saved.AuthState)
 	})
 
 	t.Run("SessionError", func(t *testing.T) {

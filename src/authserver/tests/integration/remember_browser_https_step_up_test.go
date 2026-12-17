@@ -71,7 +71,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		require.True(t, ok)
 		require.NotEmpty(t, markedAccess)
 
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 		for _, raw := range []string{markedTokens["id_token"].(string), markedAccess} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))
@@ -157,7 +157,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		parsedFresh := fx.verifyToken(freshAccess)
 		assert.Equal(t, record.ACRLevel2Optional.String(), parsedFresh.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedFresh.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedFresh.Claims["amr"])
 
 		// Completing step-up alone never auto-applies the previously refused write.
 		storedBeforeRetry := settingsRow(t)
@@ -332,7 +332,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		require.NotEmpty(t, freshAccess)
 		parsedFresh := fx.verifyToken(freshAccess)
 		assert.Equal(t, record.ACRLevel2Optional.String(), parsedFresh.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedFresh.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedFresh.Claims["amr"])
 
 		storedBeforeRetry, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
@@ -429,7 +429,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		before, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
-		initialGen := before.OTPConfigGeneration
+		initialGen := before.Level2Generation
 
 		accountScope := "openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
 		browser := fx.newBrowser()
@@ -486,7 +486,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterRefusal, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterRefusal.OTPEnabled)
-		assert.Equal(t, initialGen, afterRefusal.OTPConfigGeneration)
+		assert.Equal(t, initialGen, afterRefusal.Level2Generation)
 		assert.Equal(t, 1, unusedRecoveryCodesForTest(t, user.ID))
 		assert.Empty(t, auditDetailsByRequestID(t, audit.EventDisabledOTP, refusedDisableReqID))
 
@@ -499,7 +499,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterAbandon, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterAbandon.OTPEnabled)
-		assert.Equal(t, initialGen, afterAbandon.OTPConfigGeneration)
+		assert.Equal(t, initialGen, afterAbandon.Level2Generation)
 		assert.Equal(t, 1, unusedRecoveryCodesForTest(t, user.ID), "abandoning before proof must not spend lastCode")
 
 		sessAfterAbandon, err := database.GetUserSessionByID(ctx, nil, markedSession.ID)
@@ -514,7 +514,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		assertAPIStepUpRefusal(t, stillRefusedDisable)
 
 		// 5. Real step-up with the single last unused recovery code over HTTPS succeeds while TOTP
-		//    is locked, issuing an unmarked ["pwd", "recovery_code"] console grant.
+		//    is locked, issuing an unmarked ["pwd", "recovery_code", "mfa"] console grant.
 		otpPage, otpLoc, recVerifier, recState := fx.startStepUpToOTP(
 			browser, consoleClient, consoleRedirect, accountScope, user, password)
 		recForm := fx.openRecoveryCodeForm(browser, otpPage)
@@ -532,7 +532,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		for _, raw := range []string{recoveryIDToken, recoveryAccess} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "recovery_code"}, parsed.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, parsed.Claims["amr"])
 		}
 
 		// The last recovery code is now spent (remaining == 0), while OTP stays enabled until the
@@ -569,7 +569,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterDisable, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.False(t, afterDisable.OTPEnabled)
-		assert.Equal(t, initialGen+1, afterDisable.OTPConfigGeneration)
+		assert.Equal(t, initialGen+1, afterDisable.Level2Generation)
 		assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
 
 		entriesAfterDisable, err := database.GetRememberedBrowsersByUserID(ctx, nil, user.ID)
@@ -621,7 +621,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterEnable, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterEnable.OTPEnabled)
-		assert.Equal(t, initialGen+2, afterEnable.OTPConfigGeneration)
+		assert.Equal(t, initialGen+2, afterEnable.Level2Generation)
 		assert.EqualValues(t, 0, afterEnable.OTPConsecutiveFailures)
 
 		remAfterEnableResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/otp/recovery-codes", recoveryAccess, nil)
@@ -692,6 +692,6 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 			browser, consoleClient, consoleSecret, consoleRedirect, replacePost, returnVerifier, returnState)
 		parsedReplacement := fx.verifyToken(replacementTokens["access_token"].(string))
 		assert.Equal(t, record.ACRLevel2Optional.String(), parsedReplacement.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedReplacement.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedReplacement.Claims["amr"])
 	})
 }

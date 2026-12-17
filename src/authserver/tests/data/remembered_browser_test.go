@@ -62,7 +62,7 @@ func newTestRememberedBrowser(userID int64, now time.Time) (*record.RememberedBr
 		CreatedAt:           now.UTC().Truncate(time.Microsecond),
 		ExpiresAt:           now.UTC().Truncate(time.Microsecond).Add(30 * 24 * time.Hour),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 5,
+		Level2Generation:    5,
 	}
 	return entry, secret
 }
@@ -100,7 +100,7 @@ func TestRememberedBrowser_ColumnHoldsTheDigestAndNeverTheSecret(t *testing.T) {
 		CreatedAt:           now,
 		ExpiresAt:           now.Add(14 * 24 * time.Hour),
 		AuthStateGeneration: 4,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 	require.NotZero(t, entry.ID)
@@ -147,7 +147,7 @@ func TestRememberedBrowser_ColumnHoldsTheDigestAndNeverTheSecret(t *testing.T) {
 		assert.True(t, now.Add(14*24*time.Hour).Equal(loaded.ExpiresAt))
 		assert.Equal(t, time.UTC, loaded.ExpiresAt.Location())
 		assert.Equal(t, int64(4), loaded.AuthStateGeneration)
-		assert.Equal(t, int64(2), loaded.OTPConfigGeneration)
+		assert.Equal(t, int64(2), loaded.Level2Generation)
 
 		rendered := fmt.Sprintf("%#v", loaded)
 		if strings.Contains(rendered, wantDigest) {
@@ -209,7 +209,7 @@ func TestRememberedBrowser_BothUniqueKeysAreEnforcedWithSanitizedErrors(t *testi
 			CreatedAt:           now,
 			ExpiresAt:           now.Add(24 * time.Hour),
 			AuthStateGeneration: 1,
-			OTPConfigGeneration: 1,
+			Level2Generation:    1,
 		}
 		err := database.CreateRememberedBrowser(ctx, nil, dup, secret.Digest())
 		require.Error(t, err)
@@ -247,7 +247,7 @@ func TestRememberedBrowser_BothUniqueKeysAreEnforcedWithSanitizedErrors(t *testi
 			CreatedAt:           now,
 			ExpiresAt:           now.Add(24 * time.Hour),
 			AuthStateGeneration: 1,
-			OTPConfigGeneration: 1,
+			Level2Generation:    1,
 		}
 		err := database.CreateRememberedBrowser(ctx, nil, dup, otherSecret.Digest())
 		require.Error(t, err)

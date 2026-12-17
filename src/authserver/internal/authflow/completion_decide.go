@@ -3,8 +3,8 @@ package authflow
 import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userconsent"
 )
 
@@ -21,9 +21,9 @@ type completionFacts struct {
 	credentialEntered bool
 	// raisesPrivilege is usersession.WillRaisePrivilege for the arrived-with session.
 	raisesPrivilege bool
-	// otpConfigGenerationCaptured says the ceremony captured the user's OTP config generation.
-	otpConfigGenerationCaptured bool
-	target                      record.ACRLevel
+	// level2GenerationCaptured says the ceremony captured the user's level-2 generation.
+	level2GenerationCaptured bool
+	target                   record.ACRLevel
 }
 
 // completionPlan is decideCompletion's answer, one of three modes: reuseSessionPlan,
@@ -47,21 +47,21 @@ type reuseSessionPlan struct {
 	// session, as the create arm would stamp them on a new one (#537), and records its answer to Keep
 	// me signed in in the browser session, as the create arm records it (#743).
 	replaceAuthentication bool
-	// promoteOTPConfigGeneration records the generation the session answered level 2 against (#242).
-	promoteOTPConfigGeneration bool
+	// promoteLevel2Generation records the generation the session answered level 2 against (#242, #1109 decision 6).
+	promoteLevel2Generation bool
 }
 
 func (reuseSessionPlan) completionPlan() {}
 
 // reuseSession is the reuse mode with the attributes given.
 func reuseSession(rotateIdentifier, refreshAuthTime, replaceAuthentication,
-	promoteOTPConfigGeneration bool) reuseSessionPlan {
+	promoteLevel2Generation bool) reuseSessionPlan {
 
 	return reuseSessionPlan{
-		rotateIdentifier:           rotateIdentifier,
-		refreshAuthTime:            refreshAuthTime,
-		replaceAuthentication:      replaceAuthentication,
-		promoteOTPConfigGeneration: promoteOTPConfigGeneration,
+		rotateIdentifier:        rotateIdentifier,
+		refreshAuthTime:         refreshAuthTime,
+		replaceAuthentication:   replaceAuthentication,
+		promoteLevel2Generation: promoteLevel2Generation,
 	}
 }
 
@@ -162,7 +162,7 @@ func decideCompletion(f completionFacts) completionPlan {
 			f.raisesPrivilege,   // rotateIdentifier
 			f.credentialEntered, // refreshAuthTime
 			f.level1Completed,   // replaceAuthentication
-			f.otpConfigGenerationCaptured && ceremony.TargetRequiresSecondFactor(f.target), // promoteOTPConfigGeneration
+			f.level2GenerationCaptured && ceremony.TargetRequiresSecondFactor(f.target), // promoteLevel2Generation
 		)
 	}
 	if !f.level1Completed {
@@ -193,21 +193,22 @@ const (
 	beforeBindingUserDisabled
 	// beforeBindingGenerationMoved restarts the ceremony at level 1 (restart route 1).
 	beforeBindingGenerationMoved
-	// beforeBindingAuthenticatorRemoved restarts the ceremony at level 1 (restart route 1): it names
-	// a one-time code from an authenticator the user no longer has.
-	beforeBindingAuthenticatorRemoved
-	// beforeBindingPasswordExpired restarts the ceremony at level 1 (restart route 1): it entered
-	// the password itself and that password is missing a timestamp or more than 30 minutes old
-	// (#945 decisions 5 and 6).
-	beforeBindingPasswordExpired
+	// beforeBindingLevel2EvidenceStale restarts the ceremony at level 1 (restart route 1): it
+	// names a level-2 proof from a credential the user no longer holds at that generation.
+	beforeBindingLevel2EvidenceStale
+	// beforeBindingLevel1ProofExpired restarts the ceremony at level 1 (restart route 1): it
+	// verified level 1 itself and that first-level proof is missing, zero, or more than 30 minutes
+	// old (#945 decisions 5 and 6, #1109 decision 5).
+	beforeBindingLevel1ProofExpired
 )
 
 // decideBeforeBinding decides on the ceremony's user before either arm binds a session, so a refused
 // or restarted ceremony leaves no session row behind that /auth/issue would refuse to use (#522
 // decision 6). ceremonyGeneration is the authentication generation the ceremony holds, captured at
-// its password step or inherited from the session it reused. hintSubject is the id_token_hint's
-// sub, empty when the request carried none. passwordExpired reports whether a password-backed
-// ceremony has passed the 30-minute cap (#945 decisions 5 and 6). In order of precedence:
+// its level-1 step or inherited from the session it reused. hintSubject is the id_token_hint's
+// sub, empty when the request carried none. level1ProofExpired reports whether a fresh level-1
+// ceremony has passed the 30-minute cap (#945 decisions 5 and 6, #1109 decision 5). In order of
+// precedence:
 //
 //   - a missing user is refused;
 //   - a user who is not the hint's is refused, the answer /auth/issue gives the same ceremony one
@@ -215,22 +216,23 @@ const (
 //     client is owed login_required for the user its hint named, not access_denied about an
 //     account the hint never named;
 //   - a disabled user is refused, as /auth/issue refuses one. It is asked before the generation,
-//     which a disable moves on too: the client is owed access_denied, not a password form the
+//     which a disable moves on too: the client is owed access_denied, not a sign-in form the
 //     disabled account cannot get past;
 //   - a generation other than the ceremony's restarts at level 1, the restart /auth/issue would make
 //     one step later, compared as the token endpoint compares it at redemption. The user's current
 //     value is never read into the ceremony, which would launder a sign-in that began before a
 //     credential change into the generation that change established (#106 decision 11);
-//   - a ceremony whose methods name a one-time code restarts at level 1 unless the user still has the
-//     authenticator that code came from (otpcredential.OTPClaim). A removal lowers the user's
-//     sessions, but a ceremony in flight adopted the session's methods before that, and binding it
-//     would merge otp back into the lowered session. An authenticator set up since makes no
-//     difference: the code came from the one removed. The write asks again under the user's row
-//     lock, for a removal landing after this (#542 decision 1);
-//   - a ceremony that entered the password itself restarts at level 1 once that password is missing a
-//     timestamp or more than 30 minutes old (ceremony.PasswordProofExpired, #945 decisions 5 and 6).
-func decideBeforeBinding(user *record.User, ceremonyGeneration int64, otpClaim otpcredential.OTPClaim,
-	hintSubject string, passwordExpired bool) beforeBindingAnswer {
+//   - a ceremony whose methods name a level-2 proof restarts at level 1 unless the user still holds
+//     a level-2 method at the recorded generation (signinmethods.Level2Evidence). A removal lowers
+//     the user's sessions, but a ceremony in flight adopted the session's methods before that, and
+//     binding it would merge the level-2 proof back into the lowered session. A credential set up
+//     since makes no difference: the proof came from the one removed. The write asks again under
+//     the user's row lock, for a removal landing after this (#542 decision 1, #1109 decision 6);
+//   - a ceremony that verified level 1 itself restarts at level 1 once its first-level proof is
+//     missing, zero, or more than 30 minutes old (ceremony.Level1ProofExpired, #945 decisions 5
+//     and 6, #1109 decision 5).
+func decideBeforeBinding(user *record.User, ceremonyGeneration int64, level2Evidence signinmethods.Level2Evidence,
+	hintSubject string, level1ProofExpired bool) beforeBindingAnswer {
 	if user == nil {
 		return beforeBindingUserMissing
 	}
@@ -243,11 +245,11 @@ func decideBeforeBinding(user *record.User, ceremonyGeneration int64, otpClaim o
 	if user.AuthStateGeneration != ceremonyGeneration {
 		return beforeBindingGenerationMoved
 	}
-	if !otpClaim.StandsFor(user) {
-		return beforeBindingAuthenticatorRemoved
+	if !level2Evidence.StandsFor(user) {
+		return beforeBindingLevel2EvidenceStale
 	}
-	if passwordExpired {
-		return beforeBindingPasswordExpired
+	if level1ProofExpired {
+		return beforeBindingLevel1ProofExpired
 	}
 	return beforeBindingBind
 }

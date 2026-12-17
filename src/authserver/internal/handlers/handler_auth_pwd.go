@@ -2,11 +2,11 @@ package handlers
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -58,11 +58,10 @@ func HandleAuthPwdPost(
 			return
 		}
 
-		// Lowercased and trimmed exactly as the rate limiter's account key is, and as every write
-		// stores an address: the limiter and the account it protects must agree on which account a
-		// request is, and mysql and mssql compare email case-insensitively while postgres and sqlite
-		// do not (#219).
-		email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
+		// Normalized through the shared sign-in rule (trimmed and lowercased) so the form, rate
+		// limiter, lookup and audit digest agree on which account a request names, and mysql and
+		// mssql do not differ from postgres and sqlite (#219, #1109 decision 8).
+		email := signinmethods.NormalizeSignInIdentifier(r.FormValue("email"))
 
 		// The body alone: a credential in the request target reaches the browser's history, the
 		// Referer and every proxy's access log (#202).

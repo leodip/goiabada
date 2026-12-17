@@ -115,7 +115,7 @@ func TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn(t *testing.T) {
 	deviceB := "concurrent-signin-device-b-" + fake.UUID()
 	earlierB, removedInit, err := usersession.NewManager(database).StartNewUserSession(ctx, client1.ID, usersession.Authentication{
 		UserID: userB.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-		AuthTime: &now, PasswordAuthTime: &now,
+		AuthTime: &now, Level1AuthTime: &now,
 	}, userB.AuthStateGeneration, nil, usersession.Device{Identifier: deviceB, New: true}, "127.0.0.1", nil, settings)
 	require.NoError(t, err)
 	require.Empty(t, removedInit)
@@ -134,7 +134,7 @@ func TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn(t *testing.T) {
 		defer close(heldFinished)
 		_, _, heldErr = usersession.NewManager(heldDB).StartNewUserSession(ctx, client1.ID, usersession.Authentication{
 			UserID: userA.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-			AuthTime: &now, PasswordAuthTime: &now,
+			AuthTime: &now, Level1AuthTime: &now,
 		}, userA.AuthStateGeneration, nil, usersession.Device{Identifier: "concurrent-signin-device-a-" + fake.UUID(), New: true}, "127.0.0.1", nil, settings)
 	}()
 	defer func() {
@@ -158,7 +158,7 @@ func TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn(t *testing.T) {
 	defer cancelSignIn()
 	newB, removedB, err := usersession.NewManager(signInDB).StartNewUserSession(signInCtx, client1.ID, usersession.Authentication{
 		UserID: userB.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-		AuthTime: &now, PasswordAuthTime: &now,
+		AuthTime: &now, Level1AuthTime: &now,
 	}, userB.AuthStateGeneration, nil, usersession.Device{Identifier: deviceB, New: false}, "127.0.0.1", nil, settings)
 	require.NoError(t, err, "another user's same-device sign-in must not wait on the held sign-in")
 	require.NotNil(t, newB)

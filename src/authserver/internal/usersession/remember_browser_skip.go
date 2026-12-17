@@ -75,7 +75,7 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 		return rememberedbrowser.NewSkipResult{}, nil
 	}
 
-	if skip.AuthContext.PasswordVerifiedAt == nil || skip.AuthContext.PasswordVerifiedAt.IsZero() {
+	if skip.AuthContext.Level1VerifiedAt == nil || skip.AuthContext.Level1VerifiedAt.IsZero() {
 		return rememberedbrowser.NewSkipResult{}, nil
 	}
 
@@ -94,10 +94,10 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 		Proof: rememberedbrowser.SkipProof{
 			Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
 			Ceremony:            rememberedbrowser.CeremonyActive,
-			PasswordVerifiedAt:  *skip.AuthContext.PasswordVerifiedAt,
+			PasswordVerifiedAt:  *skip.AuthContext.Level1VerifiedAt,
 			OTPSetupRequired:    false,
-			AuthStateGeneration: skip.AuthContext.PasswordAuthStateGeneration,
-			OTPConfigGeneration: skip.AuthContext.PasswordOTPConfigGeneration,
+			AuthStateGeneration: skip.AuthContext.Level1AuthStateGeneration,
+			Level2Generation:    skip.AuthContext.Level1Level2Generation,
 		},
 		Reference:       skip.Reference,
 		PresentedSecret: skip.PresentedSecret,
@@ -109,7 +109,7 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 // skip inside the same database transaction (#1169 decisions 6, 7 and 10, #1172 decisions 4 and 5).
 //
 // On every participating attempt it acquires locks in order before any ordinary read or session
-// lock: signing-in user (with OTPClaim recheck via AcquireLocksTx) -> settings (shared) -> client
+// lock: signing-in user (with Level2Evidence recheck via AcquireLocksTx) -> settings (shared) -> client
 // (shared) -> exact remembered-browser entry (AcquireEntryLockTx) -> any replaced session lock
 // (AcquireUserSessionRow), verifies staleAuthentication, samples the clock once after all waits,
 // and confirms PurposeNewSkip and ConfirmNewSkipTx. On confirmation it stamps level2_optional,
@@ -118,12 +118,12 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 // rolls back with zero writes. Any transient NewSkipResult is discarded on retry, rollback, failed
 // commit, or uncertain commit.
 func (u *Manager) StartNewUserSessionWithSkip(ctx context.Context, clientID int64, authentication Authentication,
-	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
+	authStateGeneration int64, level2Generation *int64, device Device, ipAddress string,
 	replacing *record.UserSession, settings *record.Settings,
 	skip *RememberedBrowserSkip) (*record.UserSession, []Removal, rememberedbrowser.NewSkipResult, error) {
 
 	sess, removed, _, skipRes, err := u.startNewUserSession(ctx, clientID, authentication, authStateGeneration,
-		otpConfigGeneration, device, ipAddress, replacing, settings, nil, skip)
+		level2Generation, device, ipAddress, replacing, settings, nil, skip)
 	return sess, removed, skipRes, err
 }
 
@@ -131,26 +131,26 @@ func (u *Manager) StartNewUserSessionWithSkip(ctx context.Context, clientID int6
 // the same database transaction (#1169 decisions 6, 7 and 10, #1172 decisions 4 and 5).
 //
 // It requires replace == true (a fresh password reauthentication) and acquires locks in order
-// before any ordinary read or session lock: signing-in user (with OTPClaim recheck via
+// before any ordinary read or session lock: signing-in user (with Level2Evidence recheck via
 // AcquireLocksTx) -> settings (shared) -> client (shared) -> exact remembered-browser entry
 // (AcquireEntryLockTx) -> reused session lock (AcquireUserSessionRow), verifies ownership and
 // staleAuthentication, samples the clock once after all waits, and confirms PurposeNewSkip and
 // ConfirmNewSkipTx. On confirmation it writes level2_optional, canonical "pwd remembered_browser",
-// password auth_time, KeepSignedIn, optional OTPConfigGeneration promotion, and the exact session
+// password auth_time, KeepSignedIn, optional Level2Generation promotion, and the exact session
 // association via BindSessionAssociationTx in one transaction. On decline it returns
 // ErrRememberedBrowserSkipDeclined and rolls back with zero writes. Any transient NewSkipResult is
 // discarded on retry, rollback, failed commit, or uncertain commit.
 func (u *Manager) BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
-	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+	authentication Authentication, replace bool, level2Generation *int64, ipAddress string,
 	skip *RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error) {
 
 	if !replace {
 		return nil, rememberedbrowser.NewSkipResult{}, errs.WithStack(ErrRememberedBrowserSkipDeclined)
 	}
-	if authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero() {
-		return nil, rememberedbrowser.NewSkipResult{}, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
+	if authentication.Level1AuthTime == nil || authentication.Level1AuthTime.IsZero() {
+		return nil, rememberedbrowser.NewSkipResult{}, errs.New("no level 1 proof instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
 	sess, _, skipRes, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace,
-		otpConfigGeneration, ipAddress, nil, skip)
+		level2Generation, ipAddress, nil, skip)
 	return sess, skipRes, err
 }

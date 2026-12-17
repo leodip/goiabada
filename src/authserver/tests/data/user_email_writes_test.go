@@ -51,7 +51,7 @@ func stressedRead(t *testing.T, seed func(user *record.User)) (read *record.User
 		t.Fatalf("Failed to reload the user: user=%v err=%v", moved, err)
 	}
 	if moved.Enabled || moved.PasswordHash != newHash || moved.OTPEnabled == read.OTPEnabled ||
-		moved.OTPConfigGeneration == read.OTPConfigGeneration {
+		moved.Level2Generation == read.Level2Generation {
 		t.Fatal("the concurrent changes did not land, so the case would prove nothing")
 	}
 	return read, moved, newHash
@@ -70,8 +70,8 @@ func assertConcurrentChangesSurvived(t *testing.T, moved, after *record.User, ne
 	if after.OTPEnabled != moved.OTPEnabled || string(after.OTPSecretEncrypted) != string(moved.OTPSecretEncrypted) {
 		t.Error("the write reversed an OTP change made under it")
 	}
-	if after.OTPConfigGeneration != moved.OTPConfigGeneration {
-		t.Errorf("OTPConfigGeneration = %d, want %d", after.OTPConfigGeneration, moved.OTPConfigGeneration)
+	if after.Level2Generation != moved.Level2Generation {
+		t.Errorf("Level2Generation = %d, want %d", after.Level2Generation, moved.Level2Generation)
 	}
 	if after.AuthStateGeneration != moved.AuthStateGeneration {
 		t.Errorf("AuthStateGeneration = %d, want %d", after.AuthStateGeneration, moved.AuthStateGeneration)

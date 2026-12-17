@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -43,6 +44,7 @@ type Level1Completion struct {
 	sessions        sessionValidity
 	auditLogger     auditLogger
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -55,7 +57,24 @@ func NewLevel1Completion(database level1CompletionDatabase, sessions sessionVali
 		sessions:        sessions,
 		auditLogger:     auditLogger,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *Level1Completion) WithRegistry(registry *signinmethods.Registry) *Level1Completion {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
+}
+
+func (o *Level1Completion) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -179,9 +198,15 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 			settings, client, authContext, proof.User, reusableSession, presentedSecret, hasCookie, now)
 	}
 
-	stepUp, err := ceremony.StepUpOwed(targetACRLevel, reusableSession, rememberedBrowserReuseAllowed)
-	if err != nil {
-		return Level1CompletionResult{}, err
+	var stepUp ceremony.StepUp
+	if authContext.Level1AuthCompleted && o.registryOrDefault().ProofCompletesLevel2(authContext.AuthMethods) {
+		stepUp = ceremony.StepUpNone
+	} else {
+		var stepUpErr error
+		stepUp, stepUpErr = ceremony.StepUpOwedWithRegistry(o.registryOrDefault(), targetACRLevel, reusableSession, rememberedBrowserReuseAllowed)
+		if stepUpErr != nil {
+			return Level1CompletionResult{}, stepUpErr
+		}
 	}
 
 	transition := captureRememberedBrowserTransition(authContext)

@@ -26,7 +26,7 @@ func testRememberedBrowserEligibleUser(id int64, subject string) *record.User {
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("encrypted-otp-secret"),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 }
 
@@ -143,7 +143,7 @@ func TestHandleAccountRememberedBrowsersGet(t *testing.T) {
 				LastUsedAt:          sql.NullTime{},
 				ExpiresAt:           createdAt.Add(30 * 24 * time.Hour), // capped to 7d by locked settings
 				AuthStateGeneration: user.AuthStateGeneration,
-				OTPConfigGeneration: user.OTPConfigGeneration,
+				Level2Generation:    user.Level2Generation,
 			},
 			{
 				ID:                  19,
@@ -155,7 +155,7 @@ func TestHandleAccountRememberedBrowsersGet(t *testing.T) {
 				LastUsedAt:          sql.NullTime{Time: lastUsedAt, Valid: true},
 				ExpiresAt:           createdAt.Add(3 * 24 * time.Hour),
 				AuthStateGeneration: user.AuthStateGeneration,
-				OTPConfigGeneration: user.OTPConfigGeneration,
+				Level2Generation:    user.Level2Generation,
 			},
 			{
 				ID:                  18,
@@ -166,7 +166,7 @@ func TestHandleAccountRememberedBrowsersGet(t *testing.T) {
 				CreatedAt:           createdAt.Add(-2 * time.Hour),
 				ExpiresAt:           now, // equality is expired
 				AuthStateGeneration: user.AuthStateGeneration,
-				OTPConfigGeneration: user.OTPConfigGeneration,
+				Level2Generation:    user.Level2Generation,
 			},
 		}
 

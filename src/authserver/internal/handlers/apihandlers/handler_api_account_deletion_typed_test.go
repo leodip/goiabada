@@ -21,7 +21,7 @@ func TestHandleAccountDeletionPost_DeletesWithAFullWidthAuthenticatorCode(t *tes
 	f.expectCaller(user)
 	f.expectEarlyCheck(false, 0)
 	f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, (*sql.Tx)(nil), deletionUserID, mock.Anything,
-		user.OTPConfigGeneration).Return(true, nil).Once()
+		user.Level2Generation).Return(true, nil).Once()
 	stub := f.expectDeletionOpened(user)
 	f.expectDeletionCompleted()
 
@@ -63,7 +63,7 @@ func TestHandleAccountDeletionPost_AWrongFullWidthCodeAdvancesTheFailureCount(t 
 	countTx := &sql.Tx{}
 	datamocks.ExpectRunInTransaction(f.database, countTx)
 	f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-		user.OTPConfigGeneration).Return(false, nil).Once()
+		user.Level2Generation).Return(false, nil).Once()
 
 	rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{
 		"password": deletionPassword, "otpCode": codeInScript(wrongButWellFormedCode(t), '０')}))

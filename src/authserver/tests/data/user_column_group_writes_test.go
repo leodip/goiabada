@@ -162,7 +162,7 @@ func changeOTPUnder(t *testing.T, userID int64) {
 		if updateErr := database.UpdateUser(context.Background(), tx, fresh); updateErr != nil {
 			return updateErr
 		}
-		_, incrementErr := database.IncrementUserOTPConfigGeneration(context.Background(), tx, userID)
+		_, incrementErr := database.IncrementUserLevel2Generation(context.Background(), tx, userID)
 		return incrementErr
 	})
 	if err != nil {
@@ -198,7 +198,7 @@ func TestColumnGroupWrites_ConcurrentDisablePasswordAndOTPChangesSurvive(t *test
 				t.Fatalf("Failed to reload the user: user=%v err=%v", moved, err)
 			}
 			if moved.Enabled || moved.PasswordHash != newHash || moved.OTPEnabled == read.OTPEnabled ||
-				moved.OTPConfigGeneration == read.OTPConfigGeneration {
+				moved.Level2Generation == read.Level2Generation {
 				t.Fatal("the concurrent changes did not land, so the case would prove nothing")
 			}
 
@@ -228,8 +228,8 @@ func TestColumnGroupWrites_ConcurrentDisablePasswordAndOTPChangesSurvive(t *test
 			if after.OTPEnabled != moved.OTPEnabled || string(after.OTPSecretEncrypted) != string(moved.OTPSecretEncrypted) {
 				t.Error("the save reversed an OTP change made under it")
 			}
-			if after.OTPConfigGeneration != moved.OTPConfigGeneration {
-				t.Errorf("OTPConfigGeneration = %d, want %d", after.OTPConfigGeneration, moved.OTPConfigGeneration)
+			if after.Level2Generation != moved.Level2Generation {
+				t.Errorf("Level2Generation = %d, want %d", after.Level2Generation, moved.Level2Generation)
 			}
 			if after.AuthStateGeneration != moved.AuthStateGeneration {
 				t.Errorf("AuthStateGeneration = %d, want %d", after.AuthStateGeneration, moved.AuthStateGeneration)

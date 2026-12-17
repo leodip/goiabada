@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/sessionstore"
 	"github.com/leodip/goiabada/core/sessionstore/sessiontest"
 	"github.com/stretchr/testify/assert"
@@ -56,7 +57,7 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		Enabled:             true,
 		OTPEnabled:          true,
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	client := &record.Client{
 		ID:                       7,
@@ -78,7 +79,7 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		}
 		req.SetTargetACRLevel(record.ACRLevel2Optional)
 		ac := ceremony.NewAuthContext(req)
-		ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 		ac.AuthState = ceremony.AuthStateLevel2OTP
 		ac.RememberBrowserOffer = &ceremony.RememberBrowserOffer{OfferID: "offer-1", DisplayedDays: 14}
 		optIn, ok := ac.NewRememberBrowserOptIn(14, ceremony.RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(-time.Minute))
@@ -133,7 +134,7 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		}
 		req.SetTargetACRLevel(record.ACRLevel2Optional)
 		ac := ceremony.NewAuthContext(req)
-		ac.RecordPasswordVerified(user, now.Add(-31*time.Minute), nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-31*time.Minute))
 		ac.AuthState = ceremony.AuthStateLevel2OTP
 		ac.RememberBrowserOffer = &ceremony.RememberBrowserOffer{OfferID: "offer-2", DisplayedDays: 14}
 		optIn, ok := ac.NewRememberBrowserOptIn(14, ceremony.RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(-30*time.Minute))
@@ -184,7 +185,7 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		}
 		req.SetTargetACRLevel(record.ACRLevel2Optional)
 		ac := ceremony.NewAuthContext(req)
-		ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 		ac.AuthState = ceremony.AuthStateRequiresLevel2
 
 		seedRR := httptest.NewRecorder()
@@ -245,7 +246,7 @@ func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRe
 		Enabled:             true,
 		OTPEnabled:          true,
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	client := &record.Client{
 		ID:                       7,
@@ -269,11 +270,11 @@ func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRe
 		Started:                       pwdAt,
 		LastAccessed:                  now.Add(-time.Minute),
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: "0123456789abcdef0123456789abcdef", Valid: true},
 	}
 
@@ -300,13 +301,13 @@ func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRe
 		req.SetTargetACRLevel(record.ACRLevel2Optional)
 		ac := ceremony.NewAuthContext(req)
 		ac.Scope = "openid profile"
-		ac.RecordPasswordVerified(user, pwdAt, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdAt)
 		ac.AuthMethods = boundSess.AuthMethods
 		ac.ACRLevel = record.ACRLevel2Optional
 		authAt := pwdAt
 		ac.AuthenticatedAt = &authAt
-		otpGen := user.OTPConfigGeneration
-		ac.OTPConfigGeneration = &otpGen
+		otpGen := user.Level2Generation
+		ac.Level2Generation = &otpGen
 		ac.RememberBrowserSpent = true
 		boundSkip, ok := ac.NewRememberBrowserBoundSkip(boundSess)
 		require.True(t, ok)

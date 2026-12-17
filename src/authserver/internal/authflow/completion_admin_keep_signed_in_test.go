@@ -323,7 +323,7 @@ func TestCompletion_AdministratorPasswordEntryOnNewSessionIsNeverKeptSignedIn(t 
 			ac.AuthMethods = "pwd"
 			ac.Level1AuthCompleted = true
 			ac.AuthenticatedAt = &now
-			ac.PasswordVerifiedAt = &pwdAt
+			ac.Level1VerifiedAt = &pwdAt
 			ac.KeepSignedIn = tc.boxAnswer
 
 			seedReq := httptest.NewRequest(http.MethodGet, "/auth/authorize", nil)
@@ -480,7 +480,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		ac.AuthMethods = "pwd"
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &now
-		ac.PasswordVerifiedAt = &now
+		ac.Level1VerifiedAt = &now
 		ac.KeepSignedIn = &ticked
 
 		seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -566,7 +566,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		ac.AuthMethods = "pwd"
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &now
-		ac.PasswordVerifiedAt = &now
+		ac.Level1VerifiedAt = &now
 		ac.KeepSignedIn = &ticked
 
 		seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -728,7 +728,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		ac.AuthMethods = "pwd"
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &now
-		ac.PasswordVerifiedAt = &now
+		ac.Level1VerifiedAt = &now
 		ac.KeepSignedIn = &ticked
 
 		seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -821,7 +821,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 				ac.AuthMethods = "pwd"
 				ac.Level1AuthCompleted = true
 				ac.AuthenticatedAt = &now
-				ac.PasswordVerifiedAt = &pwdAt
+				ac.Level1VerifiedAt = &pwdAt
 				ac.KeepSignedIn = &ticked
 
 				seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -941,7 +941,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		ac.AuthMethods = "pwd"
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &now
-		ac.PasswordVerifiedAt = &now
+		ac.Level1VerifiedAt = &now
 		ac.KeepSignedIn = &ticked
 
 		seedReq := httptest.NewRequest(http.MethodGet, "/", nil)

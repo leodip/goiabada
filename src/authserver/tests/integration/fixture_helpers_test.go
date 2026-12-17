@@ -3,7 +3,6 @@ package integration
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -436,7 +435,7 @@ func createSessionWithACRLevel2Mandatory(t *testing.T) (*http.Client, *record.Cl
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	return httpClient, client, redirectURI, user

@@ -325,9 +325,9 @@ func TestHandleAccountOTPPut_Enable_CommitsBothWritesAtomically(t *testing.T) {
 
 	var calls []string
 	datamocks.ExpectRunInTransaction(database, otpDisableTx, func(edge string) { calls = append(calls, edge) })
-	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 		Return(true, nil).Run(func(mock.Arguments) { calls = append(calls, "establish") }).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).
 		Run(func(mock.Arguments) { calls = append(calls, "increment") }).Once()
 	database.On("ClearPendingOTPEnrollment", mock.Anything, otpDisableTx, user.ID).Return(nil).
 		Run(func(mock.Arguments) { calls = append(calls, "clear") }).Once()
@@ -385,9 +385,9 @@ func TestHandleAccountOTPPut_Enable_CounterFailureRollsBack(t *testing.T) {
 		Return(true, nil).Once()
 
 	stub := datamocks.ExpectRunInTransaction(database, otpDisableTx)
-	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 		Return(true, nil).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).
 		Return(int64(0), errors.New("the database is unwell")).Once()
 
 	rr := httptest.NewRecorder()
@@ -448,7 +448,7 @@ func TestHandleAccountOTPPut_Disable_CommitsBothWritesAtomically(t *testing.T) {
 
 	var calls []string
 	datamocks.ExpectRunInTransaction(database, otpDisableTx, func(edge string) { calls = append(calls, edge) })
-	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).
+	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).
 		Return(true, nil).Run(func(mock.Arguments) { calls = append(calls, "remove") }).Once()
 	database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).
 		Run(func(mock.Arguments) { calls = append(calls, "reset") }).Once()
@@ -459,7 +459,7 @@ func TestHandleAccountOTPPut_Disable_CommitsBothWritesAtomically(t *testing.T) {
 	// same transaction for the reason #242 decision 2 gives: a removal that commits without the
 	// counter moving leaves every live session asserting amr ["pwd","otp"] for an authenticator
 	// that is gone.
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).
 		Run(func(mock.Arguments) { calls = append(calls, "increment") }).Once()
 	// Remembered browsers are purged inside the same transaction before lowering sessions (#1170 decision 4).
 	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).
@@ -467,7 +467,7 @@ func TestHandleAccountOTPPut_Disable_CommitsBothWritesAtomically(t *testing.T) {
 	// And the user's sessions are lowered to what a password alone earns, in the same transaction,
 	// so none goes on naming the authenticator once it is gone (#542 decision 1).
 	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
-	database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).
+	database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).
 		Run(func(mock.Arguments) { calls = append(calls, "lower") }).Once()
 
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
@@ -504,7 +504,7 @@ func TestHandleAccountOTPPut_Disable_ResetFailureRollsBack(t *testing.T) {
 
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 	stub := datamocks.ExpectRunInTransaction(database, otpDisableTx)
-	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).
+	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).
 		Return(true, nil).Once()
 	database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).
 		Return(errors.New("the database is unwell")).Once()
@@ -931,9 +931,9 @@ func TestHandleAccountOTPPut_Enable_StoresTheIssuedSeed(t *testing.T) {
 
 	tx := &sql.Tx{}
 	datamocks.ExpectRunInTransaction(database, tx)
-	database.On("TryEstablishUserOTP", mock.Anything, tx, user.ID, user.OTPConfigGeneration, mock.Anything).
+	database.On("TryEstablishUserOTP", mock.Anything, tx, user.ID, user.Level2Generation, mock.Anything).
 		Return(true, nil).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, tx, user.ID).Return(int64(4), nil).Once()
+	database.On("IncrementUserLevel2Generation", mock.Anything, tx, user.ID).Return(int64(4), nil).Once()
 	// The clear rides in the enable's own transaction, so no committed state has OTP on with a
 	// live seed still installed behind it.
 	database.On("ClearPendingOTPEnrollment", mock.Anything, tx, user.ID).Return(nil).Once()
@@ -996,13 +996,13 @@ func TestHandleAccountOTPPut_Enable_ALostCompareAndSetIsAnsweredFromARead(t *tes
 	}{
 		{
 			name:       "another enrolment landed",
-			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3},
+			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: true, Level2Generation: 3},
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "OTP_ALREADY_ENABLED",
 		},
 		{
 			name:       "an enable and a disable landed",
-			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 4},
+			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: false, Level2Generation: 4},
 			wantStatus: http.StatusConflict,
 			wantCode:   "CONCURRENT_UPDATE",
 		},
@@ -1022,7 +1022,7 @@ func TestHandleAccountOTPPut_Enable_ALostCompareAndSetIsAnsweredFromARead(t *tes
 			const subject = "the-subject"
 			const password = "P4ss!word"
 			user := otpTestUser(t, password)
-			user.OTPConfigGeneration = 2
+			user.Level2Generation = 2
 
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 			database.On("TryConsumeUserOTPStep", mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything).
@@ -1039,7 +1039,7 @@ func TestHandleAccountOTPPut_Enable_ALostCompareAndSetIsAnsweredFromARead(t *tes
 			assert.Equal(t, tc.wantStatus, rr.Code, rr.Body.String())
 			assert.Equal(t, tc.wantCode, errorCodeOf(t, rr))
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "ClearPendingOTPEnrollment", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 		})
@@ -1058,13 +1058,13 @@ func TestHandleAccountOTPPut_Disable_ALostCompareAndSetIsAnsweredFromARead(t *te
 	}{
 		{
 			name:       "another removal landed",
-			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 3},
+			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: false, Level2Generation: 3},
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "OTP_NOT_ENABLED",
 		},
 		{
 			name:       "the authenticator was replaced",
-			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4},
+			reread:     &record.User{ID: 77, Enabled: true, OTPEnabled: true, Level2Generation: 4},
 			wantStatus: http.StatusConflict,
 			wantCode:   "CONCURRENT_UPDATE",
 		},
@@ -1085,7 +1085,7 @@ func TestHandleAccountOTPPut_Disable_ALostCompareAndSetIsAnsweredFromARead(t *te
 			const password = "P4ss!word"
 			user := otpTestUser(t, password)
 			user.OTPEnabled = true
-			user.OTPConfigGeneration = 2
+			user.Level2Generation = 2
 
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 			datamocks.ExpectRunInTransaction(database, otpDisableTx)
@@ -1100,7 +1100,7 @@ func TestHandleAccountOTPPut_Disable_ALostCompareAndSetIsAnsweredFromARead(t *te
 			assert.Equal(t, tc.wantCode, errorCodeOf(t, rr))
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "ResetUserOTPStep", mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
@@ -1174,9 +1174,9 @@ func TestHandleAccountOTPPut_Enable_AnswersWithTheSetOfRecoveryCodes(t *testing.
 		Return(true, nil).Once()
 
 	datamocks.ExpectRunInTransaction(database, otpDisableTx)
-	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 		Return(true, nil).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 	database.On("ClearPendingOTPEnrollment", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpDisableTx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
@@ -1226,13 +1226,13 @@ func TestHandleAccountOTPPut_Disable_AnswersWithNoRecoveryCodes(t *testing.T) {
 
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 	datamocks.ExpectRunInTransaction(database, otpDisableTx)
-	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 	database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
 	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
-	database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+	database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
 
@@ -1352,8 +1352,8 @@ func TestHandleAccountOTPPut_WhitespacePasswordIsCompared(t *testing.T) {
 				database.On("TryConsumeUserOTPStep", mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything).Return(true, nil).Once()
 				tx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(database, tx)
-				database.On("TryEstablishUserOTP", mock.Anything, tx, user.ID, user.OTPConfigGeneration, mock.Anything).Return(true, nil).Once()
-				database.On("IncrementUserOTPConfigGeneration", mock.Anything, tx, user.ID).Return(int64(4), nil).Once()
+				database.On("TryEstablishUserOTP", mock.Anything, tx, user.ID, user.Level2Generation, mock.Anything).Return(true, nil).Once()
+				database.On("IncrementUserLevel2Generation", mock.Anything, tx, user.ID).Return(int64(4), nil).Once()
 				database.On("ClearPendingOTPEnrollment", mock.Anything, tx, user.ID).Return(nil).Once()
 				database.On("ClearUserOTPConsecutiveFailures", mock.Anything, tx, user.ID).Return(nil).Once()
 				database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
@@ -1391,13 +1391,13 @@ func TestHandleAccountOTPPut_WhitespacePasswordIsCompared(t *testing.T) {
 
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
-				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 				database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 				database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-				database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+				database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
 				database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
-				database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+				database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
 
@@ -1471,9 +1471,9 @@ func TestHandleAccountOTPPut_Enable_AuditsRevokedPasswordGrantsOnlyWhenTokensRev
 			Return(true, nil).Once()
 
 		datamocks.ExpectRunInTransaction(database, otpDisableTx)
-		database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+		database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 			Return(true, nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 		database.On("ClearPendingOTPEnrollment", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpDisableTx, user.ID).
@@ -1524,9 +1524,9 @@ func TestHandleAccountOTPPut_Enable_AuditsRevokedPasswordGrantsOnlyWhenTokensRev
 			Return(true, nil).Once()
 
 		datamocks.ExpectRunInTransaction(database, otpDisableTx)
-		database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+		database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 			Return(true, nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 		database.On("ClearPendingOTPEnrollment", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpDisableTx, user.ID).
@@ -1567,17 +1567,17 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 
 		var calls []string
 		datamocks.ExpectRunInTransaction(database, otpDisableTx, func(edge string) { calls = append(calls, edge) })
-		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).
 			Return(true, nil).Run(func(mock.Arguments) { calls = append(calls, "remove") }).Once()
 		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).
 			Return(nil).Run(func(mock.Arguments) { calls = append(calls, "reset") }).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).
 			Return(nil).Run(func(mock.Arguments) { calls = append(calls, "delete-codes") }).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).
 			Return(int64(1), nil).Run(func(mock.Arguments) { calls = append(calls, "increment") }).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).
 			Return(int64(2), nil).Run(func(mock.Arguments) { calls = append(calls, "purge-browsers") }).Once()
-		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").
+		database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).
 			Return(nil).Run(func(mock.Arguments) { calls = append(calls, "lower") }).Once()
 		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
 		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
@@ -1616,12 +1616,12 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 		datamocks.ExpectRunInTransaction(database, otpDisableTx)
-		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
-		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+		database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
 		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
 		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 
@@ -1648,10 +1648,10 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 		stub := datamocks.ExpectRunInTransaction(database, otpDisableTx)
-		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), purgeErr).Once()
 
 		rr := httptest.NewRecorder()
@@ -1661,7 +1661,7 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 		require.ErrorIs(t, stub.BodyErr, purgeErr)
 		assert.True(t, user.OTPEnabled)
-		database.AssertNotCalled(t, "LowerUserSessionsToPassword", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "LowerUserSessions", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		assert.Empty(t, jobs.jobs)
 	})
@@ -1675,13 +1675,13 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 		datamocks.ExpectRunInTransactionRerun(database, otpDisableTx)
-		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Twice()
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Twice()
 		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Twice()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Twice()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Twice()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Twice()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(3), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
-		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Twice()
+		database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).Twice()
 		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Twice()
 		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 
@@ -1708,12 +1708,12 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 		datamocks.ExpectRunInTransactionThenFail(database, otpDisableTx, commitErr)
-		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(2), nil).Once()
-		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+		database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
 		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
 
 		rr := httptest.NewRecorder()
@@ -1735,12 +1735,12 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		// Step 1: Remove existing authenticator -> purges browsers and emits authenticator_removed.
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 		datamocks.ExpectRunInTransaction(database, otpDisableTx)
-		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(2), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(2), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
-		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+		database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
 		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
 		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(&record.User{ID: user.ID, Enabled: true}, nil).Once()
 
@@ -1760,13 +1760,13 @@ func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 
 		// Step 2: Re-enroll replacement authenticator -> must NOT call DeleteRememberedBrowsersByUserID or emit another browser event.
 		reenrollUser := otpTestUser(t, password)
-		reenrollUser.OTPConfigGeneration = 2
+		reenrollUser.Level2Generation = 2
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(reenrollUser, nil).Once()
 		database.On("TryConsumeUserOTPStep", mock.Anything, (*sql.Tx)(nil), reenrollUser.ID, mock.Anything).Return(true, nil).Once()
 		enableTx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, enableTx)
 		database.On("TryEstablishUserOTP", mock.Anything, enableTx, reenrollUser.ID, int64(2), mock.Anything).Return(true, nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, enableTx, reenrollUser.ID).Return(int64(3), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, enableTx, reenrollUser.ID).Return(int64(3), nil).Once()
 		database.On("ClearPendingOTPEnrollment", mock.Anything, enableTx, reenrollUser.ID).Return(nil).Once()
 		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, enableTx, reenrollUser.ID).Return(nil).Once()
 		database.On("ReplaceUserRecoveryCodes", mock.Anything, enableTx, reenrollUser.ID, mock.Anything).Return(nil).Once()

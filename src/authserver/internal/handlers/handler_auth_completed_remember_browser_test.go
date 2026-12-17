@@ -24,6 +24,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/logging/logtest"
@@ -74,12 +75,12 @@ func newCompletedOptInAuthContext(now time.Time, user *record.User, keepSignedIn
 	}
 	ac := ceremony.NewAuthContext(req)
 	ac.Scope = "openid"
-	ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
-	ac.RecordOTPVerified(now.Add(-30*time.Second), user.OTPConfigGeneration, false)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
+	ac.RecordOTPVerified(now.Add(-30*time.Second), user.Level2Generation, false)
 	ac.AuthState = ceremony.AuthStateAuthenticationCompleted
 	ac.KeepSignedIn = keepSignedIn
 	authGen := user.AuthStateGeneration
-	otpGen := user.OTPConfigGeneration
+	otpGen := user.Level2Generation
 	ac.RememberBrowserOptIn = &ceremony.RememberBrowserOptIn{
 		OfferID:             "offer-comp-1",
 		DisplayedDays:       30,
@@ -88,7 +89,7 @@ func newCompletedOptInAuthContext(now time.Time, user *record.User, keepSignedIn
 		PasswordVerifiedAt:  now.Add(-2 * time.Minute),
 		OTPVerifiedAt:       now.Add(-30 * time.Second),
 		AuthStateGeneration: &authGen,
-		OTPConfigGeneration: &otpGen,
+		Level2Generation:    &otpGen,
 	}
 	return ac
 }
@@ -673,10 +674,10 @@ func TestHandleAuthCompletedGet_RememberBrowserOptIn_PredecessorLookupErrorLogsR
 
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
 		keep := false
-		pwdAt := baseNow.Add(-ceremony.PasswordProofMaxAge)
+		pwdAt := baseNow.Add(-ceremony.Level1ProofMaxAge)
 		otpAt := baseNow.Add(-30 * time.Second)
 		ac := newCompletedOptInAuthContext(baseNow, user, &keep)
-		ac.PasswordVerifiedAt = &pwdAt
+		ac.Level1VerifiedAt = &pwdAt
 		ac.AuthenticatedAt = &otpAt
 		ac.RememberBrowserOptIn.PasswordVerifiedAt = pwdAt
 		ac.RememberBrowserOptIn.OTPVerifiedAt = otpAt
@@ -778,10 +779,10 @@ func TestHandleAuthCompletedGet_RememberBrowserOptIn_PredecessorLookupErrorLogsR
 
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
 		keep := false
-		pwdAt := baseNow.Add(-ceremony.PasswordProofMaxAge)
+		pwdAt := baseNow.Add(-ceremony.Level1ProofMaxAge)
 		otpAt := baseNow.Add(-30 * time.Second)
 		ac := newCompletedOptInAuthContext(baseNow, user, &keep)
-		ac.PasswordVerifiedAt = &pwdAt
+		ac.Level1VerifiedAt = &pwdAt
 		ac.AuthenticatedAt = &otpAt
 		ac.RememberBrowserOptIn.PasswordVerifiedAt = pwdAt
 		ac.RememberBrowserOptIn.OTPVerifiedAt = otpAt
@@ -885,7 +886,7 @@ func TestHandleAuthCompletedGet_RememberBrowserOptIn_PredecessorLookupErrorLogsR
 			Started:             baseNow.Add(-30 * time.Minute),
 			LastAccessed:        baseNow.Add(-900 * time.Second),
 			AuthTime:            baseNow.Add(-30 * time.Minute),
-			PasswordAuthTime:    baseNow.Add(-30 * time.Minute),
+			Level1AuthTime:      baseNow.Add(-30 * time.Minute),
 			ACRLevel:            record.ACRLevel1,
 			AuthMethods:         oidc.AuthMethodPassword.String(),
 			AuthStateGeneration: user.AuthStateGeneration,
@@ -1023,7 +1024,7 @@ func TestHandleAuthCompletedGet_RememberBrowserOptIn_PredecessorLookupErrorLogsR
 			Started:             baseNow.Add(-30 * time.Minute),
 			LastAccessed:        baseNow.Add(-900 * time.Second),
 			AuthTime:            baseNow.Add(-30 * time.Minute),
-			PasswordAuthTime:    baseNow.Add(-30 * time.Minute),
+			Level1AuthTime:      baseNow.Add(-30 * time.Minute),
 			ACRLevel:            record.ACRLevel1,
 			AuthMethods:         oidc.AuthMethodPassword.String(),
 			AuthStateGeneration: user.AuthStateGeneration,
@@ -1076,7 +1077,7 @@ func TestHandleAuthCompletedGet_RememberBrowserOptIn_PredecessorLookupErrorLogsR
 				us.AuthMethods == oidc.AuthMethodPassword.String()+" "+oidc.AuthMethodOTP.String() &&
 				us.ACRLevel == record.ACRLevel2Optional
 		})).Return(nil).Once()
-		db.EXPECT().PromoteUserSessionOTPConfigGeneration(mock.Anything, reuseTx, existing.ID, user.OTPConfigGeneration).Return(nil).Once()
+		db.EXPECT().PromoteUserSessionLevel2Generation(mock.Anything, reuseTx, existing.ID, user.Level2Generation).Return(nil).Once()
 		db.EXPECT().CreateUserSessionClient(mock.Anything, reuseTx, mock.Anything).Return(nil).Once()
 
 		auditLog.EXPECT().Log(mock.Anything, audit.EventBumpedUserSession, mock.Anything).Once()
@@ -1482,8 +1483,8 @@ func TestHandleAuthCompletedGet_RememberBrowserRaceOnlyOneWinnerBinds(t *testing
 // Marked-session completion tests (#1172 decision 7):
 //   - equal-ACR OTP step-up over a marked optional session rotates the browser session identifier
 //     (WillRaisePrivilege == true), binds non-replacing with factor AuthTime and AdoptedAuthTime,
-//     and promotes OTPConfigGeneration;
-//   - recovery-code step-up over a marked session passes OTPClaim.Claimed=true, rotates, and binds;
+//     and promotes Level2Generation;
+//   - recovery-code step-up over a marked session passes Level2Evidence.Claimed=true, rotates, and binds;
 //   - fresh password replacement downward to level 1 passes replace=true, clears obsolete link on
 //     bind, records KeepSignedIn, and leaves the ceremony at level 1 / "pwd";
 //   - stale step-up over a marked session is refused BEFORE rotating the browser session identifier.
@@ -1505,10 +1506,10 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 			ACRLevel:                      record.ACRLevel2Optional,
 			AuthMethods:                   "pwd remembered_browser",
 			AuthTime:                      pwdAt,
-			PasswordAuthTime:              pwdAt,
+			Level1AuthTime:                pwdAt,
 			KeepSignedIn:                  true,
 			AuthStateGeneration:           user.AuthStateGeneration,
-			OTPConfigGeneration:           user.OTPConfigGeneration,
+			Level2Generation:              user.Level2Generation,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		}
 	}
@@ -1517,7 +1518,7 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 		t.Parallel()
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
 		sess := markedSession(user)
-		gen := user.OTPConfigGeneration
+		gen := user.Level2Generation
 
 		ac := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     "cer-marked-equal-otp",
@@ -1528,7 +1529,7 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 		})
 		ac.AdoptSession(sess)
 		ac.SetScope("openid")
-		ac.OTPConfigGeneration = &gen
+		ac.Level2Generation = &gen
 		ac.RecordOTPVerified(factorAt, gen, false)
 
 		db := datamocks.NewDatabase(t)
@@ -1576,9 +1577,9 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 					a.AuthMethods == "pwd otp" &&
 					a.ACRLevel == record.ACRLevel2Optional &&
 					a.AuthTime != nil && a.AuthTime.Equal(factorAt) &&
-					a.PasswordAuthTime == nil &&
+					a.Level1AuthTime == nil &&
 					a.AdoptedAuthTime != nil && a.AdoptedAuthTime.Equal(pwdAt) &&
-					a.OTPClaim.Claimed && a.OTPClaim.Generation != nil && *a.OTPClaim.Generation == gen
+					a.Level2Evidence.Claimed && a.Level2Evidence.Generation != nil && *a.Level2Evidence.Generation == gen
 			}),
 			false,
 			mock.MatchedBy(func(g *int64) bool { return g != nil && *g == gen }),
@@ -1631,10 +1632,9 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 			RequestedScope: "openid",
 			TargetACRLevel: record.ACRLevel1.String(),
 		})
-		keepNo := false
-		ac.RecordPasswordVerified(user, newPwdAt, &keepNo)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, newPwdAt)
+		ac.RecordKeepSignedInAnswer(false)
 		ac.SetScope("openid")
-		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
 
 		db := datamocks.NewDatabase(t)
 		store := handlersmocks.NewCeremonyStore(t)
@@ -1659,7 +1659,7 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 		boundSess.ACRLevel = record.ACRLevel1
 		boundSess.AuthMethods = "pwd"
 		boundSess.AuthTime = newPwdAt
-		boundSess.PasswordAuthTime = newPwdAt
+		boundSess.Level1AuthTime = newPwdAt
 		boundSess.KeepSignedIn = false
 		boundSess.RememberedBrowserManagementID = sql.NullString{}
 
@@ -1670,7 +1670,7 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 					a.AuthMethods == "pwd" &&
 					a.ACRLevel == record.ACRLevel1 &&
 					a.AuthTime != nil && a.AuthTime.Equal(newPwdAt) &&
-					a.PasswordAuthTime != nil && a.PasswordAuthTime.Equal(newPwdAt) &&
+					a.Level1AuthTime != nil && a.Level1AuthTime.Equal(newPwdAt) &&
 					!a.KeepSignedIn
 			}),
 			true, (*int64)(nil), mock.Anything,
@@ -1710,7 +1710,7 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 		t.Parallel()
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
 		sess := markedSession(user)
-		gen := user.OTPConfigGeneration
+		gen := user.Level2Generation
 
 		ac := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     "cer-marked-stale",
@@ -1721,7 +1721,7 @@ func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) 
 		})
 		ac.AdoptSession(sess)
 		ac.SetScope("openid")
-		ac.OTPConfigGeneration = &gen
+		ac.Level2Generation = &gen
 		ac.RecordOTPVerified(factorAt, gen, false)
 
 		db := datamocks.NewDatabase(t)
@@ -1784,14 +1784,14 @@ func newCompletedSkipAuthContext(t *testing.T, now time.Time, user *record.User,
 	}
 	ac := ceremony.NewAuthContext(req)
 	ac.Scope = "openid"
-	ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 	ac.AuthState = ceremony.AuthStateAuthenticationCompleted
 	ac.KeepSignedIn = keepSignedIn
 	opaqueRef, err := ceremony.NewOpaqueSkipReference(map[string]any{
 		"user_id":               user.ID,
 		"management_id":         mgmtID,
 		"auth_state_generation": user.AuthStateGeneration,
-		"otp_config_generation": user.OTPConfigGeneration,
+		"otp_config_generation": user.Level2Generation,
 	})
 	require.NoError(t, err)
 	skip, ok := ceremony.NewRememberBrowserSkip(opaqueRef)
@@ -1809,7 +1809,7 @@ func newConfirmedNewSkipResult(t *testing.T, user *record.User, client *record.C
 	db.EXPECT().GetRememberedBrowserBySecretHash(mock.Anything, (*sql.Tx)(nil), secret.Digest()).Return(row, nil).Once()
 	db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 	authGen := user.AuthStateGeneration
-	otpGen := user.OTPConfigGeneration
+	otpGen := user.Level2Generation
 	ref, err := rememberedbrowser.SelectSkipCandidate(context.Background(), db, rememberedbrowser.SkipSelectionRequest{
 		UserID:          user.ID,
 		PresentedSecret: secret,
@@ -1820,7 +1820,7 @@ func newConfirmedNewSkipResult(t *testing.T, user *record.User, client *record.C
 			Ceremony:            rememberedbrowser.CeremonyActive,
 			PasswordVerifiedAt:  now.Add(-2 * time.Minute),
 			AuthStateGeneration: &authGen,
-			OTPConfigGeneration: &otpGen,
+			Level2Generation:    &otpGen,
 		},
 		Now: now,
 	})
@@ -1849,7 +1849,7 @@ func newConfirmedNewSkipResult(t *testing.T, user *record.User, client *record.C
 			Ceremony:            rememberedbrowser.CeremonyActive,
 			PasswordVerifiedAt:  now.Add(-2 * time.Minute),
 			AuthStateGeneration: &authGen,
-			OTPConfigGeneration: &otpGen,
+			Level2Generation:    &otpGen,
 		},
 		Reference:       ref,
 		PresentedSecret: secret,
@@ -1984,19 +1984,19 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 					SessionIdentifier:             "new-skip-sess-701",
 					UserID:                        user.ID,
 					AuthTime:                      pwdAt,
-					PasswordAuthTime:              pwdAt,
+					Level1AuthTime:                pwdAt,
 					AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 					ACRLevel:                      record.ACRLevel2Optional,
 					KeepSignedIn:                  tc.wantSessKept,
 					AuthStateGeneration:           user.AuthStateGeneration,
-					OTPConfigGeneration:           user.OTPConfigGeneration,
+					Level2Generation:              user.Level2Generation,
 					RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 				}
 				store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
 				sessions.EXPECT().StartNewUserSessionWithSkip(
 					mock.Anything, client.ID,
 					mock.MatchedBy(func(auth usersession.Authentication) bool {
-						return auth.UserID == user.ID && auth.KeepSignedIn == tc.wantSessKept && !auth.OTPClaim.Claimed
+						return auth.UserID == user.ID && auth.KeepSignedIn == tc.wantSessKept && !auth.Level2Evidence.Claimed
 					}),
 					user.AuthStateGeneration, mock.Anything, mock.Anything, mock.Anything,
 					(*record.UserSession)(nil), settings,
@@ -2093,7 +2093,7 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 			SessionIdentifier:   "existing-sess-801",
 			UserID:              user.ID,
 			AuthTime:            now.Add(-15 * time.Minute),
-			PasswordAuthTime:    now.Add(-15 * time.Minute),
+			Level1AuthTime:      now.Add(-15 * time.Minute),
 			ACRLevel:            record.ACRLevel1,
 			AuthMethods:         "pwd",
 			AuthStateGeneration: user.AuthStateGeneration,
@@ -2102,9 +2102,9 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 		bound.ACRLevel = record.ACRLevel2Optional
 		bound.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
 		bound.AuthTime = pwdAt
-		bound.PasswordAuthTime = pwdAt
+		bound.Level1AuthTime = pwdAt
 		bound.KeepSignedIn = true
-		bound.OTPConfigGeneration = user.OTPConfigGeneration
+		bound.Level2Generation = user.Level2Generation
 		bound.RememberedBrowserManagementID = sql.NullString{String: mgmtID, Valid: true}
 
 		db := datamocks.NewDatabase(t)
@@ -2214,11 +2214,11 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 			SessionIdentifier:             "new-skip-sess-702",
 			UserID:                        user.ID,
 			AuthTime:                      pwdAt,
-			PasswordAuthTime:              pwdAt,
+			Level1AuthTime:                pwdAt,
 			AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 			ACRLevel:                      record.ACRLevel2Optional,
 			AuthStateGeneration:           user.AuthStateGeneration,
-			OTPConfigGeneration:           user.OTPConfigGeneration,
+			Level2Generation:              user.Level2Generation,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		}
 		store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
@@ -2400,12 +2400,12 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip_BookkeepingFailureLogsSafely
 		SessionIdentifier:             "new-skip-sess-702",
 		UserID:                        user.ID,
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		ACRLevel:                      record.ACRLevel2Optional,
 		KeepSignedIn:                  false,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 	}
 	store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
@@ -2494,9 +2494,9 @@ func TestHandleAuthCompletedGet_RememberBrowserReuse(t *testing.T) {
 			AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
 			ACRLevel:                      record.ACRLevel2Optional,
 			AuthTime:                      pwdAt,
-			PasswordAuthTime:              pwdAt,
+			Level1AuthTime:                pwdAt,
 			AuthStateGeneration:           user.AuthStateGeneration,
-			OTPConfigGeneration:           user.OTPConfigGeneration,
+			Level2Generation:              user.Level2Generation,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 			UserID:                        user.ID,
 			User:                          *user,
@@ -2787,7 +2787,7 @@ func TestHandleAuthCompletedGet_RememberBrowserReuse(t *testing.T) {
 		assert.Equal(t, record.ACRLevel1, saved.ACRLevel)
 		assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, saved.AuthMethods)
 		require.NotNil(t, saved.AuthenticatedAt)
-		assert.Equal(t, sess.PasswordAuthTime, *saved.AuthenticatedAt)
+		assert.Equal(t, sess.Level1AuthTime, *saved.AuthenticatedAt)
 		sessions.AssertNotCalled(t, "BindUserSessionWithReuse", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }
@@ -2798,7 +2798,7 @@ func TestHandleAuthCompletedGet_RememberBrowser_PostWaitExpiryRouting(t *testing
 	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 	const mgmtID = "0123456789abcdef0123456789abcdef"
 
-	t.Run("ErrPasswordProofExpired from StartNewUserSessionWithOptIn restarts conditionally at /auth/level1 with no cookie or rotation", func(t *testing.T) {
+	t.Run("ErrLevel1ProofExpired from StartNewUserSessionWithOptIn restarts conditionally at /auth/level1 with no cookie or rotation", func(t *testing.T) {
 		t.Parallel()
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
 		keep := false
@@ -2837,7 +2837,7 @@ func TestHandleAuthCompletedGet_RememberBrowser_PostWaitExpiryRouting(t *testing
 		sessions.EXPECT().StartNewUserSessionWithOptIn(
 			mock.Anything, client.ID, mock.Anything, user.AuthStateGeneration, mock.Anything,
 			mock.Anything, mock.Anything, (*record.UserSession)(nil), mock.Anything, mock.Anything,
-		).Return(nil, nil, rememberedbrowser.OptInResult{}, usersession.ErrPasswordProofExpired).Once()
+		).Return(nil, nil, rememberedbrowser.OptInResult{}, usersession.ErrLevel1ProofExpired).Once()
 		store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, consumedNext, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
 			return got.AuthState == ceremony.AuthStateRequiresLevel1 &&
 				!got.Level1AuthCompleted &&
@@ -2892,7 +2892,7 @@ func TestHandleAuthCompletedGet_RememberBrowser_PostWaitExpiryRouting(t *testing
 			Started:             now.Add(-20 * time.Minute),
 			LastAccessed:        now.Add(-14 * time.Minute),
 			AuthTime:            now.Add(-20 * time.Minute),
-			PasswordAuthTime:    now.Add(-20 * time.Minute),
+			Level1AuthTime:      now.Add(-20 * time.Minute),
 			ACRLevel:            record.ACRLevel1,
 			AuthMethods:         "pwd",
 			AuthStateGeneration: user.AuthStateGeneration,
@@ -2903,12 +2903,12 @@ func TestHandleAuthCompletedGet_RememberBrowser_PostWaitExpiryRouting(t *testing
 			UserID:                        user.ID,
 			Started:                       now,
 			LastAccessed:                  now,
-			AuthTime:                      *ac.PasswordVerifiedAt,
-			PasswordAuthTime:              *ac.PasswordVerifiedAt,
+			AuthTime:                      *ac.Level1VerifiedAt,
+			Level1AuthTime:                *ac.Level1VerifiedAt,
 			ACRLevel:                      record.ACRLevel2Optional,
 			AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
 			AuthStateGeneration:           user.AuthStateGeneration,
-			OTPConfigGeneration:           user.OTPConfigGeneration,
+			Level2Generation:              user.Level2Generation,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		}
 
@@ -3017,7 +3017,7 @@ func TestHandleAuthCompletedGet_RememberBrowser_PostWaitExpiryRouting(t *testing
 			Started:             now.Add(-20 * time.Minute),
 			LastAccessed:        now.Add(-14 * time.Minute),
 			AuthTime:            now.Add(-20 * time.Minute),
-			PasswordAuthTime:    now.Add(-20 * time.Minute),
+			Level1AuthTime:      now.Add(-20 * time.Minute),
 			ACRLevel:            record.ACRLevel1,
 			AuthMethods:         "pwd",
 			AuthStateGeneration: user.AuthStateGeneration,
@@ -3029,11 +3029,11 @@ func TestHandleAuthCompletedGet_RememberBrowser_PostWaitExpiryRouting(t *testing
 			Started:             now,
 			LastAccessed:        now,
 			AuthTime:            *ac.AuthenticatedAt,
-			PasswordAuthTime:    *ac.PasswordVerifiedAt,
+			Level1AuthTime:      *ac.Level1VerifiedAt,
 			ACRLevel:            record.ACRLevel2Optional,
 			AuthMethods:         "pwd otp",
 			AuthStateGeneration: user.AuthStateGeneration,
-			OTPConfigGeneration: user.OTPConfigGeneration,
+			Level2Generation:    user.Level2Generation,
 		}
 
 		db := datamocks.NewDatabase(t)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/oauth"
@@ -607,4 +608,213 @@ func TestToken_Refresh_MissingRowIsInvalidGrant(t *testing.T) {
 	// The message must not reveal that the row was missing: that would distinguish a
 	// never-issued JTI from a revoked one.
 	assert.NotContains(t, body["error_description"], "database")
+}
+
+// TestToken_Refresh_AMRPreservedAcrossOldAndNewGrants verifies #1109 decisions 1 and 4 end to end:
+//   - a new multi-factor authorization fixes "pwd otp mfa" on the code while keeping "pwd otp" on
+//     the browser session, reproduces ["pwd", "otp", "mfa"] in both ID and access tokens at
+//     redemption and refresh, projects "pwd otp mfa" again on SSO reuse of that session, and keeps
+//     the grant's AMR unchanged when the session is later lowered;
+//   - pre-upgrade saved codes carrying "pwd otp" or "pwd recovery_code" keep their exact two-word
+//     AMR list at redemption and on refresh without adding "mfa".
+func TestToken_Refresh_AMRPreservedAcrossOldAndNewGrants(t *testing.T) {
+	ctx := context.Background()
+	parser := signingkeys.NewTokenParser(database)
+	tokenURL := appConfig.AuthServer.BaseURL + "/auth/token/"
+
+	decodeAMR := func(t *testing.T, rawToken string) []interface{} {
+		t.Helper()
+		tok, err := parser.DecodeAndValidateTokenString(ctx, rawToken, true)
+		require.NoError(t, err)
+		amr, ok := tok.Claims["amr"].([]interface{})
+		require.True(t, ok, "expected amr array claim, got %T (%v)", tok.Claims["amr"], tok.Claims["amr"])
+		return amr
+	}
+
+	t.Run("new OTP grant fixes mfa at issuance, omits mfa on session, projects on SSO, and ignores later session changes on refresh", func(t *testing.T) {
+		clientSecret := fake.Password(32)
+		clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+		require.NoError(t, err)
+
+		client := &record.Client{
+			ClientIdentifier:         "amr-new-client-" + fake.LetterN(8),
+			Enabled:                  true,
+			AuthorizationCodeEnabled: true,
+			ConsentRequired:          false,
+			DefaultACRLevel:          record.ACRLevel2Mandatory,
+			ClientSecretEncrypted:    clientSecretEncrypted,
+		}
+		require.NoError(t, database.CreateClient(ctx, nil, client))
+		redirectURI := &record.RedirectURI{ClientID: client.ID, URI: fake.URL()}
+		require.NoError(t, database.CreateRedirectURI(ctx, nil, redirectURI))
+
+		password := fake.Password(12)
+		email := fake.Email()
+		otpSecret := newOTPSecretForTest(t, email)
+		user := &record.User{
+			Subject:            fake.UUID(),
+			Enabled:            true,
+			Email:              email,
+			PasswordHash:       hashTestPassword(t, password),
+			OTPSecretEncrypted: encryptOTPSecretForTest(t, otpSecret),
+			OTPEnabled:         true,
+		}
+		require.NoError(t, database.CreateUser(ctx, nil, user))
+
+		httpClient := createHTTPClient(t)
+		codeChallenge := oauth.GeneratePKCECodeChallenge(testCodeVerifier)
+		state := fake.LetterN(8)
+		nonce := fake.LetterN(8)
+		authURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+			"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
+			"&response_type=code&code_challenge_method=S256&code_challenge=" + codeChallenge +
+			"&scope=" + url.QueryEscape("openid profile") +
+			"&state=" + state + "&nonce=" + nonce
+
+		resp, err := httpClient.Get(authURL)
+		require.NoError(t, err)
+		loc := assertRedirect(t, resp, "/auth/level1")
+		_ = resp.Body.Close()
+
+		resp = loadPage(t, httpClient, loc)
+		loc = assertRedirect(t, resp, "/auth/pwd")
+		_ = resp.Body.Close()
+
+		resp = loadPage(t, httpClient, loc)
+		pwdResp := authenticateWithPassword(t, httpClient, loc, resp, user.Email, password)
+		_ = resp.Body.Close()
+		loc = assertRedirect(t, pwdResp, "/auth/level1completed")
+		_ = pwdResp.Body.Close()
+
+		resp = loadPage(t, httpClient, loc)
+		loc = assertRedirect(t, resp, "/auth/level2")
+		_ = resp.Body.Close()
+
+		resp = loadPage(t, httpClient, loc)
+		loc = assertRedirect(t, resp, "/auth/otp")
+		_ = resp.Body.Close()
+
+		resp = loadPage(t, httpClient, loc)
+		otpResp := authenticateWithOTP(t, httpClient, loc, resp, otptest.Code(t, otpSecret, time.Now()))
+		_ = resp.Body.Close()
+		loc = assertRedirect(t, otpResp, "/auth/completed")
+		_ = otpResp.Body.Close()
+
+		resp = loadPage(t, httpClient, loc)
+		loc = assertRedirect(t, resp, "/auth/issue")
+		_ = resp.Body.Close()
+
+		resp = loadPage(t, httpClient, loc)
+		codeVal, returnedState := getCodeAndStateFromURL(t, resp)
+		_ = resp.Body.Close()
+		require.Equal(t, state, returnedState)
+
+		storedCode := loadCodeFromDatabase(t, codeVal)
+		assert.Equal(t, "pwd otp mfa", storedCode.AuthMethods)
+
+		session, err := database.GetUserSessionBySessionIdentifier(ctx, nil, storedCode.SessionIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, session)
+		assert.Equal(t, "pwd otp", session.AuthMethods, "session must keep proved methods without mfa")
+
+		// Redeem the new code: both ID and access tokens carry ["pwd", "otp", "mfa"].
+		redeemResp := postToTokenEndpoint(t, httpClient, tokenURL, url.Values{
+			"grant_type":    {"authorization_code"},
+			"client_id":     {client.ClientIdentifier},
+			"client_secret": {clientSecret},
+			"code":          {codeVal},
+			"redirect_uri":  {redirectURI.URI},
+			"code_verifier": {testCodeVerifier},
+		})
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, decodeAMR(t, redeemResp["id_token"].(string)))
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, decodeAMR(t, redeemResp["access_token"].(string)))
+		refreshToken := redeemResp["refresh_token"].(string)
+		require.NotEmpty(t, refreshToken)
+
+		// SSO reuse of the "pwd otp" session issues a new code carrying "pwd otp mfa" while
+		// leaving the session itself at "pwd otp".
+		ssoResp, err := httpClient.Get(authURL)
+		require.NoError(t, err)
+		ssoLoc := assertRedirect(t, ssoResp, "/auth/level1completed")
+		_ = ssoResp.Body.Close()
+		ssoResp = loadPage(t, httpClient, ssoLoc)
+		ssoLoc = assertRedirect(t, ssoResp, "/auth/completed")
+		_ = ssoResp.Body.Close()
+		ssoResp = loadPage(t, httpClient, ssoLoc)
+		ssoLoc = assertRedirect(t, ssoResp, "/auth/issue")
+		_ = ssoResp.Body.Close()
+		ssoResp = loadPage(t, httpClient, ssoLoc)
+		ssoCodeVal, _ := getCodeAndStateFromURL(t, ssoResp)
+		_ = ssoResp.Body.Close()
+
+		ssoStoredCode := loadCodeFromDatabase(t, ssoCodeVal)
+		assert.Equal(t, "pwd otp mfa", ssoStoredCode.AuthMethods)
+		sessionAfterSSO, err := database.GetUserSessionBySessionIdentifier(ctx, nil, session.SessionIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, sessionAfterSSO)
+		assert.Equal(t, "pwd otp", sessionAfterSSO.AuthMethods, "SSO reuse must not add mfa to the session")
+
+		// Lower the live session to password-only after issuance; refreshing the earlier grant
+		// must still reproduce ["pwd", "otp", "mfa"] and leave the lowered session untouched.
+		sessionAfterSSO.AuthMethods = "pwd"
+		sessionAfterSSO.ACRLevel = record.ACRLevel2Optional
+		require.NoError(t, database.UpdateUserSession(ctx, nil, sessionAfterSSO))
+
+		refreshed := postToTokenEndpoint(t, httpClient, tokenURL, url.Values{
+			"grant_type":    {"refresh_token"},
+			"client_id":     {client.ClientIdentifier},
+			"client_secret": {clientSecret},
+			"refresh_token": {refreshToken},
+		})
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, decodeAMR(t, refreshed["id_token"].(string)))
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, decodeAMR(t, refreshed["access_token"].(string)))
+
+		sessionAfterRefresh, err := database.GetUserSessionBySessionIdentifier(ctx, nil, session.SessionIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, sessionAfterRefresh)
+		assert.Equal(t, "pwd", sessionAfterRefresh.AuthMethods, "refresh must not rewrite session auth_methods")
+	})
+
+	for _, tc := range []struct {
+		name        string
+		savedCode   string
+		wantOrdered []interface{}
+	}{
+		{name: "pre-upgrade pwd otp", savedCode: "pwd otp", wantOrdered: []interface{}{"pwd", "otp"}},
+		{name: "pre-upgrade pwd recovery_code", savedCode: "pwd recovery_code", wantOrdered: []interface{}{"pwd", "recovery_code"}},
+	} {
+		t.Run(tc.name+" stays two words at redemption and refresh", func(t *testing.T) {
+			clientSecret := fake.Password(32)
+			httpClient, code := createAuthCode(t, clientSecret, "openid profile")
+
+			// Rewrite the persisted code row to the pre-upgrade two-word format before redemption.
+			storedCode := loadCodeFromDatabase(t, code.Code)
+			storedCode.ACRLevel = record.ACRLevel2Mandatory
+			storedCode.AuthMethods = tc.savedCode
+			require.NoError(t, database.UpdateCode(ctx, nil, storedCode))
+
+			redeemResp := postToTokenEndpoint(t, httpClient, tokenURL, url.Values{
+				"grant_type":    {"authorization_code"},
+				"client_id":     {code.Client.ClientIdentifier},
+				"client_secret": {clientSecret},
+				"code":          {code.Code},
+				"redirect_uri":  {code.RedirectURI},
+				"code_verifier": {testCodeVerifier},
+			})
+			assert.Equal(t, tc.wantOrdered, decodeAMR(t, redeemResp["id_token"].(string)))
+			assert.Equal(t, tc.wantOrdered, decodeAMR(t, redeemResp["access_token"].(string)))
+
+			refreshToken := redeemResp["refresh_token"].(string)
+			require.NotEmpty(t, refreshToken)
+
+			refreshed := postToTokenEndpoint(t, httpClient, tokenURL, url.Values{
+				"grant_type":    {"refresh_token"},
+				"client_id":     {code.Client.ClientIdentifier},
+				"client_secret": {clientSecret},
+				"refresh_token": {refreshToken},
+			})
+			assert.Equal(t, tc.wantOrdered, decodeAMR(t, refreshed["id_token"].(string)))
+			assert.Equal(t, tc.wantOrdered, decodeAMR(t, refreshed["access_token"].(string)))
+		})
+	}
 }

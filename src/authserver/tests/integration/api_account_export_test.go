@@ -203,7 +203,7 @@ func ageSignIn(t *testing.T, userID int64) record.UserSession {
 	t.Helper()
 	session := theSession(t, userID)
 	session.AuthTime = session.AuthTime.Add(-time.Hour)
-	session.PasswordAuthTime = session.PasswordAuthTime.Add(-time.Hour)
+	session.Level1AuthTime = session.Level1AuthTime.Add(-time.Hour)
 	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &session))
 	return session
 }
@@ -348,29 +348,29 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	baseTime := time.Now().UTC().Truncate(time.Second).Add(-8 * time.Hour)
 	ownRow1 := seedRememberedBrowserEntry(t, user, "OwnRowOneTieLow", "Linux",
 		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(20*24*time.Hour),
-		sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+		sql.NullTime{}, user.AuthStateGeneration, user.Level2Generation)
 	ownRow2 := seedRememberedBrowserEntry(t, user, "OwnRowTwoNewest", "macOS",
 		baseTime.Add(3*time.Hour), baseTime.Add(3*time.Hour).Add(25*24*time.Hour),
 		sql.NullTime{Time: baseTime.Add(210 * time.Minute), Valid: true},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	ownRow3 := seedRememberedBrowserEntry(t, user, "OwnRowThreeTieHigh", "Android",
 		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(22*24*time.Hour),
-		sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+		sql.NullTime{}, user.AuthStateGeneration, user.Level2Generation)
 	require.Less(t, ownRow1.ID, ownRow2.ID)
 	require.Less(t, ownRow2.ID, ownRow3.ID)
 
 	seedRememberedBrowserEntry(t, user, "OwnExpired", "Linux",
 		baseTime, time.Now().UTC().Add(-time.Minute), sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	seedRememberedBrowserEntry(t, user, "OwnStaleGen", "Windows",
 		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
-		user.AuthStateGeneration+1, user.OTPConfigGeneration)
+		user.AuthStateGeneration+1, user.Level2Generation)
 	seedRememberedBrowserEntry(t, foreignUser, "OwnForeign", "iOS",
 		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
-		foreignUser.AuthStateGeneration, foreignUser.OTPConfigGeneration)
+		foreignUser.AuthStateGeneration, foreignUser.Level2Generation)
 	ownDeleted := seedRememberedBrowserEntry(t, user, "OwnDeleted", "macOS",
 		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	ownDeletedOK, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, nil, user.ID, ownDeleted.ManagementID)
 	require.NoError(t, err)
 	require.True(t, ownDeletedOK)
@@ -811,7 +811,7 @@ func TestAPIAccountExport_RememberedBrowserGrantChallengedEvenWhenFreshAndAfterR
 
 	steppedUpClaims := tokenClaims(t, steppedUp.accessToken(t))
 	assert.Equal(t, "urn:goiabada:level2_optional", steppedUpClaims["acr"])
-	assert.Equal(t, []any{"pwd", "otp"}, steppedUpClaims["amr"])
+	assert.Equal(t, []any{"pwd", "otp", "mfa"}, steppedUpClaims["amr"])
 
 	sessionAfter := theSession(t, user.ID)
 	assert.Equal(t, sessionBefore.ID, sessionAfter.ID, "the existing browser session stays live")

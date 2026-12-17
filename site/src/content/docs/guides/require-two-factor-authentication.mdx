@@ -22,11 +22,11 @@ That's [two-factor authentication](/concepts/glossary/#two-factor-authentication
    ```json
    {
      "acr": "urn:goiabada:level2_mandatory",
-     "amr": ["pwd", "otp"]
+     "amr": ["pwd", "otp", "mfa"]
    }
    ```
 
-   Accept the sign-in only when `acr` is `urn:goiabada:level2_mandatory`. Don't accept `urn:goiabada:level2_optional` as proof of a second factor: a user without two-factor authentication gets `urn:goiabada:level2_optional` with `["pwd"]`, and a remembered-browser skip carries `["pwd", "remembered_browser"]` instead of a second factor. The client's setting already makes the auth server ask for the code, so this check is what keeps your app safe if someone lowers that setting later. Don't check `amr` for `otp` alone: a user who signed in with a [recovery code](#recovery-codes) has `["pwd", "recovery_code"]` instead, at the same level. See [ACR and AMR](/concepts/acr-and-amr/#methods).
+   Accept the sign-in only when `acr` is `urn:goiabada:level2_mandatory`. Don't accept `urn:goiabada:level2_optional` as proof of a second factor: a user without two-factor authentication gets `urn:goiabada:level2_optional` with `["pwd"]`, and a remembered-browser skip carries `["pwd", "remembered_browser"]` instead of a second factor. The client's setting already makes the auth server ask for the code, so this check is what keeps your app safe if someone lowers that setting later. Don't compare `amr` as an exact array or check for `otp` alone: a user who signed in with a [recovery code](#recovery-codes) has `recovery_code` and `mfa` in `amr` (for example, `["pwd", "recovery_code", "mfa"]`), at the same level. See [ACR and AMR](/concepts/acr-and-amr/#methods).
 
 4. If your app calls an API of yours, the access token carries the same `acr` and `amr`, so the API can make the same check. See [Protect an API](/guides/protect-an-api/).
 
@@ -74,7 +74,7 @@ Each code works once. Sent again, it's refused, and the [audit log](/concepts/au
 
 Each authenticator comes with ten recovery codes, shown once when it's set up. A code is 24 characters in six groups, such as `7kq2-m9xh-4trw-b3np-j6vd-egac`, and works once. Capitals, spaces and hyphens don't matter when it's typed.
 
-On the page that asks for the code, **Use a recovery code instead** takes one in place of the app's code. It's a full second factor: it reaches the same level as a code, with `amr` `["pwd", "recovery_code"]`. A code that's wrong, from a set that was replaced, or already used is refused, and counts against the same 5 wrong codes in 15 minutes. One sent again after it was used is also recorded as `recovery_code_replay_detected` in the audit log.
+On the page that asks for the code, **Use a recovery code instead** takes one in place of the app's code. It's a full second factor: it reaches the same level as a code, with `recovery_code` and `mfa` in `amr` (for example, `["pwd", "recovery_code", "mfa"]`). A code that's wrong, from a set that was replaced, or already used is refused, and counts against the same 5 wrong codes in 15 minutes. One sent again after it was used is also recorded as `recovery_code_replay_detected` in the audit log.
 
 Recovery codes still work when the authenticator was disabled after 100 wrong codes, and they don't count toward those 100. Signing in with one leaves the authenticator as it is, disabled or not. Removing the authenticator deletes its recovery codes, and the next one comes with new ones. Administrators never see a user's codes.
 
@@ -82,9 +82,9 @@ Under **Account**, **Two-factor authentication**, **Recovery codes** says how ma
 
 ## Users who are already signed in
 
-A user whose session already reached the client's level isn't asked for anything: the session is reused, and the tokens say `urn:goiabada:level2_mandatory` and the methods of the sign-in that earned it: `["pwd", "otp"]`, or `["pwd", "recovery_code"]` when it was a recovery code.
+A user whose session already reached the client's level isn't asked for anything: the session is reused, and the tokens say `urn:goiabada:level2_mandatory` and the methods of the sign-in that earned it—for example, `["pwd", "otp", "mfa"]`, or `["pwd", "recovery_code", "mfa"]` when it was a recovery code.
 
-`prompt=login` doesn't reuse the session: the user signs in again with their password and a code, whatever their session already gave, and the tokens say the methods and `auth_time` of this sign-in: `["pwd", "otp"]`, or `["pwd", "recovery_code"]` for a recovery code. A session that has idled out, reached its maximum lifetime or fallen outside the request's `max_age` doesn't count either, and the user is asked for both.
+`prompt=login` doesn't reuse the session: the user signs in again with their password and a code, whatever their session already gave, and the tokens say the methods and `auth_time` of this sign-in: `["pwd", "otp", "mfa"]`, or `["pwd", "recovery_code", "mfa"]` for a recovery code. A session that has idled out, reached its maximum lifetime or fallen outside the request's `max_age` doesn't count either, and the user is asked for both.
 
 A user who signed in to another app with a password alone—or whose `urn:goiabada:level2_optional` session skipped the code via a remembered browser—isn't asked for their password again. They're asked only for the code, which is a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there), and their session moves up to `urn:goiabada:level2_mandatory` with the real second factor from then on.
 

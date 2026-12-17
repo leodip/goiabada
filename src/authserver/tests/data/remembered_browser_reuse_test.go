@@ -101,7 +101,7 @@ func TestRememberedBrowser_SessionReuse_Serial(t *testing.T) {
 				assert.Equal(t, record.ACRLevel2Optional, storedSess.ACRLevel)
 				assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, storedSess.AuthMethods)
 				assert.True(t, pwdAt.Equal(storedSess.AuthTime))
-				assert.True(t, pwdAt.Equal(storedSess.PasswordAuthTime))
+				assert.True(t, pwdAt.Equal(storedSess.Level1AuthTime))
 				assert.True(t, now.Equal(storedSess.LastAccessed))
 				assert.Equal(t, "198.51.100.77", storedSess.IPAddress)
 				assert.True(t, storedSess.RememberedBrowserManagementID.Valid)

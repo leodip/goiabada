@@ -292,7 +292,7 @@ var userTargetCeilingWrites = []targetCeilingWrite{
 		prepare: func(t *testing.T, f *targetFixture) {
 			now := time.Now().UTC()
 			session := &record.UserSession{
-				SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, PasswordAuthTime: now,
+				SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, Level1AuthTime: now,
 				AuthMethods: "pwd", ACRLevel: "urn:goiabada:level1", IPAddress: "192.0.2.1", UserID: f.userID,
 			}
 			require.NoError(t, database.CreateUserSession(context.Background(), nil, session))

@@ -36,15 +36,15 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 		read := otpStateUser(t, true)
 
 		for i := 1; i < 100; i++ {
-			disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+			disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 			require.NoError(t, err, "increment %d", i)
 			require.False(t, disabled, "increment %d of 100 disables nothing", i)
 		}
-		disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+		disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 		require.NoError(t, err, "increment 100")
 		assert.True(t, disabled, "the 100th consecutive failure disables the authenticator")
 
-		disabled, err = database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+		disabled, err = database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 		require.NoError(t, err, "one increment beyond the limit is not an error: the row no longer matches")
 		assert.False(t, disabled, "the disable is reported once, not again for every code after it")
 
@@ -56,12 +56,12 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 		read := otpStateUser(t, true)
 		start := record.OTPConsecutiveFailureLimit - raceCallers/2
 		for i := 0; i < start; i++ {
-			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 			require.NoError(t, err)
 		}
 
 		reported := raceOnce(t, raceCallers, func(int) (bool, error) {
-			return database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+			return database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 		})
 
 		assert.Equal(t, 1, reported, "exactly one of the racing refusals moved the count to the limit")
@@ -75,7 +75,7 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 			moved func(t *testing.T, read *record.User)
 		}{
 			{"the authenticator was removed", func(t *testing.T, read *record.User) {
-				removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration)
+				removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.Level2Generation)
 				require.NoError(t, err)
 				require.True(t, removed)
 			}},
@@ -87,7 +87,7 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 				read := otpStateUser(t, true)
 				tc.moved(t, read)
 
-				disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+				disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 				require.NoError(t, err, "a row that no longer matches is not an error")
 				assert.False(t, disabled)
 				assert.EqualValues(t, 0, reloadUser(t, read.ID).OTPConsecutiveFailures,
@@ -99,7 +99,7 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 	t.Run("the increment leaves updated_at alone", func(t *testing.T) {
 		read := otpStateUser(t, true)
 
-		_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+		_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 		require.NoError(t, err)
 
 		after := reloadUser(t, read.ID)
@@ -111,10 +111,10 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 
 	t.Run("the verification claim clears the count beside the step it claims", func(t *testing.T) {
 		read := otpStateUser(t, true)
-		_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+		_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 		require.NoError(t, err)
 
-		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.OTPConfigGeneration)
+		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.Level2Generation)
 		require.NoError(t, err)
 		require.True(t, claimed, "a fresh step at the generation read must claim")
 
@@ -127,11 +127,11 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 	t.Run("the verification claim refuses while the count stands at the limit", func(t *testing.T) {
 		read := otpStateUser(t, true)
 		for i := 0; i < record.OTPConsecutiveFailureLimit; i++ {
-			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 			require.NoError(t, err)
 		}
 
-		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.OTPConfigGeneration)
+		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.Level2Generation)
 		require.NoError(t, err)
 		assert.False(t, claimed,
 			"at the limit the authenticator is disabled: even a fresh code claims nothing until it is rebound")
@@ -145,7 +145,7 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 	t.Run("the rebind's clear runs in a transaction and returns the count to 0", func(t *testing.T) {
 		read := otpStateUser(t, true)
 		for i := 0; i < record.OTPConsecutiveFailureLimit; i++ {
-			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 			require.NoError(t, err)
 		}
 
@@ -162,7 +162,7 @@ func TestOTPConsecutiveFailures(t *testing.T) {
 	t.Run("the clear refuses to run outside a transaction and leaves the count", func(t *testing.T) {
 		read := otpStateUser(t, true)
 		for i := 0; i < record.OTPConsecutiveFailureLimit; i++ {
-			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.OTPConfigGeneration)
+			_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, read.ID, read.Level2Generation)
 			require.NoError(t, err)
 		}
 
@@ -184,7 +184,7 @@ func TestUpdateUser_DoesNotClobberOTPConsecutiveFailures(t *testing.T) {
 	require.EqualValues(t, 0, stale.OTPConsecutiveFailures)
 
 	for i := 0; i < record.OTPConsecutiveFailureLimit; i++ {
-		_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, stale.ID, stale.OTPConfigGeneration)
+		_, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, stale.ID, stale.Level2Generation)
 		require.NoError(t, err)
 	}
 

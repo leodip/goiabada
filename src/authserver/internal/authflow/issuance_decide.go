@@ -3,9 +3,9 @@ package authflow
 import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/loopback"
 )
@@ -113,15 +113,17 @@ type issuanceFacts struct {
 	hintSubject  string
 	// authStateGeneration is the generation the ceremony authenticated at, as its context holds it.
 	authStateGeneration int64
-	// otpClaim is the ceremony's claim to a one-time code, which stands only while the user still
-	// has the authenticator it came from (#542).
-	otpClaim otpcredential.OTPClaim
+	// level2Evidence is the ceremony's claimed level-2 proof, which stands only while the user
+	// still holds a level-2 method at the recorded generation (#542, #1109 decision 6).
+	level2Evidence signinmethods.Level2Evidence
 	// sessionIdentifierPresent says the request resolved a session identifier.
 	sessionIdentifierPresent bool
 	// acrLevel and authMethods are the level the ceremony would issue and the methods it names, the
 	// space-separated amr list, as its context holds them.
 	acrLevel    record.ACRLevel
 	authMethods string
+	// registry decides whether acrLevel claims an unnamed level-2 factor; nil uses signinmethods.Default().
+	registry *signinmethods.Registry
 
 	registrationLoaded     bool
 	registeredRedirectURIs []string
@@ -188,7 +190,7 @@ type issuanceFacts struct {
 //     ceremony's, the comparison the token endpoint makes at redemption (#197, #106). A ceremony
 //     whose methods name a one-time code needs the authenticator it came from to still be the user's
 //     (#542 decision 1). And the ceremony's level claims no second factor its methods do not name
-//     (ceremony.LevelClaimsUnnamedFactor): such a level was never earned, whatever wrote it, and the
+//     (signinmethods.Registry.LevelClaimsUnnamedFactor): such a level was never earned, whatever wrote it, and the
 //     sign-in that starts over owes every factor its level needs (#199 decisions 6 and 7). A moved
 //     generation, a removed authenticator or an unearned level is an unusable session.
 //  6. The user holds at least one of the scopes to be issued other than offline_access, filtered
@@ -276,10 +278,14 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	if f.user.AuthStateGeneration != f.authStateGeneration {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionGenerationStale}, issuanceFactNone
 	}
-	if !f.otpClaim.StandsFor(f.user) {
-		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionAuthenticatorRemoved}, issuanceFactNone
+	registry := f.registry
+	if registry == nil {
+		registry = signinmethods.Default()
 	}
-	if ceremony.LevelClaimsUnnamedFactor(f.acrLevel, f.authMethods) {
+	if !f.level2Evidence.StandsForWithRegistry(registry, f.user) {
+		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale}, issuanceFactNone
+	}
+	if registry.LevelClaimsUnnamedFactor(f.acrLevel, f.authMethods) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevelUnearned}, issuanceFactNone
 	}
 
@@ -331,12 +337,13 @@ const (
 	// authentication generation has moved on since the ceremony authenticated, by a password change
 	// or a revocation, so whoever signs in next must prove it again (#197, #106).
 	sessionGenerationStale
-	// sessionAuthenticatorRemoved is a ceremony whose methods name a one-time code from an
-	// authenticator the user no longer has. A removal lowers the user's sessions, and a code issued
-	// here would carry the removed authenticator past that lowering (#542 decision 1).
-	sessionAuthenticatorRemoved
+	// sessionLevel2EvidenceStale is a ceremony whose methods name a level-2 proof from a credential
+	// the user no longer holds at that generation. A removal lowers the user's sessions, and a code
+	// issued here would carry the removed credential past that lowering (#542 decision 1, #1109
+	// decision 6).
+	sessionLevel2EvidenceStale
 	// sessionLevelUnearned is a ceremony whose level claims a second factor its methods do not name
-	// (ceremony.LevelClaimsUnnamedFactor). No release since 1.7.0 is known to write one; a code
+	// (signinmethods.Registry.LevelClaimsUnnamedFactor). No release since 1.7.0 is known to write one; a code
 	// issued here would carry the false level into a grant, and every refresh would copy it (#199).
 	sessionLevelUnearned
 	// sessionInvalid is a session that failed ownership, timeout, or generation checks during the

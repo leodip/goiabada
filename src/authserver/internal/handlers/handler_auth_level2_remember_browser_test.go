@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -34,7 +35,7 @@ func newLevel2ParticipatingAuthContext(now time.Time, user *record.User, maxDays
 	}
 	ac := ceremony.NewAuthContext(req)
 	ac.Scope = "openid"
-	ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 	ac.AuthState = ceremony.AuthStateRequiresLevel2
 	return ac
 }
@@ -49,7 +50,7 @@ func makeActiveRememberedRow(user *record.User, now time.Time, mgmtID string) *r
 		CreatedAt:           now.Add(-2 * time.Hour),
 		ExpiresAt:           now.Add(20 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 }
 
@@ -127,7 +128,7 @@ func TestHandleAuthLevel2Get_RememberBrowserSkipSelection(t *testing.T) {
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
 		ac := newLevel2ParticipatingAuthContext(now, user, 30)
 		expired := now.Add(-31 * time.Minute)
-		ac.PasswordVerifiedAt = &expired
+		ac.Level1VerifiedAt = &expired
 		expected, expOK := ac.RememberBrowserExpectation()
 		require.True(t, expOK)
 

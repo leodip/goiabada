@@ -189,7 +189,7 @@ func TestAPISettingsRememberBrowser_PolicySaveAppliesStorageEffectsAtomically(t 
 		CreatedAt:           createdAt,
 		ExpiresAt:           createdAt.Add(30 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, longEntry, rememberedbrowser.MintSecret().Digest()))
 
@@ -202,7 +202,7 @@ func TestAPISettingsRememberBrowser_PolicySaveAppliesStorageEffectsAtomically(t 
 		CreatedAt:           createdAt,
 		ExpiresAt:           earlierDeadline,
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, shortEntry, rememberedbrowser.MintSecret().Digest()))
 

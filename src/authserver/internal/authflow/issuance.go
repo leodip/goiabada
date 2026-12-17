@@ -11,11 +11,11 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -70,6 +70,7 @@ type Issuance struct {
 	auditLogger     auditLogger
 	issuedTokens    issuedTokens
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -89,7 +90,17 @@ func NewIssuance(database issuanceDatabase, codes codeIssuer, tokens implicitTok
 		auditLogger:     auditLogger,
 		issuedTokens:    issuedTokens,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *Issuance) WithRegistry(registry *signinmethods.Registry) *Issuance {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
 }
 
 // WithNow configures the clock Issuance uses for its pre-transaction remembered-browser policy
@@ -172,10 +183,11 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		responseType:             req.ResponseType,
 		hintSubject:              req.IDTokenHintSub,
 		authStateGeneration:      authContext.AuthStateGeneration,
-		otpClaim:                 otpClaimOf(authContext),
+		level2Evidence:           level2EvidenceOf(authContext),
 		sessionIdentifierPresent: sessionIdentifier != "",
 		acrLevel:                 authContext.ACRLevel,
 		authMethods:              authContext.AuthMethods,
+		registry:                 o.registry,
 	}
 
 	var (
@@ -472,8 +484,8 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 		case sessionGenerationStale:
 			slog.WarnContext(ctx, "the user's authentication generation has moved on since this silent ceremony authenticated, returning login_required instead of issuing anything",
 				"ceremony_user_id", authContext.UserID)
-		case sessionAuthenticatorRemoved:
-			slog.WarnContext(ctx, "this silent ceremony names a one-time code and the user no longer has an authenticator, returning login_required instead of issuing anything",
+		case sessionLevel2EvidenceStale:
+			slog.WarnContext(ctx, "this silent ceremony names a level 2 proof from a credential the user no longer holds at that generation, returning login_required instead of issuing anything",
 				"ceremony_user_id", authContext.UserID)
 		case sessionLevelUnearned:
 			slog.WarnContext(ctx, "this silent ceremony's level claims a second factor its methods do not name, returning login_required instead of issuing anything",
@@ -504,8 +516,8 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 	case sessionGenerationStale:
 		slog.WarnContext(ctx, "the user's authentication generation has moved on since this ceremony authenticated, restarting level 1 instead of issuing anything",
 			"ceremony_user_id", authContext.UserID)
-	case sessionAuthenticatorRemoved:
-		slog.WarnContext(ctx, "this ceremony names a one-time code and the user no longer has an authenticator, restarting level 1 instead of issuing anything",
+	case sessionLevel2EvidenceStale:
+		slog.WarnContext(ctx, "this ceremony names a level 2 proof from a credential the user no longer holds at that generation, restarting level 1 instead of issuing anything",
 			"ceremony_user_id", authContext.UserID)
 	case sessionLevelUnearned:
 		slog.WarnContext(ctx, "this ceremony's level claims a second factor its methods do not name, restarting level 1 instead of issuing anything",
@@ -638,8 +650,8 @@ func (o *Issuance) issueCode(ctx context.Context, browser issuanceBrowser, setti
 		input.RememberedBrowser = o.newRememberedBrowserIssuanceCheck(settings, client, authContext, presentedSecret)
 	}
 	code, err := o.codes.IssueAuthCodeTx(ctx, input)
-	if errors.Is(err, otpcredential.ErrAuthenticatorRemoved) {
-		return o.refuseUnusableSession(ctx, browser, sessionAuthenticatorRemoved, authContext, client, ambientSession,
+	if errors.Is(err, signinmethods.ErrLevel2EvidenceStale) {
+		return o.refuseUnusableSession(ctx, browser, sessionLevel2EvidenceStale, authContext, client, ambientSession,
 			sessionIdentifier), nil
 	}
 	if errors.Is(err, issuance.ErrIssuingUserDisabled) {
@@ -701,7 +713,7 @@ func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier str
 		AuthenticatedAt:     authContext.AuthenticatedAt,
 		AuthStateGeneration: authContext.AuthStateGeneration,
 		SessionIdentifier:   sessionIdentifier,
-		OTPClaim:            otpClaimOf(authContext),
+		Level2Evidence:      level2EvidenceOf(authContext),
 		DPoPJkt:             req.DPoPJkt,
 	}
 }
@@ -744,10 +756,10 @@ func (o *Issuance) issueImplicit(ctx context.Context, browser issuanceBrowser, s
 		Nonce:               req.Nonce,
 		AuthenticatedAt:     *authContext.AuthenticatedAt,
 		AuthStateGeneration: authContext.AuthStateGeneration,
-		OTPClaim:            otpClaimOf(authContext),
+		Level2Evidence:      level2EvidenceOf(authContext),
 	}, issueAccessToken, issueIDToken)
-	if errors.Is(err, otpcredential.ErrAuthenticatorRemoved) {
-		return o.refuseUnusableSession(ctx, browser, sessionAuthenticatorRemoved, authContext, client, ambientSession,
+	if errors.Is(err, signinmethods.ErrLevel2EvidenceStale) {
+		return o.refuseUnusableSession(ctx, browser, sessionLevel2EvidenceStale, authContext, client, ambientSession,
 			sessionIdentifier), nil
 	}
 	if errors.Is(err, issuance.ErrIssuingSessionGone) {

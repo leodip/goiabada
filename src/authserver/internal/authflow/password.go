@@ -2,13 +2,13 @@ package authflow
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/hashutil"
 )
 
@@ -33,10 +33,10 @@ func (o *PasswordPrompt) Run(ctx context.Context, authContext *ceremony.AuthCont
 	return loadClientDisplay(ctx, o.database, authContext)
 }
 
-// passwordSubmissionDatabase is what PasswordSubmission reads: the account the address names.
-// data.Database satisfies it.
+// passwordSubmissionDatabase is what PasswordSubmission reads through the shared email-backed
+// sign-in account resolver. data.Database satisfies it.
 type passwordSubmissionDatabase interface {
-	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
+	signinmethods.AccountLookupDatabase
 }
 
 // passwordSubmissionBrowser is what PasswordSubmission does through the handler's per-request
@@ -52,8 +52,9 @@ type passwordSubmissionBrowser interface {
 // the password and, when it is right and the account enabled, records level 1 as performed by this
 // ceremony. The route table builds one.
 type PasswordSubmission struct {
-	database    passwordSubmissionDatabase
-	auditLogger auditLogger
+	accountResolver *signinmethods.AccountResolver
+	auditLogger     auditLogger
+	registry        *signinmethods.Registry
 	// proof records an accepted password on the ceremony, as registration and activation record
 	// theirs (#622 decision 9).
 	proof *PasswordProof
@@ -64,8 +65,20 @@ type PasswordSubmission struct {
 
 // NewPasswordSubmission builds the operation over the database it reads and the audit log.
 func NewPasswordSubmission(database passwordSubmissionDatabase, auditLogger auditLogger) *PasswordSubmission {
-	return &PasswordSubmission{database: database, auditLogger: auditLogger, proof: NewPasswordProof(auditLogger),
-		verifyPassword: passwordhash.Verify}
+	return &PasswordSubmission{
+		accountResolver: signinmethods.NewEmailAccountResolver(database),
+		auditLogger:     auditLogger,
+		registry:        signinmethods.Default(),
+		proof:           NewPasswordProof(auditLogger),
+		verifyPassword:  passwordhash.Verify,
+	}
+}
+
+func (o *PasswordSubmission) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // PasswordAnswer is how PasswordSubmission answered a submission.
@@ -102,10 +115,12 @@ type PasswordSubmissionResult struct {
 	SaveErr error
 }
 
-// Run checks the password typed for email, which the handler has already normalized to the spelling
-// the rate limiter keys on and every write stores (#219). In order:
+// Run checks the password typed for identifier, normalizing it with
+// signinmethods.NormalizeSignInIdentifier and resolving the account through the shared email-backed
+// sign-in resolver so lookup, rate-limit keys and audit digests agree (#219, #1109 decision 8). In
+// order:
 //
-//  1. Loads the account email names; a failed read is returned as an error, and nothing is audited.
+//  1. Resolves the account identifier names; a failed read is returned as an error, and nothing is audited.
 //  2. No account: compares the password against a dummy hash, so the answer takes as long as for a
 //     wrong password, charges the guess to the rate limiter, audits EventAuthFailedPwd with the
 //     address's digest, and answers PasswordRefused.
@@ -114,9 +129,9 @@ type PasswordSubmissionResult struct {
 //     guess, audits EventAuthFailedPwd with the digest and the account, and answers PasswordRefused.
 //  4. A disabled account: audits EventUserDisabled and answers PasswordAccountDisabled. Not charged
 //     to the rate limiter: the password was right, so there is no guess to bound (#219).
-//  5. Accepted: records the proven password on the ceremony through PasswordProof (passing nil
-//     for KeepSignedIn so any prior answer is cleared), which audits EventAuthSuccessPwd, rotates
-//     the browser session's identifier, and only then saves the ceremony in
+//  5. Accepted: records the proven password on the ceremony through PasswordProof (which calls
+//     RecordLevel1Verified, clearing any prior KeepSignedIn answer), audits EventAuthSuccessPwd,
+//     rotates the browser session's identifier, and only then saves the ceremony in
 //     level1_password_completed.
 //
 // The address is audited only as its digest: the form collects whatever anyone types, and the audit
@@ -125,12 +140,13 @@ type PasswordSubmissionResult struct {
 func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmissionBrowser,
 	authContext *ceremony.AuthContext, email string, password string) (PasswordSubmissionResult, error) {
 
-	user, err := o.database.GetUserByEmail(ctx, nil, email)
+	normalized := signinmethods.NormalizeSignInIdentifier(email)
+	user, err := o.accountResolver.Resolve(ctx, normalized)
 	if err != nil {
 		return PasswordSubmissionResult{}, err
 	}
 
-	emailDigest := hashutil.HashString(email)
+	emailDigest := hashutil.HashString(normalized)
 
 	if user == nil {
 		o.verifyPassword(passwordhash.DummyHash(), password)
@@ -147,7 +163,7 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 	// response time does not say whether its user has set a password. The comparison's result is
 	// ignored: the dummy hash's plaintext signs no one in (#681).
 	passwordMatches := false
-	if user.PasswordHash == "" {
+	if !o.registryOrDefault().IsHeld(signinmethods.IDPassword, user) {
 		o.verifyPassword(passwordhash.DummyHash(), password)
 	} else {
 		passwordMatches = o.verifyPassword(user.PasswordHash, password)
@@ -212,10 +228,10 @@ type PasswordProofResult struct {
 }
 
 // Record audits EventAuthSuccessPwd, records the verified password on the ceremony
-// (RecordPasswordVerified with nil so any prior KeepSignedIn answer is cleared), rotates the
-// browser session's identifier, and only then saves the ceremony in level1_password_completed. The
-// caller has established that user proved the password, that the account is enabled, and that the
-// ceremony is at the password step (#1167).
+// (RecordLevel1Verified with signinmethods.IDPassword, clearing any prior KeepSignedIn answer),
+// rotates the browser session's identifier, and only then saves the ceremony in
+// level1_password_completed. The caller has established that user proved the password, that the
+// account is enabled, and that the ceremony is at the password step (#1167, #1109 decision 5).
 //
 // The rotation comes the instant the password is accepted, and before the save. The steps between
 // here and /auth/completed are GETs gated on the ceremony's state alone, so an attacker who planted
@@ -231,7 +247,7 @@ func (o *PasswordProof) Record(ctx context.Context, browser passwordProofBrowser
 		"user_id": user.ID,
 	})
 
-	authContext.RecordPasswordVerified(user, nowUTC(o.now), nil)
+	authContext.RecordLevel1Verified(signinmethods.IDPassword, user, nowUTC(o.now))
 
 	result := PasswordProofResult{NextStep: "/auth/level1completed"}
 	if result.SaveErr = browser.RegenerateSession(authContext.Request().CeremonyID, authContext.UserID); result.SaveErr != nil {

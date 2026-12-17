@@ -692,19 +692,19 @@ func seedExtraSessionForOTPTest(t *testing.T, userID int64) *record.UserSession 
 
 	now := time.Now().UTC()
 	session := &record.UserSession{
-		SessionIdentifier:   fake.UUID(),
-		Started:             now,
-		LastAccessed:        now,
-		AuthMethods:         "pwd otp",
-		ACRLevel:            record.ACRLevel2Optional,
-		AuthTime:            now,
-		PasswordAuthTime:    now,
-		IPAddress:           "10.0.0.1",
-		DeviceName:          "another device",
-		DeviceType:          "mobile",
-		DeviceOS:            "Android",
-		OTPConfigGeneration: current.OTPConfigGeneration,
-		UserID:              userID,
+		SessionIdentifier: fake.UUID(),
+		Started:           now,
+		LastAccessed:      now,
+		AuthMethods:       "pwd otp",
+		ACRLevel:          record.ACRLevel2Optional,
+		AuthTime:          now,
+		Level1AuthTime:    now,
+		IPAddress:         "10.0.0.1",
+		DeviceName:        "another device",
+		DeviceType:        "mobile",
+		DeviceOS:          "Android",
+		Level2Generation:  current.Level2Generation,
+		UserID:            userID,
 	}
 	if err := database.CreateUserSession(context.Background(), nil, session); err != nil {
 		t.Fatal(err)
@@ -731,9 +731,9 @@ func assertEverySessionOwesAReprompt(t *testing.T, userID int64, atLeast int) {
 		"the fixture must leave at least %d sessions for this to be about reach at all", atLeast)
 
 	for i := range sessions {
-		assert.NotEqual(t, user.OTPConfigGeneration, sessions[i].OTPConfigGeneration,
+		assert.NotEqual(t, user.Level2Generation, sessions[i].Level2Generation,
 			"session %s must owe a level 2 re-prompt: the user's counter is %d and its snapshot is %d",
-			sessions[i].SessionIdentifier, user.OTPConfigGeneration, sessions[i].OTPConfigGeneration)
+			sessions[i].SessionIdentifier, user.Level2Generation, sessions[i].Level2Generation)
 	}
 }
 
@@ -776,7 +776,7 @@ func TestAPIAccountOTPPut_Enable_AdvancesOTPConfigGeneration(t *testing.T) {
 
 	after, err := database.GetUserByID(context.Background(), nil, userID)
 	require.NoError(t, err)
-	assert.Equal(t, before.OTPConfigGeneration+1, after.OTPConfigGeneration,
+	assert.Equal(t, before.Level2Generation+1, after.Level2Generation,
 		"enabling an authenticator advances the counter by exactly one")
 
 	assertEverySessionOwesAReprompt(t, userID, 2)
@@ -786,7 +786,7 @@ func TestAPIAccountOTPPut_Enable_AdvancesOTPConfigGeneration(t *testing.T) {
 	// was current at that moment, and nothing about the request mentions it.
 	reloaded, err := database.GetUserSessionByID(context.Background(), nil, extra.ID)
 	require.NoError(t, err)
-	assert.NotEqual(t, after.OTPConfigGeneration, reloaded.OTPConfigGeneration,
+	assert.NotEqual(t, after.Level2Generation, reloaded.Level2Generation,
 		"the user's other device must owe a re-prompt too")
 }
 
@@ -819,14 +819,14 @@ func TestAPIAccountOTPPut_Disable_AdvancesOTPConfigGeneration(t *testing.T) {
 
 	after, err := database.GetUserByID(context.Background(), nil, userID)
 	require.NoError(t, err)
-	assert.Equal(t, before.OTPConfigGeneration+1, after.OTPConfigGeneration,
+	assert.Equal(t, before.Level2Generation+1, after.Level2Generation,
 		"disabling an authenticator advances the counter by exactly one")
 
 	assertEverySessionOwesAReprompt(t, userID, 2)
 
 	reloaded, err := database.GetUserSessionByID(context.Background(), nil, extra.ID)
 	require.NoError(t, err)
-	assert.NotEqual(t, after.OTPConfigGeneration, reloaded.OTPConfigGeneration,
+	assert.NotEqual(t, after.Level2Generation, reloaded.Level2Generation,
 		"the user's other device must owe a re-prompt too")
 }
 
@@ -1110,7 +1110,7 @@ func TestAPIOTPPut_EachChangeMatchesTheAuthenticatorItRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, after.OTPEnabled)
 	assert.Empty(t, after.OTPSecretEncrypted)
-	assert.Equal(t, before.OTPConfigGeneration+4, after.OTPConfigGeneration,
+	assert.Equal(t, before.Level2Generation+4, after.Level2Generation,
 		"four changes, each advancing the generation by exactly one")
 	assert.Equal(t, before.Enabled, after.Enabled)
 	assert.Equal(t, before.PasswordHash, after.PasswordHash)

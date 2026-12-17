@@ -165,7 +165,7 @@ func TestPromptLogin_AtLevel3OverALevel3SessionAsksForTheCodeAgain(t *testing.T)
 	assert.Equal(t, []string{"pwd", "otp"}, steps,
 		"prompt=login is a new authentication: the session's earlier code does not count (#537)")
 	assert.Equal(t, record.ACRLevel2Mandatory, second.ACRLevel)
-	assert.Equal(t, "pwd otp", second.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", second.AuthMethods)
 	assert.False(t, second.AuthenticatedAt.Before(first.AuthenticatedAt), "auth_time is this sign-in's")
 
 	assert.Equal(t, first.SessionIdentifier, second.SessionIdentifier,
@@ -203,7 +203,7 @@ func TestPromptLogin_AtALowerLevelReplacesTheSessionsAuthentication(t *testing.T
 
 	assert.Equal(t, []string{"otp"}, steps, "SSO keeps the password, and level 3 steps up for the code")
 	assert.Equal(t, record.ACRLevel2Mandatory, stepUp.ACRLevel)
-	assert.Equal(t, "pwd otp", stepUp.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", stepUp.AuthMethods)
 	session = reauthSession(t, stepUp)
 	assert.Equal(t, record.ACRLevel2Mandatory, session.ACRLevel)
 	assert.Equal(t, "pwd otp", session.AuthMethods)
@@ -223,7 +223,7 @@ func TestSSO_AtALowerLevelLeavesTheSessionAsItWas(t *testing.T) {
 
 	assert.Empty(t, steps)
 	assert.Equal(t, record.ACRLevel2Mandatory, sso.ACRLevel, "acr is the session's, which is higher than the target")
-	assert.Equal(t, "pwd otp", sso.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", sso.AuthMethods)
 	assert.True(t, sso.AuthenticatedAt.Equal(first.AuthenticatedAt), "auth_time is the sign-in that earned the session")
 	session := reauthSession(t, sso)
 	assert.Equal(t, record.ACRLevel2Mandatory, session.ACRLevel)

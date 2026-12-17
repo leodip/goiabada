@@ -9,10 +9,12 @@ import (
 )
 
 // HandleAuthLevel1Get is GET /auth/level1, which accepts requires_level_1 and runs
-// authflow.SelectLevel1Method, then sends the browser to the method it chose.
+// authflow.Level1Selection, then sends the browser to the method it chose.
 func HandleAuthLevel1Get(
 	boundary *CeremonyBoundary,
+	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
+	level1Selection *authflow.Level1Selection,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresLevel1)
@@ -20,7 +22,11 @@ func HandleAuthLevel1Get(
 			return
 		}
 
-		result := authflow.SelectLevel1Method(newBrowserSession(w, r, ceremonyStore), authContext)
+		result, err := level1Selection.Run(newBrowserSession(w, r, ceremonyStore), authContext)
+		if err != nil {
+			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
 		boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
 	}
 }
@@ -40,7 +46,7 @@ func HandleAuthLevel1CompletedGet(
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		settings, authContext, ok := boundary.beginStep(w, r,
-			ceremony.AuthStateLevel1PasswordCompleted, ceremony.AuthStateLevel1ExistingSession)
+			ceremony.AuthStateLevel1Completed, ceremony.AuthStateLevel1ExistingSession)
 		if !ok {
 			return
 		}

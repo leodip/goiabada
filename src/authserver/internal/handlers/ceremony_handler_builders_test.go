@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
 )
 
@@ -96,10 +97,12 @@ type authLevel1GetDeps struct {
 	pageRenderer  PageRenderer
 	ceremonyStore CeremonyStore
 	auditLogger   AuditLogger
+	registry      *signinmethods.Registry
 }
 
 func buildAuthLevel1Get(d authLevel1GetDeps) http.HandlerFunc {
-	return HandleAuthLevel1Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger), d.ceremonyStore)
+	return HandleAuthLevel1Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
+		d.pageRenderer, d.ceremonyStore, authflow.NewLevel1Selection(d.registry))
 }
 
 type authLevel1CompletedGetDeps struct {
@@ -111,6 +114,7 @@ type authLevel1CompletedGetDeps struct {
 	auditLogger             AuditLogger
 	rememberBrowser         *rememberbrowser.SignInPolicy
 	rememberedBrowserCookie *RememberedBrowserCookie
+	registry                *signinmethods.Registry
 	now                     func() time.Time
 }
 
@@ -126,7 +130,7 @@ func buildAuthLevel1CompletedGet(d authLevel1CompletedGetDeps) http.HandlerFunc 
 	return HandleAuthLevel1CompletedGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, rbCookie,
-		authflow.NewLevel1Completion(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithNow(d.now))
+		authflow.NewLevel1Completion(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithRegistry(d.registry).WithNow(d.now))
 }
 
 type authPwdGetDeps struct {
@@ -165,6 +169,7 @@ type authLevel2GetDeps struct {
 	auditLogger             AuditLogger
 	rememberBrowser         *rememberbrowser.SignInPolicy
 	rememberedBrowserCookie *RememberedBrowserCookie
+	registry                *signinmethods.Registry
 	now                     func() time.Time
 }
 
@@ -180,7 +185,7 @@ func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
 	return HandleAuthLevel2Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, rbCookie,
-		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithNow(d.now))
+		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithRegistry(d.registry).WithNow(d.now))
 }
 
 type authOTPGetDeps struct {

@@ -21,7 +21,7 @@ import (
 
 // OTPSecretGenerator mints a TOTP enrolment key and its otpauth URL. *otp.KeyGenerator satisfies it.
 type OTPSecretGenerator interface {
-	GenerateKeyURL(email string, appName string) (string, error)
+	GenerateKeyURL(accountLabel string, appName string) (string, error)
 }
 
 // ImplicitTokenIssuer issues the implicit grant's tokens, signed in a transaction that takes the
@@ -56,18 +56,18 @@ type UserSessionManager interface {
 	// the rows it removed. It writes nothing to the browser: the caller binds the session to the
 	// browser session after it returns, and abandons it when that fails.
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
-		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		authStateGeneration int64, level2Generation *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
 	// StartNewUserSessionWithOptIn composes StartNewUserSession with a locked remembered-browser
 	// opt-in inside the same database transaction (#1169 decisions 5, 7 and 10, #1172 decision 5).
 	StartNewUserSessionWithOptIn(ctx context.Context, clientID int64, authentication usersession.Authentication,
-		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		authStateGeneration int64, level2Generation *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings,
 		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)
 	// StartNewUserSessionWithSkip composes StartNewUserSession with a locked remembered-browser
 	// new skip inside the same database transaction (#1169 decisions 6, 7 and 10, #1172 decision 5).
 	StartNewUserSessionWithSkip(ctx context.Context, clientID int64, authentication usersession.Authentication,
-		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		authStateGeneration int64, level2Generation *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings,
 		skip *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error)
 	// AbandonUserSession deletes a session StartNewUserSession committed when binding it to the
@@ -80,22 +80,22 @@ type UserSessionManager interface {
 		authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error)
 	// BindUserSession is BumpUserSession for a completed sign-in: under the owning user lock (when
 	// replacing or stepping up with a real second factor) and the session's row lock, it checks the
-	// sign-in's one-time code claim on the user, replaces any remembered_browser skip marker on
+	// sign-in's level-2 evidence on the user, replaces any remembered_browser skip marker on
 	// genuine step-up or writes the sign-in's authentication over the session with replace, clears
 	// any obsolete remembered_browser_management_id, sets auth_time, and promotes
-	// otp_config_generation on the same transaction when otpConfigGeneration is non-nil (#542, #1172
-	// decision 7).
+	// otp_config_generation on the same transaction when level2Generation is non-nil (#542, #1172
+	// decision 7, #1109 decision 6).
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)
+		authentication usersession.Authentication, replace bool, level2Generation *int64, ipAddress string) (*record.UserSession, error)
 	// BindUserSessionWithOptIn composes BindUserSession with a locked remembered-browser opt-in
 	// inside the same database transaction (#1169 decisions 5, 7 and 10, #1172 decision 5).
 	BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		authentication usersession.Authentication, replace bool, level2Generation *int64, ipAddress string,
 		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)
 	// BindUserSessionWithSkip composes BindUserSession with a locked remembered-browser new skip
 	// inside the same database transaction (#1169 decisions 6, 7 and 10, #1172 decision 5).
 	BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		authentication usersession.Authentication, replace bool, level2Generation *int64, ipAddress string,
 		skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)
 	// BindUserSessionWithReuse bumps a remembered-browser marked optional session only after
 	// verifying PurposeReuse and ConfirmSkipReuseTx under decision 5's lock order (#1169 decisions

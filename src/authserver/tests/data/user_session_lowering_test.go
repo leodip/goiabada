@@ -36,7 +36,7 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 
 	seed := func(userID int64, acr record.ACRLevel, methods string, authTime time.Time, mgmtID string) *record.UserSession {
 		session := createTestUserSession(t, userID)
-		session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime = acr, methods, authTime, passwordAt
+		session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime = acr, methods, authTime, passwordAt
 		require.NoError(t, database.UpdateUserSession(ctx, nil, session))
 		if mgmtID != "" {
 			require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
@@ -49,6 +49,7 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 	}
 
 	stepUpToLevel3 := seed(user.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt, "")
+	recoveryAtLevel3 := seed(user.ID, record.ACRLevel2Mandatory, "pwd recovery_code", codeAt, "")
 	codeAtLevel2 := seed(user.ID, record.ACRLevel2Optional, "pwd otp", codeAt, "")
 	rememberedAtLevel2 := seed(user.ID, record.ACRLevel2Optional, "pwd remembered_browser", otherAt, userEntry.ManagementID)
 	stepUpWithAssociation := seed(user.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt, staleOnMandatoryMgmtID)
@@ -60,7 +61,7 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 	notThisUserRemembered := seed(someoneElse.ID, record.ACRLevel2Optional, "pwd remembered_browser", otherAt, otherUserMgmtID)
 
 	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		return database.LowerUserSessionsToPassword(ctx, tx, user.ID, "pwd")
+		return database.LowerUserSessions(ctx, tx, user.ID, "pwd", record.ACRLevel2Optional)
 	}))
 
 	for _, tc := range []struct {
@@ -72,6 +73,7 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 		mgmtID   sql.NullString
 	}{
 		{"a level 3 session that stepped up with a code", stepUpToLevel3, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
+		{"a level 3 session that used a recovery code", recoveryAtLevel3, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
 		{"a level 2 session that entered a code", codeAtLevel2, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
 		{"a level 2 session that skipped a code via a remembered browser", rememberedAtLevel2, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
 		{"a level 3 session with a stale remembered-browser association", stepUpWithAssociation, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
@@ -87,7 +89,7 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 			assert.Equal(t, tc.acr, read.ACRLevel)
 			assert.Equal(t, tc.methods, read.AuthMethods)
 			assert.Truef(t, read.AuthTime.Equal(tc.authTime), "auth_time %v, want %v", read.AuthTime, tc.authTime)
-			assert.True(t, read.PasswordAuthTime.Equal(passwordAt), "the password's instant never moves")
+			assert.True(t, read.Level1AuthTime.Equal(passwordAt), "the password's instant never moves")
 			assert.Equal(t, tc.mgmtID, read.RememberedBrowserManagementID)
 		})
 	}
@@ -95,6 +97,41 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 	gotEntry, err := database.GetRememberedBrowserByID(ctx, nil, userEntry.ID)
 	require.NoError(t, err)
 	require.NotNil(t, gotEntry, "lowering sessions does not delete remembered_browsers rows")
+
+	t.Run("lowers optional and mandatory sessions to level 1 when reachable level is level 1", func(t *testing.T) {
+		level1User := createTestUser(t)
+		mand := seed(level1User.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt, "")
+		opt := seed(level1User.ID, record.ACRLevel2Optional, "pwd", otherAt, "")
+		l1 := seed(level1User.ID, record.ACRLevel1, "pwd", otherAt, "")
+
+		require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			return database.LowerUserSessions(ctx, tx, level1User.ID, "pwd", record.ACRLevel1)
+		}))
+
+		readMand, err := database.GetUserSessionByID(ctx, nil, mand.ID)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, readMand.ACRLevel)
+		assert.Equal(t, "pwd", readMand.AuthMethods)
+		assert.True(t, readMand.AuthTime.Equal(passwordAt))
+
+		readOpt, err := database.GetUserSessionByID(ctx, nil, opt.ID)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, readOpt.ACRLevel)
+		assert.Equal(t, "pwd", readOpt.AuthMethods)
+		assert.True(t, readOpt.AuthTime.Equal(passwordAt))
+
+		readL1, err := database.GetUserSessionByID(ctx, nil, l1.ID)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, readL1.ACRLevel)
+		assert.True(t, readL1.AuthTime.Equal(otherAt), "an unaffected level-1 session stays untouched")
+	})
+
+	t.Run("refuses invalid lowering arguments", func(t *testing.T) {
+		require.Error(t, database.LowerUserSessions(ctx, nil, 0, "pwd", record.ACRLevel2Optional))
+		require.Error(t, database.LowerUserSessions(ctx, nil, user.ID, "", record.ACRLevel2Optional))
+		require.Error(t, database.LowerUserSessions(ctx, nil, user.ID, "pwd", ""))
+		require.Error(t, database.LowerUserSessions(ctx, nil, user.ID, "pwd", record.ACRLevel2Mandatory))
+	})
 }
 
 // A sign-in binding a code to the session holds the user's row, as its claim check takes it, and the
@@ -117,12 +154,12 @@ func TestRemove_WaitsForABindHoldingTheUserRowAndLowersWhatItWrote(t *testing.T)
 	require.NoError(t, err)
 
 	session := createTestUserSession(t, user.ID)
-	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime = record.ACRLevel1, "pwd", passwordAt, passwordAt
+	session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime = record.ACRLevel1, "pwd", passwordAt, passwordAt
 	require.NoError(t, database.UpdateUserSession(ctx, nil, session))
 
 	rememberedMgmtID := newTestManagementID()
 	rememberedSession := createTestUserSession(t, user.ID)
-	rememberedSession.ACRLevel, rememberedSession.AuthMethods, rememberedSession.AuthTime, rememberedSession.PasswordAuthTime =
+	rememberedSession.ACRLevel, rememberedSession.AuthMethods, rememberedSession.AuthTime, rememberedSession.Level1AuthTime =
 		record.ACRLevel2Optional, "pwd remembered_browser", codeAt, passwordAt
 	require.NoError(t, database.UpdateUserSession(ctx, nil, rememberedSession))
 	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
@@ -186,13 +223,13 @@ func TestBumpUserSession_WaitsForALoweringHoldingTheRow(t *testing.T) {
 	client := createTestClient(t)
 	user := createTestUser(t)
 	session := createTestUserSession(t, user.ID)
-	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime = record.ACRLevel2Mandatory, "pwd otp", codeAt, passwordAt
+	session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime = record.ACRLevel2Mandatory, "pwd otp", codeAt, passwordAt
 	require.NoError(t, database.UpdateUserSession(ctx, nil, session))
 
 	tx, err := database.BeginTransaction(ctx)
 	require.NoError(t, err)
 	defer func() { _ = database.RollbackTransaction(ctx, tx) }()
-	require.NoError(t, database.LowerUserSessionsToPassword(ctx, tx, user.ID, "pwd"))
+	require.NoError(t, database.LowerUserSessions(ctx, tx, user.ID, "pwd", record.ACRLevel2Optional))
 
 	manager := usersession.NewManager(other)
 	bump := goBlocked(t, "the bump", tx, func(reached func()) error {

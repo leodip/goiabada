@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userconsent"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -279,10 +280,11 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 		return nil, errs.Errorf("unexpected refresh token refusal %d", refusal)
 	}
 
-	// A live password-grant refresh token cannot renew while its user has two-factor authentication
-	// enabled (RFC 9700 section 2.4, #949 decision 5). Turning two-factor on revokes the user's
-	// password-grant families permanently, and this check reaches any live family that existed
-	// before an upgrade without a data migration.
+	// A live password-grant refresh token cannot renew while its user holds any registered level-2
+	// sign-in method, independent of selection, lockout and skip markers (#949 decision 5, #1109
+	// decision 7; the existing RFC 9700 section 2.4 departure remains with #702). Enrolling a
+	// level-2 method revokes the user's password-grant families permanently, and this check reaches
+	// any live family that existed before an upgrade without a data migration.
 	//
 	// Applied to a live token only, after the RefreshTokenRevoked hand-over above, so a retired
 	// token of such a family still reaches replay containment and revokes its live successor
@@ -290,7 +292,7 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 	// wording that says nothing about the account, revoking nothing and spending neither the
 	// refresh token nor any DPoP proof, reading nothing more (stored.User is already in hand), and
 	// leaving browser sign-in refresh tokens untouched.
-	if isROPCToken && stored.User.OTPEnabled {
+	if isROPCToken && val.registryOrDefault().HoldsAnyRegisteredAtLevel(signinmethods.Level2, stored.User) {
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			invalidRefreshTokenMessage, http.StatusBadRequest)
 	}

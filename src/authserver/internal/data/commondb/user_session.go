@@ -52,7 +52,7 @@ func scanUserSession(row rowScanner, userSession *record.UserSession) error {
 		&userSession.AuthMethods,
 		&userSession.ACRLevel,
 		&userSession.AuthTime,
-		&userSession.PasswordAuthTime,
+		&userSession.Level1AuthTime,
 		&userSession.KeepSignedIn,
 		&userSession.IPAddress,
 		&userSession.DeviceName,
@@ -61,7 +61,7 @@ func scanUserSession(row rowScanner, userSession *record.UserSession) error {
 		&userSession.UserAgent,
 		&userSession.DeviceID,
 		&userSession.AuthStateGeneration,
-		&userSession.OTPConfigGeneration,
+		&userSession.Level2Generation,
 		&userSession.RememberedBrowserManagementID,
 		&userSession.UserID,
 	)
@@ -221,34 +221,34 @@ var promoteUserSessionGeneration = statement{
 	mssql:    "UPDATE user_sessions SET auth_state_generation = @p1, updated_at = @p2 WHERE id = @p3",
 }
 
-// promoteUserSessionOTPConfigGeneration binds the generation, updated_at, then the id.
-var promoteUserSessionOTPConfigGeneration = statement{
+// promoteUserSessionLevel2Generation binds the generation, updated_at, then the id.
+var promoteUserSessionLevel2Generation = statement{
 	sqlite:   "UPDATE user_sessions SET otp_config_generation = ?, updated_at = ? WHERE id = ?",
 	mysql:    "UPDATE user_sessions SET otp_config_generation = ?, updated_at = ? WHERE id = ?",
 	postgres: "UPDATE user_sessions SET otp_config_generation = $1, updated_at = $2 WHERE id = $3",
 	mssql:    "UPDATE user_sessions SET otp_config_generation = @p1, updated_at = @p2 WHERE id = @p3",
 }
 
-// lowerUserSessionsToPassword binds the password's methods, level2_mandatory, level2_optional,
-// updated_at, the user id, then the password's methods and level2_mandatory again for the
-// condition.
-var lowerUserSessionsToPassword = statement{
+// lowerUserSessions binds remainingAuthMethods, the two higher-ACR match slots, reachableACRLevel,
+// updated_at, userID, then remainingAuthMethods and the two higher-ACR match slots again for the
+// WHERE condition.
+var lowerUserSessions = statement{
 	sqlite: "UPDATE user_sessions SET auth_methods = ?, " +
-		"acr_level = CASE WHEN acr_level = ? THEN ? ELSE acr_level END, " +
+		"acr_level = CASE WHEN acr_level IN (?, ?) THEN ? ELSE acr_level END, " +
 		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = ? " +
-		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ? OR remembered_browser_management_id IS NOT NULL)",
+		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level IN (?, ?) OR remembered_browser_management_id IS NOT NULL)",
 	mysql: "UPDATE user_sessions SET auth_methods = ?, " +
-		"acr_level = CASE WHEN acr_level = ? THEN ? ELSE acr_level END, " +
+		"acr_level = CASE WHEN acr_level IN (?, ?) THEN ? ELSE acr_level END, " +
 		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = ? " +
-		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ? OR remembered_browser_management_id IS NOT NULL)",
+		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level IN (?, ?) OR remembered_browser_management_id IS NOT NULL)",
 	postgres: "UPDATE user_sessions SET auth_methods = $1, " +
-		"acr_level = CASE WHEN acr_level = $2 THEN $3 ELSE acr_level END, " +
-		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = $4 " +
-		"WHERE user_id = $5 AND (auth_methods <> $6 OR acr_level = $7 OR remembered_browser_management_id IS NOT NULL)",
+		"acr_level = CASE WHEN acr_level IN ($2, $3) THEN $4 ELSE acr_level END, " +
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = $5 " +
+		"WHERE user_id = $6 AND (auth_methods <> $7 OR acr_level IN ($8, $9) OR remembered_browser_management_id IS NOT NULL)",
 	mssql: "UPDATE user_sessions SET auth_methods = @p1, " +
-		"acr_level = CASE WHEN acr_level = @p2 THEN @p3 ELSE acr_level END, " +
-		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = @p4 " +
-		"WHERE user_id = @p5 AND (auth_methods <> @p6 OR acr_level = @p7 OR remembered_browser_management_id IS NOT NULL)",
+		"acr_level = CASE WHEN acr_level IN (@p2, @p3) THEN @p4 ELSE acr_level END, " +
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = @p5 " +
+		"WHERE user_id = @p6 AND (auth_methods <> @p7 OR acr_level IN (@p8, @p9) OR remembered_browser_management_id IS NOT NULL)",
 }
 
 // setUserSessionRememberedBrowserManagementID binds the management id, updated_at, session id,
@@ -308,9 +308,9 @@ func (d *Database) CreateUserSession(ctx context.Context, tx *sql.Tx, userSessio
 	id, err := d.insert(ctx, tx, insertUserSession, "userSession",
 		userSession.CreatedAt, userSession.UpdatedAt, userSession.SessionIdentifier, userSession.Started,
 		userSession.LastAccessed, userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime,
-		userSession.PasswordAuthTime, userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName,
+		userSession.Level1AuthTime, userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName,
 		userSession.DeviceType, userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID,
-		userSession.AuthStateGeneration, userSession.OTPConfigGeneration,
+		userSession.AuthStateGeneration, userSession.Level2Generation,
 		userSession.RememberedBrowserManagementID, userSession.UserID)
 	if err != nil {
 		userSession.CreatedAt = originalCreatedAt
@@ -333,7 +333,7 @@ func (d *Database) UpdateUserSession(ctx context.Context, tx *sql.Tx, userSessio
 
 	_, err := d.ExecSQL(ctx, tx, updateUserSession.text(d.Dialect),
 		userSession.UpdatedAt, userSession.SessionIdentifier, userSession.Started, userSession.LastAccessed,
-		userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime, userSession.PasswordAuthTime,
+		userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime, userSession.Level1AuthTime,
 		userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName, userSession.DeviceType,
 		userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID, userSession.ID)
 	if err != nil {
@@ -614,9 +614,9 @@ func (d *Database) PromoteUserSessionGeneration(ctx context.Context, tx *sql.Tx,
 	return nil
 }
 
-// PromoteUserSessionOTPConfigGeneration records that this session has satisfied the level
-// 2 question against the given OTP configuration generation, so it stops owing a
-// re-prompt until the user's counter moves again.
+// PromoteUserSessionLevel2Generation records that this session has satisfied the level
+// 2 question against the given level-2 configuration generation (otp_config_generation), so it
+// stops owing a re-prompt until the user's counter moves again.
 //
 // Narrow for the same reason PromoteUserSessionGeneration is: otp_config_generation is
 // tagged dont-update, so it is excluded from UpdateUserSession and can only be changed
@@ -625,18 +625,18 @@ func (d *Database) PromoteUserSessionGeneration(ctx context.Context, tx *sql.Tx,
 //
 // Called from usersession.Manager.BindUserSession inside the binding transaction for
 // /auth/completed's reuse arm, with a value captured earlier in the ceremony. Reading the counter
-// live here instead would launder an authenticator change that landed after the ceremony asked its
-// level 2 question (#242, #106 decision 11, #1172 decision 7).
-func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
+// live here instead would launder a level-2 credential change that landed after the ceremony asked
+// its level 2 question (#242, #106 decision 11, #1172 decision 7, #1109 decision 6).
+func (d *Database) PromoteUserSessionLevel2Generation(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
 
 	if userSessionID == 0 {
-		return errs.New("can't promote the otp config generation of user session with id 0")
+		return errs.New("can't promote the level 2 generation of user session with id 0")
 	}
 
-	result, err := d.ExecSQL(ctx, tx, promoteUserSessionOTPConfigGeneration.text(d.Dialect),
+	result, err := d.ExecSQL(ctx, tx, promoteUserSessionLevel2Generation.text(d.Dialect),
 		generation, d.currentTime().UTC(), userSessionID)
 	if err != nil {
-		return errs.Wrap(err, "unable to promote user session otp config generation")
+		return errs.Wrap(err, "unable to promote user session level 2 generation")
 	}
 
 	// A promotion that matched nothing is an error, not a no-op, as above: the caller has
@@ -648,7 +648,7 @@ func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx
 	// generation reports 0 even though the locked row exists; confirm existence on the same tx.
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return errs.Wrap(err, "unable to get rows affected when promoting user session otp config generation")
+		return errs.Wrap(err, "unable to get rows affected when promoting user session level 2 generation")
 	}
 	if rowsAffected != 1 {
 		if rowsAffected == 0 && d.Dialect == data.MySQL {
@@ -660,7 +660,7 @@ func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx
 				return nil
 			}
 		}
-		return errs.New("user session not found when promoting its otp config generation")
+		return errs.New("user session not found when promoting its level 2 generation")
 	}
 
 	return nil
@@ -669,29 +669,28 @@ func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx
 func (d *Database) confirmUserSessionExists(ctx context.Context, tx *sql.Tx, userSessionID int64) (bool, error) {
 	rows, err := d.QuerySQL(ctx, tx, selectUserSessionExists.text(d.Dialect), userSessionID)
 	if err != nil {
-		return false, errs.Wrap(err, "unable to confirm user session existence when promoting its otp config generation")
+		return false, errs.Wrap(err, "unable to confirm user session existence when promoting its level 2 generation")
 	}
 	defer func() { _ = rows.Close() }()
 	exists := rows.Next()
 	if rowsErr := rows.Err(); rowsErr != nil {
-		return false, errs.Wrap(rowsErr, "unable to read user session existence confirmation when promoting its otp config generation")
+		return false, errs.Wrap(rowsErr, "unable to read user session existence confirmation when promoting its level 2 generation")
 	}
 	return exists, nil
 }
 
-// LowerUserSessionsToPassword lowers every session of userID that claims more than a password (or
-// still carries a remembered-browser association) to what the password alone reached, when the
-// user's authenticator is removed: auth_methods becomes passwordMethods, a level2_mandatory
-// session becomes level2_optional, the level a user with no authenticator reaches with a password,
-// auth_time becomes password_auth_time, the time the password was entered, and
-// remembered_browser_management_id is cleared to NULL (#542, #1172 decision 7). A session at
-// level 1 with no association stays at level 1.
+// LowerUserSessions lowers every session of userID that claims more than remainingAuthMethods,
+// reaches above reachableACRLevel, or still carries a remembered-browser association to what the
+// remaining level-1 method alone reaches when a level-2 credential is removed: auth_methods becomes
+// remainingAuthMethods, any acr_level higher than reachableACRLevel is reduced to
+// reachableACRLevel while preserving lower levels, auth_time becomes password_auth_time (the
+// original first-proof time), and remembered_browser_management_id is cleared to NULL (#542, #1172
+// decision 7, #1109 decision 6).
 //
-// passwordMethods is the whole of what is kept, not what is removed: every session was created after
-// a password, and every other method there is (otp, recovery_code, and remembered_browser) is
-// backed by the authenticator, so a session that names anything but the password alone (or keeps a
-// remembered-browser management ID) claims more than the password (#257, #1172 decision 7). The
-// caller passes the password's amr value because this layer imports nothing that spells it.
+// remainingAuthMethods and reachableACRLevel are derived by the caller from the sign-in method
+// registry (today "pwd" and record.ACRLevel2Optional), keeping storage decoupled from method
+// policy. Today every session starts with the single registered level-1 method, so per-session
+// filtering waits for a second independent first method.
 //
 // ONE STATEMENT, AND THAT IS THE POINT. The lowering used to read each session and write the whole
 // row back, so a sign-in binding to the session between the read and the write was undone, and the
@@ -699,21 +698,35 @@ func (d *Database) confirmUserSessionExists(ctx context.Context, tx *sql.Tx, use
 // evaluates each row as it writes it, and waits for a transaction writing a row it would lower.
 //
 // It does not wait for one writing a row it would not lower as committed: on PostgreSQL a session
-// claiming no code is passed over even while a sign-in is writing a code onto it. That sign-in holds
-// the user's row, though, which it takes to check its claim (otpcredential.OTPClaim.Recheck), and
-// the removal this runs in took the user's row first, so the two never overlap.
-func (d *Database) LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error {
+// claiming no level-2 proof is passed over even while a sign-in is writing a level-2 proof onto it.
+// That sign-in holds the user's row, though, which it takes to check its evidence
+// (signinmethods.Level2Evidence.Recheck), and the removal this runs in took the user's row first,
+// so the two never overlap.
+func (d *Database) LowerUserSessions(ctx context.Context, tx *sql.Tx, userID int64,
+	remainingAuthMethods string, reachableACRLevel record.ACRLevel) error {
 
 	if userID == 0 {
 		return errs.New("can't lower the user sessions of user id 0")
 	}
-	if passwordMethods == "" {
+	if remainingAuthMethods == "" {
 		return errs.New("can't lower user sessions to no authentication method")
 	}
 
-	mandatory, optional := record.ACRLevel2Mandatory.String(), record.ACRLevel2Optional.String()
-	if _, err := d.ExecSQL(ctx, tx, lowerUserSessionsToPassword.text(d.Dialect),
-		passwordMethods, mandatory, optional, d.currentTime().UTC(), userID, passwordMethods, mandatory); err != nil {
+	var higher1, higher2 string
+	switch reachableACRLevel {
+	case record.ACRLevel2Optional:
+		higher1 = record.ACRLevel2Mandatory.String()
+		higher2 = record.ACRLevel2Mandatory.String()
+	case record.ACRLevel1:
+		higher1 = record.ACRLevel2Mandatory.String()
+		higher2 = record.ACRLevel2Optional.String()
+	default:
+		return errs.Errorf("cannot lower user sessions to ACR level %q", reachableACRLevel)
+	}
+
+	if _, err := d.ExecSQL(ctx, tx, lowerUserSessions.text(d.Dialect),
+		remainingAuthMethods, higher1, higher2, reachableACRLevel.String(), d.currentTime().UTC(),
+		userID, remainingAuthMethods, higher1, higher2); err != nil {
 		return errs.Wrap(err, "unable to lower user sessions")
 	}
 	return nil

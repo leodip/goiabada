@@ -160,7 +160,7 @@ func TestStartNewUserSession_PopulatesSessionFields(t *testing.T) {
 	assert.True(t, result.AuthTime.Equal(*credentialAcceptedAt), "AuthTime must be the captured instant")
 	assert.Equal(t, time.UTC, result.AuthTime.Location(), "AuthTime must be stored in UTC")
 
-	assert.EqualValues(t, 0, result.OTPConfigGeneration,
+	assert.EqualValues(t, 0, result.Level2Generation,
 		"a nil capture must land the session at generation 0, which is the fail-closed value: "+
 			"it owes a level 2 re-prompt as soon as the user's counter is above 0")
 
@@ -552,12 +552,12 @@ func TestStartNewUserSession_RefusesStaleReplacementBeforeWriting(t *testing.T) 
 				SessionIdentifier: "kept-session",
 				UserID:            123,
 				AuthTime:          olderPwdAt.Add(-time.Hour),
-				PasswordAuthTime:  olderPwdAt.Add(-time.Hour),
+				Level1AuthTime:    olderPwdAt.Add(-time.Hour),
 				KeepSignedIn:      true,
 			}
 			committed := replacing
 			committed.AuthTime = newerPwdAt
-			committed.PasswordAuthTime = newerPwdAt
+			committed.Level1AuthTime = newerPwdAt
 
 			db.On("AcquireUserSessionRow", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(true, nil).Once()
 			db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(&committed, nil).Once()
@@ -567,12 +567,12 @@ func TestStartNewUserSession_RefusesStaleReplacementBeforeWriting(t *testing.T) 
 			manager := &Manager{database: db}
 			result, removed, err := manager.StartNewUserSession(context.Background(), 7,
 				Authentication{
-					UserID:           123,
-					AuthMethods:      tc.methods,
-					ACRLevel:         tc.level,
-					AuthTime:         &incomingAuthAt,
-					PasswordAuthTime: &incomingPwdAt,
-					KeepSignedIn:     false,
+					UserID:         123,
+					AuthMethods:    tc.methods,
+					ACRLevel:       tc.level,
+					AuthTime:       &incomingAuthAt,
+					Level1AuthTime: &incomingPwdAt,
+					KeepSignedIn:   false,
 				}, 0, nil, thisBrowser(), "192.168.1.50", &replacing, &record.Settings{})
 
 			require.ErrorIs(t, err, ErrStaleAuthentication)
@@ -934,7 +934,7 @@ func TestStartNewUserSession_StampsOTPConfigGeneration(t *testing.T) {
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
-		assert.EqualValues(t, 9, (*captured).OTPConfigGeneration,
+		assert.EqualValues(t, 9, (*captured).Level2Generation,
 			"the session must carry the OTP configuration generation the ceremony answered against")
 		assert.EqualValues(t, 7, (*captured).AuthStateGeneration,
 			"the two generations must not be crossed")
@@ -955,7 +955,7 @@ func TestStartNewUserSession_NilOTPConfigGenerationLandsAtZero(t *testing.T) {
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
-		assert.EqualValues(t, 0, (*captured).OTPConfigGeneration)
+		assert.EqualValues(t, 0, (*captured).Level2Generation)
 	}
 }
 
@@ -1061,5 +1061,5 @@ func TestStartNewUserSession_RefusesAMissingCredentialInstant(t *testing.T) {
 // authenticationOf is a sign-in by userID with a password and nothing after it, so the credential
 // instant is the password's too.
 func authenticationOf(userID int64, methods string, acr record.ACRLevel, at *time.Time) Authentication {
-	return Authentication{UserID: userID, AuthMethods: methods, ACRLevel: acr, AuthTime: at, PasswordAuthTime: at}
+	return Authentication{UserID: userID, AuthMethods: methods, ACRLevel: acr, AuthTime: at, Level1AuthTime: at}
 }

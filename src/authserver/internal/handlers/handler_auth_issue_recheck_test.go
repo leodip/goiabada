@@ -16,10 +16,10 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -562,7 +562,7 @@ func TestHandleIssueGet_ARemovedAuthenticatorRestartsTheCeremony(t *testing.T) {
 			f.assertNothingIssued(t)
 			f.ceremonyStore.AssertNotCalled(t, "ClearAuthContext", mock.Anything, mock.Anything, mock.Anything)
 
-			warning, ok := warningSaying(t, logs, "the user no longer has an authenticator")
+			warning, ok := warningSaying(t, logs, "a level 2 proof from a credential the user no longer holds at that generation")
 			if ok {
 				assert.EqualValues(t, 123, warning.Attrs["ceremony_user_id"])
 			}
@@ -698,9 +698,9 @@ func TestHandleIssueGet_AnUnearnedLevelRestartsTheCeremony(t *testing.T) {
 				f.authContext.ACRLevel = record.ACRLevel2Mandatory
 				f.authContext.AuthMethods = methods
 				generation := int64(2)
-				f.authContext.OTPClaimGeneration = &generation
+				f.authContext.Level2EvidenceGeneration = &generation
 				f.user.OTPEnabled = true
-				f.user.OTPConfigGeneration = generation
+				f.user.Level2Generation = generation
 
 				if responseType == "code" {
 					f.codeIssuer.On("IssueAuthCodeTx", mock.Anything, mock.MatchedBy(func(input *issuance.CreateCodeInput) bool {
@@ -741,19 +741,19 @@ func TestHandleIssueGet_AnAuthenticatorRemovedAtTheIssuerIsAnsweredAsAtTheCheck(
 	} {
 		arm := func(f *recheckFixture, order *[]string) {
 			f.authContext.AuthMethods = "pwd otp"
-			f.authContext.OTPClaimGeneration = &generation
+			f.authContext.Level2EvidenceGeneration = &generation
 			f.user.OTPEnabled = true
-			f.user.OTPConfigGeneration = generation
+			f.user.Level2Generation = generation
 			refused := func(mock.Arguments) { *order = append(*order, "issuer") }
 			if tc.responseType == "code" {
 				f.codeIssuer.On("IssueAuthCodeTx", mock.Anything, mock.MatchedBy(func(input *issuance.CreateCodeInput) bool {
-					return input.OTPClaim.Claimed && input.OTPClaim.Generation != nil && *input.OTPClaim.Generation == generation
-				})).Run(refused).Return(nil, errs.WithStack(otpcredential.ErrAuthenticatorRemoved)).Once()
+					return input.Level2Evidence.Claimed && input.Level2Evidence.Generation != nil && *input.Level2Evidence.Generation == generation
+				})).Run(refused).Return(nil, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)).Once()
 				return
 			}
 			f.implicitIssuer.On("IssueImplicitTx", mock.Anything, mock.Anything, mock.MatchedBy(func(input *issuance.ImplicitGrantInput) bool {
-				return input.OTPClaim.Claimed && input.OTPClaim.Generation != nil && *input.OTPClaim.Generation == generation
-			}), true, true).Run(refused).Return(nil, errs.WithStack(otpcredential.ErrAuthenticatorRemoved)).Once()
+				return input.Level2Evidence.Claimed && input.Level2Evidence.Generation != nil && *input.Level2Evidence.Generation == generation
+			}), true, true).Run(refused).Return(nil, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)).Once()
 		}
 
 		t.Run(tc.name+", interactive, restarts at level 1", func(t *testing.T) {

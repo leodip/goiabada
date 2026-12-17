@@ -148,7 +148,7 @@ test("acr_values level 2 mandatory makes a user enrol an authenticator, and the 
   await expectResult(app, "Signed in");
   const id = await shownClaims(app, "ID token claims");
   expect(id.acr).toBe("urn:goiabada:level2_mandatory");
-  expect(id.amr).toEqual(["pwd", "otp"]);
+  expect(id.amr).toEqual(["pwd", "otp", "mfa"]);
   await expect(app.getByText("Entered a one-time code: yes")).toBeVisible();
 
   // Signing in again over the session keeps the level it reached, without asking for anything.
@@ -165,7 +165,7 @@ test("acr_values level 2 mandatory makes a user enrol an authenticator, and the 
   await app.waitForURL(testapp.web.url);
   const stepped = await shownClaims(app, "ID token claims");
   expect(stepped.acr).toBe("urn:goiabada:level2_optional");
-  expect(stepped.amr).toEqual(["pwd", "otp"]);
+  expect(stepped.amr).toEqual(["pwd", "otp", "mfa"]);
   await context.close();
 });
 
@@ -182,7 +182,7 @@ test("a level 2 mandatory sign-in with a recovery code says so in amr, at the le
   for (const heading of ["ID token claims", "Access token claims"] as const) {
     const claims = await shownClaims(app, heading);
     expect(claims.acr).toBe("urn:goiabada:level2_mandatory");
-    expect(claims.amr).toEqual(["pwd", "recovery_code"]);
+    expect(claims.amr).toEqual(["pwd", "recovery_code", "mfa"]);
   }
   await context.close();
 });

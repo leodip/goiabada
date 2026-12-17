@@ -333,7 +333,7 @@ func TestAccessToken_ImplicitFlow(t *testing.T) {
 		"client_internal_id":    float64(5),
 		"auth_time":             float64(authenticatedAt.Unix()),
 		"acr":                   "urn:goiabada:level2_mandatory",
-		"amr":                   []interface{}{"pwd", "otp"},
+		"amr":                   []interface{}{"pwd", "otp", "mfa"},
 		"auth_state_generation": float64(3),
 		"sid":                   "session-1",
 		"aud":                   "authserver",

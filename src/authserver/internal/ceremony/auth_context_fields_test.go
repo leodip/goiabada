@@ -75,7 +75,7 @@ func fillStructFields(t *testing.T, ptr any, skipField string) {
 				PasswordVerifiedAt:  pwdAt,
 				OTPVerifiedAt:       otpAt,
 				AuthStateGeneration: &authGen,
-				OTPConfigGeneration: &otpGen,
+				Level2Generation:    &otpGen,
 			}))
 		case field.Type() == reflect.TypeOf(&RememberBrowserSkip{}):
 			ref, err := NewOpaqueSkipReference(map[string]any{
@@ -97,12 +97,12 @@ func fillStructFields(t *testing.T, ptr any, skipField string) {
 				UserID:              42,
 				SessionIdentifier:   name + "-session-id",
 				ACRLevel:            record.ACRLevel2Optional,
-				AuthMethods:         canonicalRememberedBrowserMethods,
+				AuthMethods:         CanonicalRememberedBrowserMethods,
 				PasswordVerifiedAt:  pwdAt,
 				AuthenticatedAt:     pwdAt,
 				ManagementID:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 				AuthStateGeneration: &authGen,
-				OTPConfigGeneration: &otpGen,
+				Level2Generation:    &otpGen,
 			}))
 		default:
 			t.Fatalf("fillStructFields does not know how to fill %s.%s of type %s", typ.Name(), name, field.Type())

@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
-	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 )
 
 // The ordering rule of the reuse arm (#538): a bind whose credential was accepted before the
@@ -38,7 +38,7 @@ func TestBindUserSession_AnOlderStepUpDoesNotRaiseTheSessionOverANewerSignIn(t *
 
 	// The row the transaction locked already describes the newer sign-in.
 	session := bumpedSession()
-	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+	session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 		record.ACRLevel1, "pwd", newer, newer
 
 	datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -60,7 +60,7 @@ func TestBindUserSession_AnOlderStepUpDoesNotRaiseTheSessionOverANewerSignIn(t *
 	// Nothing was written: the session row, its clients, its OTP generation and none of the writes ran.
 	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-	database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 }
@@ -77,7 +77,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	older := newer.Add(-2 * time.Minute)
 
 	session := bumpedSession()
-	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+	session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 		record.ACRLevel2Mandatory, "pwd otp", newer, newer
 	session.KeepSignedIn = true
 
@@ -90,7 +90,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	captured := int64(4)
 	result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-		AuthTime: &olderInstant, PasswordAuthTime: &olderInstant, KeepSignedIn: false,
+		AuthTime: &olderInstant, Level1AuthTime: &olderInstant, KeepSignedIn: false,
 	}, true, &captured, "")
 
 	require.ErrorIs(t, err, ErrStaleAuthentication)
@@ -99,7 +99,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 
 	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-	database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 }
@@ -130,11 +130,11 @@ func TestBindUserSession_ANewerSignInStillBindsAndAnEqualInstantIsCurrent(t *tes
 			manager := &Manager{database: database}
 
 			session := bumpedSession()
-			session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+			session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 				record.ACRLevel1, "pwd", older, older
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
-			if tc.replace || namesRealSecondFactor(tc.methods) {
+			if tc.replace || signinmethods.Default().ProofCompletesLevel2(tc.methods) {
 				database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123}, nil).Once()
 			}
 			database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
@@ -149,7 +149,7 @@ func TestBindUserSession_ANewerSignInStillBindsAndAnEqualInstantIsCurrent(t *tes
 				AuthTime: &instant,
 			}
 			if tc.replace {
-				auth.PasswordAuthTime = &instant
+				auth.Level1AuthTime = &instant
 			}
 
 			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, auth, tc.replace, nil, "")
@@ -190,7 +190,7 @@ func TestBindUserSession_NoAuthTimeTakesAnyInstantAndACarrylessBumpIsNeverStale(
 			require.True(t, session.AuthTime.IsZero())
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
-			if namesRealSecondFactor(tc.auth.AuthMethods) {
+			if signinmethods.Default().ProofCompletesLevel2(tc.auth.AuthMethods) {
 				database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123}, nil).Once()
 			}
 			database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
@@ -242,7 +242,7 @@ func TestBindUserSession_AnSSOBindWhoseSessionMovedIsRefused(t *testing.T) {
 			manager := &Manager{database: database}
 
 			session := bumpedSession()
-			session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+			session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 				record.ACRLevel1, "pwd", tc.sessionAuthTime, tc.sessionAuthTime
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -273,7 +273,7 @@ func TestBindUserSession_AnSSOBindWhoseSessionMovedIsRefused(t *testing.T) {
 				assert.Nil(t, result)
 				database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-				database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 			} else {
@@ -328,12 +328,12 @@ func TestStaleAuthentication_TheCeremonysOwnInstantAtTheColumnsPrecision(t *test
 		t.Run(tc.name, func(t *testing.T) {
 			session := bumpedSession()
 			session.AuthTime = tc.row
-			session.PasswordAuthTime = tc.rowPassword
+			session.Level1AuthTime = tc.rowPassword
 
 			stale := staleAuthentication(session, Authentication{
-				AuthTime:         tc.own,
-				PasswordAuthTime: tc.ownPassword,
-				AdoptedAuthTime:  tc.adopted,
+				AuthTime:        tc.own,
+				Level1AuthTime:  tc.ownPassword,
+				AdoptedAuthTime: tc.adopted,
 			})
 
 			assert.Equal(t, tc.wantStale, stale)
@@ -411,7 +411,7 @@ func TestBindUserSession_StaleBindDoesNotClearMarkedSessionAssociation(t *testin
 			replace: true,
 			auth: Authentication{
 				UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-				AuthTime: &older, PasswordAuthTime: &older,
+				AuthTime: &older, Level1AuthTime: &older,
 			},
 		},
 	} {
@@ -425,7 +425,7 @@ func TestBindUserSession_StaleBindDoesNotClearMarkedSessionAssociation(t *testin
 			session.ACRLevel = record.ACRLevel2Optional
 			session.AuthMethods = "pwd remembered_browser"
 			session.AuthTime = newer
-			session.PasswordAuthTime = newer
+			session.Level1AuthTime = newer
 			session.RememberedBrowserManagementID = sql.NullString{String: mgmtID, Valid: true}
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -442,7 +442,7 @@ func TestBindUserSession_StaleBindDoesNotClearMarkedSessionAssociation(t *testin
 			assert.True(t, session.RememberedBrowserManagementID.Valid)
 			assert.Equal(t, mgmtID, session.RememberedBrowserManagementID.String)
 			database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "ClearUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}

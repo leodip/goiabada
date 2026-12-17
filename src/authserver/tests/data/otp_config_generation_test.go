@@ -19,7 +19,7 @@ import (
 //
 // The reason this tier owns them: a mock-backed case shows a method was HANDED a transaction,
 // never that it used it. The rollback cases below are the only place that distinction is
-// observable, and it is the property decision 2 rests on. If IncrementUserOTPConfigGeneration
+// observable, and it is the property decision 2 rests on. If IncrementUserLevel2Generation
 // quietly ran outside the caller's transaction, every unit test in the tree would stay green
 // while a failed enrollment left the counter advanced and every session of that user carrying
 // a re-prompt it does not owe.
@@ -37,7 +37,7 @@ func TestIncrementUserOTPConfigGeneration(t *testing.T) {
 		u, err := database.GetUserByID(context.Background(), nil, id)
 		require.NoError(t, err, "reload user %d", id)
 		require.NotNil(t, u, "user %d vanished", id)
-		return u.OTPConfigGeneration
+		return u.Level2Generation
 	}
 
 	require.EqualValues(t, 0, reload(moved.ID), "a fresh user starts at generation 0")
@@ -47,8 +47,8 @@ func TestIncrementUserOTPConfigGeneration(t *testing.T) {
 	// the browser enrollment promotes exactly this number onto the session it creates.
 	tx, err := database.BeginTransaction(context.Background())
 	require.NoError(t, err, "BeginTransaction")
-	got, err := database.IncrementUserOTPConfigGeneration(context.Background(), tx, moved.ID)
-	require.NoError(t, err, "IncrementUserOTPConfigGeneration")
+	got, err := database.IncrementUserLevel2Generation(context.Background(), tx, moved.ID)
+	require.NoError(t, err, "IncrementUserLevel2Generation")
 	require.NoError(t, database.CommitTransaction(context.Background(), tx), "CommitTransaction")
 
 	assert.EqualValues(t, 1, got, "the returned value must be the one that landed")
@@ -60,8 +60,8 @@ func TestIncrementUserOTPConfigGeneration(t *testing.T) {
 	for want := int64(2); want <= 3; want++ {
 		loopTx, loopErr := database.BeginTransaction(context.Background())
 		require.NoError(t, loopErr, "BeginTransaction")
-		got, loopErr := database.IncrementUserOTPConfigGeneration(context.Background(), loopTx, moved.ID)
-		require.NoError(t, loopErr, "IncrementUserOTPConfigGeneration")
+		got, loopErr := database.IncrementUserLevel2Generation(context.Background(), loopTx, moved.ID)
+		require.NoError(t, loopErr, "IncrementUserLevel2Generation")
 		require.NoError(t, database.CommitTransaction(context.Background(), loopTx), "CommitTransaction")
 		assert.Equal(t, want, got)
 	}
@@ -71,7 +71,7 @@ func TestIncrementUserOTPConfigGeneration(t *testing.T) {
 	// and its read-back are separable, so a concurrent increment landing between them would
 	// have this caller return the other caller's generation and promote it onto a session that
 	// never answered for it. IncrementUserAuthStateGeneration refuses nil for the same reason.
-	_, err = database.IncrementUserOTPConfigGeneration(context.Background(), nil, moved.ID)
+	_, err = database.IncrementUserLevel2Generation(context.Background(), nil, moved.ID)
 	require.Error(t, err, "a nil transaction must be refused")
 	assert.EqualValues(t, 3, reload(moved.ID), "the refused call must not have moved anything")
 
@@ -80,7 +80,7 @@ func TestIncrementUserOTPConfigGeneration(t *testing.T) {
 	// names the mistake rather than the symptom.
 	tx, err = database.BeginTransaction(context.Background())
 	require.NoError(t, err, "BeginTransaction")
-	_, err = database.IncrementUserOTPConfigGeneration(context.Background(), tx, 0)
+	_, err = database.IncrementUserLevel2Generation(context.Background(), tx, 0)
 	require.Error(t, err, "user id 0 must be refused")
 	require.NoError(t, database.RollbackTransaction(context.Background(), tx), "RollbackTransaction")
 
@@ -89,7 +89,7 @@ func TestIncrementUserOTPConfigGeneration(t *testing.T) {
 	// success would commit the authenticator change with nobody informed.
 	tx, err = database.BeginTransaction(context.Background())
 	require.NoError(t, err, "BeginTransaction")
-	_, err = database.IncrementUserOTPConfigGeneration(context.Background(), tx, bystander.ID+1_000_000)
+	_, err = database.IncrementUserLevel2Generation(context.Background(), tx, bystander.ID+1_000_000)
 	require.Error(t, err, "an unknown user id must be refused")
 	require.NoError(t, database.RollbackTransaction(context.Background(), tx), "RollbackTransaction")
 }
@@ -105,8 +105,8 @@ func TestIncrementUserOTPConfigGeneration_EnlistsInTheCallersTransaction(t *test
 	tx, err := database.BeginTransaction(context.Background())
 	require.NoError(t, err, "BeginTransaction")
 
-	got, err := database.IncrementUserOTPConfigGeneration(context.Background(), tx, user.ID)
-	require.NoError(t, err, "IncrementUserOTPConfigGeneration")
+	got, err := database.IncrementUserLevel2Generation(context.Background(), tx, user.ID)
+	require.NoError(t, err, "IncrementUserLevel2Generation")
 	assert.EqualValues(t, 1, got, "inside the transaction the increment is visible to its own read-back")
 
 	require.NoError(t, database.RollbackTransaction(context.Background(), tx), "RollbackTransaction")
@@ -114,7 +114,7 @@ func TestIncrementUserOTPConfigGeneration_EnlistsInTheCallersTransaction(t *test
 	after, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err, "reload user")
 	require.NotNil(t, after)
-	assert.EqualValues(t, 0, after.OTPConfigGeneration,
+	assert.EqualValues(t, 0, after.Level2Generation,
 		"a rolled back transaction must leave the counter where it was; if this reads 1 the "+
 			"increment ran outside the caller's transaction and a failed enrollment would strand it")
 }
@@ -130,29 +130,29 @@ func TestPromoteUserSessionOTPConfigGeneration(t *testing.T) {
 		us, err := database.GetUserSessionByID(context.Background(), nil, id)
 		require.NoError(t, err, "reload user session %d", id)
 		require.NotNil(t, us, "user session %d vanished", id)
-		return us.OTPConfigGeneration
+		return us.Level2Generation
 	}
 
-	require.NoError(t, database.PromoteUserSessionOTPConfigGeneration(context.Background(), nil, named.ID, 7),
-		"PromoteUserSessionOTPConfigGeneration")
+	require.NoError(t, database.PromoteUserSessionLevel2Generation(context.Background(), nil, named.ID, 7),
+		"PromoteUserSessionLevel2Generation")
 
 	assert.EqualValues(t, 7, reload(named.ID))
 	assert.EqualValues(t, 0, reload(unnamed.ID),
 		"the promotion is keyed on one session id: another device of the same user has not "+
 			"answered this ceremony's level 2 question and must keep owing its re-prompt")
 
-	require.Error(t, database.PromoteUserSessionOTPConfigGeneration(context.Background(), nil, 0, 7),
+	require.Error(t, database.PromoteUserSessionLevel2Generation(context.Background(), nil, 0, 7),
 		"user session id 0 must be refused")
 
 	// A promotion that matched nothing is an error rather than a no-op, as for
 	// PromoteUserSessionGeneration: the ceremony has just answered the level 2 question, and
 	// failing to record that silently leaves the session re-prompted on every later request.
-	require.Error(t, database.PromoteUserSessionOTPConfigGeneration(context.Background(), nil, unnamed.ID+1_000_000, 7),
+	require.Error(t, database.PromoteUserSessionLevel2Generation(context.Background(), nil, unnamed.ID+1_000_000, 7),
 		"an unknown user session id must be refused")
 	assert.EqualValues(t, 0, reload(unnamed.ID), "the refused calls must not have moved anything")
 }
 
-// The promote's half of the enlistment property: PromoteUserSessionOTPConfigGeneration enlists in
+// The promote's half of the enlistment property: PromoteUserSessionLevel2Generation enlists in
 // the caller's transaction, and BindUserSession runs it inside the binding transaction alongside
 // UpdateUserSession and the client write so proof and generation commit or roll back atomically
 // (#242, #1172 decision 7).
@@ -164,15 +164,15 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		tx, err := database.BeginTransaction(context.Background())
 		require.NoError(t, err, "BeginTransaction")
 
-		require.NoError(t, database.PromoteUserSessionOTPConfigGeneration(context.Background(), tx, session.ID, 7),
-			"PromoteUserSessionOTPConfigGeneration")
+		require.NoError(t, database.PromoteUserSessionLevel2Generation(context.Background(), tx, session.ID, 7),
+			"PromoteUserSessionLevel2Generation")
 
 		require.NoError(t, database.RollbackTransaction(context.Background(), tx), "RollbackTransaction")
 
 		after, err := database.GetUserSessionByID(context.Background(), nil, session.ID)
 		require.NoError(t, err, "reload user session")
 		require.NotNil(t, after)
-		assert.EqualValues(t, 0, after.OTPConfigGeneration,
+		assert.EqualValues(t, 0, after.Level2Generation,
 			"a rolled back transaction must leave the snapshot where it was")
 	})
 
@@ -185,20 +185,20 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		session.ACRLevel = record.ACRLevel1
 		session.AuthMethods = "pwd"
 		session.AuthTime = initialTime
-		session.PasswordAuthTime = initialTime
+		session.Level1AuthTime = initialTime
 		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
 
 		manager := usersession.NewManager(database)
 
-		// First: ordinary bind without promotion leaves OTPConfigGeneration untouched.
+		// First: ordinary bind without promotion leaves Level2Generation untouched.
 		ordinaryAt := initialTime.Add(time.Minute)
 		ordinary, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
 			usersession.Authentication{
 				UserID: user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-				AuthTime: &ordinaryAt, PasswordAuthTime: &ordinaryAt,
+				AuthTime: &ordinaryAt, Level1AuthTime: &ordinaryAt,
 			}, true, nil, "198.51.100.10")
 		require.NoError(t, err)
-		assert.EqualValues(t, 0, ordinary.OTPConfigGeneration)
+		assert.EqualValues(t, 0, ordinary.Level2Generation)
 
 		// Second: promoting bind commits proof and generation 4 together.
 		stepUpAt := ordinaryAt.Add(time.Minute)
@@ -209,7 +209,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 				AuthTime: &stepUpAt,
 			}, false, &promoted, "198.51.100.11")
 		require.NoError(t, err)
-		assert.EqualValues(t, 4, bound.OTPConfigGeneration)
+		assert.EqualValues(t, 4, bound.Level2Generation)
 
 		after, err := database.GetUserSessionByID(context.Background(), nil, session.ID)
 		require.NoError(t, err)
@@ -217,7 +217,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		assert.Equal(t, record.ACRLevel2Mandatory, after.ACRLevel)
 		assert.Equal(t, "pwd otp", after.AuthMethods)
 		assert.Truef(t, after.AuthTime.Equal(stepUpAt), "auth_time = %v, want %v", after.AuthTime, stepUpAt)
-		assert.EqualValues(t, 4, after.OTPConfigGeneration)
+		assert.EqualValues(t, 4, after.Level2Generation)
 		require.NoError(t, database.UserSessionLoadClients(context.Background(), nil, after))
 		require.Len(t, after.Clients, 1)
 		assert.Equal(t, client.ID, after.Clients[0].ClientID)
@@ -231,7 +231,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 				AuthTime: &stepUpAt,
 			}, false, &promoted, "198.51.100.11")
 		require.NoError(t, err)
-		assert.EqualValues(t, 4, rebound.OTPConfigGeneration)
+		assert.EqualValues(t, 4, rebound.Level2Generation)
 	})
 
 	t.Run("BindUserSession rolls back proof when promotion fails", func(t *testing.T) {
@@ -243,7 +243,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		session.ACRLevel = record.ACRLevel1
 		session.AuthMethods = "pwd"
 		session.AuthTime = initialTime
-		session.PasswordAuthTime = initialTime
+		session.Level1AuthTime = initialTime
 		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
 
 		promoteErr := errors.New("injected promotion failure")
@@ -266,7 +266,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		assert.Equal(t, record.ACRLevel1, after.ACRLevel, "failed promotion must roll back the session's ACR")
 		assert.Equal(t, "pwd", after.AuthMethods, "failed promotion must roll back the session's methods")
 		assert.Truef(t, after.AuthTime.Equal(initialTime), "failed promotion must roll back auth_time: %v", after.AuthTime)
-		assert.EqualValues(t, 0, after.OTPConfigGeneration)
+		assert.EqualValues(t, 0, after.Level2Generation)
 		require.NoError(t, database.UserSessionLoadClients(context.Background(), nil, after))
 		assert.Empty(t, after.Clients)
 	})
@@ -279,7 +279,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		session.ACRLevel = record.ACRLevel1
 		session.AuthMethods = "pwd"
 		session.AuthTime = initialTime
-		session.PasswordAuthTime = initialTime
+		session.Level1AuthTime = initialTime
 		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
 
 		clientErr := errors.New("injected client write failure")
@@ -304,7 +304,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		assert.Equal(t, record.ACRLevel1, after.ACRLevel, "failed client write must roll back the session's ACR")
 		assert.Equal(t, "pwd", after.AuthMethods, "failed client write must roll back the session's methods")
 		assert.Truef(t, after.AuthTime.Equal(initialTime), "failed client write must roll back auth_time: %v", after.AuthTime)
-		assert.EqualValues(t, 0, after.OTPConfigGeneration,
+		assert.EqualValues(t, 0, after.Level2Generation,
 			"failed client write must roll back the promoted OTP config generation with the rest of the bind")
 	})
 }
@@ -314,7 +314,7 @@ type failingPromoteDatabase struct {
 	err error
 }
 
-func (f *failingPromoteDatabase) PromoteUserSessionOTPConfigGeneration(context.Context, *sql.Tx, int64, int64) error {
+func (f *failingPromoteDatabase) PromoteUserSessionLevel2Generation(context.Context, *sql.Tx, int64, int64) error {
 	return f.err
 }
 
@@ -325,11 +325,11 @@ type failingCreateClientDatabase struct {
 	clearedInTx  bool
 }
 
-func (f *failingCreateClientDatabase) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
+func (f *failingCreateClientDatabase) PromoteUserSessionLevel2Generation(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
 	if tx != nil {
 		f.promotedInTx = true
 	}
-	return f.Database.PromoteUserSessionOTPConfigGeneration(ctx, tx, userSessionID, generation)
+	return f.Database.PromoteUserSessionLevel2Generation(ctx, tx, userSessionID, generation)
 }
 
 func (f *failingCreateClientDatabase) ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error) {
@@ -356,23 +356,23 @@ func TestUpdateUser_DoesNotClobberOTPConfigGeneration(t *testing.T) {
 
 	tx, err := database.BeginTransaction(context.Background())
 	require.NoError(t, err, "BeginTransaction")
-	_, err = database.IncrementUserOTPConfigGeneration(context.Background(), tx, user.ID)
-	require.NoError(t, err, "IncrementUserOTPConfigGeneration")
+	_, err = database.IncrementUserLevel2Generation(context.Background(), tx, user.ID)
+	require.NoError(t, err, "IncrementUserLevel2Generation")
 	require.NoError(t, database.CommitTransaction(context.Background(), tx), "CommitTransaction")
 
 	stale, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err, "reload user")
 	require.NotNil(t, stale)
-	require.EqualValues(t, 1, stale.OTPConfigGeneration)
+	require.EqualValues(t, 1, stale.Level2Generation)
 
-	stale.OTPConfigGeneration = 0
+	stale.Level2Generation = 0
 	stale.OTPEnabled = true
 	require.NoError(t, database.UpdateUser(context.Background(), nil, stale), "UpdateUser")
 
 	after, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err, "reload user")
 	require.NotNil(t, after)
-	assert.EqualValues(t, 1, after.OTPConfigGeneration,
+	assert.EqualValues(t, 1, after.Level2Generation,
 		"UpdateUser must not carry otp_config_generation; is the dont-update tag missing?")
 	assert.True(t, after.OTPEnabled, "the rest of the update must still apply")
 }

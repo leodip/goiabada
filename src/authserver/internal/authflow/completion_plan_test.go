@@ -28,10 +28,10 @@ const (
 type frozenCompletionPlan struct {
 	arm frozenCompletionArm
 
-	rotateIdentifier           bool
-	refreshAuthTime            bool
-	replaceAuthentication      bool
-	promoteOTPConfigGeneration bool
+	rotateIdentifier        bool
+	refreshAuthTime         bool
+	replaceAuthentication   bool
+	promoteLevel2Generation bool
 
 	terminateForeignSession bool
 	replaceOwnSession       bool
@@ -47,7 +47,7 @@ func (p frozenCompletionPlan) String() string {
 		{p.rotateIdentifier, "rotateIdentifier"},
 		{p.refreshAuthTime, "refreshAuthTime"},
 		{p.replaceAuthentication, "replaceAuthentication"},
-		{p.promoteOTPConfigGeneration, "promoteOTPConfigGeneration"},
+		{p.promoteLevel2Generation, "promoteLevel2Generation"},
 		{p.terminateForeignSession, "terminateForeignSession"},
 		{p.replaceOwnSession, "replaceOwnSession"},
 	}
@@ -64,11 +64,11 @@ func (p frozenCompletionPlan) String() string {
 func frozenDecideCompletion(f completionFacts) frozenCompletionPlan {
 	if f.sessionValid && f.sessionOwned {
 		return frozenCompletionPlan{
-			arm:                        frozenArmReuse,
-			rotateIdentifier:           f.raisesPrivilege,
-			refreshAuthTime:            f.credentialEntered,
-			replaceAuthentication:      f.level1Completed,
-			promoteOTPConfigGeneration: f.otpConfigGenerationCaptured && ceremony.TargetRequiresSecondFactor(f.target),
+			arm:                     frozenArmReuse,
+			rotateIdentifier:        f.raisesPrivilege,
+			refreshAuthTime:         f.credentialEntered,
+			replaceAuthentication:   f.level1Completed,
+			promoteLevel2Generation: f.level2GenerationCaptured && ceremony.TargetRequiresSecondFactor(f.target),
 		}
 	}
 	if !f.level1Completed {
@@ -89,11 +89,11 @@ func frozenShapeOf(t *testing.T, plan completionPlan) frozenCompletionPlan {
 	switch p := plan.(type) {
 	case reuseSessionPlan:
 		return frozenCompletionPlan{
-			arm:                        frozenArmReuse,
-			rotateIdentifier:           p.rotateIdentifier,
-			refreshAuthTime:            p.refreshAuthTime,
-			replaceAuthentication:      p.replaceAuthentication,
-			promoteOTPConfigGeneration: p.promoteOTPConfigGeneration,
+			arm:                     frozenArmReuse,
+			rotateIdentifier:        p.rotateIdentifier,
+			refreshAuthTime:         p.refreshAuthTime,
+			replaceAuthentication:   p.replaceAuthentication,
+			promoteLevel2Generation: p.promoteLevel2Generation,
 		}
 	case createSessionPlan:
 		return frozenCompletionPlan{
@@ -117,14 +117,14 @@ func everyCompletionFacts() []completionFacts {
 	for bits := 0; bits < 1<<7; bits++ {
 		for _, target := range targets {
 			all = append(all, completionFacts{
-				sessionPresent:              bits&(1<<0) != 0,
-				sessionValid:                bits&(1<<1) != 0,
-				sessionOwned:                bits&(1<<2) != 0,
-				level1Completed:             bits&(1<<3) != 0,
-				credentialEntered:           bits&(1<<4) != 0,
-				raisesPrivilege:             bits&(1<<5) != 0,
-				otpConfigGenerationCaptured: bits&(1<<6) != 0,
-				target:                      target,
+				sessionPresent:           bits&(1<<0) != 0,
+				sessionValid:             bits&(1<<1) != 0,
+				sessionOwned:             bits&(1<<2) != 0,
+				level1Completed:          bits&(1<<3) != 0,
+				credentialEntered:        bits&(1<<4) != 0,
+				raisesPrivilege:          bits&(1<<5) != 0,
+				level2GenerationCaptured: bits&(1<<6) != 0,
+				target:                   target,
 			})
 		}
 	}
@@ -152,7 +152,7 @@ func TestCompletionPlanModes_TheirConstructors(t *testing.T) {
 	assert.Equal(t, reuseSessionPlan{rotateIdentifier: true}, reuseSession(true, false, false, false))
 	assert.Equal(t, reuseSessionPlan{refreshAuthTime: true}, reuseSession(false, true, false, false))
 	assert.Equal(t, reuseSessionPlan{replaceAuthentication: true}, reuseSession(false, false, true, false))
-	assert.Equal(t, reuseSessionPlan{promoteOTPConfigGeneration: true}, reuseSession(false, false, false, true))
+	assert.Equal(t, reuseSessionPlan{promoteLevel2Generation: true}, reuseSession(false, false, false, true))
 
 	assert.Equal(t, createSessionPlan{arrivedWith: arrivedWithNoSession}, createSession(arrivedWithNoSession))
 	assert.Equal(t, createSessionPlan{arrivedWith: arrivedWithForeignSession}, createSession(arrivedWithForeignSession))

@@ -28,6 +28,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -322,7 +323,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// which the browser holds, from ahead of every guard and limiter on them, so a refusal those
 		// write is drawn in it too (#812).
 		steps := r.With(middleware.SignInPageClient(ceremonyStore))
-		steps.Get("/level1", handlers.HandleAuthLevel1Get(ceremonyBoundary, ceremonyStore))
+		steps.Get("/level1", handlers.HandleAuthLevel1Get(ceremonyBoundary, httpHelper, ceremonyStore, authflow.NewLevel1Selection(signinmethods.Default())))
 		steps.Get("/level1completed", handlers.HandleAuthLevel1CompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel1Completion(s.database, userSessionManager, auditLogger, rememberBrowserPolicy)))
 		steps.Get("/level2", handlers.HandleAuthLevel2Get(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger, rememberBrowserPolicy)))
 		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy)))

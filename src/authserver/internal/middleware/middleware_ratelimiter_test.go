@@ -572,6 +572,28 @@ func TestLimitPwd_AccountFailureBudget(t *testing.T) {
 		}
 	})
 
+	// The sign-in form's tight-tier trip records the address as its SHA-256 digest after the
+	// shared sign-in trim-and-lowercase rule (#522 decision 10, #1109 decision 8), matching
+	// LimitROPC and the password handlers. SHA-256 of "victim@example.com", computed outside
+	// this code.
+	t.Run("the tight-tier trip records the normalized address digest", func(t *testing.T) {
+		m, auditLog := newAuditedTestMiddleware(nil, true)
+		for i := 0; i < tightBudget+1; i++ {
+			runPwd(m, " \tVictim@Example.COM\n ", attacker, true)
+		}
+		auditLog.mu.Lock()
+		events := append([]auditEvent(nil), auditLog.events...)
+		auditLog.mu.Unlock()
+		want := map[string]interface{}{
+			"limiter":      "pwd_account_net",
+			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"ip":           "203.0.113.7",
+		}
+		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
+			t.Errorf("audited %v, want one event with details %v", events, want)
+		}
+	})
+
 	t.Run("a successful sign-in spends nothing, and hands its slot back", func(t *testing.T) {
 		m := newTestMiddleware(nil, true)
 		// Interleaved rather than grouped: a slot that leaked instead of being handed

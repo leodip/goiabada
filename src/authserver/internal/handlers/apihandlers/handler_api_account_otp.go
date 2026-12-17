@@ -22,6 +22,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/typedcode"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
@@ -184,7 +185,7 @@ func HandleAccountOTPEnrollmentGet(
 				writeInternalServerError(w, r, reqctx.ErrNoSettings)
 				return
 			}
-			keyURL, err = otpSecretGenerator.GenerateKeyURL(user.Email, settings.AppName)
+			keyURL, err = otpSecretGenerator.GenerateKeyURL(signinmethods.AccountLabel(user), settings.AppName)
 			if err != nil {
 				writeInternalServerError(w, r, err)
 				return

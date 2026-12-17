@@ -38,7 +38,7 @@ func scanRememberedBrowser(row rowScanner, entry *record.RememberedBrowser) erro
 		&entry.LastUsedAt,
 		&entry.ExpiresAt,
 		&entry.AuthStateGeneration,
-		&entry.OTPConfigGeneration,
+		&entry.Level2Generation,
 	); err != nil {
 		return err
 	}
@@ -317,7 +317,7 @@ func (d *Database) CreateRememberedBrowser(ctx context.Context, tx *sql.Tx, entr
 
 	id, err := d.insert(ctx, tx, insertRememberedBrowser, "remembered browser",
 		entry.UserID, entry.ManagementID, secretHash, entry.BrowserName, entry.BrowserOS,
-		createdAt, lastUsedAt, expiresAt, entry.AuthStateGeneration, entry.OTPConfigGeneration)
+		createdAt, lastUsedAt, expiresAt, entry.AuthStateGeneration, entry.Level2Generation)
 	if err != nil {
 		return d.sanitizeRememberedBrowserError(err, "unable to insert remembered browser")
 	}

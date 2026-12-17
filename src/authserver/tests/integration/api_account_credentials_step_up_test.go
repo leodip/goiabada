@@ -334,7 +334,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		storedAfter, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, storedAfter.OTPEnabled, "OTP still enabled")
-		assert.Equal(t, storedBefore.OTPConfigGeneration, storedAfter.OTPConfigGeneration)
+		assert.Equal(t, storedBefore.Level2Generation, storedAfter.Level2Generation)
 		assert.Equal(t, 10, unusedRecoveryCodesForTest(t, user.ID), "existing recovery codes untouched")
 		assert.True(t, claimRecoveryCodeForTest(t, user.ID, codes[0]), "original code set still active")
 		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventDisabledOTP))
@@ -491,7 +491,7 @@ func finishConsoleStepUpFromOTP(
 // HTTP requests: a user with a locked authenticator (100 consecutive failures) and exactly one
 // remaining recovery code cannot remove OTP with a remembered_browser grant, changes nothing when
 // abandoning before proof, uses that single last recovery code at step-up to obtain unmarked proof
-// (amr ["pwd", "recovery_code"]), still confirms changes with their password, can change their
+// (amr ["pwd", "recovery_code", "mfa"]), still confirms changes with their password, can change their
 // password first from the surviving session, removes the old authenticator (advancing
 // otp_config_generation and clearing codes), and enrolls a replacement with fresh recovery codes
 // without needing a second old code or another step-up.
@@ -513,7 +513,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 
 		before, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
-		initialGen := before.OTPConfigGeneration
+		initialGen := before.Level2Generation
 
 		// Obtain a fresh marked remembered_browser console grant on an active browser session, then
 		// lock the authenticator with 100 consecutive wrong OTP failures.
@@ -544,7 +544,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		afterAbandon, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterAbandon.OTPEnabled)
-		assert.Equal(t, initialGen, afterAbandon.OTPConfigGeneration)
+		assert.Equal(t, initialGen, afterAbandon.Level2Generation)
 		assert.Equal(t, 1, unusedRecoveryCodesForTest(t, user.ID), "abandoning before proof spends no code")
 
 		// Real step-up with the one remaining recovery code works even while the authenticator is locked.
@@ -560,7 +560,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 
 		claims := tokenClaims(t, recoveryAccess)
 		assert.Equal(t, "urn:goiabada:level2_optional", claims["acr"])
-		assert.Equal(t, []any{"pwd", "recovery_code"}, claims["amr"], "unmarked recovery proof")
+		assert.Equal(t, []any{"pwd", "recovery_code", "mfa"}, claims["amr"], "unmarked recovery proof")
 		assert.Equal(t, 0, getRecoveryCodesRemaining(t, recoveryAccess), "the last recovery code was consumed")
 
 		// Continued password confirmation is still enforced on the unmarked grant.
@@ -593,7 +593,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		afterDisable, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.False(t, afterDisable.OTPEnabled, "old authenticator removed")
-		assert.Equal(t, initialGen+1, afterDisable.OTPConfigGeneration, "prior OTP generation invalidated")
+		assert.Equal(t, initialGen+1, afterDisable.Level2Generation, "prior OTP generation invalidated")
 		assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
 
 		// Enroll a replacement authenticator with the same unmarked grant (no second old code or
@@ -616,7 +616,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		afterEnable, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterEnable.OTPEnabled)
-		assert.Equal(t, initialGen+2, afterEnable.OTPConfigGeneration, "replacement advances generation again")
+		assert.Equal(t, initialGen+2, afterEnable.Level2Generation, "replacement advances generation again")
 		assert.EqualValues(t, 0, afterEnable.OTPConsecutiveFailures, "replacement starts unlocked")
 		assert.Equal(t, 10, getRecoveryCodesRemaining(t, recoveryAccess))
 
@@ -630,7 +630,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		freshTokens := finishConsoleStepUpFromOTP(t, freshBrowser, console, freshAccepted, freshState)
 		freshAccess, ok := freshTokens["access_token"].(string)
 		require.True(t, ok)
-		assert.Equal(t, []any{"pwd", "otp"}, tokenClaims(t, freshAccess)["amr"])
+		assert.Equal(t, []any{"pwd", "otp", "mfa"}, tokenClaims(t, freshAccess)["amr"])
 	})
 
 	t.Run("abandoning after consuming the last recovery code never restores it", func(t *testing.T) {
@@ -658,7 +658,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		after, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, after.OTPEnabled)
-		assert.Equal(t, before.OTPConfigGeneration, after.OTPConfigGeneration)
+		assert.Equal(t, before.Level2Generation, after.Level2Generation)
 
 		retryBrowser := createHTTPClient(t)
 		retryOTPPage, retryOTPURL, _ := startConsoleStepUpToOTP(t, retryBrowser, console, user, deletionUserPassword)

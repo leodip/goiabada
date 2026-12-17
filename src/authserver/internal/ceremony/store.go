@@ -615,7 +615,7 @@ func (s *Store) RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request,
 			return err
 		}
 		values[sessionkeys.SessionIdentifier] = userSessionIdentifier
-		putKeepSignedIn(values, keepSignedIn, held.PasswordVerifiedAt)
+		putKeepSignedIn(values, keepSignedIn, held.Level1VerifiedAt)
 		return nil
 	}))
 }
@@ -655,10 +655,10 @@ func (s *Store) RecordKeepSignedIn(w http.ResponseWriter, r *http.Request, cerem
 		if heldErr != nil {
 			return heldErr
 		}
-		if answeredLater(values, held.PasswordVerifiedAt) {
+		if answeredLater(values, held.Level1VerifiedAt) {
 			return errNewerAnswerKept
 		}
-		putKeepSignedIn(values, keepSignedIn, held.PasswordVerifiedAt)
+		putKeepSignedIn(values, keepSignedIn, held.Level1VerifiedAt)
 		return nil
 	}))
 	if errors.Is(err, errNewerAnswerKept) {
@@ -696,14 +696,14 @@ func heldCeremony(values map[string]any, ceremonyID string) (*AuthContext, error
 //     sessionkeys.KeepSignedIn (true for Yes, false for No, or removed for nil, which counts as
 //     No).
 //
-// Beside them, under sessionkeys.KeepSignedInPasswordAt, goes passwordVerifiedAt, the password
-// entry the record belongs to, which RecordKeepSignedIn orders records by; a nil instant leaves no
+// Beside them, under sessionkeys.KeepSignedInPasswordAt, goes level1VerifiedAt, the level-1
+// proof the record belongs to, which RecordKeepSignedIn orders records by; a nil instant leaves no
 // stamp.
-func putKeepSignedIn(values map[string]any, keepSignedIn KeepSignedIn, passwordVerifiedAt *time.Time) {
-	if passwordVerifiedAt == nil {
+func putKeepSignedIn(values map[string]any, keepSignedIn KeepSignedIn, level1VerifiedAt *time.Time) {
+	if level1VerifiedAt == nil {
 		delete(values, sessionkeys.KeepSignedInPasswordAt)
 	} else {
-		values[sessionkeys.KeepSignedInPasswordAt] = passwordVerifiedAt.UTC().Format(time.RFC3339Nano)
+		values[sessionkeys.KeepSignedInPasswordAt] = level1VerifiedAt.UTC().Format(time.RFC3339Nano)
 	}
 	if keepSignedIn.NeverOutlives {
 		values[sessionkeys.NeverKeepSignedIn] = true
@@ -718,10 +718,10 @@ func putKeepSignedIn(values map[string]any, keepSignedIn KeepSignedIn, passwordV
 	values[sessionkeys.KeepSignedIn] = *keepSignedIn.Answer
 }
 
-// answeredLater reports whether values hold the answer of a password entry later than
-// passwordVerifiedAt. An answer with no stamp, or one that does not read, is earlier than any; a
-// nil passwordVerifiedAt is earlier than any stamped answer. Equal instants are not later.
-func answeredLater(values map[string]any, passwordVerifiedAt *time.Time) bool {
+// answeredLater reports whether values hold the answer of a level-1 proof later than
+// level1VerifiedAt. An answer with no stamp, or one that does not read, is earlier than any; a
+// nil level1VerifiedAt is earlier than any stamped answer. Equal instants are not later.
+func answeredLater(values map[string]any, level1VerifiedAt *time.Time) bool {
 	stamp, ok := values[sessionkeys.KeepSignedInPasswordAt].(string)
 	if !ok {
 		return false
@@ -730,10 +730,10 @@ func answeredLater(values map[string]any, passwordVerifiedAt *time.Time) bool {
 	if err != nil {
 		return false
 	}
-	if passwordVerifiedAt == nil {
+	if level1VerifiedAt == nil {
 		return true
 	}
-	return answeredAt.After(*passwordVerifiedAt)
+	return answeredAt.After(*level1VerifiedAt)
 }
 
 // errCeremonyConfirmed is the refusal ConfirmCeremony's change answers when the session holds its
@@ -782,7 +782,7 @@ func (s *Store) UILocales(r *http.Request) []string {
 }
 
 // SignInUserID is the user of the sign-in the page belongs to (pageAuthContext) once it knows one:
-// once it has verified the password (RecordPasswordVerified) or adopted a session (AdoptSession).
+// once it has verified level 1 (RecordLevel1Verified) or adopted a session (AdoptSession).
 // It is zero before then, and when the page belongs to no sign-in. A user's page language then wins
 // over the ceremony's ui_locales on that page (#631 decision 5), being the person signing in now.
 func (s *Store) SignInUserID(r *http.Request) int64 {

@@ -88,13 +88,13 @@ func TestMigration000062_UserSessionPasswordAuthTime(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	written := &record.UserSession{
-		SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, PasswordAuthTime: now.Add(-time.Minute),
+		SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, Level1AuthTime: now.Add(-time.Minute),
 		AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, IPAddress: "192.0.2.1", UserID: userID,
 	}
 	require.NoError(t, h.DB.CreateUserSession(ctx, nil, written))
 	read, err := h.DB.GetUserSessionByID(ctx, nil, written.ID)
 	require.NoError(t, err)
-	assert.Truef(t, read.PasswordAuthTime.Equal(written.PasswordAuthTime), "2. the password's instant round-trips on %s", dbType())
+	assert.Truef(t, read.Level1AuthTime.Equal(written.Level1AuthTime), "2. the password's instant round-trips on %s", dbType())
 }
 
 func seedCode000062(t *testing.T, h *isolatedDB, clientID, userID int64, used bool) int64 {

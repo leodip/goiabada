@@ -220,12 +220,12 @@ type Database interface {
 	// transaction a concurrent increment can land between them and this caller would
 	// return the other caller's generation.
 	IncrementUserAuthStateGeneration(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
-	// IncrementUserOTPConfigGeneration advances the user's OTP configuration generation
-	// and returns the new value. Called at every site that establishes or removes an
-	// authenticator, inside the same transaction as the write that changed it, so there
-	// is no state in which the authenticator has changed and no session knows (#242).
-	// Separate from UpdateUser because the column is tagged dont-update, for the reason
-	// IncrementUserAuthStateGeneration gives.
+	// IncrementUserLevel2Generation advances the user's level-2 configuration generation
+	// (otp_config_generation) and returns the new value. Called at every site that establishes or
+	// removes a level-2 credential, inside the same transaction as the write that changed it, so
+	// there is no state in which the credential has changed and no session knows (#242, #1109
+	// decision 6). Separate from UpdateUser because the column is tagged dont-update, for the
+	// reason IncrementUserAuthStateGeneration gives.
 	//
 	// tx is REQUIRED and a nil transaction is rejected, as above and for the same
 	// reason. The browser enrollment caller needs the returned value: it captured the
@@ -233,7 +233,7 @@ type Database interface {
 	// value at /auth/completed, leaving a session that just enrolled and verified owing
 	// another prompt at once. Computing the successor in Go instead is what the
 	// read-back exists to refuse.
-	IncrementUserOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
+	IncrementUserLevel2Generation(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
 	// SetUserPasswordHash writes a password hash and clears any outstanding
 	// forgot-password code in the same statement. Narrow rather than a full-row
 	// update, so a concurrent admin disable cannot be undone by it (#106).
@@ -937,24 +937,26 @@ type Database interface {
 	// a caller preserving a session and its tokens together must not have half of that
 	// silently succeed.
 	PromoteUserSessionGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
-	// PromoteUserSessionOTPConfigGeneration records that this session has satisfied the
-	// level 2 question against the given OTP configuration generation. Narrow for the
-	// reason PromoteUserSessionGeneration is: BumpUserSession writes the whole row on
-	// every request and would otherwise undo the promotion. Errors if no row matched,
-	// also for that reason.
+	// PromoteUserSessionLevel2Generation records that this session has satisfied the
+	// level 2 question against the given level-2 configuration generation
+	// (otp_config_generation). Narrow for the reason PromoteUserSessionGeneration is:
+	// BumpUserSession writes the whole row on every request and would otherwise undo the
+	// promotion. Errors if no row matched, also for that reason.
 	//
 	// Called from usersession.Manager.BindUserSession inside the binding transaction for
 	// /auth/completed's reuse arm, with a value captured earlier in the ceremony rather than read
-	// live: an authenticator change landing between /auth/level2 and here must not be discharged by
-	// a ceremony that never saw it (#242, #106 decision 11, #1172 decision 7).
-	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
-	// LowerUserSessionsToPassword lowers every session of the user that claims more than a password
-	// (or carries a remembered-browser association) to what passwordMethods reached: auth_methods
-	// becomes passwordMethods, level2_mandatory becomes level2_optional, auth_time becomes
-	// password_auth_time, and remembered_browser_management_id is cleared to NULL. One statement, so
-	// it reads each row as it writes it and never writes back a copy read earlier (#542, #1172
-	// decision 7).
-	LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error
+	// live: a level-2 credential change landing between /auth/level2 and here must not be
+	// discharged by a ceremony that never saw it (#242, #106 decision 11, #1172 decision 7, #1109
+	// decision 6).
+	PromoteUserSessionLevel2Generation(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
+	// LowerUserSessions lowers every session of the user that claims more than remainingAuthMethods,
+	// reaches above reachableACRLevel, or carries a remembered-browser association to the
+	// registry-derived remaining state: auth_methods becomes remainingAuthMethods, any acr_level
+	// higher than reachableACRLevel is reduced to reachableACRLevel while preserving lower levels,
+	// auth_time becomes password_auth_time, and remembered_browser_management_id is cleared to
+	// NULL. One atomic statement per engine, so it reads each row as it writes it and never writes
+	// back a copy read earlier (#542, #1172 decision 7, #1109 decision 6).
+	LowerUserSessions(ctx context.Context, tx *sql.Tx, userID int64, remainingAuthMethods string, reachableACRLevel record.ACRLevel) error
 	// SetUserSessionRememberedBrowserManagementID records the opaque 32-character remembered-browser
 	// management ID snapshot on one session owned by userID inside tx, reporting whether an owned
 	// session row matched (#1169 decision 3). Narrow because UpdateUserSession leaves
@@ -1063,7 +1065,7 @@ type Database interface {
 	// UpdateBrowserSessionData replaces one session's contents and moves its deadlines.
 	// Narrow rather than the house's full-row Update<Model> because it sits on a
 	// per-request path and because the caller holds no id, the reason
-	// PromoteUserSessionOTPConfigGeneration is narrow.
+	// PromoteUserSessionLevel2Generation is narrow.
 	//
 	// It reports whether a row TRANSITIONED, not whether one matched: false means the
 	// session is gone or expired, which is what lets the caller tell "written" from "the

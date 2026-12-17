@@ -111,7 +111,7 @@ func scanUser(row rowScanner, user *record.User) error {
 		&user.ForgotPasswordCodeHash,
 		&user.AuthStateGeneration,
 		&user.LastOTPStep,
-		&user.OTPConfigGeneration,
+		&user.Level2Generation,
 		&user.OTPConsecutiveFailures,
 		&user.OTPEnrollmentSecretEncrypted,
 		&user.OTPEnrollmentIssuedAt,
@@ -387,7 +387,7 @@ func (d *Database) CreateUser(ctx context.Context, tx *sql.Tx, user *record.User
 		user.AddressRegion, user.AddressPostalCode, user.AddressCountry, user.PasswordHash,
 		user.OTPSecretEncrypted, user.OTPEnabled, user.ForgotPasswordCodeEncrypted,
 		user.ForgotPasswordCodeIssuedAt, user.ForgotPasswordCodeHash, user.AuthStateGeneration,
-		user.LastOTPStep, user.OTPConfigGeneration, user.OTPConsecutiveFailures,
+		user.LastOTPStep, user.Level2Generation, user.OTPConsecutiveFailures,
 		user.OTPEnrollmentSecretEncrypted, user.OTPEnrollmentIssuedAt, user.PendingEmail)
 	if err != nil {
 		user.CreatedAt = originalCreatedAt
@@ -969,9 +969,9 @@ func (d *Database) IncrementUserAuthStateGeneration(ctx context.Context, tx *sql
 	return generation, nil
 }
 
-// incrementUserOTPConfigGeneration and selectUserOTPConfigGeneration are the increment and the
-// read-back of IncrementUserOTPConfigGeneration.
-var incrementUserOTPConfigGeneration = statement{
+// incrementUserLevel2Generation and selectUserLevel2Generation are the increment and the
+// read-back of IncrementUserLevel2Generation against users.otp_config_generation.
+var incrementUserLevel2Generation = statement{
 	sqlite: "UPDATE users SET otp_config_generation = otp_config_generation + 1, updated_at = ? " +
 		"WHERE id = ?",
 	mysql: "UPDATE users SET otp_config_generation = otp_config_generation + 1, updated_at = ? " +
@@ -982,47 +982,47 @@ var incrementUserOTPConfigGeneration = statement{
 		"WHERE id = @p2",
 }
 
-var selectUserOTPConfigGeneration = statement{
+var selectUserLevel2Generation = statement{
 	sqlite:   "SELECT otp_config_generation FROM users WHERE id = ?",
 	mysql:    "SELECT otp_config_generation FROM users WHERE id = ?",
 	postgres: "SELECT otp_config_generation FROM users WHERE id = $1",
 	mssql:    "SELECT otp_config_generation FROM users WHERE id = @p1",
 }
 
-// IncrementUserOTPConfigGeneration advances the user's OTP configuration generation and
-// returns the value that landed.
+// IncrementUserLevel2Generation advances the user's level-2 configuration generation
+// (users.otp_config_generation) and returns the value that landed.
 //
-// Called at every site that establishes or removes an authenticator, inside the same
+// Called at every site that establishes or removes a level-2 credential, inside the same
 // transaction as the write that changed it. That is the whole point of decision 2 in
 // #242: a separate write whose error is merely surfaced leaves exactly the state the
-// re-prompt exists to prevent, the authenticator on with the counter unmoved and every
+// re-prompt exists to prevent, the credential on with the counter unmoved and every
 // existing session's snapshot still matching, and the caller cannot recover from it
-// because a retry is refused with OTP_ALREADY_ENABLED.
+// because a retry is refused with OTP_ALREADY_ENABLED (#1109 decision 6).
 //
 // Narrow rather than going through UpdateUser, which writes every non-tagged column:
 // otp_config_generation is tagged dont-update precisely so a handler that loaded the
 // user before a concurrent change cannot write the old counter back and discharge every
 // session's obligation at once (#106, #242).
-func (d *Database) IncrementUserOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
+func (d *Database) IncrementUserLevel2Generation(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
 
 	if userID == 0 {
-		return 0, errs.New("can't increment the otp config generation of user with id 0")
+		return 0, errs.New("can't increment the level 2 generation of user with id 0")
 	}
 	if tx == nil {
-		return 0, errs.New("incrementing the otp config generation requires a transaction: it must commit with the write that changed the authenticator")
+		return 0, errs.New("incrementing the level 2 generation requires a transaction: it must commit with the write that changed the level 2 credential")
 	}
 
-	result, err := d.ExecSQL(ctx, tx, incrementUserOTPConfigGeneration.text(d.Dialect), d.currentTime().UTC(), userID)
+	result, err := d.ExecSQL(ctx, tx, incrementUserLevel2Generation.text(d.Dialect), d.currentTime().UTC(), userID)
 	if err != nil {
-		return 0, errs.Wrap(err, "unable to increment user otp config generation")
+		return 0, errs.Wrap(err, "unable to increment user level 2 generation")
 	}
 
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return 0, errs.Wrap(err, "unable to get rows affected when incrementing user otp config generation")
+		return 0, errs.Wrap(err, "unable to get rows affected when incrementing user level 2 generation")
 	}
 	if rowsAffected != 1 {
-		return 0, errs.New("user not found when incrementing otp config generation")
+		return 0, errs.New("user not found when incrementing level 2 generation")
 	}
 
 	// Read back rather than computing the successor in Go: the increment happened in the
@@ -1030,21 +1030,21 @@ func (d *Database) IncrementUserOTPConfigGeneration(ctx context.Context, tx *sql
 	// promotes this value onto the session it is about to create, and computing N+1 here
 	// would promote a number a concurrent change may already have passed.
 	var generation int64
-	rows, err := d.QuerySQL(ctx, tx, selectUserOTPConfigGeneration.text(d.Dialect), userID)
+	rows, err := d.QuerySQL(ctx, tx, selectUserLevel2Generation.text(d.Dialect), userID)
 	if err != nil {
-		return 0, errs.Wrap(err, "unable to read back user otp config generation")
+		return 0, errs.Wrap(err, "unable to read back user level 2 generation")
 	}
 	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		// Next answers false on a read error as well as on no row, and only rows.Err tells
 		// them apart.
 		if err := rows.Err(); err != nil {
-			return 0, errs.Wrap(err, "unable to read back user otp config generation")
+			return 0, errs.Wrap(err, "unable to read back user level 2 generation")
 		}
-		return 0, errs.New("user vanished while incrementing otp config generation")
+		return 0, errs.New("user vanished while incrementing level 2 generation")
 	}
 	if err := rows.Scan(&generation); err != nil {
-		return 0, errs.Wrap(err, "unable to scan user otp config generation")
+		return 0, errs.Wrap(err, "unable to scan user level 2 generation")
 	}
 
 	return generation, nil
@@ -2352,7 +2352,7 @@ var reachUserOTPConsecutiveFailureLimit = statement{
 // count cleared by a success landing between the two matches neither, and this attempt,
 // which came before that success, is disregarded with the others.
 //
-// A row that matches nothing is not an error, unlike IncrementUserOTPConfigGeneration's
+// A row that matches nothing is not an error, unlike IncrementUserLevel2Generation's
 // missing row: a user already at the limit matches no row, and so does an authenticator
 // removed or replaced since the read, or a row deleted, and none is a failure. The
 // ceiling is the load-bearing half -- an attacker grinding a disabled authenticator must
@@ -2418,7 +2418,7 @@ var clearUserOTPConsecutiveFailures = statement{
 //
 // Unconditional and narrow, as ResetUserOTPStep is: the enrolment transaction already
 // matched the row it expected, and nothing gates on whether the count was already 0.
-// Unlike the increment, tx is required, as IncrementUserOTPConfigGeneration's is -- the
+// Unlike the increment, tx is required, as IncrementUserLevel2Generation's is -- the
 // clear must commit with the establish that rebinds, or not at all.
 func (d *Database) ClearUserOTPConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) error {
 
@@ -2590,7 +2590,7 @@ var tryEstablishUserOTP = statement{
 // enrolments from one read exactly one lands, so the second no longer replaces the first's secret,
 // and the generation term refuses an enrolment read before an enable and a disable landed in
 // between, which leave otp_enabled where it was and move the generation twice. The generation
-// advance itself stays IncrementUserOTPConfigGeneration's, in the caller's transaction, and runs
+// advance itself stays IncrementUserLevel2Generation's, in the caller's transaction, and runs
 // only when this reports true.
 //
 // otp_enabled flips from false to true on every matched row, so a matched row is a changed row on

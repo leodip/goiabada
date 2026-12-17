@@ -105,9 +105,9 @@ func TestHandleAuthLevel1CompletedGet_AParkedErrorOfAReplacedCeremonyAnswersNoLo
 		DeferredErrorCode:        "invalid_scope",
 		DeferredErrorDescription: "Invalid scope format: 'bogus'.",
 	})
-	authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+	authContext.AuthState = ceremony.AuthStateLevel1Completed
 	authContext.Level1AuthCompleted = true
-	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	authContext.UserID = 1
 	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
@@ -341,11 +341,11 @@ func TestHandleAuthOTPPost_AnEnrolmentEndingForAReplacedCeremonyAnswersNoLongerA
 	authContext.UserID = 1
 	authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 	authContext.Level1AuthCompleted = true
-	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	// The account has an authenticator now, set up after this ceremony rendered its enrolment.
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
+		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}, nil)
 	expectStepClearReplaced(t, ceremonyStore, pageRenderer, rr, req)
 
 	handler.ServeHTTP(rr, req)

@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"slices"
 
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -38,12 +38,13 @@ type LockRequest struct {
 	// ClientID, when positive, acquires a transaction-held non-mutating shared lock on that client
 	// row without changing clients.updated_at. Zero omits it; negative is refused.
 	ClientID int64
-	// OTPClaimUserID and OTPClaim optionally recheck a claimed OTP code against the locked user
-	// row in Users without issuing an extra ordinary read or breaking lock order (#1169 decision
-	// 10). When OTPClaim.Claimed is true, OTPClaimUserID must be present in UserIDs; when false,
-	// every user in UserIDs is still locked.
-	OTPClaimUserID int64
-	OTPClaim       otpcredential.OTPClaim
+	// Level2EvidenceUserID and Level2Evidence optionally recheck claimed level-2 evidence against
+	// the locked user row in Users without issuing an extra ordinary read or breaking lock order
+	// (#1169 decision 10, #1109 decision 6). When Level2Evidence.Claimed is true,
+	// Level2EvidenceUserID must be present in UserIDs; when false, every user in UserIDs is still
+	// locked.
+	Level2EvidenceUserID int64
+	Level2Evidence       signinmethods.Level2Evidence
 }
 
 // AcquiredLocks holds the current locked records loaded by AcquireLocksTx.
@@ -90,9 +91,9 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 	slices.Sort(userIDs)
 	userIDs = slices.Compact(userIDs)
 
-	if req.OTPClaim.Claimed {
-		if req.OTPClaimUserID <= 0 || !slices.Contains(userIDs, req.OTPClaimUserID) {
-			return AcquiredLocks{}, errs.Wrap(ErrMissingEligibilityFacts, "claimed OTP user id must be present in locked user ids")
+	if req.Level2Evidence.Claimed {
+		if req.Level2EvidenceUserID <= 0 || !slices.Contains(userIDs, req.Level2EvidenceUserID) {
+			return AcquiredLocks{}, errs.Wrap(ErrMissingEligibilityFacts, "claimed level-2 evidence user id must be present in locked user ids")
 		}
 	}
 
@@ -105,8 +106,8 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 		users[uid] = user
 	}
 
-	if req.OTPClaim.Claimed && !req.OTPClaim.StandsFor(users[req.OTPClaimUserID]) {
-		return AcquiredLocks{}, errs.WithStack(otpcredential.ErrAuthenticatorRemoved)
+	if req.Level2Evidence.Claimed && !req.Level2Evidence.StandsFor(users[req.Level2EvidenceUserID]) {
+		return AcquiredLocks{}, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)
 	}
 
 	var settings *record.Settings

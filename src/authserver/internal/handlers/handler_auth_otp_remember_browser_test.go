@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -44,7 +45,7 @@ func newEligibleOTPRememberBrowserContext(now time.Time, frozenDays int, user *r
 		RememberBrowserMaxDays: frozenDays,
 	}
 	ac := ceremony.NewAuthContext(req)
-	ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 	ac.AuthState = ceremony.AuthStateLevel2OTP
 	return ac
 }
@@ -62,7 +63,7 @@ func newEnrolledOTPUserForRememberBrowser(t *testing.T) (*record.User, string) {
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  enc,
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 5,
+		Level2Generation:    5,
 	}, seed
 }
 
@@ -316,7 +317,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 
 				store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
 				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
-				db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.OTPConfigGeneration).Return(true, nil).Once()
+				db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.Level2Generation).Return(true, nil).Once()
 				auditLog.EXPECT().Log(mock.Anything, "auth_success_otp", mock.Anything).Once()
 				db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
 				store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
@@ -361,8 +362,8 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 				assert.Equal(t, now, savedOptIn.OTPVerifiedAt)
 				require.NotNil(t, savedOptIn.AuthStateGeneration)
 				assert.Equal(t, user.AuthStateGeneration, *savedOptIn.AuthStateGeneration)
-				require.NotNil(t, savedOptIn.OTPConfigGeneration)
-				assert.Equal(t, user.OTPConfigGeneration, *savedOptIn.OTPConfigGeneration)
+				require.NotNil(t, savedOptIn.Level2Generation)
+				assert.Equal(t, user.Level2Generation, *savedOptIn.Level2Generation)
 			})
 		}
 	})
@@ -460,7 +461,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 
 				store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
 				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
-				db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.OTPConfigGeneration).Return(true, nil).Once()
+				db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.Level2Generation).Return(true, nil).Once()
 				if tc.policy != nil && !tc.policy.TrustedInputs().CookieSecure {
 					db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
 				}
@@ -616,7 +617,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				tx := new(sql.Tx)
 				datamocks.ExpectRunInTransaction(db, tx)
-				db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.OTPConfigGeneration).Return(false, nil).Once()
+				db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.Level2Generation).Return(false, nil).Once()
 				auditLog.EXPECT().Log(mock.Anything, audit.EventAuthFailedOTP, refusal.wantAuditDetail(user.ID)).Once()
 				db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
 
@@ -690,7 +691,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 			tx := new(sql.Tx)
 			datamocks.ExpectRunInTransaction(db, tx)
-			db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+			db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.Level2Generation).Return(true, nil).Once()
 			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(&lockedUser, nil).Once()
 			auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
 			auditLog.EXPECT().Log(mock.Anything, "otp_authenticator_disabled", mock.Anything).Once()
@@ -749,10 +750,10 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 
 			store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
 			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Times(2)
-			db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.OTPConfigGeneration).Return(false, nil).Once()
+			db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.Level2Generation).Return(false, nil).Once()
 			tx := new(sql.Tx)
 			datamocks.ExpectRunInTransaction(db, tx)
-			db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.OTPConfigGeneration).Return(false, nil).Once()
+			db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.Level2Generation).Return(false, nil).Once()
 			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Maybe()
 			auditLog.EXPECT().Log(mock.Anything, "otp_code_replay_detected", mock.Anything).Once()
 			auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
@@ -822,7 +823,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 			tx := new(sql.Tx)
 			datamocks.ExpectRunInTransaction(db, tx)
-			db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+			db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.Level2Generation).Return(true, nil).Once()
 			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(&lockedUser, nil).Once()
 			auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
 			auditLog.EXPECT().Log(mock.Anything, "otp_authenticator_disabled", mock.Anything).Once()
@@ -898,7 +899,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), existingSession.SessionIdentifier).Return(existingSession, nil).Once()
 			sessions.EXPECT().HasValidUserSession(existingSession, mock.Anything, mock.Anything, mock.Anything).Return(true).Once()
 			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
-			db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.OTPConfigGeneration).Return(true, nil).Once()
+			db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.Level2Generation).Return(true, nil).Once()
 			auditLog.EXPECT().Log(mock.Anything, "auth_success_otp", mock.Anything).Once()
 			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
 			store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
@@ -938,7 +939,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			user, seed := newEnrolledOTPUserForRememberBrowser(t)
 			user.OTPEnabled = false
 			user.OTPSecretEncrypted = nil
-			user.OTPConfigGeneration = 0
+			user.Level2Generation = 0
 			ac := newEligibleOTPRememberBrowserContext(now, 30, user)
 			ac.OTPKeyURL = otpTestKeyURL(seed)
 			ac.RememberBrowserOffer = &ceremony.RememberBrowserOffer{OfferID: "offer-enrol", DisplayedDays: 30}
@@ -957,7 +958,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			tx := new(sql.Tx)
 			datamocks.ExpectRunInTransaction(db, tx)
 			db.EXPECT().TryEstablishUserOTP(mock.Anything, tx, user.ID, int64(0), mock.Anything).Return(true, nil).Once()
-			db.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, tx, user.ID).Return(int64(1), nil).Once()
+			db.EXPECT().IncrementUserLevel2Generation(mock.Anything, tx, user.ID).Return(int64(1), nil).Once()
 			db.EXPECT().ClearPendingOTPEnrollment(mock.Anything, tx, user.ID).Return(nil).Once()
 			db.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, tx, user.ID).Return(nil).Once()
 			db.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, tx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
@@ -1087,14 +1088,14 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 			ACRLevel:                      record.ACRLevel2Optional,
 			AuthMethods:                   "pwd remembered_browser",
 			AuthTime:                      pwdAt,
-			PasswordAuthTime:              pwdAt,
+			Level1AuthTime:                pwdAt,
 			AuthStateGeneration:           user.AuthStateGeneration,
-			OTPConfigGeneration:           user.OTPConfigGeneration,
+			Level2Generation:              user.Level2Generation,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		}
 		ac.AdoptSession(sess)
-		gen := user.OTPConfigGeneration
-		ac.OTPConfigGeneration = &gen
+		gen := user.Level2Generation
+		ac.Level2Generation = &gen
 		ac.AuthState = ceremony.AuthStateLevel2OTP
 		return ac, sess
 	}
@@ -1115,7 +1116,7 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), sessionID).Return(sess, nil).Once()
 		sessions.EXPECT().HasValidUserSession(sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
 		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
-		db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.OTPConfigGeneration).Return(true, nil).Once()
+		db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.Level2Generation).Return(true, nil).Once()
 		auditLog.EXPECT().Log(mock.Anything, "auth_success_otp", mock.Anything).Once()
 		store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
 		store.EXPECT().SaveAuthContext(mock.Anything, mock.Anything, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
@@ -1179,7 +1180,7 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 		tx := new(sql.Tx)
 		datamocks.ExpectRunInTransaction(db, tx)
-		db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.Level2Generation).Return(true, nil).Once()
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(&lockedUser, nil).Once()
 		auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
 		auditLog.EXPECT().Log(mock.Anything, "otp_authenticator_disabled", mock.Anything).Once()
@@ -1250,7 +1251,7 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 				got.AuthMethods == "pwd recovery_code" &&
 				!got.Level1AuthCompleted &&
 				got.RememberBrowserOptIn == nil &&
-				got.OTPClaimGeneration != nil && *got.OTPClaimGeneration == user.OTPConfigGeneration &&
+				got.Level2EvidenceGeneration != nil && *got.Level2EvidenceGeneration == user.Level2Generation &&
 				got.AuthenticatedAt != nil && got.AuthenticatedAt.Equal(now)
 		})).Return(nil).Once()
 

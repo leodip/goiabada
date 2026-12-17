@@ -589,16 +589,16 @@ func TestAPIUserDelete_Success(t *testing.T) {
 	now := time.Now().UTC()
 	seedRememberedBrowserEntry(t, testUser, "Chrome 131", "Linux",
 		now.Add(-2*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-		testUser.AuthStateGeneration, testUser.OTPConfigGeneration)
+		testUser.AuthStateGeneration, testUser.Level2Generation)
 	seedRememberedBrowserEntry(t, testUser, "Firefox 132", "macOS",
 		now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{},
-		testUser.AuthStateGeneration, testUser.OTPConfigGeneration)
+		testUser.AuthStateGeneration, testUser.Level2Generation)
 	seedRememberedBrowserEntry(t, testUser, "Safari 18", "iOS",
 		now.Add(-3*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-		testUser.AuthStateGeneration-1, testUser.OTPConfigGeneration)
+		testUser.AuthStateGeneration-1, testUser.Level2Generation)
 	bystanderBrowser := seedRememberedBrowserEntry(t, bystander, "Edge 130", "Windows",
 		now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-		bystander.AuthStateGeneration, bystander.OTPConfigGeneration)
+		bystander.AuthStateGeneration, bystander.Level2Generation)
 
 	// Test: Delete user with machine client token (actor_source: "client")
 	resp, requestID := sendAdmin(t, accessToken, http.MethodDelete, "/api/v1/admin/users/"+strconv.FormatInt(testUser.ID, 10), nil)
@@ -655,7 +655,7 @@ func TestAPIUserDelete_Success(t *testing.T) {
 	require.NoError(t, database.CreateUser(context.Background(), nil, userWithBrowser))
 	seedRememberedBrowserEntry(t, userWithBrowser, "Chrome 131", "Linux",
 		now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-		userWithBrowser.AuthStateGeneration, userWithBrowser.OTPConfigGeneration)
+		userWithBrowser.AuthStateGeneration, userWithBrowser.Level2Generation)
 
 	respAdmin, reqIDAdmin := sendAdmin(t, adminUserTok, http.MethodDelete,
 		"/api/v1/admin/users/"+strconv.FormatInt(userWithBrowser.ID, 10), nil)

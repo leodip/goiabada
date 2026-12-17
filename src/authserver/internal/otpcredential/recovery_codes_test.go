@@ -35,7 +35,7 @@ func expectEstablishWrites(database *datamocks.Database, calls *[]string) {
 			*calls = append(*calls, "establish")
 			return true, nil
 		}).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).
 		RunAndReturn(func(context.Context, *sql.Tx, int64) (int64, error) {
 			*calls = append(*calls, "increment")
 			return 9, nil
@@ -189,7 +189,7 @@ func TestRemoveTx_AFailedRecoveryCodeDeletionFailsTheRemoval(t *testing.T) {
 
 	require.ErrorIs(t, err, deleteErr)
 	assert.Equal(t, RemoveResult{}, removed)
-	database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 }
 

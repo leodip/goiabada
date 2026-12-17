@@ -777,7 +777,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				ceremonyStore.On("RegenerateSession", rr, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
 				ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 					return ac.UserID == 1 &&
-						ac.AuthState == ceremony.AuthStateLevel1PasswordCompleted &&
+						ac.AuthState == ceremony.AuthStateLevel1Completed &&
 						ac.Level1AuthCompleted
 				})).Return(nil).Once()
 
@@ -1072,6 +1072,63 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		auditLogger.AssertExpectations(t)
 	})
 
+	t.Run("Passwordless account returns generic refusal", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := buildAuthPwdPost(authPwdPostDeps{
+			pageRenderer:  pageRenderer,
+			ceremonyStore: ceremonyStore,
+			database:      database,
+			auditLogger:   auditLogger,
+		})
+
+		form := url.Values{}
+		form.Add(ceremony.IDField, testCeremonyID)
+		form.Add("email", "alice@example.com")
+		form.Add("password", "a-guessed-password")
+		req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
+		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+			Return(&record.Client{ClientIdentifier: "test-client"}, nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+
+		database.On("GetUserByEmail", mock.Anything, mock.Anything, "alice@example.com").Return(&record.User{
+			ID:           31,
+			Email:        "alice@example.com",
+			PasswordHash: "",
+			Enabled:      true,
+		}, nil)
+
+		// SHA-256 of "alice@example.com", computed outside this code.
+		auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
+			"email_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
+			"user_id":      int64(31),
+		}).Return().Once()
+
+		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+			return data["error"] == "Authentication failed." && data["errorField"] == ""
+		})).Return(nil)
+
+		handler.ServeHTTP(rr, req)
+
+		ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
 	// The rate limiter keys its per-account tier on strings.ToLower(strings.TrimSpace(email)),
 	// so the lookup has to agree or the middleware and the handler disagree about which
 	// account a request is and a case variant buys a fresh bucket. It is also a live
@@ -1238,7 +1295,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 			AuthStateGeneration: 7,
 			// The same trick for the OTP configuration generation, and a different number so
 			// the two cannot be crossed (#242).
-			OTPConfigGeneration: 4,
+			Level2Generation: 4,
 		}
 		database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(user, nil)
 
@@ -1266,7 +1323,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		// onto a fresh *http.Request, so the pointer no longer matches `req`.
 		ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.UserID == 1 &&
-				ac.AuthState == ceremony.AuthStateLevel1PasswordCompleted &&
+				ac.AuthState == ceremony.AuthStateLevel1Completed &&
 				ac.AuthMethods == oidc.AuthMethodPassword.String() &&
 				ac.AuthenticatedAt != nil && !ac.AuthenticatedAt.IsZero() &&
 				// This handler is the only writer of Level1AuthCompleted, so this is the
@@ -1283,7 +1340,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				// reachable bypass, since every ceremony whose target is above level 1 goes
 				// through /auth/level2 and overwrites this, and it is asserted here for that
 				// reason: this is the only place the write is observable at all (#242).
-				ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 4
+				ac.Level2Generation != nil && *ac.Level2Generation == 4
 		})).Return(nil).Run(func(mock.Arguments) { authContextSaved = true })
 
 		handler.ServeHTTP(rr, req)

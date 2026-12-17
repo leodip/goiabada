@@ -76,7 +76,7 @@ type CreationProof struct {
 	OTPVerifiedAt       time.Time
 	OTPSetupRequired    bool
 	AuthStateGeneration *int64
-	OTPConfigGeneration *int64
+	Level2Generation    *int64
 }
 
 func (p CreationProof) validForUser(user *record.User, now time.Time) bool {
@@ -95,19 +95,19 @@ func (p CreationProof) validForUser(user *record.User, now time.Time) bool {
 	if p.PasswordVerifiedAt.IsZero() || p.OTPVerifiedAt.IsZero() {
 		return false
 	}
-	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.PasswordProofMaxAge)) {
+	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.Level1ProofMaxAge)) {
 		return false
 	}
 	if p.OTPVerifiedAt.Before(p.PasswordVerifiedAt) {
 		return false
 	}
-	if p.AuthStateGeneration == nil || p.OTPConfigGeneration == nil {
+	if p.AuthStateGeneration == nil || p.Level2Generation == nil {
 		return false
 	}
 	if !IsUserEligible(user) {
 		return false
 	}
-	if *p.AuthStateGeneration != user.AuthStateGeneration || *p.OTPConfigGeneration != user.OTPConfigGeneration {
+	if *p.AuthStateGeneration != user.AuthStateGeneration || *p.Level2Generation != user.Level2Generation {
 		return false
 	}
 	return true
@@ -365,7 +365,7 @@ func isValidLifetimeDays(days int) bool {
 //
 // Current deployment policy (enabled flag and 1–90 day lifetime cap) and client permission come
 // from locks.Settings and locks.Client; req.Policy and req.ClientAllowed can only further restrict
-// them, and password proof freshness is enforced against ceremony.PasswordProofMaxAge using
+// them, and password proof freshness is enforced against ceremony.Level1ProofMaxAge using
 // post-wait req.Now. Callers must invoke AcquireLocksTx (locking all involved users in ascending
 // ID order and rechecking any claimed OTP before locking settings/client), then
 // AcquireOptInEntriesTx (locking any recognized predecessor row and the signing-in user's rows),
@@ -549,7 +549,7 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 		LastUsedAt:          sql.NullTime{},
 		ExpiresAt:           expiresAt,
 		AuthStateGeneration: signingInUser.AuthStateGeneration,
-		OTPConfigGeneration: signingInUser.OTPConfigGeneration,
+		Level2Generation:    signingInUser.Level2Generation,
 	}
 	if err := db.CreateRememberedBrowser(ctx, tx, newEntry, newSecret.Digest()); err != nil {
 		return OptInResult{}, err

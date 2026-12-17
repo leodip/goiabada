@@ -22,7 +22,7 @@ func TestEstablish_RevokesPasswordGrantsInSameTransaction(t *testing.T) {
 	datamocks.ExpectRunInTransaction(database, otpTx)
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(true, nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
@@ -61,7 +61,7 @@ func TestEstablish_RetriesOnOverlappingFamilyRevocationConflict(t *testing.T) {
 	// Attempt 1 collides on the family record key.
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, attempt1Tx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(true, nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, attempt1Tx, otpUserID).Return(9, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, attempt1Tx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, attempt1Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, attempt1Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, attempt1Tx, otpUserID, mock.Anything).
@@ -78,7 +78,7 @@ func TestEstablish_RetriesOnOverlappingFamilyRevocationConflict(t *testing.T) {
 	// Attempt 2 sees the family already recorded and the token already revoked by the winner.
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, attempt2Tx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(true, nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, attempt2Tx, otpUserID).Return(9, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, attempt2Tx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, attempt2Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, attempt2Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, attempt2Tx, otpUserID, mock.Anything).
@@ -110,7 +110,7 @@ func TestEstablish_AFailedPasswordGrantRevocationRollsTheTransactionBack(t *test
 	stub := datamocks.ExpectRunInTransaction(database, otpTx)
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(true, nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()

@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -379,7 +379,7 @@ func TestRememberedBrowserPolicy_DisableDeletesAllAndReenableCannotRevive(t *tes
 	// Stale-generation entry for userA.
 	staleA, _ := newTestRememberedBrowser(userA.ID, now.Add(-2*time.Hour))
 	staleA.AuthStateGeneration = userA.AuthStateGeneration - 1
-	staleA.OTPConfigGeneration = userA.OTPConfigGeneration
+	staleA.Level2Generation = userA.Level2Generation
 	staleA.ExpiresAt = now.Add(20 * 24 * time.Hour)
 	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleA, rememberedbrowser.MintSecret().Digest()))
 
@@ -658,9 +658,9 @@ func runRememberedBrowserPolicyConcurrencyChecks(t *testing.T, db data.Database,
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), readerTx) })
 
 		_, err = rememberedbrowser.AcquireLocksTx(ctx, db, readerTx, rememberedbrowser.LockRequest{
-			UserIDs:    []int64{owner.ID},
-			SettingsID: settings.ID,
-			OTPClaim:   otpcredential.OTPClaim{Claimed: false},
+			UserIDs:        []int64{owner.ID},
+			SettingsID:     settings.ID,
+			Level2Evidence: signinmethods.Level2Evidence{Claimed: false},
 		})
 		require.NoError(t, err)
 

@@ -79,10 +79,10 @@ func TestHandleAuthOTPPost_ARotationFindingItsCeremonyReplacedAnswersNoLongerAct
 	authContext.AuthState = ceremony.AuthStateLevel2OTP
 	authContext.UserID = 1
 	authContext.Level1AuthCompleted = true
-	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-		ID: 1, Enabled: true, OTPEnabled: true, OTPSecretEncrypted: encryptOTPForTest(t, otpSecret), OTPConfigGeneration: 3,
+		ID: 1, Enabled: true, OTPEnabled: true, OTPSecretEncrypted: encryptOTPForTest(t, otpSecret), Level2Generation: 3,
 	}, nil)
 	database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything, int64(3)).
 		Return(true, nil)
@@ -135,8 +135,8 @@ func TestHandleAuthCompletedGet_AReuseArmRotationFindingItsCeremonyReplacedAnswe
 	authContext.Scope = "openid"
 	authContext.AuthMethods = "pwd otp"
 	authContext.AuthenticatedAt = &authenticatedAt
-	authContext.OTPConfigGeneration = &captured
-	authContext.OTPClaimGeneration = &captured
+	authContext.Level2Generation = &captured
+	authContext.Level2EvidenceGeneration = &captured
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	userSession := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd"}
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
@@ -146,7 +146,7 @@ func TestHandleAuthCompletedGet_AReuseArmRotationFindingItsCeremonyReplacedAnswe
 	userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds,
 		mock.AnythingOfType("*int64")).Return(true)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil).Once()
+		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}, nil).Once()
 	userSessionManager.On("AuthenticationIsStale", mock.Anything, sessionIdentifier,
 		boundWith("pwd otp", record.ACRLevel2Optional)).Return(false, nil).Once()
 	expectRotationReplaced(ceremonyStore, rr, req)
@@ -197,7 +197,7 @@ func armCreateArm(t *testing.T, tc createArmCase, ceremonyStore *handlersmocks.C
 	authContext.AuthMethods = "pwd"
 	authContext.AuthStateGeneration = 7
 	authContext.AuthenticatedAt = &pwdAuthTime
-	authContext.PasswordVerifiedAt = &pwdAuthTime
+	authContext.Level1VerifiedAt = &pwdAuthTime
 	authContext.Level1AuthCompleted = true
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "the-browser-session").Return(tc.session, nil)
@@ -415,7 +415,7 @@ func TestHandleAuthPwdPost_ARotationResumingAfterANewerAuthorize(t *testing.T) {
 				rotated := written[len(written)-1:]
 				storedA, err := heldCeremony(ceremonyStore, rotated, testCeremonyID)
 				require.NoError(t, err, "tab A's ceremony is held under the new identifier")
-				assert.Equal(t, ceremony.AuthStateLevel1PasswordCompleted, storedA.AuthState)
+				assert.Equal(t, ceremony.AuthStateLevel1Completed, storedA.AuthState)
 				storedB, err := heldCeremony(ceremonyStore, rotated, newer[0])
 				require.NoError(t, err, "and so is the newer one, which the rotation carried")
 				assert.Equal(t, ceremony.AuthStateRequiresLevel1, storedB.AuthState)

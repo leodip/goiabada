@@ -230,7 +230,7 @@ func HandleAccountDeletionPost(
 				return errSecondFactorNowRequired
 			}
 			// Two-factor removed meanwhile leaves the password alone enough, as decision 1 allows.
-			if locked.OTPEnabled && usedOTPCode && locked.OTPConfigGeneration != user.OTPConfigGeneration {
+			if locked.OTPEnabled && usedOTPCode && locked.Level2Generation != user.Level2Generation {
 				return errAuthenticatorReplaced
 			}
 			if useRecoveryCode {

@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -35,6 +36,7 @@ type tokenValidatorDatabase interface {
 	permissions.ScopeResolverDatabase
 	liveness.RefreshDatabase
 	legaldocuments.Database
+	signinmethods.AccountLookupDatabase
 
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	CodeLoadClient(ctx context.Context, tx *sql.Tx, code *record.Code) error
@@ -42,7 +44,6 @@ type tokenValidatorDatabase interface {
 	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 	GetCodeByCodeHash(ctx context.Context, tx *sql.Tx, codeHash string, used bool) (*record.Code, error)
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
-	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 }
@@ -54,6 +55,12 @@ type TokenValidator struct {
 	// clients authenticates the client, in one Authenticate call before anything else of the
 	// request is read, the call the revocation endpoint makes (#437, #676, #905 decision 2).
 	clients *clientauth.Authenticator
+	// accountResolver resolves the password grant's username through the shared email-backed
+	// sign-in account resolver (#1109 decision 8).
+	accountResolver *signinmethods.AccountResolver
+	// registry is the sign-in method registry whose holding predicate gates password grants and
+	// password-grant refreshes (#1109 decision 7).
+	registry *signinmethods.Registry
 	// verifyPassword is the password comparison the password grant makes, a field so a test can
 	// see which hash each refusal compared against (#681).
 	verifyPassword func(hashedPassword string, password string) bool
@@ -69,9 +76,27 @@ func NewTokenValidator(database tokenValidatorDatabase, tokenParser TokenParser,
 		tokenParser:       tokenParser,
 		permissionChecker: permissionChecker,
 		clients:           clientauth.NewAuthenticator(database, dataCipher),
+		accountResolver:   signinmethods.NewEmailAccountResolver(database),
+		registry:          signinmethods.Default(),
 		verifyPassword:    passwordhash.Verify,
 		legalDocuments:    legaldocuments.NewReader(database),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (val *TokenValidator) WithRegistry(registry *signinmethods.Registry) *TokenValidator {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	val.registry = registry
+	return val
+}
+
+func (val *TokenValidator) registryOrDefault() *signinmethods.Registry {
+	if val.registry == nil {
+		return signinmethods.Default()
+	}
+	return val.registry
 }
 
 type ValidateTokenRequestInput struct {

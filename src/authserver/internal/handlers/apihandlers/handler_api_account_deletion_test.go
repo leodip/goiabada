@@ -79,7 +79,7 @@ func enrolledDeletionUser(t *testing.T) *record.User {
 	require.NoError(t, err)
 	user.OTPEnabled = true
 	user.OTPSecretEncrypted = secret
-	user.OTPConfigGeneration = 6
+	user.Level2Generation = 6
 	return user
 }
 
@@ -353,7 +353,7 @@ func TestHandleAccountDeletionPost_DeletesWithAnAuthenticatorCode(t *testing.T) 
 	// The code is claimed against the authenticator it was checked against: the generation read
 	// with the seed.
 	f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, (*sql.Tx)(nil), deletionUserID, mock.Anything,
-		user.OTPConfigGeneration).Return(true, nil).Once()
+		user.Level2Generation).Return(true, nil).Once()
 	stub := f.expectDeletionOpened(user)
 	f.expectDeletionCompleted()
 
@@ -500,7 +500,7 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 				countTx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(f.database, countTx)
 				f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-					user.OTPConfigGeneration).Return(false, nil).Once()
+					user.Level2Generation).Return(false, nil).Once()
 			},
 			status: http.StatusBadRequest, code: "INVALID_OTP_CODE", description: wrongCode, failures: 1,
 		},
@@ -514,11 +514,11 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 				f.expectCaller(user)
 				f.expectEarlyCheck(false, 0)
 				f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, (*sql.Tx)(nil), deletionUserID,
-					mock.Anything, user.OTPConfigGeneration).Return(false, nil).Once()
+					mock.Anything, user.Level2Generation).Return(false, nil).Once()
 				countTx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(f.database, countTx)
 				f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-					user.OTPConfigGeneration).Return(false, nil).Once()
+					user.Level2Generation).Return(false, nil).Once()
 				// The refused claim's re-read finds the account still there, so it is a replay.
 				f.database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), deletionUserID).Return(user, nil).Once()
 				f.auditLogger.On("Log", mock.Anything, audit.EventOTPCodeReplayDetected, mock.MatchedBy(
@@ -541,11 +541,11 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 				f.expectCaller(user)
 				f.expectEarlyCheck(false, 0)
 				f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, (*sql.Tx)(nil), deletionUserID,
-					mock.Anything, user.OTPConfigGeneration).Return(false, nil).Once()
+					mock.Anything, user.Level2Generation).Return(false, nil).Once()
 				countTx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(f.database, countTx)
 				f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-					user.OTPConfigGeneration).Return(false, nil).Once()
+					user.Level2Generation).Return(false, nil).Once()
 				f.database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), deletionUserID).
 					Return((*record.User)(nil), nil).Once()
 			},
@@ -563,7 +563,7 @@ func TestHandleAccountDeletionPost_RefusesInDecisionThreesOrder(t *testing.T) {
 				countTx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(f.database, countTx)
 				f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-					user.OTPConfigGeneration).Return(false, nil).Once()
+					user.Level2Generation).Return(false, nil).Once()
 				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedOTP, map[string]interface{}{
 					"user_id": deletionUserID, "logged_in_user": deletionSubject, "reason": audit.AuthFailedOTPClockAhead,
 				}).Return().Once()
@@ -792,7 +792,7 @@ func TestHandleAccountDeletionPost_TheCodeThatDisablesTheAuthenticatorIsTold(t *
 			countTx := &sql.Tx{}
 			datamocks.ExpectRunInTransaction(f.database, countTx)
 			f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-				user.OTPConfigGeneration).Return(true, nil).Once()
+				user.Level2Generation).Return(true, nil).Once()
 			f.database.On("GetUserByIDForUpdate", mock.Anything, countTx, deletionUserID).Return(user, nil).Once()
 			if tc.expectFailed {
 				f.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedOTP, map[string]interface{}{
@@ -835,11 +835,11 @@ func TestHandleAccountDeletionPost_TheReplayThatDisablesTheAuthenticatorIsTold(t
 			f.expectCaller(user)
 			f.expectEarlyCheck(false, 0)
 			f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, (*sql.Tx)(nil), deletionUserID,
-				mock.Anything, user.OTPConfigGeneration).Return(false, nil).Once()
+				mock.Anything, user.Level2Generation).Return(false, nil).Once()
 			countTx := &sql.Tx{}
 			datamocks.ExpectRunInTransaction(f.database, countTx)
 			f.database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, countTx, deletionUserID,
-				user.OTPConfigGeneration).Return(true, nil).Once()
+				user.Level2Generation).Return(true, nil).Once()
 			f.database.On("GetUserByIDForUpdate", mock.Anything, countTx, deletionUserID).Return(user, nil).Once()
 			f.database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), deletionUserID).
 				Return(tc.reread, tc.readErr).Maybe()
@@ -895,9 +895,9 @@ func TestHandleAccountDeletionPost_AnAuthenticatorReplacedMeanwhileIsRefused(t *
 	f.expectCaller(user)
 	f.expectEarlyCheck(false, 0)
 	f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, (*sql.Tx)(nil), deletionUserID, mock.Anything,
-		user.OTPConfigGeneration).Return(true, nil).Once()
+		user.Level2Generation).Return(true, nil).Once()
 	current := *user
-	current.OTPConfigGeneration = 8
+	current.Level2Generation = 8
 	var err error
 	current.OTPSecretEncrypted, err = testDataCipher.Encrypt("JBSWY3DPEHPK3PXP")
 	require.NoError(t, err)
@@ -922,11 +922,11 @@ func TestHandleAccountDeletionPost_TwoFactorRemovedMeanwhileStillDeletes(t *test
 	f.expectCaller(user)
 	f.expectEarlyCheck(false, 0)
 	f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, (*sql.Tx)(nil), deletionUserID, mock.Anything,
-		user.OTPConfigGeneration).Return(true, nil).Once()
+		user.Level2Generation).Return(true, nil).Once()
 	current := *user
 	current.OTPEnabled = false
 	current.OTPSecretEncrypted = nil
-	current.OTPConfigGeneration = 7
+	current.Level2Generation = 7
 	stub := f.expectDeletionOpened(&current)
 	f.expectDeletionCompleted()
 

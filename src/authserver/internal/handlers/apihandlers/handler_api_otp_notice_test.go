@@ -78,9 +78,9 @@ func stubOTPEnableAnswering(database *datamocks.Database, auditLogger *handlersm
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
 	database.On("TryConsumeUserOTPStep", mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything).Return(true, nil).Once()
 	datamocks.ExpectRunInTransaction(database, otpDisableTx)
-	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+	database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 		Return(true, nil).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 	database.On("ClearPendingOTPEnrollment", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpDisableTx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
@@ -104,13 +104,13 @@ func stubOTPRemoveAnswering(database *datamocks.Database, auditLogger *handlersm
 	readMethod string, readKey interface{}, answered *record.User) {
 	database.On(readMethod, mock.Anything, (*sql.Tx)(nil), readKey).Return(user, nil).Once()
 	datamocks.ExpectRunInTransaction(database, otpDisableTx)
-	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 	database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
 	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
-	database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+	database.On("LowerUserSessions", mock.Anything, otpDisableTx, user.ID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(answered, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
 }
@@ -292,7 +292,7 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
 				database.On("TryConsumeUserOTPStep", mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything).Return(true, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
-				database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+				database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 					Return(false, nil).Once()
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).
 					Return(&record.User{ID: user.ID, Enabled: true, OTPEnabled: true}, nil).Once()
@@ -302,7 +302,7 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 				user.OTPEnabled = true
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
-				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(false, nil).Once()
+				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(false, nil).Once()
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).
 					Return(&record.User{ID: user.ID, Enabled: true, OTPEnabled: false}, nil).Once()
 			}, ""},
@@ -311,9 +311,9 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
 				database.On("TryConsumeUserOTPStep", mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything).Return(true, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
-				database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+				database.On("TryEstablishUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation, mock.Anything).
 					Return(true, nil).Once()
-				database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).
+				database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).
 					Return(int64(0), errors.New("increment failed")).Once()
 			}, ""},
 		{"turned off rolling back", false, http.StatusInternalServerError,
@@ -321,7 +321,7 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 				user.OTPEnabled = true
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
-				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 				database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(errors.New("reset failed")).Once()
 			}, ""},
 	} {
@@ -471,7 +471,7 @@ func TestHandleUserOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
-				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(false, nil).Once()
+				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(false, nil).Once()
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).
 					Return(&record.User{ID: user.ID, Enabled: true, OTPEnabled: false}, nil).Once()
 			}},
@@ -479,7 +479,7 @@ func TestHandleUserOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
-				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 				database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(errors.New("reset failed")).Once()
 			}},
 	} {

@@ -373,7 +373,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   the response after the operation returns. Every ceremony route has one: `/auth/authorize`
   (`Authorization` on the GET, which creates the ceremony and routes it with `decideAuthorizeRoute`,
   after `ResolveParked` swaps in a parked request; `AuthorizationParking` on the POST),
-  `/auth/level1` (`SelectLevel1Method`), `/auth/level1completed` (`Level1Completion`),
+  `/auth/level1` (`Level1Selection`), `/auth/level1completed` (`Level1Completion`),
   `/auth/level2` (`Level2Selection`), `/auth/pwd` (`PasswordPrompt` on the GET and beside a refusal,
   `PasswordSubmission` on the POST), `/auth/otp` (`OTPPrompt` on the GET, `OTPSubmission` on the
   POST), `/auth/recovery-codes` (`RecoveryCodesPrompt` on the GET, `RecoveryCodesContinuation` on
@@ -472,9 +472,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `ForgottenRememberedBrowserCount` for post-commit auditing, #1170 decision 4, then sweep sessions,
   codes and refresh tokens), `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
   session row and sending no logout token; #949 decisions 1 and 7), `RevokeGrantTx` (ending one
-  grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` (ending every
-  live password-grant grant of a user across every client under `ReasonTwoFactorEnabled`, with
-  `LogRevokedPasswordGrants`, #949 decision 5). No handler package owns revocation orchestration or
+  grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` /
+  `RevokePasswordGrantsTx` (routing every level-2 credential enrollment through one
+  conflict-retrying transaction that ends every live password-grant grant of a user across every
+  client under `ReasonTwoFactorEnabled`, with `LogRevokedPasswordGrants`, #949 decision 5, #1109
+  decision 7). No handler package owns revocation orchestration or
   its transactions any more (#387)
 - `internal/revocationmetrics/` - `goiabada_revocation_requests_total`, the revocation endpoint's
   answers by outcome, a closed set (#676)
@@ -516,16 +518,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   calls on direct `context.Context` receivers (and type aliases) everywhere else in the module's
   production code (including subdirectories of `internal/reqctx`) (#433, #439, #1119)
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
-  supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
-  live password-grant grants across every client in the same transaction via
-  `revocation.RevokePasswordGrants` (#949 decision 5), running in
-  `data.RunInTransactionRetryingConflict`. A removal also purges the user's remembered browsers
+  supplied code, and the seed's encryption at rest. An establish routes through
+  `revocation.RevokePasswordGrantsTx` to permanently revoke the user's live password-grant grants
+  across every client in the same conflict-retrying transaction (#949 decision 5, #1109 decision 7).
+  A removal also purges the user's remembered browsers
   under the held user row lock before lowering sessions (#1170 decision 4) and lowers the user's
-  sessions to what a password alone reaches, in the same transaction (#542). `OTPClaim` is
-  here too: a sign-in's claim to a one-time code stands only while the user still has the
-  authenticator it came from, which `/auth/completed` and `/auth/issue` ask, and the session writes
-  and both issuers ask again under the user's row lock (`Recheck`, #542). `internal/otp` underneath
-  stays the stateless primitive (#387)
+  sessions in the same transaction using `signinmethods.Default().Level2RemovalLoweringTarget()`
+  (#542, #1109). `internal/otp` underneath stays the stateless primitive (#387)
 - `internal/typedcode/` - How a typed code's characters are read before it is compared: every
   Unicode decimal digit as its ASCII digit, for a one-time code, and full-width Latin letters as
   ASCII ones too, for a recovery code and a verification code. Each check keeps its own trimming
@@ -556,6 +555,30 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   stores it under a one-time handle (only its digest is kept), `Consume` takes it once for its
   endpoint. The POST touches nothing of the browser's own session, because a cross-site POST
   arrives without the Lax cookie (#246, #437, #948)
+- `internal/signinmethods/` - The ordered sign-in method registry, fixed defaults, shared sign-in
+  lookup and authenticator account label source (#1109):
+  separates protocol properties (`Protocol`: stable ID, factor kinds, standalone multi-factor and
+  phishing-resistance flags, ordered AMR values) from ceremony flow wiring (`Flow`: allowed levels,
+  enrollment requirement, holding predicate, deployment/account needs, fallback linkage and step
+  routing). Registers `pwd` (level 1, knowledge, password hash present), `otp` (level 2,
+  possession, OTP enabled even during lockout) and `recovery_code` (possession fallback inheriting
+  `otp`'s enrollment and placement, never independently selectable) with fixed defaults (`pwd` at
+  level 1, `otp` at level 2). Drives level 1 and level 2 method selection (`SelectLevel1`,
+  `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`, `HoldsAnyRegisteredAtLevel` for
+  policy-independent level-2 checks on password grants), whitespace-delimited level-2 proof
+  recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
+  (`MethodCompletesLevel2`, `ProofCompletesLevel2`), literal-space mandatory issuance checks
+  (`LevelClaimsUnnamedFactor`), unified level-2 evidence rechecking (`Level2Evidence`,
+  `ErrLevel2EvidenceStale`, `StandsFor`, `Recheck`, verifying that the user still holds at least one
+  level-2 method in the registry at the captured `Level2Generation`), and the registry-derived
+  session-lowering target (`Level2RemovalLoweringTarget`, requiring a single selectable level-1
+  method for the atomic lowering statement). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
+  by both password paths, `ratelimit.AccountKey`, and sign-in `email_digest` records),
+  `NewEmailAccountResolver` / `AccountResolver` (the shared email-backed lookup for `/auth/pwd`
+  and the password grant, leaving address-specific registration, recovery, verification and mail
+  delivery outside) and `AccountLabel` (the saved-email label source shared by `/auth/otp` and
+  `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/errs`,
+  `internal/oidc` and `internal/record`
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
   decisions 6–8, #1172 decision 11, #1173 decision 1): `TrustedInputs` and `SignInPolicy` supply
   the single source of trusted transport, method-acceptance and forced-step-up inputs (failing

@@ -72,7 +72,7 @@ func (m otpStepMocks) armOTPCeremony(keyURL string) *ceremony.AuthContext {
 	authContext.UserID = 1
 	authContext.OTPKeyURL = keyURL
 	authContext.Level1AuthCompleted = true
-	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	m.ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	return authContext
 }
@@ -424,7 +424,7 @@ func TestHandleAuthOTPPost_AClaimOnAUserDeletedMeanwhileAnswersAsAMissingUser(t 
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony("")
 	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPSecretEncrypted: encryptOTPForTest(t, secret),
-		OTPConfigGeneration: 3})
+		Level2Generation: 3})
 	m.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything, int64(3)).
 		Return(false, nil).Once()
 	// The refused claim advances the consecutive count, which moves no row of a user who is gone.
@@ -508,7 +508,7 @@ func TestHandleAuthOTPPost_ALostEnrolmentWhoseClearFailsStillAnswersItsPage(t *t
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony(otpTestKeyURL("JBSWY3DPEHPK3PXP"))
 	// The account has an authenticator now, set up after this ceremony rendered its enrolment.
-	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4})
+	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4})
 	m.ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(assert.AnError).Once()
 	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/no_menu_layout.html", "/auth_error.html",
 		mock.MatchedBy(func(data map[string]interface{}) bool {
@@ -537,7 +537,7 @@ func TestHandleAuthOTPPost_ALostEnrolmentWhosePageCannotRenderAnswers500(t *test
 	req := otpPostRequest("123456")
 	rr := httptest.NewRecorder()
 	m.armOTPCeremony(otpTestKeyURL("JBSWY3DPEHPK3PXP"))
-	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4})
+	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4})
 	m.ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil).Once()
 	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/no_menu_layout.html", "/auth_error.html",
 		mock.Anything).Return(assert.AnError).Once()

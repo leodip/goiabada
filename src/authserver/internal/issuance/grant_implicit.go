@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -33,9 +33,9 @@ type ImplicitGrantInput struct {
 	// AuthStateGeneration comes from the AuthContext. Implicit issues no refresh token,
 	// so this ceremony's own generation is the only possible source (#106 decision 13).
 	AuthStateGeneration int64
-	// OTPClaim is the tokens' claim to a one-time code, checked on the user under the user's row
-	// lock before anything is signed (#542).
-	OTPClaim otpcredential.OTPClaim
+	// Level2Evidence is the tokens' claimed level-2 proof, checked on the user under the user's row
+	// lock before anything is signed (#542, #1109 decision 6).
+	Level2Evidence signinmethods.Level2Evidence
 }
 
 // ImplicitGrantResponse contains the tokens generated for implicit flow.
@@ -108,8 +108,9 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 		return nil, errs.New("issuing implicit tokens requires a transaction: the session row it takes first is released by an autocommitted statement")
 	}
 
-	// The code claim recheck IssueAuthCode makes, for the tokens signed here (#542).
-	if err := input.OTPClaim.Recheck(ctx, t.database, tx, input.User.ID); err != nil {
+	// The level-2 evidence recheck IssueAuthCode makes, for the tokens signed here (#542, #1109
+	// decision 6).
+	if err := input.Level2Evidence.Recheck(ctx, t.database, tx, input.User.ID); err != nil {
 		return nil, err
 	}
 

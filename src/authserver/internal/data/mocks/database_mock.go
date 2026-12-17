@@ -22921,12 +22921,12 @@ func (_c *Database_IncrementUserAuthStateGeneration_Call) RunAndReturn(run func(
 	return _c
 }
 
-// IncrementUserOTPConfigGeneration provides a mock function for the type Database
-func (_mock *Database) IncrementUserOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
+// IncrementUserLevel2Generation provides a mock function for the type Database
+func (_mock *Database) IncrementUserLevel2Generation(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
 	ret := _mock.Called(ctx, tx, userID)
 
 	if len(ret) == 0 {
-		panic("no return value specified for IncrementUserOTPConfigGeneration")
+		panic("no return value specified for IncrementUserLevel2Generation")
 	}
 
 	var r0 int64
@@ -22947,20 +22947,20 @@ func (_mock *Database) IncrementUserOTPConfigGeneration(ctx context.Context, tx 
 	return r0, r1
 }
 
-// Database_IncrementUserOTPConfigGeneration_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IncrementUserOTPConfigGeneration'
-type Database_IncrementUserOTPConfigGeneration_Call struct {
+// Database_IncrementUserLevel2Generation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IncrementUserLevel2Generation'
+type Database_IncrementUserLevel2Generation_Call struct {
 	*mock.Call
 }
 
-// IncrementUserOTPConfigGeneration is a helper method to define mock.On call
+// IncrementUserLevel2Generation is a helper method to define mock.On call
 //   - ctx context.Context
 //   - tx *sql.Tx
 //   - userID int64
-func (_e *Database_Expecter) IncrementUserOTPConfigGeneration(ctx any, tx any, userID any) *Database_IncrementUserOTPConfigGeneration_Call {
-	return &Database_IncrementUserOTPConfigGeneration_Call{Call: _e.mock.On("IncrementUserOTPConfigGeneration", ctx, tx, userID)}
+func (_e *Database_Expecter) IncrementUserLevel2Generation(ctx any, tx any, userID any) *Database_IncrementUserLevel2Generation_Call {
+	return &Database_IncrementUserLevel2Generation_Call{Call: _e.mock.On("IncrementUserLevel2Generation", ctx, tx, userID)}
 }
 
-func (_c *Database_IncrementUserOTPConfigGeneration_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_IncrementUserOTPConfigGeneration_Call {
+func (_c *Database_IncrementUserLevel2Generation_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_IncrementUserLevel2Generation_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -22983,12 +22983,12 @@ func (_c *Database_IncrementUserOTPConfigGeneration_Call) Run(run func(ctx conte
 	return _c
 }
 
-func (_c *Database_IncrementUserOTPConfigGeneration_Call) Return(n int64, err error) *Database_IncrementUserOTPConfigGeneration_Call {
+func (_c *Database_IncrementUserLevel2Generation_Call) Return(n int64, err error) *Database_IncrementUserLevel2Generation_Call {
 	_c.Call.Return(n, err)
 	return _c
 }
 
-func (_c *Database_IncrementUserOTPConfigGeneration_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)) *Database_IncrementUserOTPConfigGeneration_Call {
+func (_c *Database_IncrementUserLevel2Generation_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)) *Database_IncrementUserLevel2Generation_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -23419,38 +23419,39 @@ func (_c *Database_IsRoleInNewUserDefaults_Call) RunAndReturn(run func(ctx conte
 	return _c
 }
 
-// LowerUserSessionsToPassword provides a mock function for the type Database
-func (_mock *Database) LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error {
-	ret := _mock.Called(ctx, tx, userID, passwordMethods)
+// LowerUserSessions provides a mock function for the type Database
+func (_mock *Database) LowerUserSessions(ctx context.Context, tx *sql.Tx, userID int64, remainingAuthMethods string, reachableACRLevel record.ACRLevel) error {
+	ret := _mock.Called(ctx, tx, userID, remainingAuthMethods, reachableACRLevel)
 
 	if len(ret) == 0 {
-		panic("no return value specified for LowerUserSessionsToPassword")
+		panic("no return value specified for LowerUserSessions")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string) error); ok {
-		r0 = returnFunc(ctx, tx, userID, passwordMethods)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, record.ACRLevel) error); ok {
+		r0 = returnFunc(ctx, tx, userID, remainingAuthMethods, reachableACRLevel)
 	} else {
 		r0 = ret.Error(0)
 	}
 	return r0
 }
 
-// Database_LowerUserSessionsToPassword_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LowerUserSessionsToPassword'
-type Database_LowerUserSessionsToPassword_Call struct {
+// Database_LowerUserSessions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LowerUserSessions'
+type Database_LowerUserSessions_Call struct {
 	*mock.Call
 }
 
-// LowerUserSessionsToPassword is a helper method to define mock.On call
+// LowerUserSessions is a helper method to define mock.On call
 //   - ctx context.Context
 //   - tx *sql.Tx
 //   - userID int64
-//   - passwordMethods string
-func (_e *Database_Expecter) LowerUserSessionsToPassword(ctx any, tx any, userID any, passwordMethods any) *Database_LowerUserSessionsToPassword_Call {
-	return &Database_LowerUserSessionsToPassword_Call{Call: _e.mock.On("LowerUserSessionsToPassword", ctx, tx, userID, passwordMethods)}
+//   - remainingAuthMethods string
+//   - reachableACRLevel record.ACRLevel
+func (_e *Database_Expecter) LowerUserSessions(ctx any, tx any, userID any, remainingAuthMethods any, reachableACRLevel any) *Database_LowerUserSessions_Call {
+	return &Database_LowerUserSessions_Call{Call: _e.mock.On("LowerUserSessions", ctx, tx, userID, remainingAuthMethods, reachableACRLevel)}
 }
 
-func (_c *Database_LowerUserSessionsToPassword_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string)) *Database_LowerUserSessionsToPassword_Call {
+func (_c *Database_LowerUserSessions_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, remainingAuthMethods string, reachableACRLevel record.ACRLevel)) *Database_LowerUserSessions_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -23468,22 +23469,27 @@ func (_c *Database_LowerUserSessionsToPassword_Call) Run(run func(ctx context.Co
 		if args[3] != nil {
 			arg3 = args[3].(string)
 		}
+		var arg4 record.ACRLevel
+		if args[4] != nil {
+			arg4 = args[4].(record.ACRLevel)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
 }
 
-func (_c *Database_LowerUserSessionsToPassword_Call) Return(err error) *Database_LowerUserSessionsToPassword_Call {
+func (_c *Database_LowerUserSessions_Call) Return(err error) *Database_LowerUserSessions_Call {
 	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *Database_LowerUserSessionsToPassword_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error) *Database_LowerUserSessionsToPassword_Call {
+func (_c *Database_LowerUserSessions_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, remainingAuthMethods string, reachableACRLevel record.ACRLevel) error) *Database_LowerUserSessions_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -23949,12 +23955,12 @@ func (_c *Database_PromoteUserSessionGeneration_Call) RunAndReturn(run func(ctx 
 	return _c
 }
 
-// PromoteUserSessionOTPConfigGeneration provides a mock function for the type Database
-func (_mock *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
+// PromoteUserSessionLevel2Generation provides a mock function for the type Database
+func (_mock *Database) PromoteUserSessionLevel2Generation(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
 	ret := _mock.Called(ctx, tx, userSessionID, generation)
 
 	if len(ret) == 0 {
-		panic("no return value specified for PromoteUserSessionOTPConfigGeneration")
+		panic("no return value specified for PromoteUserSessionLevel2Generation")
 	}
 
 	var r0 error
@@ -23966,21 +23972,21 @@ func (_mock *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context
 	return r0
 }
 
-// Database_PromoteUserSessionOTPConfigGeneration_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PromoteUserSessionOTPConfigGeneration'
-type Database_PromoteUserSessionOTPConfigGeneration_Call struct {
+// Database_PromoteUserSessionLevel2Generation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PromoteUserSessionLevel2Generation'
+type Database_PromoteUserSessionLevel2Generation_Call struct {
 	*mock.Call
 }
 
-// PromoteUserSessionOTPConfigGeneration is a helper method to define mock.On call
+// PromoteUserSessionLevel2Generation is a helper method to define mock.On call
 //   - ctx context.Context
 //   - tx *sql.Tx
 //   - userSessionID int64
 //   - generation int64
-func (_e *Database_Expecter) PromoteUserSessionOTPConfigGeneration(ctx any, tx any, userSessionID any, generation any) *Database_PromoteUserSessionOTPConfigGeneration_Call {
-	return &Database_PromoteUserSessionOTPConfigGeneration_Call{Call: _e.mock.On("PromoteUserSessionOTPConfigGeneration", ctx, tx, userSessionID, generation)}
+func (_e *Database_Expecter) PromoteUserSessionLevel2Generation(ctx any, tx any, userSessionID any, generation any) *Database_PromoteUserSessionLevel2Generation_Call {
+	return &Database_PromoteUserSessionLevel2Generation_Call{Call: _e.mock.On("PromoteUserSessionLevel2Generation", ctx, tx, userSessionID, generation)}
 }
 
-func (_c *Database_PromoteUserSessionOTPConfigGeneration_Call) Run(run func(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64)) *Database_PromoteUserSessionOTPConfigGeneration_Call {
+func (_c *Database_PromoteUserSessionLevel2Generation_Call) Run(run func(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64)) *Database_PromoteUserSessionLevel2Generation_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -24008,12 +24014,12 @@ func (_c *Database_PromoteUserSessionOTPConfigGeneration_Call) Run(run func(ctx 
 	return _c
 }
 
-func (_c *Database_PromoteUserSessionOTPConfigGeneration_Call) Return(err error) *Database_PromoteUserSessionOTPConfigGeneration_Call {
+func (_c *Database_PromoteUserSessionLevel2Generation_Call) Return(err error) *Database_PromoteUserSessionLevel2Generation_Call {
 	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *Database_PromoteUserSessionOTPConfigGeneration_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error) *Database_PromoteUserSessionOTPConfigGeneration_Call {
+func (_c *Database_PromoteUserSessionLevel2Generation_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error) *Database_PromoteUserSessionLevel2Generation_Call {
 	_c.Call.Return(run)
 	return _c
 }

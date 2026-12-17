@@ -92,7 +92,7 @@ type CredentialFailureRecorder interface {
 // credential itself belongs to internal/otpcredential; this is the stateless primitive that
 // produces the seed (#387).
 type OTPSecretGenerator interface {
-	GenerateKeyURL(email string, appName string) (string, error)
+	GenerateKeyURL(accountLabel string, appName string) (string, error)
 }
 
 // AccountNotifier emails a user about a change to their account, after the response: the email

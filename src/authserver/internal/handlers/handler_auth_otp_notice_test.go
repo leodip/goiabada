@@ -98,9 +98,9 @@ func stubSignInEnrolment(database *datamocks.Database, auditLogger *handlersmock
 	database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil)
 	database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, user.ID, mock.Anything).Return(true, nil).Once()
 	datamocks.ExpectRunInTransaction(database, otpEnrolTx)
-	database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+	database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, user.ID, user.Level2Generation, mock.Anything).
 		Return(true, nil).Once()
-	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, user.ID).Return(int64(1), nil).Once()
+	database.On("IncrementUserLevel2Generation", mock.Anything, otpEnrolTx, user.ID).Return(int64(1), nil).Once()
 	database.On("ClearPendingOTPEnrollment", mock.Anything, otpEnrolTx, user.ID).Return(nil).Once()
 	database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpEnrolTx, user.ID).Return(nil).Once()
 	database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpEnrolTx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
@@ -149,7 +149,7 @@ func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testi
 			authContext.UserID = 1
 			authContext.OTPKeyURL = otpTestKeyURL(secret)
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			user := signInNoticeUser()
 			stubSignInEnrolment(database, auditLogger, user)
@@ -218,7 +218,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 				user.OTPEnabled = true
 				user.OTPSecretEncrypted = encryptOTPForTest(t, secret)
 				database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil)
-				database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, user.ID, mock.Anything, user.OTPConfigGeneration).
+				database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, user.ID, mock.Anything, user.Level2Generation).
 					Return(true, nil).Once()
 				database.On("ClearUserOTPConsecutiveFailures", mock.Anything, mock.Anything, user.ID).Return(nil).Maybe()
 				auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessOTP, mock.Anything).Return().Once()
@@ -234,7 +234,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 				database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil)
 				database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, user.ID, mock.Anything).Return(true, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpEnrolTx)
-				database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+				database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, user.ID, user.Level2Generation, mock.Anything).
 					Return(false, nil).Once()
 				ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil).Once()
 				pageRenderer.On("RenderTemplate", rr, req, "/layouts/no_menu_layout.html", "/auth_error.html", mock.Anything).
@@ -249,9 +249,9 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 				database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil)
 				database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, user.ID, mock.Anything).Return(true, nil).Once()
 				datamocks.ExpectRunInTransaction(database, otpEnrolTx)
-				database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, user.ID, user.OTPConfigGeneration, mock.Anything).
+				database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, user.ID, user.Level2Generation, mock.Anything).
 					Return(true, nil).Once()
-				database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, user.ID).
+				database.On("IncrementUserLevel2Generation", mock.Anything, otpEnrolTx, user.ID).
 					Return(int64(0), errors.New("increment failed")).Once()
 				pageRenderer.On("InternalServerError", rr, req, mock.Anything).Return().Once()
 			}},
@@ -278,7 +278,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.UserID = 1
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			secret := otpTestMintedSecret(t)
@@ -320,7 +320,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeToAnUnverifiedAddress(t *testing.T)
 	authContext.UserID = 1
 	authContext.OTPKeyURL = otpTestKeyURL(secret)
 	authContext.Level1AuthCompleted = true
-	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	user := signInNoticeUser()
 	user.EmailVerified = false

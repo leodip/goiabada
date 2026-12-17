@@ -192,7 +192,7 @@ func TestRequireAuthState(t *testing.T) {
 
 	t.Run("any one of several accepted states passes", func(t *testing.T) {
 		for _, actual := range []ceremony.AuthState{
-			ceremony.AuthStateLevel1PasswordCompleted, ceremony.AuthStateLevel1ExistingSession,
+			ceremony.AuthStateLevel1Completed, ceremony.AuthStateLevel1ExistingSession,
 		} {
 			t.Run(string(actual), func(t *testing.T) {
 				logged := logtest.CaptureSlog(t)
@@ -202,7 +202,7 @@ func TestRequireAuthState(t *testing.T) {
 
 				ok := testCeremonyBoundary(stateMismatchPageRenderer(), nil, nil).requireAuthState(rr, req,
 					&ceremony.AuthContext{AuthState: actual},
-					ceremony.AuthStateLevel1PasswordCompleted, ceremony.AuthStateLevel1ExistingSession)
+					ceremony.AuthStateLevel1Completed, ceremony.AuthStateLevel1ExistingSession)
 
 				assert.True(t, ok)
 				assert.Empty(t, rr.Body.String())
@@ -214,7 +214,7 @@ func TestRequireAuthState(t *testing.T) {
 	t.Run("a refused state answers 400 with the state mismatch page", func(t *testing.T) {
 		rr := httptest.NewRecorder()
 		req := renderableRequest("/auth/pwd")
-		authContext := &ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1PasswordCompleted}
+		authContext := &ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1Completed}
 
 		ok := testCeremonyBoundary(stateMismatchPageRenderer(), nil, nil).requireAuthState(rr, req, authContext,
 			ceremony.AuthStateLevel1Password)
@@ -228,7 +228,7 @@ func TestRequireAuthState(t *testing.T) {
 		// The page beside it, which says a different thing: the sign-in can no longer continue.
 		assert.NotContains(t, body, i18n.T(req.Context(), "auth_error.ceremony_mismatch.message"))
 		// Untouched: the state belongs to the step the user is actually on.
-		assert.Equal(t, ceremony.AuthStateLevel1PasswordCompleted, authContext.AuthState)
+		assert.Equal(t, ceremony.AuthStateLevel1Completed, authContext.AuthState)
 	})
 
 	t.Run("a refusal logs the accepted states and the actual one at warn, with no stack", func(t *testing.T) {
@@ -239,7 +239,7 @@ func TestRequireAuthState(t *testing.T) {
 
 		ok := testCeremonyBoundary(stateMismatchPageRenderer(), nil, nil).requireAuthState(rr, req,
 			&ceremony.AuthContext{AuthState: ceremony.AuthStateReadyToIssueCode},
-			ceremony.AuthStateLevel1PasswordCompleted, ceremony.AuthStateLevel1ExistingSession)
+			ceremony.AuthStateLevel1Completed, ceremony.AuthStateLevel1ExistingSession)
 
 		assert.False(t, ok)
 		assert.Equal(t, http.StatusBadRequest, rr.Code,
@@ -269,7 +269,7 @@ func TestRequireAuthState(t *testing.T) {
 		pageRenderer.On("InternalServerError", rr, req, renderErr).Return().Once()
 
 		ok := testCeremonyBoundary(pageRenderer, nil, nil).requireAuthState(rr, req,
-			&ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1PasswordCompleted},
+			&ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1Completed},
 			ceremony.AuthStateLevel1Password)
 
 		assert.False(t, ok, "the caller must stop: the 500 page is the answer")

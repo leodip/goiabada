@@ -23,6 +23,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
@@ -539,6 +540,18 @@ func TestHandleIntrospectPost_ATokenThatIsNotLiveIsInactive(t *testing.T) {
 			e.refreshTokenRowOfUser(introspectCallerID, record.User{ID: introspectUserID, Enabled: true, OTPEnabled: true})
 			e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
 		}},
+		// Consecutive-failure lockout leaves the authenticator held, so password-grant refresh
+		// introspection stays inactive (#1109 decision 7).
+		{"a live password-grant refresh token of a user with locked-out two-factor", func(e *introspectEndpoint) {
+			e.parses(callerRefreshToken())
+			e.refreshTokenRowOfUser(introspectCallerID, record.User{
+				ID:                     introspectUserID,
+				Enabled:                true,
+				OTPEnabled:             true,
+				OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
+			})
+			e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -554,6 +567,107 @@ func TestHandleIntrospectPost_ATokenThatIsNotLiveIsInactive(t *testing.T) {
 				"RunInTransaction", "RecordRefreshTokenFamilyRevoked")
 		})
 	}
+}
+
+func TestHandleIntrospectPost_PasswordGrantRefreshUsesRegistryLevel2HoldingRule(t *testing.T) {
+	reg, err := signinmethods.NewRegistryWithDefaults(
+		signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: nil},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level1,
+				Held:          func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+				Step:          signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+				Step:               signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	newEndpoint := func(t *testing.T) *introspectEndpoint {
+		t.Helper()
+		e := &introspectEndpoint{
+			database: datamocks.NewDatabase(t),
+			parser:   handlersmocks.NewTokenParser(t),
+			registry: metrics.NewRegistry(),
+			settings: &record.Settings{ID: 1, Issuer: introspectIssuer, ResourceOwnerPasswordCredentialsEnabled: true},
+		}
+		e.handler = handleIntrospectPostWithRegistry(render.New(nil, nil, nil), e.database, e.parser,
+			testDataCipher, introspectionmetrics.Register(e.registry), reg)
+		return e
+	}
+
+	t.Run("ROPC refresh token of user holding unselected level-2 method is inactive", func(t *testing.T) {
+		e := newEndpoint(t)
+		e.callerFound(introspectingCaller(t))
+		e.parses(callerRefreshToken())
+		e.refreshTokenRowOfUser(introspectCallerID, record.User{
+			ID:                  introspectUserID,
+			Enabled:             true,
+			OTPEnabled:          false,
+			PhoneNumberVerified: true,
+		})
+		e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
+
+		rr := e.post(t, apiForm())
+
+		assertIntrospection(t, rr, inactiveAnswer)
+		assert.Equal(t, introspectOutcome("inactive"), e.samples(t))
+	})
+
+	t.Run("ROPC refresh token of user with OTPEnabled but no registered level-2 holding is active", func(t *testing.T) {
+		e := newEndpoint(t)
+		e.callerFound(introspectingCaller(t))
+		e.parses(callerRefreshToken())
+		e.refreshTokenRowOfUser(introspectCallerID, record.User{
+			ID:                  introspectUserID,
+			Enabled:             true,
+			OTPEnabled:          true,
+			PhoneNumberVerified: false,
+		})
+		e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
+
+		rr := e.post(t, apiForm())
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Contains(t, rr.Body.String(), `"active":true`)
+		assert.Equal(t, introspectOutcome("active"), e.samples(t))
+	})
+
+	t.Run("browser refresh token of user holding unselected level-2 method stays active", func(t *testing.T) {
+		e := newEndpoint(t)
+		caller := introspectingCaller(t)
+		caller.AuthorizationCodeEnabled = true
+		e.callerFound(caller)
+		e.parses(callerRefreshToken())
+		row := &record.RefreshToken{
+			ID: 9, RefreshTokenJTI: introspectRefreshJTI, FirstRefreshTokenJTI: introspectGrantID, RefreshTokenType: "Offline",
+			CodeID: sql.NullInt64{Int64: 4, Valid: true},
+		}
+		e.database.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, introspectRefreshJTI).Return(row, nil).Once()
+		e.database.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, row).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.RefreshToken).Code = record.Code{ID: 4, ClientID: introspectCallerID, UserID: introspectUserID,
+				Scope: "openid offline_access"}
+		}).Return(nil).Once()
+		e.database.On("CodeLoadUser", mock.Anything, mock.Anything, &row.Code).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.Code).User = record.User{ID: introspectUserID, Enabled: true, PhoneNumberVerified: true}
+		}).Return(nil).Once()
+		e.database.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, introspectGrantID).Return(false, nil).Once()
+
+		rr := e.post(t, apiForm())
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Contains(t, rr.Body.String(), `"active":true`)
+		assert.Equal(t, introspectOutcome("active"), e.samples(t))
+	})
 }
 
 // token_type_hint is ignored (RFC 7662 section 2.1 MAY): a refresh token sent with the access-token

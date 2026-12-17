@@ -70,7 +70,7 @@ func TestMigration000031_OTPConfigGeneration(t *testing.T) {
 		"or the seed under test has nothing to read")
 
 	// Seeded with raw SQL rather than CreateUserSession: the Go model already carries
-	// OTPConfigGeneration and no longer carries Level2AuthConfigHasChanged, so an ORM insert at
+	// Level2Generation and no longer carries Level2AuthConfigHasChanged, so an ORM insert at
 	// 000030 would name one column that does not exist yet and omit one that does.
 	enrolled := seedPreMigration000031User(t, h, true)
 	notEnrolled := seedPreMigration000031User(t, h, false)

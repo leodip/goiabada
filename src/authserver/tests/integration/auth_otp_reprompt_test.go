@@ -129,7 +129,7 @@ func TestOTPCeremony_AbandonedLevel2LeavesTheObligationStanding(t *testing.T) {
 }
 
 // TestOTPCeremony_BrowserEnrolmentDoesNotOweAnImmediatePrompt is the other side of the same
-// boundary, and it is what the plan review forced IncrementUserOTPConfigGeneration to return its
+// boundary, and it is what the plan review forced IncrementUserLevel2Generation to return its
 // value for.
 //
 // A ceremony that enrolls an authenticator answers the level 2 question by MOVING the counter:

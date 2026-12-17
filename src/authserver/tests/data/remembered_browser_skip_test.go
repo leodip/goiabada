@@ -23,7 +23,7 @@ func validSkipProofFor(user *record.User, now time.Time) rememberedbrowser.SkipP
 		PasswordVerifiedAt:  now.Add(-time.Minute),
 		OTPSetupRequired:    false,
 		AuthStateGeneration: int64Ptr(user.AuthStateGeneration),
-		OTPConfigGeneration: int64Ptr(user.OTPConfigGeneration),
+		Level2Generation:    int64Ptr(user.Level2Generation),
 	}
 }
 
@@ -36,7 +36,7 @@ func seedLiveUserSessionOn(t *testing.T, db data.Database, user *record.User, no
 		AuthMethods:                   "pwd",
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthTime:                      now.Add(-10 * time.Minute),
-		PasswordAuthTime:              now.Add(-10 * time.Minute),
+		Level1AuthTime:                now.Add(-10 * time.Minute),
 		KeepSignedIn:                  false,
 		IPAddress:                     "127.0.0.1",
 		DeviceName:                    "Chrome",
@@ -45,7 +45,7 @@ func seedLiveUserSessionOn(t *testing.T, db data.Database, user *record.User, no
 		UserAgent:                     "Mozilla/5.0",
 		DeviceID:                      "device-1",
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: mgmtID,
 		UserID:                        user.ID,
 	}
@@ -133,7 +133,7 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 				AuthMethods:                   "pwd",
 				ACRLevel:                      record.ACRLevel2Optional,
 				AuthTime:                      tSkip1,
-				PasswordAuthTime:              tSkip1,
+				Level1AuthTime:                tSkip1,
 				IPAddress:                     "127.0.0.1",
 				DeviceName:                    "Chrome",
 				DeviceType:                    "browser",
@@ -141,7 +141,7 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 				UserAgent:                     "Mozilla/5.0",
 				DeviceID:                      "dev-1",
 				AuthStateGeneration:           owner.AuthStateGeneration,
-				OTPConfigGeneration:           owner.OTPConfigGeneration,
+				Level2Generation:              owner.Level2Generation,
 				RememberedBrowserManagementID: res.SessionManagementID(),
 				UserID:                        owner.ID,
 			}
@@ -369,14 +369,14 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 				}},
 				{"OTP config generation moved", func(t *testing.T, u *record.User) {
 					tx := beginTx(t)
-					_, err := database.IncrementUserOTPConfigGeneration(ctx, tx, u.ID)
+					_, err := database.IncrementUserLevel2Generation(ctx, tx, u.ID)
 					require.NoError(t, err)
 					require.NoError(t, database.CommitTransaction(ctx, tx))
 				}},
 				{"OTP authenticator locked out while OTPEnabled remains true", func(t *testing.T, u *record.User) {
 					for range record.OTPConsecutiveFailureLimit {
 						tx := beginTx(t)
-						_, err := database.IncrementUserOTPConsecutiveFailures(ctx, tx, u.ID, u.OTPConfigGeneration)
+						_, err := database.IncrementUserOTPConsecutiveFailures(ctx, tx, u.ID, u.Level2Generation)
 						require.NoError(t, err)
 						require.NoError(t, database.CommitTransaction(ctx, tx))
 					}
@@ -432,7 +432,7 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 			AuthMethods:         "pwd",
 			ACRLevel:            record.ACRLevel2Optional,
 			AuthTime:            now.Add(-5 * time.Minute),
-			PasswordAuthTime:    now.Add(-5 * time.Minute),
+			Level1AuthTime:      now.Add(-5 * time.Minute),
 			IPAddress:           "127.0.0.1",
 			DeviceName:          "Chrome",
 			DeviceType:          "browser",
@@ -440,7 +440,7 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 			UserAgent:           "Mozilla/5.0",
 			DeviceID:            "dev-old",
 			AuthStateGeneration: userA.AuthStateGeneration - 1,
-			OTPConfigGeneration: userA.OTPConfigGeneration,
+			Level2Generation:    userA.Level2Generation,
 			UserID:              userA.ID,
 		}
 		require.NoError(t, database.CreateUserSession(ctx, nil, sessOldGen))
@@ -961,7 +961,7 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), otpTx) })
 
-		_, err = db.IncrementUserOTPConfigGeneration(ctx, otpTx, owner.ID)
+		_, err = db.IncrementUserLevel2Generation(ctx, otpTx, owner.ID)
 		require.NoError(t, err)
 
 		type skipOut struct {

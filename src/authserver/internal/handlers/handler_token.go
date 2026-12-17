@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -14,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
@@ -302,10 +302,10 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 		}
 		auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
 			// The address the caller typed, recorded only as its digest, as every address
-			// typed into an unauthenticated form is (#522 decision 10). Normalized to what
-			// the limiter keyed its bucket on and to what every write path stores, so the
-			// row and the budget name one account.
-			"email_digest": hashutil.HashString(strings.ToLower(strings.TrimSpace(input.Username))),
+			// typed into an unauthenticated form is (#522 decision 10). Normalized through the
+			// shared sign-in rule so the audit row, lookup and limiter budget name one account
+			// (#1109 decision 8).
+			"email_digest": hashutil.HashString(signinmethods.NormalizeSignInIdentifier(input.Username)),
 			// client_identifier, the string from the request, for the reason
 			// EventTokenScopeDenied gives: the validator discards the client model on
 			// failure. A public client's identifier is caller-supplied, so read it as

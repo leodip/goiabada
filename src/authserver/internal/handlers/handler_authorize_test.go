@@ -4486,12 +4486,12 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 					AuthMethods:         "pwd otp",
 					AuthTime:            authTime,
 					AuthStateGeneration: 1,
-					OTPConfigGeneration: 1,
+					Level2Generation:    1,
 					User: record.User{
 						ID:                  123,
 						Enabled:             true,
 						AuthStateGeneration: 1,
-						OTPConfigGeneration: 1,
+						Level2Generation:    1,
 						OTPEnabled:          true,
 					},
 				}

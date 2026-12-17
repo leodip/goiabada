@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -97,8 +98,8 @@ func (r *AccountReservation) Release(ctx context.Context, failed bool) error {
 // compare email case-insensitively and postgres and sqlite do not, so without this the
 // same account has one bucket on two engines and 2^18 on the other two (#219).
 //
-// The handlers that look the account up normalize identically, so the limiter and the
-// account it protects cannot disagree about who the request is.
+// The sign-in paths and this key share signinmethods.NormalizeSignInIdentifier, so the limiter
+// and the account it protects cannot disagree about who the request is (#1109 decision 8).
 //
 // The result is bounded in length, because it is read straight off an unauthenticated
 // form whose routes do not cap the body below net/http's 10 MiB form limit. The
@@ -125,7 +126,7 @@ func (r *AccountReservation) Release(ctx context.Context, failed bool) error {
 // other submission land in that account's bucket is a second preimage of its digest, around
 // 2^256, not any colliding pair (#276).
 func AccountKey(identifier string) string {
-	normalized := strings.ToLower(strings.TrimSpace(identifier))
+	normalized := signinmethods.NormalizeSignInIdentifier(identifier)
 	// The prefix test is what keeps the two branches from sharing a namespace. Without
 	// it a short submission can be spelled as a digest key -- "<sha256>" and sixty-four
 	// hex characters is seventy-two octets, well inside the bound -- and lands in the

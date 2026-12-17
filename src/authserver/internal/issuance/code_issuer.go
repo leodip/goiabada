@@ -9,10 +9,9 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
-	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/useragent"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/errs"
@@ -81,6 +80,7 @@ type codeIssuerDatabase interface {
 
 type CodeIssuer struct {
 	database codeIssuerDatabase
+	registry *signinmethods.Registry
 	now      func() time.Time
 }
 
@@ -131,9 +131,9 @@ type CreateCodeInput struct {
 	AuthenticatedAt     *time.Time
 	AuthStateGeneration int64
 	SessionIdentifier   string
-	// OTPClaim is the code's claim to a one-time code, checked on the user under the user's row lock
-	// before the code is written (#542).
-	OTPClaim otpcredential.OTPClaim
+	// Level2Evidence is the code's claimed level-2 proof, checked on the user under the user's row
+	// lock before the code is written (#542, #1109 decision 6).
+	Level2Evidence signinmethods.Level2Evidence
 	// DPoPJkt is the thumbprint of the DPoP key the code is bound to, empty for none (#42 decision
 	// 14), from the authorization request's dpop_jkt.
 	DPoPJkt string
@@ -146,7 +146,25 @@ type CreateCodeInput struct {
 func NewCodeIssuer(database codeIssuerDatabase) *CodeIssuer {
 	return &CodeIssuer{
 		database: database,
+		registry: signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry used to project authorization code AMR
+// values at issuance; nil uses signinmethods.Default().
+func (ci *CodeIssuer) WithRegistry(registry *signinmethods.Registry) *CodeIssuer {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	ci.registry = registry
+	return ci
+}
+
+func (ci *CodeIssuer) registryOrDefault() *signinmethods.Registry {
+	if ci == nil || ci.registry == nil {
+		return signinmethods.Default()
+	}
+	return ci.registry
 }
 
 // WithNow configures the clock sampled after lock waits during marked optional code issuance; nil
@@ -218,7 +236,7 @@ func (ci *CodeIssuer) IssueAuthCodeTx(ctx context.Context, input *CreateCodeInpu
 //
 // Paths that verify user or remembered-browser state under lock acquire those locks ahead of the
 // session row in the repository's shared lock order:
-//   - an ordinary code claiming a one-time code locks the user row first (OTPClaim.Recheck) before
+//   - an ordinary code claiming a level-2 proof locks the user row first (Level2Evidence.Recheck) before
 //     AcquireUserSessionRow (#542);
 //   - a marked optional code (issueMarkedOptionalAuthCode) acquires user (FOR UPDATE, with any
 //     claimed OTP recheck) -> settings (shared) -> client (policy shared) -> exact remembered-browser
@@ -246,12 +264,12 @@ func (ci *CodeIssuer) IssueAuthCode(ctx context.Context, tx *sql.Tx, input *Crea
 		return ci.issueMarkedOptionalAuthCode(ctx, tx, input)
 	}
 
-	// A code naming a one-time code is issued only while the user still has the authenticator it
-	// came from, asked on the user under the user's row lock, first in this transaction. /auth/issue
-	// asked a moment ago, but a removal committing since would otherwise see this code inserted after
-	// it, claiming otp, and redemption would not notice: a removal does not move the authentication
-	// generation it checks (#542).
-	if err := input.OTPClaim.Recheck(ctx, ci.database, tx, input.UserID); err != nil {
+	// A code naming a level-2 proof is issued only while the user still holds a level-2 method at
+	// the recorded generation, asked on the user under the user's row lock, first in this
+	// transaction. /auth/issue asked a moment ago, but a removal committing since would otherwise
+	// see this code inserted after it, claiming level-2 proof, and redemption would not notice: a
+	// removal does not move the authentication generation it checks (#542, #1109 decision 6).
+	if err := input.Level2Evidence.Recheck(ctx, ci.database, tx, input.UserID); err != nil {
 		return nil, err
 	}
 
@@ -335,18 +353,18 @@ func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.T
 	}
 	if input.UserID <= 0 ||
 		input.ACRLevel != record.ACRLevel2Optional ||
-		input.AuthMethods != oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser {
+		!ceremony.IsCanonicalRememberedBrowserMethods(input.AuthMethods) {
 		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
 	}
 
 	lockReq := rememberedbrowser.LockRequest{
-		UserIDs:    []int64{input.UserID},
-		SettingsID: rb.SettingsID,
-		ClientID:   rb.ClientRowID,
-		OTPClaim:   input.OTPClaim,
+		UserIDs:        []int64{input.UserID},
+		SettingsID:     rb.SettingsID,
+		ClientID:       rb.ClientRowID,
+		Level2Evidence: input.Level2Evidence,
 	}
-	if input.OTPClaim.Claimed {
-		lockReq.OTPClaimUserID = input.UserID
+	if input.Level2Evidence.Claimed {
+		lockReq.Level2EvidenceUserID = input.UserID
 	}
 	locks, err := rememberedbrowser.AcquireLocksTx(ctx, ci.database, tx, lockReq)
 	if err != nil {
@@ -478,11 +496,14 @@ func (ci *CodeIssuer) insertAuthCode(ctx context.Context, tx *sql.Tx, input *Cre
 		// completed ceremony. PostgreSQL and MySQL refuse the length, and both also refuse a
 		// stray latin1 byte, which RFC 9110 10.1.5 permits in a User-Agent; Bound handles both
 		// (#281).
-		UserAgent:         useragent.BoundRaw(input.UserAgent),
-		ResponseMode:      responseMode,
-		IPAddress:         input.IPAddress,
-		ACRLevel:          input.ACRLevel,
-		AuthMethods:       input.AuthMethods,
+		UserAgent:    useragent.BoundRaw(input.UserAgent),
+		ResponseMode: responseMode,
+		IPAddress:    input.IPAddress,
+		ACRLevel:     input.ACRLevel,
+		// Project the final ordered AMR list (including any derived mfa summary) once at code
+		// issuance, after proof and skip checks, and store it on the code so redemption and every
+		// refresh reproduce it verbatim across upgrades and rollbacks (#1109 decisions 1 and 4).
+		AuthMethods:       ci.registryOrDefault().ProjectAMRString(input.AuthMethods),
 		SessionIdentifier: input.SessionIdentifier,
 		Used:              false,
 		// From the AuthContext, which captured it when this ceremony authenticated.

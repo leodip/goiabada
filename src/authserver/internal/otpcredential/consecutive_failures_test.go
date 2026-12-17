@@ -170,7 +170,7 @@ func TestEstablish_AFailedCountClearEstablishesNothing(t *testing.T) {
 	stub := datamocks.ExpectRunInTransaction(database, otpTx)
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(true, nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(clearErr).Once()
 

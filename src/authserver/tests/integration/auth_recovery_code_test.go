@@ -206,9 +206,10 @@ func recoveryCodeEventsFor(t *testing.T, event string, userID int64) []map[strin
 
 // TestRecoveryCode_SignsInAtLevel3: at a level 3 client, a user with an authenticator signs in with a
 // recovery code, typed in capitals with spaces for its hyphens. The tokens say level 3, the level an
-// authenticator code reaches, and amr ["pwd","recovery_code"]: the code the user entered, not an
-// authenticator code they never did (decision 5). The code is spent, nine are left, the session
-// claims the same, and the audit log records the sign-in with the count and never the code.
+// authenticator code reaches, and amr ["pwd", "recovery_code", "mfa"]: the code the user entered
+// plus the multi-factor summary, not an authenticator code they never did (decision 5, #1109). The
+// code is spent, nine are left, the session stores "pwd recovery_code" without the summary, and the
+// audit log records the sign-in with the count and never the code.
 func TestRecoveryCode_SignsInAtLevel3(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	client, redirectURI := createPublicClientAt(t, record.ACRLevel2Mandatory)
@@ -221,7 +222,7 @@ func TestRecoveryCode_SignsInAtLevel3(t *testing.T) {
 
 	for name, claims := range map[string]map[string]interface{}{"id_token": idClaims, "access_token": accessClaims} {
 		assert.Equal(t, "urn:goiabada:level2_mandatory", claims["acr"], "%s's acr", name)
-		assert.Equal(t, []interface{}{"pwd", "recovery_code"}, claims["amr"], "%s's amr", name)
+		assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, claims["amr"], "%s's amr", name)
 	}
 
 	assert.Equal(t, 9, unusedRecoveryCodesForTest(t, user.ID))
@@ -251,7 +252,7 @@ func TestRecoveryCode_SatisfiesLevel2Optional(t *testing.T) {
 	idClaims, _ := finishSignIn(t, httpClient, resp)
 
 	assert.Equal(t, "urn:goiabada:level2_optional", idClaims["acr"])
-	assert.Equal(t, []interface{}{"pwd", "recovery_code"}, idClaims["amr"])
+	assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, idClaims["amr"])
 }
 
 // TestRecoveryCode_ACodeWorksOnce: a code that signed in is refused at the next sign-in with the
@@ -351,7 +352,7 @@ func TestRecoveryCode_WorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
 	codes := giveRecoveryCodes(t, user.ID)
 	for i := 0; i < record.OTPConsecutiveFailureLimit; i++ {
 		_, err := database.IncrementUserOTPConsecutiveFailures(context.Background(), nil, user.ID,
-			user.OTPConfigGeneration)
+			user.Level2Generation)
 		require.NoError(t, err)
 	}
 

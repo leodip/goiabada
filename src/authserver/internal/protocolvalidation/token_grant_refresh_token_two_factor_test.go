@@ -11,6 +11,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	protocolvalidationmocks "github.com/leodip/goiabada/authserver/internal/protocolvalidation/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -332,5 +333,169 @@ func TestValidateTokenRequest_RefreshGrant_PasswordGrantTwoFactor(t *testing.T) 
 				})
 			})
 		}
+	})
+
+	t.Run("locked-out authenticator still refuses live password-grant token", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		mockTokenParser := protocolvalidationmocks.NewTokenParser(t)
+		validator := NewTokenValidator(mockDB, mockTokenParser,
+			protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+
+		client := &record.Client{ID: 1, ClientIdentifier: "ropc_client", Enabled: true, IsPublic: true}
+		user := record.User{
+			ID:                     7,
+			Enabled:                true,
+			OTPEnabled:             true,
+			OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
+		}
+		refreshToken := &record.RefreshToken{
+			ID:                   21,
+			RefreshTokenJTI:      "ropc_jti",
+			FirstRefreshTokenJTI: "ropc_family",
+			CodeID:               sql.NullInt64{Valid: false},
+			UserID:               sql.NullInt64{Int64: 7, Valid: true},
+			ClientID:             sql.NullInt64{Int64: 1, Valid: true},
+			AuthenticatedAt:      recorded,
+			Scope:                "openid",
+			User:                 user,
+			Client:               *client,
+		}
+
+		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc_client").Return(client, nil).Once()
+		mockTokenParser.On("DecodeAndValidateTokenString", mock.Anything, "ropc_rt", true).
+			Return(&oauth.JWTToken{Claims: jwt.MapClaims{
+				"jti": "ropc_jti", "typ": "Offline", "sub": "user-7",
+				"iss": currentIssuer, "aud": currentIssuer,
+				"offline_access_max_lifetime": futureMaxLifetime,
+			}}, nil).Once()
+		mockDB.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, "ropc_jti").Return(refreshToken, nil).Once()
+		mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
+		mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
+		mockDB.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, "ropc_family").Return(false, nil).Once()
+
+		grant, err := validator.ValidateTokenRequest(context.Background(), settings, &ValidateTokenRequestInput{
+			GrantType:    "refresh_token",
+			ClientID:     "ropc_client",
+			RefreshToken: "ropc_rt",
+		})
+
+		assert.Nil(t, grant)
+		assertRefusal(t, err, wantRefusal{
+			code:        "invalid_grant",
+			description: "The refresh token is invalid.",
+			status:      http.StatusBadRequest,
+		})
+	})
+
+	t.Run("uses shared level-2 holding predicate independent of selection", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: nil},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level1,
+					Held:          func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:          signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+					Step:               signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		// User holds the unselected non-OTP level-2 method (OTPEnabled is false): ROPC refresh refused.
+		mockDB := datamocks.NewDatabase(t)
+		mockTokenParser := protocolvalidationmocks.NewTokenParser(t)
+		validator := NewTokenValidator(mockDB, mockTokenParser,
+			protocolvalidationmocks.NewPermissionChecker(t), testDataCipher).WithRegistry(reg)
+
+		client := &record.Client{ID: 1, ClientIdentifier: "ropc_client", Enabled: true, IsPublic: true}
+		keyUser := record.User{ID: 7, Enabled: true, OTPEnabled: false, PhoneNumberVerified: true}
+		refreshToken := &record.RefreshToken{
+			ID:                   21,
+			RefreshTokenJTI:      "ropc_jti",
+			FirstRefreshTokenJTI: "ropc_family",
+			CodeID:               sql.NullInt64{Valid: false},
+			UserID:               sql.NullInt64{Int64: 7, Valid: true},
+			ClientID:             sql.NullInt64{Int64: 1, Valid: true},
+			AuthenticatedAt:      recorded,
+			Scope:                "openid",
+			User:                 keyUser,
+			Client:               *client,
+		}
+
+		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc_client").Return(client, nil).Once()
+		mockTokenParser.On("DecodeAndValidateTokenString", mock.Anything, "ropc_rt", true).
+			Return(&oauth.JWTToken{Claims: jwt.MapClaims{
+				"jti": "ropc_jti", "typ": "Offline", "sub": "user-7",
+				"iss": currentIssuer, "aud": currentIssuer,
+				"offline_access_max_lifetime": futureMaxLifetime,
+			}}, nil).Once()
+		mockDB.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, "ropc_jti").Return(refreshToken, nil).Once()
+		mockDB.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
+		mockDB.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
+		mockDB.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, "ropc_family").Return(false, nil).Once()
+
+		grant, err := validator.ValidateTokenRequest(context.Background(), settings, &ValidateTokenRequestInput{
+			GrantType:    "refresh_token",
+			ClientID:     "ropc_client",
+			RefreshToken: "ropc_rt",
+		})
+		assert.Nil(t, grant)
+		assertRefusal(t, err, wantRefusal{
+			code:        "invalid_grant",
+			description: "The refresh token is invalid.",
+			status:      http.StatusBadRequest,
+		})
+
+		// User has OTPEnabled=true, holds no registered level-2 method in this registry: ROPC refresh accepted.
+		mockDB2 := datamocks.NewDatabase(t)
+		mockTokenParser2 := protocolvalidationmocks.NewTokenParser(t)
+		validator2 := NewTokenValidator(mockDB2, mockTokenParser2,
+			protocolvalidationmocks.NewPermissionChecker(t), testDataCipher).WithRegistry(reg)
+
+		nonHolder := record.User{ID: 8, Enabled: true, OTPEnabled: true, PhoneNumberVerified: false}
+		rt2 := &record.RefreshToken{
+			ID:                   22,
+			RefreshTokenJTI:      "ropc_jti_2",
+			FirstRefreshTokenJTI: "ropc_family_2",
+			CodeID:               sql.NullInt64{Valid: false},
+			UserID:               sql.NullInt64{Int64: 8, Valid: true},
+			ClientID:             sql.NullInt64{Int64: 1, Valid: true},
+			AuthenticatedAt:      recorded,
+			Scope:                "openid",
+			User:                 nonHolder,
+			Client:               *client,
+		}
+
+		mockDB2.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc_client").Return(client, nil).Once()
+		mockTokenParser2.On("DecodeAndValidateTokenString", mock.Anything, "ropc_rt_2", true).
+			Return(&oauth.JWTToken{Claims: jwt.MapClaims{
+				"jti": "ropc_jti_2", "typ": "Offline", "sub": "user-8",
+				"iss": currentIssuer, "aud": currentIssuer,
+				"offline_access_max_lifetime": futureMaxLifetime,
+			}}, nil).Once()
+		mockDB2.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, "ropc_jti_2").Return(rt2, nil).Once()
+		mockDB2.On("RefreshTokenLoadUser", mock.Anything, mock.Anything, rt2).Return(nil).Once()
+		mockDB2.On("RefreshTokenLoadClient", mock.Anything, mock.Anything, rt2).Return(nil).Once()
+		mockDB2.On("IsRefreshTokenFamilyRevoked", mock.Anything, mock.Anything, "ropc_family_2").Return(false, nil).Once()
+		mockDB2.On("GetUserBySubject", mock.Anything, mock.Anything, "user-8").Return(&nonHolder, nil).Once()
+
+		res2, err := validator2.ValidateTokenRequest(context.Background(), settings, &ValidateTokenRequestInput{
+			GrantType:    "refresh_token",
+			ClientID:     "ropc_client",
+			RefreshToken: "ropc_rt_2",
+		})
+		require.NoError(t, err)
+		g2 := grantAs[*RefreshTokenGrant](t, res2)
+		assert.Same(t, rt2, g2.RefreshToken)
+		assert.True(t, g2.IsROPC)
 	})
 }

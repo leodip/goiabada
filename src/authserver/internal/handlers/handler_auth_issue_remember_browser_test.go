@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -88,7 +89,7 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("sealed-totp"),
 		AuthStateGeneration: 5,
-		OTPConfigGeneration: 3,
+		Level2Generation:    3,
 	}
 	session := &record.UserSession{
 		ID:                            55,
@@ -97,11 +98,11 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 		Started:                       pwdAt,
 		LastAccessed:                  now.Add(-2 * time.Minute),
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 	}
 
@@ -121,7 +122,7 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 	ac := ceremony.NewAuthContext(ceremonyReq)
 	ac.Scope = "openid profile"
 	if freshBound {
-		ac.RecordPasswordVerified(user, pwdAt, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdAt)
 		ac.ACRLevel = record.ACRLevel2Optional
 		ac.AuthMethods = session.AuthMethods
 		ac.AuthenticatedAt = &pwdAt
@@ -303,7 +304,7 @@ func TestHandleIssueGet_MarkedOptionalPreTransactionDenials(t *testing.T) {
 			{"mismatched session identifier on bound snapshot", true, "", func(f *markedIssueFixture) { f.authContext.RememberBrowserBoundSkip.SessionIdentifier = "sess-other" }},
 			{"stale adopted session auth_time", false, "none", func(f *markedIssueFixture) { f.session.AuthTime = f.session.AuthTime.Add(time.Minute) }},
 			{"locked authenticator", true, "", func(f *markedIssueFixture) { f.user.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit }},
-			{"moved OTP config generation", false, "none", func(f *markedIssueFixture) { f.user.OTPConfigGeneration++ }},
+			{"moved OTP config generation", false, "none", func(f *markedIssueFixture) { f.user.Level2Generation++ }},
 			{"client disallowed remembering", true, "", func(f *markedIssueFixture) { f.client.AllowRememberedBrowser = false }},
 			{"deployment disabled remembering", false, "none", func(f *markedIssueFixture) { f.settings.RememberBrowserEnabled = false }},
 			{"session association missing", false, "", func(f *markedIssueFixture) { f.session.RememberedBrowserManagementID = sql.NullString{} }},
@@ -469,7 +470,7 @@ func TestHandleIssueGet_Level1ProjectionIndependentOfEntryAndPolicy(t *testing.T
 	require.NotNil(t, captured)
 	assert.Equal(t, record.ACRLevel1, captured.ACRLevel)
 	assert.Equal(t, "pwd remembered_browser", captured.AuthMethods)
-	assert.Equal(t, f.session.PasswordAuthTime, *captured.AuthenticatedAt)
+	assert.Equal(t, f.session.Level1AuthTime, *captured.AuthenticatedAt)
 	assert.Nil(t, captured.RememberedBrowser, "level 1 projection must not require a remembered-browser entry")
 }
 

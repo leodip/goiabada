@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
-	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
 const (
@@ -259,15 +259,30 @@ type MethodAcceptance struct {
 	ClientAcceptsTOTP         bool
 }
 
-// DefaultMethodAcceptance returns the fixed method availability before #828: password and TOTP
-// are accepted by both the deployment and the client.
-func DefaultMethodAcceptance() MethodAcceptance {
-	return MethodAcceptance{
-		DeploymentAcceptsPassword: true,
-		DeploymentAcceptsTOTP:     true,
-		ClientAcceptsPassword:     true,
-		ClientAcceptsTOTP:         true,
+// MethodAcceptanceFromRegistry derives default deployment and client password/TOTP acceptance from
+// registry's default level-1 and level-2 policies (#1109). A nil registry fails closed (zero
+// MethodAcceptance). Remembered-browser eligibility stays specific to password at level 1 and TOTP
+// at level 2: other registered methods do not broaden acceptance.
+func MethodAcceptanceFromRegistry(registry *signinmethods.Registry) MethodAcceptance {
+	if registry == nil {
+		return MethodAcceptance{}
 	}
+	acceptsPassword := registry.AcceptsAtLevel(signinmethods.Level1, signinmethods.IDPassword)
+	acceptsTOTP := registry.AcceptsAtLevel(signinmethods.Level2, signinmethods.IDOTP)
+	return MethodAcceptance{
+		DeploymentAcceptsPassword: acceptsPassword,
+		DeploymentAcceptsTOTP:     acceptsTOTP,
+		ClientAcceptsPassword:     acceptsPassword,
+		ClientAcceptsTOTP:         acceptsTOTP,
+	}
+}
+
+// DefaultMethodAcceptance returns the fixed method availability derived from signinmethods.Default()
+// (#1109): password at level 1 and TOTP at level 2 are accepted by both the deployment and the
+// client. Explicit deployment and client acceptance flags remain separate so future settings and
+// client overrides can veto independently.
+func DefaultMethodAcceptance() MethodAcceptance {
+	return MethodAcceptanceFromRegistry(signinmethods.Default())
 }
 
 // AllowsPasswordAndTOTP reports whether both deployment and client accept password and TOTP.
@@ -568,7 +583,7 @@ func Evaluate(in EvaluationInput) Decision {
 	if req.IDTokenHintSub != "" && in.User.Subject != req.IDTokenHintSub {
 		return deny(ReasonIDTokenHintMismatch)
 	}
-	if !in.User.OTPEnabled {
+	if !signinmethods.Default().IsHeld(signinmethods.IDOTP, in.User) {
 		return deny(ReasonOTPNotEnabled)
 	}
 	if len(in.User.OTPSecretEncrypted) == 0 {
@@ -591,7 +606,7 @@ func Evaluate(in EvaluationInput) Decision {
 		if reason := checkAttemptPasswordProof(in); reason != ReasonAllowed {
 			return deny(reason)
 		}
-		if in.SecondFactorProof == SecondFactorProofPreviousSkip || hasAMRToken(in.AuthContext.AuthMethods, oidc.AMRRememberedBrowser) {
+		if in.SecondFactorProof == SecondFactorProofPreviousSkip || ceremony.HasRememberedBrowserMethod(in.AuthContext.AuthMethods) {
 			return deny(ReasonPreviousSkipNotEligible)
 		}
 		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: boundedDays}
@@ -603,10 +618,10 @@ func Evaluate(in EvaluationInput) Decision {
 		if reason := checkAttemptPasswordProof(in); reason != ReasonAllowed {
 			return deny(reason)
 		}
-		if hasAMRToken(in.AuthContext.AuthMethods, oidc.AMRRememberedBrowser) {
+		if ceremony.HasRememberedBrowserMethod(in.AuthContext.AuthMethods) {
 			return deny(ReasonPreviousSkipNotEligible)
 		}
-		if hasAMRToken(in.AuthContext.AuthMethods, oidc.AuthMethodRecoveryCode.String()) {
+		if hasAMRToken(in.AuthContext.AuthMethods, signinmethods.IDRecoveryCode) {
 			return deny(ReasonRecoveryCodeNotEligible)
 		}
 		switch in.SecondFactorProof {
@@ -620,7 +635,7 @@ func Evaluate(in EvaluationInput) Decision {
 		default:
 			return deny(ReasonTOTPNotVerified)
 		}
-		if in.SecondFactorVerifiedAt.IsZero() || in.SecondFactorVerifiedAt.UTC().Before(in.AuthContext.PasswordVerifiedAt.UTC()) {
+		if in.SecondFactorVerifiedAt.IsZero() || in.SecondFactorVerifiedAt.UTC().Before(in.AuthContext.Level1VerifiedAt.UTC()) {
 			return deny(ReasonTOTPNotAfterPassword)
 		}
 		if !in.OptIn {
@@ -630,7 +645,7 @@ func Evaluate(in EvaluationInput) Decision {
 
 	case PurposeNewSkip:
 		if !in.AuthContext.InState(
-			ceremony.AuthStateLevel1PasswordCompleted,
+			ceremony.AuthStateLevel1Completed,
 			ceremony.AuthStateRequiresLevel2,
 			ceremony.AuthStateAuthenticationCompleted,
 		) {
@@ -668,21 +683,21 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.AuthStateGeneration != in.User.AuthStateGeneration {
 			return deny(ReasonAuthStateGenerationMismatch)
 		}
-		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration {
+		if in.Session.Level2Generation != in.User.Level2Generation {
 			return deny(ReasonOTPConfigGenerationMismatch)
 		}
 		if adopted {
 			if in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
 				return deny(ReasonAuthStateGenerationMismatch)
 			}
-			if in.AuthContext.OTPClaimGeneration == nil || *in.AuthContext.OTPClaimGeneration != in.User.OTPConfigGeneration {
+			if in.AuthContext.Level2EvidenceGeneration == nil || *in.AuthContext.Level2EvidenceGeneration != in.User.Level2Generation {
 				return deny(ReasonOTPConfigGenerationMismatch)
 			}
 		}
 		if in.Session.ACRLevel != record.ACRLevel2Optional {
 			return deny(ReasonSessionNotOptional)
 		}
-		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
+		if !ceremony.IsCanonicalRememberedBrowserMethods(in.Session.AuthMethods) {
 			return deny(ReasonSessionNotMarkedRememberedBrowser)
 		}
 		if adopted {
@@ -692,7 +707,7 @@ func Evaluate(in EvaluationInput) Decision {
 				(in.AuthContext.AuthenticatedAt != nil &&
 					(in.AuthContext.AuthenticatedAt.IsZero() || !sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AuthenticatedAt))) ||
 				in.AuthContext.ACRLevel != record.ACRLevel2Optional ||
-				!isRememberedBrowserSessionMethods(in.AuthContext.AuthMethods) ||
+				!ceremony.IsCanonicalRememberedBrowserMethods(in.AuthContext.AuthMethods) ||
 				in.AuthContext.AuthMethods != in.Session.AuthMethods {
 				return deny(ReasonAdoptedSessionStale)
 			}
@@ -725,7 +740,7 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.UserID == 0 || in.Session.UserID != in.User.ID || !in.AuthContext.OwnsSession(in.Session) {
 			return deny(ReasonSessionForeignOwner)
 		}
-		if in.Session.AuthTime.IsZero() || in.Session.PasswordAuthTime.IsZero() {
+		if in.Session.AuthTime.IsZero() || in.Session.Level1AuthTime.IsZero() {
 			return deny(ReasonSessionInvalid)
 		}
 		idleTimeout, maxLifetime := in.Settings.UserSessionLifetimes(in.Session)
@@ -734,25 +749,25 @@ func Evaluate(in EvaluationInput) Decision {
 		}
 		if in.Session.AuthStateGeneration != in.User.AuthStateGeneration ||
 			in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration ||
-			in.AuthContext.PasswordAuthStateGeneration == nil ||
-			*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+			in.AuthContext.Level1AuthStateGeneration == nil ||
+			*in.AuthContext.Level1AuthStateGeneration != in.User.AuthStateGeneration ||
 			bound.AuthStateGeneration == nil ||
 			*bound.AuthStateGeneration != in.User.AuthStateGeneration {
 			return deny(ReasonAuthStateGenerationMismatch)
 		}
-		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration ||
-			in.AuthContext.OTPConfigGeneration == nil ||
-			*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration ||
-			in.AuthContext.PasswordOTPConfigGeneration == nil ||
-			*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
-			bound.OTPConfigGeneration == nil ||
-			*bound.OTPConfigGeneration != in.User.OTPConfigGeneration {
+		if in.Session.Level2Generation != in.User.Level2Generation ||
+			in.AuthContext.Level2Generation == nil ||
+			*in.AuthContext.Level2Generation != in.User.Level2Generation ||
+			in.AuthContext.Level1Level2Generation == nil ||
+			*in.AuthContext.Level1Level2Generation != in.User.Level2Generation ||
+			bound.Level2Generation == nil ||
+			*bound.Level2Generation != in.User.Level2Generation {
 			return deny(ReasonOTPConfigGenerationMismatch)
 		}
 		if in.Session.ACRLevel != record.ACRLevel2Optional {
 			return deny(ReasonSessionNotOptional)
 		}
-		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
+		if !ceremony.IsCanonicalRememberedBrowserMethods(in.Session.AuthMethods) {
 			return deny(ReasonSessionNotMarkedRememberedBrowser)
 		}
 		if !in.AuthContext.RememberBrowserSpent ||
@@ -764,7 +779,7 @@ func Evaluate(in EvaluationInput) Decision {
 			bound.SessionIdentifier != in.Session.SessionIdentifier ||
 			!in.Session.RememberedBrowserManagementID.Valid ||
 			in.Session.RememberedBrowserManagementID.String != bound.ManagementID ||
-			!sameAuthInstant(in.Session.PasswordAuthTime, bound.PasswordVerifiedAt) ||
+			!sameAuthInstant(in.Session.Level1AuthTime, bound.PasswordVerifiedAt) ||
 			!sameAuthInstant(in.Session.AuthTime, bound.AuthenticatedAt) {
 			return deny(ReasonBoundSkipMismatch)
 		}
@@ -784,21 +799,21 @@ func checkAttemptPasswordProof(in EvaluationInput) Reason {
 	if in.AuthContext.UserID == 0 || in.AuthContext.UserID != in.User.ID {
 		return ReasonUserMismatch
 	}
-	if !in.AuthContext.Level1AuthCompleted {
+	if !in.AuthContext.Level1AuthCompleted || !hasAMRToken(in.AuthContext.AuthMethods, signinmethods.IDPassword) {
 		return ReasonPasswordNotVerifiedInAttempt
 	}
-	if in.AuthContext.PasswordAuthStateGeneration == nil ||
-		*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+	if in.AuthContext.Level1AuthStateGeneration == nil ||
+		*in.AuthContext.Level1AuthStateGeneration != in.User.AuthStateGeneration ||
 		in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
 		return ReasonAuthStateGenerationMismatch
 	}
-	if in.AuthContext.PasswordOTPConfigGeneration == nil ||
-		*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
-		in.AuthContext.OTPConfigGeneration == nil ||
-		*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
+	if in.AuthContext.Level1Level2Generation == nil ||
+		*in.AuthContext.Level1Level2Generation != in.User.Level2Generation ||
+		in.AuthContext.Level2Generation == nil ||
+		*in.AuthContext.Level2Generation != in.User.Level2Generation {
 		return ReasonOTPConfigGenerationMismatch
 	}
-	if in.AuthContext.PasswordProofExpired(in.Now) {
+	if in.AuthContext.Level1ProofExpired(in.Now) {
 		return ReasonPasswordProofExpired
 	}
 	return ReasonAllowed
@@ -816,7 +831,7 @@ func hasAdoptedSession(ac *ceremony.AuthContext) bool {
 		ac.AdoptedSessionAuthTime != nil ||
 		ac.ACRLevel != "" ||
 		ac.AuthMethods != "" ||
-		ac.OTPClaimGeneration != nil
+		ac.Level2EvidenceGeneration != nil
 }
 
 func checkEntryOwnership(entry EntryEvidence, userID int64) Reason {
@@ -834,11 +849,4 @@ func checkEntryOwnership(entry EntryEvidence, userID int64) Reason {
 
 func hasAMRToken(authMethods string, target string) bool {
 	return slices.Contains(strings.Fields(authMethods), target)
-}
-
-// isRememberedBrowserSessionMethods reports whether a session's stored auth_methods is the exact
-// canonical pair "pwd remembered_browser" in that order with one space (#1168 decision 8, #1172
-// decision 6). Repeated, reversed, mixed, or malformed values earn no credit.
-func isRememberedBrowserSessionMethods(authMethods string) bool {
-	return authMethods == oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser
 }

@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -57,9 +57,9 @@ func RequirePasswordChallenge(boundary *CeremonyBoundary, pageRenderer PageRende
 				pageRenderer.InternalServerError(w, r, err)
 				return
 			}
-			// Normalized as the handler normalizes it, so the address shown again is the one a
-			// refusal by the password check would show.
-			email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
+			// Normalized through the shared sign-in rule so the address shown again matches what a
+			// refusal by the password check shows (#1109 decision 8).
+			email := signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))
 			renderPasswordForm(w, r, pageRenderer, settings, authContext, displayInfo,
 				i18n.NewLocalizedError(errcode.ChallengeFailed, nil), "", email)
 		})

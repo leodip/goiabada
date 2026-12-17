@@ -7,6 +7,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
 // tokenIssuerDatabase is what the token issuer needs: the claim on the code or refresh token being
@@ -58,6 +59,7 @@ type TokenIssuer struct {
 	adminConsoleBaseURL string
 	dataCipher          *encryption.DataCipher
 	sessions            sessionBumper
+	registry            *signinmethods.Registry
 	now                 func() time.Time
 }
 
@@ -68,6 +70,22 @@ func (ti *TokenIssuer) currentTime() time.Time {
 	return time.Now().UTC()
 }
 
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (ti *TokenIssuer) WithRegistry(registry *signinmethods.Registry) *TokenIssuer {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	ti.registry = registry
+	return ti
+}
+
+func (ti *TokenIssuer) registryOrDefault() *signinmethods.Registry {
+	if ti.registry == nil {
+		return signinmethods.Default()
+	}
+	return ti.registry
+}
+
 func NewTokenIssuer(database tokenIssuerDatabase, baseURL string, adminConsoleBaseURL string,
 	dataCipher *encryption.DataCipher, sessions sessionBumper) *TokenIssuer {
 	return &TokenIssuer{
@@ -76,5 +94,6 @@ func NewTokenIssuer(database tokenIssuerDatabase, baseURL string, adminConsoleBa
 		adminConsoleBaseURL: adminConsoleBaseURL,
 		dataCipher:          dataCipher,
 		sessions:            sessions,
+		registry:            signinmethods.Default(),
 	}
 }

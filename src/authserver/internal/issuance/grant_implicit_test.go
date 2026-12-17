@@ -250,12 +250,14 @@ func TestIssueImplicitTx_BothTokens(t *testing.T) {
 	accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
 	assert.Equal(t, settings.Issuer, accessClaims["iss"])
 	assert.Equal(t, sub, accessClaims["sub"])
+	assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, accessClaims["amr"])
 
 	// Decode and verify id_token
 	idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 	assert.Equal(t, settings.Issuer, idClaims["iss"])
 	assert.Equal(t, sub, idClaims["sub"])
 	assert.Equal(t, "nonce-for-both", idClaims["nonce"])
+	assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, idClaims["amr"])
 
 	// Verify at_hash IS present (since access token was also issued)
 	assert.NotNil(t, idClaims["at_hash"])

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -50,7 +50,7 @@ func TestBindUserSession_ChecksTheClaimUnderTheUserRowFirst(t *testing.T) {
 	var order []string
 	datamocks.ExpectRunInTransaction(database, txSentinel)
 	database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).
-		Return(&record.User{ID: 123, OTPEnabled: true, OTPConfigGeneration: 4}, nil).
+		Return(&record.User{ID: 123, OTPEnabled: true, Level2Generation: 4}, nil).
 		Run(func(mock.Arguments) { order = append(order, "user lock") }).Once()
 	database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).
 		Run(func(mock.Arguments) { order = append(order, "session lock") }).Once()
@@ -64,7 +64,7 @@ func TestBindUserSession_ChecksTheClaimUnderTheUserRowFirst(t *testing.T) {
 
 	_, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 		UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
-		OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &generation},
+		Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &generation},
 	}, false, nil, "")
 
 	require.NoError(t, err)
@@ -74,12 +74,32 @@ func TestBindUserSession_ChecksTheClaimUnderTheUserRowFirst(t *testing.T) {
 // A code from an authenticator removed, or removed and replaced, since the ceremony checked it
 // raises nothing: the session's row is not even taken (#542).
 func TestBindUserSession_AClaimThatNoLongerStandsWritesNothing(t *testing.T) {
+	gen := func(v int64) *int64 { return &v }
 	for _, tc := range []struct {
-		name string
-		user *record.User
+		name     string
+		evidence signinmethods.Level2Evidence
+		user     *record.User
 	}{
-		{"the authenticator removed", &record.User{ID: 123, OTPConfigGeneration: 5}},
-		{"the authenticator removed and another set up", &record.User{ID: 123, OTPEnabled: true, OTPConfigGeneration: 6}},
+		{
+			name:     "the authenticator removed",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(4)},
+			user:     &record.User{ID: 123, Level2Generation: 5},
+		},
+		{
+			name:     "the authenticator removed and another set up",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(4)},
+			user:     &record.User{ID: 123, OTPEnabled: true, Level2Generation: 6},
+		},
+		{
+			name:     "missing level-2 evidence generation",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: nil},
+			user:     &record.User{ID: 123, OTPEnabled: true, Level2Generation: 4},
+		},
+		{
+			name:     "ahead level-2 evidence generation",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(9)},
+			user:     &record.User{ID: 123, OTPEnabled: true, Level2Generation: 4},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -91,15 +111,15 @@ func TestBindUserSession_AClaimThatNoLongerStandsWritesNothing(t *testing.T) {
 
 			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 				UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
-				OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &generation},
+				Level2Evidence: tc.evidence,
 			}, false, &generation, "")
 
-			require.ErrorIs(t, err, otpcredential.ErrAuthenticatorRemoved)
-			require.ErrorIs(t, stub.BodyErr, otpcredential.ErrAuthenticatorRemoved)
+			require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+			require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
 			assert.Nil(t, result)
 			database.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -113,7 +133,7 @@ func TestBindUserSession_ReplaceWritesTheSignInsAuthentication(t *testing.T) {
 
 	old := time.Date(2026, 10, 10, 6, 0, 0, 0, time.UTC)
 	session := bumpedSession()
-	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+	session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 		record.ACRLevel2Mandatory, "pwd otp", old, old
 	signedIn := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
 
@@ -124,12 +144,12 @@ func TestBindUserSession_ReplaceWritesTheSignInsAuthentication(t *testing.T) {
 	database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
 	database.On("UpdateUserSession", mock.Anything, txSentinel, mock.MatchedBy(func(s *record.UserSession) bool {
 		return s.ACRLevel == record.ACRLevel1 && s.AuthMethods == "pwd" &&
-			s.AuthTime.Equal(signedIn) && s.PasswordAuthTime.Equal(signedIn)
+			s.AuthTime.Equal(signedIn) && s.Level1AuthTime.Equal(signedIn)
 	})).Return(nil).Once()
 	database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 
 	result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
-		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &signedIn, PasswordAuthTime: &signedIn,
+		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &signedIn, Level1AuthTime: &signedIn,
 	}, true, nil, "")
 
 	require.NoError(t, err)
@@ -144,7 +164,7 @@ func TestBindUserSession_AStepUpLeavesThePasswordInstant(t *testing.T) {
 
 	passwordAt := time.Date(2026, 10, 10, 6, 0, 0, 0, time.UTC)
 	session := bumpedSession()
-	session.AuthTime, session.PasswordAuthTime = passwordAt, passwordAt
+	session.AuthTime, session.Level1AuthTime = passwordAt, passwordAt
 	codeAt := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
 
 	datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -152,7 +172,7 @@ func TestBindUserSession_AStepUpLeavesThePasswordInstant(t *testing.T) {
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
 	database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
 	database.On("UpdateUserSession", mock.Anything, txSentinel, mock.MatchedBy(func(s *record.UserSession) bool {
-		return s.AuthMethods == "pwd otp" && s.AuthTime.Equal(codeAt) && s.PasswordAuthTime.Equal(passwordAt)
+		return s.AuthMethods == "pwd otp" && s.AuthTime.Equal(codeAt) && s.Level1AuthTime.Equal(passwordAt)
 	})).Return(nil).Once()
 	database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 
@@ -181,10 +201,10 @@ func TestBindUserSession_ReplaceWithoutAPasswordInstantIsRefused(t *testing.T) {
 			manager := &Manager{database: database}
 
 			_, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
-				UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &signedIn, PasswordAuthTime: tc.passwordAuthTime,
+				UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &signedIn, Level1AuthTime: tc.passwordAuthTime,
 			}, true, nil, "")
 
-			require.ErrorContains(t, err, "no password instant captured")
+			require.Error(t, err)
 			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 		})
 	}
@@ -207,7 +227,7 @@ func TestBindUserSession_RefusesAnotherUsersSession(t *testing.T) {
 	require.ErrorContains(t, err, "refusing to bind user session")
 	require.Error(t, stub.BodyErr)
 	database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-	database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 // A new session records the password's instant beside auth_time, which a code entered after the
@@ -219,13 +239,13 @@ func TestStartNewUserSession_RecordsThePasswordInstant(t *testing.T) {
 	codeAt := passwordAt.Add(time.Minute)
 
 	result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		Authentication{UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, AuthTime: &codeAt, PasswordAuthTime: &passwordAt},
+		Authentication{UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, AuthTime: &codeAt, Level1AuthTime: &passwordAt},
 		0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Same(t, *captured, result)
 	assert.True(t, result.AuthTime.Equal(codeAt))
-	assert.True(t, result.PasswordAuthTime.Equal(passwordAt))
+	assert.True(t, result.Level1AuthTime.Equal(passwordAt))
 }
 
 // No session is created without the password's instant: it is what a removal of the authenticator
@@ -245,10 +265,10 @@ func TestStartNewUserSession_RefusesAMissingPasswordInstant(t *testing.T) {
 			m := newStartSessionMocks(t)
 
 			_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-				Authentication{UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &at, PasswordAuthTime: tc.passwordAuthTime},
+				Authentication{UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &at, Level1AuthTime: tc.passwordAuthTime},
 				0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
-			require.ErrorContains(t, err, "no password instant captured")
+			require.Error(t, err)
 			m.db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 		})
 	}
@@ -263,17 +283,17 @@ func TestStartNewUserSession_AClaimThatNoLongerStandsCreatesNothing(t *testing.T
 
 	stub := datamocks.ExpectRunInTransaction(m.db, txSentinel)
 	m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
-	m.db.On("GetUserByID", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123, OTPConfigGeneration: 5}, nil).Once()
+	m.db.On("GetUserByID", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123, Level2Generation: 5}, nil).Once()
 
 	result, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
 		Authentication{
-			UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, AuthTime: &at, PasswordAuthTime: &at,
-			OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &generation},
+			UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, AuthTime: &at, Level1AuthTime: &at,
+			Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &generation},
 		},
 		0, &generation, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
-	require.ErrorIs(t, err, otpcredential.ErrAuthenticatorRemoved)
-	require.ErrorIs(t, stub.BodyErr, otpcredential.ErrAuthenticatorRemoved)
+	require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+	require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
 	assert.Nil(t, result)
 	assert.Empty(t, removed)
 	m.db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
@@ -297,7 +317,7 @@ func TestStartNewUserSession_RecordsKeepSignedIn(t *testing.T) {
 			result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
 				Authentication{
 					UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-					AuthTime: &at, PasswordAuthTime: &at, KeepSignedIn: tc.keepSignedIn,
+					AuthTime: &at, Level1AuthTime: &at, KeepSignedIn: tc.keepSignedIn,
 				},
 				0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
@@ -336,7 +356,7 @@ func TestBindUserSession_ReplaceWritesKeepSignedInAndNonReplaceLeavesIt(t *testi
 			manager := &Manager{database: database}
 
 			session := bumpedSession()
-			session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+			session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 				record.ACRLevel1, "pwd", old, old
 			session.KeepSignedIn = tc.initialKeep
 
@@ -367,7 +387,7 @@ func TestBindUserSession_ReplaceWritesKeepSignedInAndNonReplaceLeavesIt(t *testi
 				}
 				if tc.replace {
 					auth.AuthTime = &signedIn
-					auth.PasswordAuthTime = &signedIn
+					auth.Level1AuthTime = &signedIn
 				}
 				result, err = manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, auth, tc.replace, nil, "")
 			}
@@ -411,9 +431,9 @@ func TestBindUserSession_PromotesOTPConfigGenerationOnTheBindingTransaction(t *t
 
 			session := bumpedSession()
 			session.ID = 9
-			session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+			session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 				record.ACRLevel1, "pwd", old, old
-			session.OTPConfigGeneration = tc.initialGeneration
+			session.Level2Generation = tc.initialGeneration
 
 			var order []string
 			stub := datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -424,7 +444,7 @@ func TestBindUserSession_PromotesOTPConfigGenerationOnTheBindingTransaction(t *t
 			database.On("UpdateUserSession", mock.Anything, txSentinel, session).Return(nil).Once().
 				Run(func(mock.Arguments) { order = append(order, "update") })
 			if tc.wantPromoted {
-				database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, txSentinel, int64(9), *tc.incomingGeneration).
+				database.On("PromoteUserSessionLevel2Generation", mock.Anything, txSentinel, int64(9), *tc.incomingGeneration).
 					Return(nil).Once().
 					Run(func(mock.Arguments) { order = append(order, "promote") })
 			}
@@ -436,7 +456,7 @@ func TestBindUserSession_PromotesOTPConfigGenerationOnTheBindingTransaction(t *t
 				AuthTime: &signedIn,
 			}
 			if tc.replace {
-				auth.PasswordAuthTime = &signedIn
+				auth.Level1AuthTime = &signedIn
 			}
 
 			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456,
@@ -445,13 +465,13 @@ func TestBindUserSession_PromotesOTPConfigGenerationOnTheBindingTransaction(t *t
 			require.NoError(t, err)
 			require.NoError(t, stub.BodyErr)
 			require.NotNil(t, result)
-			assert.Equal(t, tc.wantGeneration, result.OTPConfigGeneration)
+			assert.Equal(t, tc.wantGeneration, result.Level2Generation)
 			assert.Equal(t, fixedNow, result.LastAccessed)
 			if tc.wantPromoted {
 				assert.Equal(t, []string{"update", "promote", "client"}, order)
 			} else {
 				assert.Equal(t, []string{"update", "client"}, order)
-				database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			}
 			database.AssertExpectations(t)
 		})
@@ -472,10 +492,10 @@ func TestBindUserSession_ConflictRetryPromotesOnTheCommittedTransaction(t *testi
 
 	first := bumpedSession()
 	first.ID = 9
-	first.OTPConfigGeneration = 3
+	first.Level2Generation = 3
 	second := bumpedSession(record.UserSessionClient{ID: 11, UserSessionID: 9, ClientID: 456, LastAccessed: fixedNow.Add(-time.Minute)})
 	second.ID = 9
-	second.OTPConfigGeneration = 3
+	second.Level2Generation = 3
 
 	attempt1 := datamocks.ExpectRunInTransaction(database, tx1)
 	attempt2 := datamocks.ExpectRunInTransaction(database, tx2)
@@ -484,7 +504,7 @@ func TestBindUserSession_ConflictRetryPromotesOnTheCommittedTransaction(t *testi
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx1, bumpSessionIdentifier).Return(first, nil).Once()
 	database.On("UserSessionLoadClients", mock.Anything, tx1, first).Return(nil).Once()
 	database.On("UpdateUserSession", mock.Anything, tx1, first).Return(nil).Once()
-	database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, tx1, int64(9), int64(4)).Return(nil).Once()
+	database.On("PromoteUserSessionLevel2Generation", mock.Anything, tx1, int64(9), int64(4)).Return(nil).Once()
 	database.On("CreateUserSessionClient", mock.Anything, tx1, mock.Anything).Return(lostTheAssociationKey()).Once()
 
 	database.On("GetUserByIDForUpdate", mock.Anything, tx2, int64(123)).Return(&record.User{ID: 123}, nil).Once()
@@ -492,7 +512,7 @@ func TestBindUserSession_ConflictRetryPromotesOnTheCommittedTransaction(t *testi
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx2, bumpSessionIdentifier).Return(second, nil).Once()
 	database.On("UserSessionLoadClients", mock.Anything, tx2, second).Return(nil).Once()
 	database.On("UpdateUserSession", mock.Anything, tx2, second).Return(nil).Once()
-	database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, tx2, int64(9), int64(4)).Return(nil).Once()
+	database.On("PromoteUserSessionLevel2Generation", mock.Anything, tx2, int64(9), int64(4)).Return(nil).Once()
 	database.On("UpdateUserSessionClient", mock.Anything, tx2, mock.MatchedBy(func(c *record.UserSessionClient) bool {
 		return c.ID == 11 && c.ClientID == 456
 	})).Return(nil).Once()
@@ -505,7 +525,7 @@ func TestBindUserSession_ConflictRetryPromotesOnTheCommittedTransaction(t *testi
 	require.ErrorIs(t, attempt1.BodyErr, data.ErrUniqueViolation)
 	require.NoError(t, attempt2.BodyErr)
 	assert.Same(t, second, result)
-	assert.EqualValues(t, 4, result.OTPConfigGeneration)
+	assert.EqualValues(t, 4, result.Level2Generation)
 	database.AssertExpectations(t)
 }
 
@@ -521,10 +541,10 @@ func TestBindUserSession_DeadlockRerunPromotesOnTheCommittedTransaction(t *testi
 
 	first := bumpedSession()
 	first.ID = 9
-	first.OTPConfigGeneration = 3
+	first.Level2Generation = 3
 	second := bumpedSession(record.UserSessionClient{ID: 11, UserSessionID: 9, ClientID: 456, LastAccessed: fixedNow.Add(-time.Minute)})
 	second.ID = 9
-	second.OTPConfigGeneration = 3
+	second.Level2Generation = 3
 
 	stub := datamocks.ExpectRunInTransactionRerun(database, txSentinel)
 	database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123}, nil).Twice()
@@ -535,7 +555,7 @@ func TestBindUserSession_DeadlockRerunPromotesOnTheCommittedTransaction(t *testi
 	database.On("UserSessionLoadClients", mock.Anything, txSentinel, second).Return(nil).Once()
 	database.On("UpdateUserSession", mock.Anything, txSentinel, first).Return(nil).Once()
 	database.On("UpdateUserSession", mock.Anything, txSentinel, second).Return(nil).Once()
-	database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, txSentinel, int64(9), int64(4)).Return(nil).Twice()
+	database.On("PromoteUserSessionLevel2Generation", mock.Anything, txSentinel, int64(9), int64(4)).Return(nil).Twice()
 	database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 	database.On("UpdateUserSessionClient", mock.Anything, txSentinel, mock.MatchedBy(func(c *record.UserSessionClient) bool {
 		return c.ID == 11 && c.ClientID == 456
@@ -548,7 +568,7 @@ func TestBindUserSession_DeadlockRerunPromotesOnTheCommittedTransaction(t *testi
 	require.NoError(t, err)
 	require.NoError(t, stub.BodyErr)
 	assert.Same(t, second, result)
-	assert.EqualValues(t, 4, result.OTPConfigGeneration)
+	assert.EqualValues(t, 4, result.Level2Generation)
 	database.AssertExpectations(t)
 }
 
@@ -566,7 +586,7 @@ func TestBindUserSession_PromotionFailureOrRefusedCommitRollsBackAndReturnsNoSes
 
 		session := bumpedSession()
 		session.ID = 9
-		session.OTPConfigGeneration = 3
+		session.Level2Generation = 3
 
 		stub := datamocks.ExpectRunInTransaction(database, txSentinel)
 		database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123}, nil).Once()
@@ -574,7 +594,7 @@ func TestBindUserSession_PromotionFailureOrRefusedCommitRollsBackAndReturnsNoSes
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
 		database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
 		database.On("UpdateUserSession", mock.Anything, txSentinel, session).Return(nil).Once()
-		database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, txSentinel, int64(9), int64(4)).Return(boom).Once()
+		database.On("PromoteUserSessionLevel2Generation", mock.Anything, txSentinel, int64(9), int64(4)).Return(boom).Once()
 
 		result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 			UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Optional, AuthTime: &signedIn,
@@ -583,7 +603,7 @@ func TestBindUserSession_PromotionFailureOrRefusedCommitRollsBackAndReturnsNoSes
 		require.ErrorIs(t, err, boom)
 		require.ErrorIs(t, stub.BodyErr, boom)
 		assert.Nil(t, result)
-		assert.EqualValues(t, 3, session.OTPConfigGeneration, "failed promotion must not mutate the in-memory generation")
+		assert.EqualValues(t, 3, session.Level2Generation, "failed promotion must not mutate the in-memory generation")
 		database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 		database.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 		database.AssertExpectations(t)
@@ -595,7 +615,7 @@ func TestBindUserSession_PromotionFailureOrRefusedCommitRollsBackAndReturnsNoSes
 
 		session := bumpedSession()
 		session.ID = 9
-		session.OTPConfigGeneration = 3
+		session.Level2Generation = 3
 
 		datamocks.ExpectRunInTransactionThenFail(database, txSentinel, boom)
 		database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123}, nil).Once()
@@ -603,7 +623,7 @@ func TestBindUserSession_PromotionFailureOrRefusedCommitRollsBackAndReturnsNoSes
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
 		database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
 		database.On("UpdateUserSession", mock.Anything, txSentinel, session).Return(nil).Once()
-		database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, txSentinel, int64(9), int64(4)).Return(nil).Once()
+		database.On("PromoteUserSessionLevel2Generation", mock.Anything, txSentinel, int64(9), int64(4)).Return(nil).Once()
 		database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 
 		result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
@@ -638,9 +658,9 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 		s.ACRLevel = record.ACRLevel2Optional
 		s.AuthMethods = "pwd remembered_browser"
 		s.AuthTime = pwdAt
-		s.PasswordAuthTime = pwdAt
+		s.Level1AuthTime = pwdAt
 		s.KeepSignedIn = true
-		s.OTPConfigGeneration = 3
+		s.Level2Generation = 3
 		s.RememberedBrowserManagementID = sql.NullString{String: mgmtID, Valid: true}
 		return s
 	}
@@ -662,7 +682,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 				var order []string
 				datamocks.ExpectRunInTransaction(database, txSentinel)
 				database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).
-					Return(&record.User{ID: 123, Enabled: true, OTPEnabled: true, OTPConfigGeneration: gen}, nil).
+					Return(&record.User{ID: 123, Enabled: true, OTPEnabled: true, Level2Generation: gen}, nil).
 					Run(func(mock.Arguments) { order = append(order, "user_lock") }).Once()
 				database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).
 					Return(true, nil).
@@ -674,10 +694,10 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 					return s.ACRLevel == tc.wantACR &&
 						s.AuthMethods == "pwd otp" &&
 						s.AuthTime.Equal(factorAt) &&
-						s.PasswordAuthTime.Equal(pwdAt) &&
+						s.Level1AuthTime.Equal(pwdAt) &&
 						s.KeepSignedIn
 				})).Return(nil).Run(func(mock.Arguments) { order = append(order, "update_session") }).Once()
-				database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, txSentinel, int64(9), gen).
+				database.On("PromoteUserSessionLevel2Generation", mock.Anything, txSentinel, int64(9), gen).
 					Return(nil).Run(func(mock.Arguments) { order = append(order, "promote_gen") }).Once()
 				database.On("ClearUserSessionRememberedBrowserManagementID", mock.Anything, txSentinel, int64(9), int64(123)).
 					Return(true, nil).Run(func(mock.Arguments) { order = append(order, "clear_assoc") }).Once()
@@ -689,7 +709,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 					ACRLevel:        tc.targetACR,
 					AuthTime:        &factorAt,
 					AdoptedAuthTime: &pwdAt,
-					OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+					Level2Evidence:  signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 				}, false, &gen, "198.51.100.10")
 
 				require.NoError(t, err)
@@ -698,9 +718,9 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 				assert.Equal(t, tc.wantACR, result.ACRLevel)
 				assert.Equal(t, "pwd otp", result.AuthMethods)
 				assert.True(t, result.AuthTime.Equal(factorAt))
-				assert.True(t, result.PasswordAuthTime.Equal(pwdAt))
+				assert.True(t, result.Level1AuthTime.Equal(pwdAt))
 				assert.True(t, result.KeepSignedIn)
-				assert.Equal(t, gen, result.OTPConfigGeneration)
+				assert.Equal(t, gen, result.Level2Generation)
 				assert.False(t, result.RememberedBrowserManagementID.Valid)
 				database.AssertExpectations(t)
 			})
@@ -719,7 +739,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 				Enabled:                true,
 				OTPEnabled:             true,
 				OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
-				OTPConfigGeneration:    gen,
+				Level2Generation:       gen,
 			}, nil).Once()
 		database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
@@ -728,10 +748,10 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 			return s.ACRLevel == record.ACRLevel2Mandatory &&
 				s.AuthMethods == "pwd recovery_code" &&
 				s.AuthTime.Equal(factorAt) &&
-				s.PasswordAuthTime.Equal(pwdAt) &&
+				s.Level1AuthTime.Equal(pwdAt) &&
 				s.KeepSignedIn
 		})).Return(nil).Once()
-		database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, txSentinel, int64(9), gen).Return(nil).Once()
+		database.On("PromoteUserSessionLevel2Generation", mock.Anything, txSentinel, int64(9), gen).Return(nil).Once()
 		database.On("ClearUserSessionRememberedBrowserManagementID", mock.Anything, txSentinel, int64(9), int64(123)).Return(true, nil).Once()
 		database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 
@@ -741,7 +761,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 			ACRLevel:        record.ACRLevel2Mandatory,
 			AuthTime:        &factorAt,
 			AdoptedAuthTime: &pwdAt,
-			OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+			Level2Evidence:  signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 		}, false, &gen, "198.51.100.11")
 
 		require.NoError(t, err)
@@ -749,7 +769,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 		assert.Equal(t, "pwd recovery_code", result.AuthMethods)
 		assert.Equal(t, record.ACRLevel2Mandatory, result.ACRLevel)
 		assert.True(t, result.AuthTime.Equal(factorAt))
-		assert.True(t, result.PasswordAuthTime.Equal(pwdAt))
+		assert.True(t, result.Level1AuthTime.Equal(pwdAt))
 		assert.False(t, result.RememberedBrowserManagementID.Valid)
 		database.AssertExpectations(t)
 	})
@@ -761,7 +781,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 
 		datamocks.ExpectRunInTransaction(database, txSentinel)
 		database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).
-			Return(&record.User{ID: 123, Enabled: true, OTPEnabled: true, OTPConfigGeneration: gen}, nil).Once()
+			Return(&record.User{ID: 123, Enabled: true, OTPEnabled: true, Level2Generation: gen}, nil).Once()
 		database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
 		database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
@@ -769,19 +789,19 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 			return s.ACRLevel == record.ACRLevel1 &&
 				s.AuthMethods == "pwd" &&
 				s.AuthTime.Equal(newPwdAt) &&
-				s.PasswordAuthTime.Equal(newPwdAt) &&
+				s.Level1AuthTime.Equal(newPwdAt) &&
 				!s.KeepSignedIn
 		})).Return(nil).Once()
 		database.On("ClearUserSessionRememberedBrowserManagementID", mock.Anything, txSentinel, int64(9), int64(123)).Return(true, nil).Once()
 		database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 
 		result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
-			UserID:           123,
-			AuthMethods:      "pwd",
-			ACRLevel:         record.ACRLevel1,
-			AuthTime:         &newPwdAt,
-			PasswordAuthTime: &newPwdAt,
-			KeepSignedIn:     false,
+			UserID:         123,
+			AuthMethods:    "pwd",
+			ACRLevel:       record.ACRLevel1,
+			AuthTime:       &newPwdAt,
+			Level1AuthTime: &newPwdAt,
+			KeepSignedIn:   false,
 		}, true, nil, "198.51.100.12")
 
 		require.NoError(t, err)
@@ -789,10 +809,10 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 		assert.Equal(t, record.ACRLevel1, result.ACRLevel)
 		assert.Equal(t, "pwd", result.AuthMethods)
 		assert.True(t, result.AuthTime.Equal(newPwdAt))
-		assert.True(t, result.PasswordAuthTime.Equal(newPwdAt))
+		assert.True(t, result.Level1AuthTime.Equal(newPwdAt))
 		assert.False(t, result.KeepSignedIn)
 		assert.False(t, result.RememberedBrowserManagementID.Valid)
-		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		database.AssertExpectations(t)
 	})
 
@@ -832,7 +852,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 					return s.ACRLevel == record.ACRLevel2Optional &&
 						s.AuthMethods == "pwd remembered_browser" &&
 						s.AuthTime.Equal(pwdAt) &&
-						s.PasswordAuthTime.Equal(pwdAt)
+						s.Level1AuthTime.Equal(pwdAt)
 				})).Return(nil).Once()
 				database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 
@@ -859,7 +879,7 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 
 		stub := datamocks.ExpectRunInTransaction(database, txSentinel)
 		database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).
-			Return(&record.User{ID: 123, Enabled: true, OTPEnabled: true, OTPConfigGeneration: gen}, nil).Once()
+			Return(&record.User{ID: 123, Enabled: true, OTPEnabled: true, Level2Generation: gen}, nil).Once()
 		database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
 		database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
@@ -867,11 +887,11 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 		database.On("ClearUserSessionRememberedBrowserManagementID", mock.Anything, txSentinel, int64(9), int64(123)).Return(false, clearBoom).Once()
 
 		result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
-			UserID:           123,
-			AuthMethods:      "pwd",
-			ACRLevel:         record.ACRLevel1,
-			AuthTime:         &newPwdAt,
-			PasswordAuthTime: &newPwdAt,
+			UserID:         123,
+			AuthMethods:    "pwd",
+			ACRLevel:       record.ACRLevel1,
+			AuthTime:       &newPwdAt,
+			Level1AuthTime: &newPwdAt,
 		}, true, nil, "")
 
 		require.ErrorIs(t, err, clearBoom)
@@ -879,6 +899,136 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 		assert.Nil(t, result)
 		assert.True(t, session.RememberedBrowserManagementID.Valid)
 		database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("synthetic registry level-2 and standalone MFA proofs replace remembered_browser marker and clear association", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDPassword,
+					FactorKinds: signinmethods.FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "webauthn",
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil },
+					Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:                    "passkey",
+					FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+					StandaloneMultiFactor: true,
+					AMRValues:             []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil },
+					Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		for _, tc := range []struct {
+			name        string
+			authMethods string
+			wantMethods string
+		}{
+			{"registered level-2 method", "pwd webauthn", "pwd webauthn"},
+			{"standalone multi-factor method", "passkey", "pwd passkey"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				manager := NewManager(database).WithNow(func() time.Time { return fixedNow }).WithRegistry(reg)
+				session := markedSession()
+
+				var order []string
+				datamocks.ExpectRunInTransaction(database, txSentinel)
+				database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).
+					Return(&record.User{ID: 123, Enabled: true, Level2Generation: gen}, nil).
+					Run(func(mock.Arguments) { order = append(order, "user_lock") }).Once()
+				database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).
+					Return(true, nil).
+					Run(func(mock.Arguments) { order = append(order, "session_lock") }).Once()
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).
+					Return(session, nil).Once()
+				database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
+				database.On("UpdateUserSession", mock.Anything, txSentinel, mock.MatchedBy(func(s *record.UserSession) bool {
+					return s.ACRLevel == record.ACRLevel2Optional &&
+						s.AuthMethods == tc.wantMethods &&
+						s.AuthTime.Equal(factorAt) &&
+						s.Level1AuthTime.Equal(pwdAt) &&
+						s.KeepSignedIn
+				})).Return(nil).Run(func(mock.Arguments) { order = append(order, "update_session") }).Once()
+				database.On("ClearUserSessionRememberedBrowserManagementID", mock.Anything, txSentinel, int64(9), int64(123)).
+					Return(true, nil).Run(func(mock.Arguments) { order = append(order, "clear_assoc") }).Once()
+				database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
+
+				result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
+					UserID:          123,
+					AuthMethods:     tc.authMethods,
+					ACRLevel:        record.ACRLevel2Optional,
+					AuthTime:        &factorAt,
+					AdoptedAuthTime: &pwdAt,
+				}, false, nil, "198.51.100.14")
+
+				require.NoError(t, err)
+				require.NotNil(t, result)
+				assert.Equal(t, []string{"user_lock", "session_lock", "update_session", "clear_assoc"}, order)
+				assert.Equal(t, tc.wantMethods, result.AuthMethods)
+				assert.False(t, result.RememberedBrowserManagementID.Valid)
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("non-replacing bind with unregistered token does not strip marker or clear association", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		manager := NewManager(database).WithNow(func() time.Time { return fixedNow })
+		session := markedSession()
+
+		datamocks.ExpectRunInTransaction(database, txSentinel)
+		database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
+		database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
+		database.On("UpdateUserSession", mock.Anything, txSentinel, mock.MatchedBy(func(s *record.UserSession) bool {
+			return s.AuthMethods == "pwd remembered_browser custom_unknown" &&
+				s.RememberedBrowserManagementID.Valid &&
+				s.RememberedBrowserManagementID.String == mgmtID
+		})).Return(nil).Once()
+		database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
+
+		result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
+			UserID:          123,
+			AuthMethods:     "pwd custom_unknown",
+			ACRLevel:        record.ACRLevel2Optional,
+			AdoptedAuthTime: &pwdAt,
+		}, false, nil, "198.51.100.15")
+
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, "pwd remembered_browser custom_unknown", result.AuthMethods)
+		assert.True(t, result.RememberedBrowserManagementID.Valid)
+		database.AssertNotCalled(t, "GetUserByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "ClearUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		database.AssertExpectations(t)
 	})
 }

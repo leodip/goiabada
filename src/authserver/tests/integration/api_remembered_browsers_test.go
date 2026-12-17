@@ -53,7 +53,7 @@ func seedRememberedBrowserEntry(t *testing.T, user *record.User, browserName, br
 		LastUsedAt:          lastUsedAt,
 		ExpiresAt:           expiresAt.UTC().Truncate(time.Microsecond),
 		AuthStateGeneration: authGen,
-		OTPConfigGeneration: otpGen,
+		Level2Generation:    otpGen,
 	}
 	require.NoError(t, database.CreateRememberedBrowser(context.Background(), nil, entry, rememberedbrowser.MintSecret().Digest()))
 	return entry
@@ -176,30 +176,30 @@ func TestAPIAccountRememberedBrowsersGet_ActiveFilteringOrderingAndOwnerIsolatio
 	// 1. olderEntry: stored expiresAt 30d from creation -> capped to 10d by current policy; never used (null).
 	olderEntry := seedRememberedBrowserEntry(t, userA, "Firefox 132", "Linux",
 		olderCreated, olderCreated.Add(30*24*time.Hour), sql.NullTime{},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration, userA.Level2Generation)
 	// 2 & 3. Two entries sharing exact newerCreated timestamp: higher ID must sort first.
 	tieLowID := seedRememberedBrowserEntry(t, userA, "Chrome 131", "macOS",
 		newerCreated, newerCreated.Add(5*24*time.Hour), sql.NullTime{Time: lastUsed, Valid: true},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration, userA.Level2Generation)
 	tieHighID := seedRememberedBrowserEntry(t, userA, "Safari 18", "iOS",
 		newerCreated, newerCreated.Add(4*24*time.Hour), sql.NullTime{},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration, userA.Level2Generation)
 
 	// Stale entries for A that must be excluded:
 	_ = seedRememberedBrowserEntry(t, userA, "Expired Browser", "Windows",
 		now.Add(-48*time.Hour), now.Add(-1*time.Minute), sql.NullTime{},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration, userA.Level2Generation)
 	_ = seedRememberedBrowserEntry(t, userA, "Wrong Auth Gen", "Linux",
 		newerCreated, newerCreated.Add(5*24*time.Hour), sql.NullTime{},
-		userA.AuthStateGeneration+1, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration+1, userA.Level2Generation)
 	_ = seedRememberedBrowserEntry(t, userA, "Wrong OTP Gen", "Linux",
 		newerCreated, newerCreated.Add(5*24*time.Hour), sql.NullTime{},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration+1)
+		userA.AuthStateGeneration, userA.Level2Generation+1)
 
 	// Active entry for owner B.
 	entryB := seedRememberedBrowserEntry(t, userB, "Owner B Browser", "Windows",
 		newerCreated, newerCreated.Add(5*24*time.Hour), sql.NullTime{},
-		userB.AuthStateGeneration, userB.OTPConfigGeneration)
+		userB.AuthStateGeneration, userB.Level2Generation)
 
 	// Substituted userId query parameter must be ignored; only verified owner A is read.
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/remembered-browsers?userId=" + strconv.FormatInt(userB.ID, 10)
@@ -264,10 +264,10 @@ func TestAPIUserRememberedBrowsersGet_AuthorizationScopesAndActiveProjection(t *
 	created := now.Add(-2 * time.Hour)
 	ordinaryEntry := seedRememberedBrowserEntry(t, ordinaryTarget, "Firefox 132", "Linux",
 		created, created.Add(30*24*time.Hour), sql.NullTime{},
-		ordinaryTarget.AuthStateGeneration, ordinaryTarget.OTPConfigGeneration)
+		ordinaryTarget.AuthStateGeneration, ordinaryTarget.Level2Generation)
 	adminEntry := seedRememberedBrowserEntry(t, adminTarget, "Chrome 131", "macOS",
 		created, created.Add(7*24*time.Hour), sql.NullTime{},
-		adminTarget.AuthStateGeneration, adminTarget.OTPConfigGeneration)
+		adminTarget.AuthStateGeneration, adminTarget.Level2Generation)
 
 	ordinaryURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(ordinaryTarget.ID, 10) + "/remembered-browsers"
 	adminURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(adminTarget.ID, 10) + "/remembered-browsers"
@@ -422,7 +422,7 @@ func TestAPIRememberedBrowsersWrites_AuthScopeRefusalPrecedenceAndCollectionDele
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	seeded := seedRememberedBrowserEntry(t, ordinaryTarget, "Firefox 132", "Linux",
 		now.Add(-time.Hour), now.Add(10*24*time.Hour), sql.NullTime{},
-		ordinaryTarget.AuthStateGeneration, ordinaryTarget.OTPConfigGeneration)
+		ordinaryTarget.AuthStateGeneration, ordinaryTarget.Level2Generation)
 
 	acctOneURL := appConfig.AuthServer.BaseURL + "/api/v1/account/remembered-browsers/not-a-valid-hex"
 	acctAllURL := appConfig.AuthServer.BaseURL + "/api/v1/account/remembered-browsers/forget-all"
@@ -546,7 +546,7 @@ func TestAPIRememberedBrowsersWrites_AuthScopeRefusalPrecedenceAndCollectionDele
 	acctUser = enableOTPForRememberedBrowserUser(t, acctUser)
 	acctEntry := seedRememberedBrowserEntry(t, acctUser, "Chrome 131", "macOS",
 		now.Add(-time.Hour), now.Add(10*24*time.Hour), sql.NullTime{},
-		acctUser.AuthStateGeneration, acctUser.OTPConfigGeneration)
+		acctUser.AuthStateGeneration, acctUser.Level2Generation)
 
 	for _, tc := range []struct {
 		name  string
@@ -610,18 +610,18 @@ func TestAPIAccountRememberedBrowsers_WiredListToRevocationIsolationAndAudit(t *
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	entryA1 := seedRememberedBrowserEntry(t, userA, "Firefox 132", "Linux",
 		now.Add(-2*time.Hour), now.Add(15*24*time.Hour), sql.NullTime{},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration, userA.Level2Generation)
 	entryA2 := seedRememberedBrowserEntry(t, userA, "Chrome 131", "macOS",
 		now.Add(-1*time.Hour), now.Add(15*24*time.Hour), sql.NullTime{},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration, userA.Level2Generation)
 	// Stale row for A (expired): hidden from list, but bulk forget-all must physically delete it too.
 	_ = seedRememberedBrowserEntry(t, userA, "Expired Browser", "Windows",
 		now.Add(-48*time.Hour), now.Add(-1*time.Minute), sql.NullTime{},
-		userA.AuthStateGeneration, userA.OTPConfigGeneration)
+		userA.AuthStateGeneration, userA.Level2Generation)
 
 	entryB1 := seedRememberedBrowserEntry(t, userB, "Owner B Safari", "iOS",
 		now.Add(-1*time.Hour), now.Add(15*24*time.Hour), sql.NullTime{},
-		userB.AuthStateGeneration, userB.OTPConfigGeneration)
+		userB.AuthStateGeneration, userB.Level2Generation)
 
 	// Verify initial list for A shows only A's 2 active entries.
 	listResp := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/api/v1/account/remembered-browsers", tokenA, nil)
@@ -757,13 +757,13 @@ func TestAPIUserRememberedBrowsersWrites_SupportCeilingFullManageAndAuditAttribu
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	ordEntry1 := seedRememberedBrowserEntry(t, ordUser, "Firefox 132", "Linux",
 		now.Add(-2*time.Hour), now.Add(15*24*time.Hour), sql.NullTime{},
-		ordUser.AuthStateGeneration, ordUser.OTPConfigGeneration)
+		ordUser.AuthStateGeneration, ordUser.Level2Generation)
 	ordEntry2 := seedRememberedBrowserEntry(t, ordUser, "Chrome 131", "macOS",
 		now.Add(-1*time.Hour), now.Add(15*24*time.Hour), sql.NullTime{},
-		ordUser.AuthStateGeneration, ordUser.OTPConfigGeneration)
+		ordUser.AuthStateGeneration, ordUser.Level2Generation)
 	_ = seedRememberedBrowserEntry(t, ordUser, "Stale", "Windows",
 		now.Add(-48*time.Hour), now.Add(-1*time.Minute), sql.NullTime{},
-		ordUser.AuthStateGeneration, ordUser.OTPConfigGeneration)
+		ordUser.AuthStateGeneration, ordUser.Level2Generation)
 
 	// User-bound support-users caller (is an administrator themselves, because support-users is administrative!).
 	supportUser, supportPassword := createTestUserWithPassword(t)
@@ -774,7 +774,7 @@ func TestAPIUserRememberedBrowsersWrites_SupportCeilingFullManageAndAuditAttribu
 	supportUser = enableOTPForRememberedBrowserUser(t, supportUser)
 	supportSelfEntry := seedRememberedBrowserEntry(t, supportUser, "Support Laptop", "Linux",
 		now.Add(-time.Hour), now.Add(10*24*time.Hour), sql.NullTime{},
-		supportUser.AuthStateGeneration, supportUser.OTPConfigGeneration)
+		supportUser.AuthStateGeneration, supportUser.Level2Generation)
 
 	// Machine support-users caller.
 	supportMachineTok, supportMachineClient := createClientWithGranularScope(t, builtin.SupportUsersPermissionIdentifier)
@@ -789,7 +789,7 @@ func TestAPIUserRememberedBrowsersWrites_SupportCeilingFullManageAndAuditAttribu
 	manageUser = enableOTPForRememberedBrowserUser(t, manageUser)
 	manageSelfEntry := seedRememberedBrowserEntry(t, manageUser, "Admin Laptop", "macOS",
 		now.Add(-time.Hour), now.Add(10*24*time.Hour), sql.NullTime{},
-		manageUser.AuthStateGeneration, manageUser.OTPConfigGeneration)
+		manageUser.AuthStateGeneration, manageUser.Level2Generation)
 
 	ordIDStr := strconv.FormatInt(ordUser.ID, 10)
 	supportSelfIDStr := strconv.FormatInt(supportUser.ID, 10)

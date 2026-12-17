@@ -181,7 +181,7 @@ func seedLogoutSession(t *testing.T, db *sqlitedb.Database, userID int64, sid st
 		AuthMethods:       "pwd",
 		ACRLevel:          record.ACRLevel1,
 		AuthTime:          now.Add(-lastUsedAgo),
-		PasswordAuthTime:  now.Add(-lastUsedAgo),
+		Level1AuthTime:    now.Add(-lastUsedAgo),
 		IPAddress:         "192.0.2.10",
 		DeviceType:        "desktop",
 		UserID:            userID,

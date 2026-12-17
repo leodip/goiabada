@@ -403,10 +403,12 @@ Exchange refresh token for new access/refresh tokens. Works with auth code and R
   family. The validator matches the client to the token and the DPoP key between the two calls,
   answers the issuer refusal with "The refresh token is invalid." and a Warn record naming both
   issuers, keeps PKCE, which it answers before the family and session refusals, and for live tokens
-  first refuses a password-grant token whose user has two-factor authentication enabled
-  (`isROPCToken && stored.User.OTPEnabled`, 400 `invalid_grant`, "The refresh token is invalid.",
-  revoking nothing, spending neither the refresh token nor any DPoP proof, reading nothing more,
-  and writing no audit entry; browser sign-in tokens are untouched, #949 decision 5), then checks
+  first refuses a password-grant token whose user holds any registered level-2 sign-in method
+  (`isROPCToken && signinmethods.Registry.HoldsAnyRegisteredAtLevel(signinmethods.Level2, stored.User)`,
+  independent of selection, lockout and skip markers; 400 `invalid_grant`, "The refresh token is
+  invalid.", revoking nothing, spending neither the refresh token nor any DPoP proof, reading
+  nothing more, and writing no audit entry; browser sign-in tokens are untouched, #949 decision 5,
+  #1109 decision 7), then checks
   the scope — including refusing a stored grant holding only `offline_access`
   (`oidc.ScopeGrantsNothing(tokenScope)`, `invalid_grant`, unrevoked and unaudited) and a request
   narrowed to `offline_access` alone (`oidc.ScopeGrantsNothing(input.Scope)`, `invalid_scope`,
@@ -581,7 +583,9 @@ An API, calling as a confidential client, asks whether a token is active.
   only to its own client, compared before `liveness.RefreshToken` runs, so another client's token
   reads nothing of its grant, while its issuing flow is enabled
   (`record.Client.IsRefreshIssuingFlowEnabled`), and, for a password-grant token, while its user
-  has no two-factor authentication, which the grant also refuses (#949 decision 5). For a refresh
+  holds no registered level-2 sign-in method (`signinmethods.Registry.HoldsAnyRegisteredAtLevel`,
+  independent of selection, lockout and skip markers), which the grant also refuses (#949 decision
+  5, #1109 decision 7). For a refresh
   token, active means live, not that a refresh would pass: the grant's consent, permission and
   scope-allowance re-checks run only at the token endpoint. Introspection has no side effect: a
   rotated refresh token is answered inactive and triggers no replay containment
@@ -701,13 +705,19 @@ Legacy flow returning tokens directly in redirect URI fragment. **Deprecated in 
 
 ### ROPC - Resource Owner Password Credentials (Deprecated)
 Direct username/password exchange for tokens. **Deprecated in OAuth 2.1** due to credential
-exposure.
+exposure. The existing RFC 9700 section 2.4 departure remains with #702; this legacy grant is
+disabled by default, neither expanded nor claimed compliant with RFC 9700 section 2.4 (#1109
+decision 7).
 - Endpoint: `POST /auth/token` (grant_type=password, username, password)
 - Disabled by default. Enable via `Settings.ResourceOwnerPasswordCredentialsEnabled` or per-client
   (`Client.ResourceOwnerPasswordCredentialsEnabled`); existing password-grant access tokens
   (initial or refreshed) are also refused by `liveness.AccessToken` while the client's resolved
   password setting is off (#968)
-- Rate limited. Blocks disabled users, users with 2FA enabled, and users who owe the acceptance
+- Rate limited. Blocks disabled users, users who hold any registered level-2 sign-in method
+  (`signinmethods.Registry.HoldsAnyRegisteredAtLevel(signinmethods.Level2, user)`, independent of
+  selection policy, lockout and skip markers, shared across initial validation, the locked first
+  issuance recheck, refresh validation and refresh-token introspection, #1109 decision 7), and users
+  who owe the acceptance
   step a legal document for the client (`invalid_grant`, #622; the description depends on
   `Client.HasBrowserSignIn`, telling a client with a browser sign-in to sign in to the app and one
   with none to accept at another app the document applies to or add a browser flow, #909). Logs
@@ -726,16 +736,17 @@ exposure.
   grant. The rules for validating already issued access tokens are unchanged.
 - A change of a client's identifier revokes the client's grants in the rename's transaction
   (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and
-  turning two-factor authentication on revokes the user's live password-grant grants at every
-  client in the enrolment's transaction (`otpcredential.Establish` calling
-  `revocation.RevokePasswordGrants` under `ReasonTwoFactorEnabled`, #949 decision 5). A password
-  grant has no code to mark, so the initial grant writes its first refresh token in a transaction
-  that takes the user's row first with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s
-  users-before-clients lock order; #949 decision 8) and then reads the client with
-  `GetClientByIDForUpdate`, both locking reads that write nothing. If an enrolment committed first
-  (including an enrolment followed by removal, which leaves `otp_enabled = false` while advancing
-  `otp_config_generation`), the grant sees `otp_enabled = true` or a changed `otp_config_generation`
-  and returns `ErrPasswordGrantTwoFactorEnabled`, answered
+  all level-2 enrollment revokes the user's live password-grant grants at every client in the
+  enrollment's transaction through one shared transactional call (`revocation.RevokePasswordGrantsTx`
+  calling `revocation.RevokePasswordGrants` under `ReasonTwoFactorEnabled`, used by
+  `otpcredential.Establish`, #949 decision 5, #1109 decision 7). A password grant has no code to
+  mark, so the initial grant writes its first refresh token in a transaction that takes the user's
+  row first with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s users-before-clients lock order;
+  #949 decision 8) and then reads the client with `GetClientByIDForUpdate`, both locking reads that
+  write nothing. If an enrollment committed first (including an enrollment followed by removal,
+  which clears holding while advancing `Level2Generation`, or any `Level2Generation` mismatch), the
+  grant sees `HoldsAnyRegisteredAtLevel(signinmethods.Level2, currentUser)` or a changed
+  `Level2Generation` and returns `ErrPasswordGrantTwoFactorEnabled`, answered
   with `protocolvalidation.PasswordGrantTwoFactorRefusal()` (`400 invalid_grant`), auditing
   `ropc_auth_failed` and charging no wrong-password budget; if a rename or deletion committed
   first, it returns `ErrPasswordGrantClientRenamed`, answered `invalid_client` ("Client does not
@@ -796,14 +807,14 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | State | Assigned by | When |
 |---|---|---|
 | `requires_level_1` | `authflow.Authorization` | four conditions: a deferred error is parked; `prompt=login`; `id_token_hint` names another user; no valid session |
-| | `authflow.Level1Completion`, `authflow.Level2Selection`, `authflow.OTPPrompt`, `authflow.OTPSubmission`, `authflow.RecoveryCodesPrompt`, `authflow.RecoveryCodesContinuation`, `authflow.KeepSignedInPrompt`, `authflow.KeepSignedInSubmission` | level 1 proof no longer stands (`checkStepProof`, `authflow/step_proof.go`): for a session-backed ceremony (`!Level1AuthCompleted`) the browser's session is gone, foreign or invalid (with `max_age`), or for any ceremony the user's authentication generation moved on, or for a password-backed ceremony (`Level1AuthCompleted`) its `PasswordVerifiedAt` is missing or more than 30 minutes old (`ceremony.PasswordProofExpired`), through `Restart()` (#945, #1167) |
-| | `authflow.LegalAcceptance`, `authflow.ConsentPrompt`, `authflow.ConsentSubmission` | bound proof no longer stands (`checkBoundStepProof`, `authflow/step_proof.go`): for any ceremony the browser's session is gone, foreign or invalid (without `max_age`), or the user's authentication generation moved on (the 30-minute password cap no longer applies once recorded in a session), through `Restart()` (#945) |
-| | `authflow.Completion` | no reusable session and `!Level1AuthCompleted`, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's methods name `otp` from an authenticator the user no longer has, or for a password-backed ceremony (`Level1AuthCompleted`) its `PasswordVerifiedAt` is missing or more than 30 minutes old (`ceremony.PasswordProofExpired`, #945), checked before any session is bound and (for the authenticator and for participating remembered-browser binds' post-wait password cap) again by the session write (restart route 1, through `Restart()`) |
+| | `authflow.Level1Completion`, `authflow.Level2Selection`, `authflow.OTPPrompt`, `authflow.OTPSubmission`, `authflow.RecoveryCodesPrompt`, `authflow.RecoveryCodesContinuation`, `authflow.KeepSignedInPrompt`, `authflow.KeepSignedInSubmission` | level 1 proof no longer stands (`checkStepProof`, `authflow/step_proof.go`): for a session-backed ceremony (`!Level1AuthCompleted`) the browser's session is gone, foreign or invalid (with `max_age`), or for any ceremony the user's authentication generation moved on, or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), through `Restart()` (#945, #1167, #1109) |
+| | `authflow.LegalAcceptance`, `authflow.ConsentPrompt`, `authflow.ConsentSubmission` | bound proof no longer stands (`checkBoundStepProof`, `authflow/step_proof.go`): for any ceremony the browser's session is gone, foreign or invalid (without `max_age`), or the user's authentication generation moved on (the 30-minute level-1 proof cap no longer applies once recorded in a session), through `Restart()` (#945, #1109) |
+| | `authflow.Completion` | no reusable session and `!Level1AuthCompleted`, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's methods name `otp` from an authenticator the user no longer has, or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`, #945, #1109), checked before any session is bound and (for the authenticator and for participating remembered-browser binds' post-wait cap, `usersession.ErrLevel1ProofExpired`) again by the session write (restart route 1, through `Restart()`) |
 | | `authflow.Issuance` | bound session gone, expired or foreign, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's methods name `otp` from an authenticator the user no longer has, checked again by the issuer, or the ceremony's level claims a second factor its methods do not name (#199), or late remembered-browser permission loss on a marked optional code (entry, cookie, bound snapshot, or policy no longer standing under lock, #1172 decision 8), and not `prompt=none` (restart route 2, through `Restart()`) |
-| `level1_password` | `authflow.SelectLevel1Method` | unconditional |
-| `level1_password_completed` | `authflow.PasswordProof` | a password proven: verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` (`accounthandlers.carryOnSignIn`, #622, #812) |
+| `level1_password` | `authflow.Level1Selection` | level 1 primary method selected from `signinmethods.Registry` (fixed default `pwd`) |
+| `level1_password_completed` | `authflow.PasswordProof` | Go constant `AuthStateLevel1Completed` (wire value `level1_password_completed`, written by `RecordLevel1Verified`): a first-level proof verified — today a password verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` (`accounthandlers.carryOnSignIn`, #622, #812, #1109) |
 | `level1_existing_session` | `authflow.Authorization` | valid session, hint matches, user enabled. The SSO shortcut: password entry is skipped and `/auth/level1completed` accepts this state directly |
-| `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `OTPConfigGeneration` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user has no authenticator (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
+| `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
 | | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, clears `RememberBrowserSpent`, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer; or locked optional reuse declined for an adopted marked session (`requireStepUpForDeniedReuse`, #1172 decision 6) |
 | `level2_otp` | `authflow.Level2Selection` | `level2_optional` with OTP enabled (when no provisional remembered-browser skip was selected), or `level2_mandatory` (enrolment happens at `/auth/otp` if needed) |
 | `level2_recovery_codes` | `authflow.OTPSubmission` | OTP enrolled: the ceremony holds the new authenticator's recovery codes (`RecoveryCodes`) until `/auth/recovery-codes` first renders them; that render takes them off in one conditional write (`ceremony.Store.TakeRecoveryCodes`) and shows only what it took, so a reload or an overlapping load shows them no more (#257) |
@@ -865,13 +876,13 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 | Handler | File | Purpose |
 |---------|------|---------|
 | `/auth/authorize` | `handler_authorize.go`, `authflow/authorization.go`, `authflow/silent_authentication.go` | Entry point. `authflow.Authorization` creates the ceremony, validates the request, checks the existing session and routes it to level1 or SSO; a `prompt=none` request is answered by `authflow.SilentAuthentication`, without a page. A POST (`handler_authorize_post.go`, `authflow/authorization_parking.go`) only parks the request and redirects to the GET |
-| `/auth/level1` | `handler_auth_level1.go`, `authflow/level1_selection.go` | Selects level1 auth method (currently only password) |
+| `/auth/level1` | `handler_auth_level1.go`, `authflow/level1_selection.go` | Selects level 1 auth method from `signinmethods.Registry` (fixed default `pwd`, without checking holdings since the account is unknown; `PasswordSubmission` checks `pwd` holding on submission) |
 | `/auth/pwd` | `handler_auth_pwd.go`, `authflow/password.go` | Password login form. Verifies the password, then `authflow.PasswordProof` rotates the browser session's identifier and records level 1 on the ceremony. Registration, activation and a password reset reach the same operation when they carry on the sign-in the Create an account or Forgot password? link named (`accounthandlers/sign_in_continuation.go`, #622, #812); a reset proves the account as its own locked read left it, with the generation its revocation advanced to. They redirect to `/auth/level1completed` |
 | `/auth/level1completed` | `handler_auth_level1.go`, `authflow/level1_completion.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`), before delivering a parked error (RFC 9700 section 4.11.2) and restarting a session-backed ceremony with no valid owned session instead of sending it to level 2 (#945). Otherwise delivers a deferred authorization error if one is parked (see Deferred error redirects), else decides if level2 needed based on ACR and session state |
-| `/auth/level2` | `handler_auth_level2.go`, `authflow/level2_selection.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`, #945), then selects level2 auth method and captures `OTPConfigGeneration`. If `level2_optional` + no OTP → skip to completed |
-| `/auth/otp` | `handler_auth_otp.go`, `authflow/otp.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`): a session-backed ceremony whose session is gone, foreign or invalid (with `max_age`), any ceremony whose user's generation moved on, or a password-backed ceremony whose `PasswordVerifiedAt` is missing or more than 30 minutes old (`ceremony.PasswordProofExpired`), restarts at `/auth/level1` (302 on GET, 303 on POST) with a warning naming the reason and `user_id` and leaves submitted fields unused; a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied` through `ClientErrorResponder` (#945). Otherwise OTP verification (or enrollment if user doesn't have OTP yet), or a recovery code in place of the code. Rotates the browser session's identifier, records level 2 on the ceremony (without moving `PasswordVerifiedAt`). An enrolment goes on to `/auth/recovery-codes`, anything else to `/auth/completed` |
+| `/auth/level2` | `handler_auth_level2.go`, `authflow/level2_selection.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`, #945), then selects level2 auth method and captures `Level2Generation`. If `level2_optional` + no level-2 method held → skip to completed |
+| `/auth/otp` | `handler_auth_otp.go`, `authflow/otp.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`): a session-backed ceremony whose session is gone, foreign or invalid (with `max_age`), any ceremony whose user's generation moved on, or a fresh level-1 ceremony whose `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), restarts at `/auth/level1` (302 on GET, 303 on POST) with a warning naming the reason and `user_id` and leaves submitted fields unused; a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied` through `ClientErrorResponder` (#945, #1109). Otherwise OTP verification (or enrollment if user doesn't have OTP yet), or a recovery code in place of the code. Rotates the browser session's identifier, records level 2 on the ceremony (without moving `Level1VerifiedAt`). An enrolment goes on to `/auth/recovery-codes`, anything else to `/auth/completed` |
 | `/auth/recovery-codes` | `handler_auth_recovery_codes.go`, `authflow/recovery_codes_step.go`, `authflow/step_proof.go` | Both GET and POST check first that the sign-in's level 1 proof still stands (`checkStepProof`, #945): a restarted sign-in shows no codes and clears any held set via `Restart()`, and a disabled account answers `access_denied`. Otherwise GET shows an enrolment's recovery codes once, taking them off the ceremony in a save before the page renders (a reload says they were already shown), and POST (Continue, `authflow.RecoveryCodesContinuation`) moves the ceremony to `authentication_completed` and answers 303 to `/auth/completed` |
-| `/auth/completed` | `handler_auth_completed.go`, `authflow/completion.go` | Final auth check (a user who is not the id_token_hint's refused, a disabled user refused, a moved-on generation, a removed authenticator or a password-backed ceremony past the 30-minute cap restarted with a warning, #945, all before any session is bound). When `Settings.KeepSignedIn` is `ask`, `Level1AuthCompleted` is true, `KeepSignedIn` is still `nil`, and the user holds no administrative permission, pauses at `requires_keep_signed_in` (`/auth/keep-signed-in`) without binding, rotating, or writing the device cookie (#1167). Otherwise, for a password entry, resolves the effective keep-signed-in policy (`resolveKeepSignedIn` / `keepSignedInForPasswordEntry`, marking administrators `NeverOutlives` and discarding any answer outside `ask`), runs session bump/create, scope filtering (`oidc.ScopeGrantsNothing` refuses an empty scope or `offline_access` alone with `access_denied`, #903), and legal/consent routing. The plan is one of three modes (`authflow/completion_decide.go`): reuse, which rotates the browser session's identifier before the bind when it raises the session; create, which confirms the ceremony, starts the session (`StartNewUserSession`, which writes nothing to the browser), then rotates and binds it to the browser session (`RegenerateSessionAndBind`), deletes it when that fails, and writes the device cookie only after; and restart |
+| `/auth/completed` | `handler_auth_completed.go`, `authflow/completion.go` | Final auth check (a user who is not the id_token_hint's refused, a disabled user refused, a moved-on generation, a removed authenticator or a fresh level-1 ceremony past the 30-minute cap restarted with a warning, #945, #1109, all before any session is bound). When `Settings.KeepSignedIn` is `ask`, `Level1AuthCompleted` is true, `KeepSignedIn` is still `nil`, and the user holds no administrative permission, pauses at `requires_keep_signed_in` (`/auth/keep-signed-in`) without binding, rotating, or writing the device cookie (#1167). Otherwise, for a fresh level-1 proof, resolves the effective keep-signed-in policy (`resolveKeepSignedIn` / `keepSignedInForLevel1Auth`, marking administrators `NeverOutlives` and discarding any answer outside `ask`), runs session bump/create, scope filtering (`oidc.ScopeGrantsNothing` refuses an empty scope or `offline_access` alone with `access_denied`, #903), and legal/consent routing. The plan is one of three modes (`authflow/completion_decide.go`): reuse, which rotates the browser session's identifier before the bind when it raises the session; create, which confirms the ceremony, starts the session (`StartNewUserSession`, which writes nothing to the browser), then rotates and binds it to the browser session (`RegenerateSessionAndBind`), deletes it when that fails, and writes the device cookie only after; and restart |
 | `/auth/keep-signed-in` | `handler_auth_keep_signed_in.go`, `authflow/keep_signed_in_step.go`, `authflow/step_proof.go` | Both GET and POST check first that the sign-in's level 1 proof still stands (`checkStepProof`, even on a malformed POST body, #1167): a restarted sign-in discards the attempt (`AuthContext.Restart`), saves the restarted ceremony before redirecting to `/auth/level1` (302 on GET, 303 on POST) without recording an answer, and a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied`. Otherwise GET renders the branded "Stay signed in on this browser?" page with two equal non-primary buttons (`Yes`/`No`), and POST reads `answer` from the POST body alone (never query parameters), accepting only a single literal `"yes"` or `"no"`: any other input redraws the page at HTTP 400 with a localized alert without mutating or saving the ceremony, and a valid answer calls `RecordKeepSignedInAnswer`, saves the ceremony and answers 303 to `/auth/completed` |
 | `/auth/legal-acceptance` | `handler_legal_acceptance.go`, `authflow/legal_acceptance.go`, `authflow/step_proof.go` | Both GET and POST (Decline included) check first that the sign-in's bound session (without `max_age`) and credential still stand (`checkBoundStepProof`, #945): a restarted sign-in redirects to `/auth/level1` (302 on GET, 303 on POST) without recording anything or answering the app, and a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied`. Otherwise the acceptance step (#622) lists the must-accept legal documents the user owes for the client, each unticked. Accept records the versions shown (`legaldocuments.RecordAcceptances`), shows the step again for an unticked box or a version published meanwhile, and goes on to consent or issuance through `routeBoundCeremony` (refusing empty or `offline_access`-only scope with `access_denied`, #903); Decline answers `access_denied` and keeps the session. `prompt=none` answers `interaction_required` for what is owed, the password grant `invalid_grant`, and refresh is not checked |
 | `/auth/consent` | `handler_consent.go`, `authflow/consent.go`, `authflow/step_proof.go` | Both GET and POST (Cancel included) check first that the sign-in's bound session (without `max_age`) and credential still stand (`checkBoundStepProof`, #945): a restarted sign-in redirects to `/auth/level1` (302 on GET, 303 on POST) without recording anything or answering the app, and a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied`. Otherwise renders the user consent screen (if required), and checks the submission before reading permissions with `oidc.ScopeGrantsNothing` (empty or `offline_access` alone declined as user choice) and `oidc.HasOpenIDScope` for an implicit ID token (`id_token`, `id_token token`; missing `openid` declined as user choice with nothing saved, #907), then weighs it against the permissions the user holds now (empty or `offline_access` alone refused with `access_denied` and warning log, nothing recorded), else records it through `userconsent` (#903) |
@@ -893,15 +904,15 @@ puts `Scope` back from `Request().RequestedScope` and sets `requires_level_1`, s
 earns its own `amr`, scope and consent (#140, #436). Three restart routes call it:
 `authflow/step_proof.go` (`checkStepProof` on
 `/auth/level1completed`, `/auth/level2`, `/auth/otp` GET and POST, `/auth/recovery-codes` GET
-and POST, and `/auth/keep-signed-in` GET and POST, where a session-backed ceremony's session is checked with `max_age` and a password-backed
-ceremony is capped at 30 minutes from `PasswordVerifiedAt`, `ceremony.PasswordProofExpired`; and
+and POST, and `/auth/keep-signed-in` GET and POST, where a session-backed ceremony's session is checked with `max_age` and a fresh level-1
+ceremony is capped at 30 minutes from `Level1VerifiedAt`, `ceremony.Level1ProofExpired`; and
 `checkBoundStepProof` on `/auth/legal-acceptance` GET and POST and `/auth/consent` GET and POST,
-where every ceremony's session is checked without `max_age` and the password cap no longer applies)
+where every ceremony's session is checked without `max_age` and the level-1 proof cap no longer applies)
 when the relied-on session is gone, foreign or invalid, the user's authentication generation has
-moved on, or the 30-minute password cap has elapsed (#945); `authflow.Completion` when no session is
+moved on, or the 30-minute level-1 proof cap has elapsed (#945, #1109); `authflow.Completion` when no session is
 reusable and level 1 was never completed, or when the user's generation has moved on, or when the
-ceremony names `otp` from an authenticator the user no longer has (#542), or when a password-backed
-ceremony has passed the 30-minute cap (#945), decided before it binds a
+ceremony names `otp` from an authenticator the user no longer has (#542), or when a fresh level-1
+ceremony has passed the 30-minute cap (#945, #1109), decided before it binds a
 session (#522); and `authflow.Issuance` at `/auth/issue` when the bound session is gone, expired or
 foreign, or the user's generation has moved on, or the ceremony names `otp` from an authenticator
 the user no longer has, or its level claims a second factor its methods do not name (#199), and the
@@ -989,8 +1000,8 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
   000062 ended the sessions stored before that, so no write leaves such a session now; the check is
   kept as a second line. Checked apart from the generation, because a `level2_optional` ceremony
   answers a moved generation for such a user by skipping the code and promoting it
-- If the session's `OTPConfigGeneration` differs from the user's → re-auth level2 (user changed OTP
-  settings). This block writes nothing: the obligation is discharged at `/auth/completed`
+- If the session's `Level2Generation` differs from the user's → re-auth level2 (user changed level-2
+  credentials). This block writes nothing: the obligation is discharged at `/auth/completed`
 - If the target is above level 1 and the session carries `remembered_browser` → requires
   `target == level2_optional`, `session.ACRLevel == level2_optional`, exact canonical
   `pwd remembered_browser`, and destination reuse permission (read-only `PurposeReuse` + matching
@@ -999,15 +1010,11 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
 - Otherwise → auth completed
 
 ### Key Logic in Level2
-`authflow/level2_selection.go:Level2Selection.Run`, its arm decided by `decideLevel2Arm`:
-- If `level2_optional` + `user.OTPEnabled` → on a fresh password
-  attempt (`Level1AuthCompleted`) with a revision and no prior failed skip, evaluates
-  `PurposeNewSkip` and `SelectSkipCandidate` against the presented cookie; a match stores
-  provisional `RememberBrowserSkip` and redirects to `/auth/completed`, otherwise `/auth/otp`, the
-  OTP form (#1172 decisions 5 and 10)
-- If `level2_optional` + no OTP → skip to auth completed (clearing any adopted `remembered_browser`
-  marker)
-- If `level2_mandatory` → `/auth/otp`, the OTP form (user enrolls if needed)
+`authflow/level2_selection.go:Level2Selection.Run`, its arm decided through `signinmethods.Registry.SelectLevel2` (`decideLevel2Arm`, #1109):
+- Selects the first held accepted primary method at level 2 (`otp` in the fixed default, where holding is `user.OTPEnabled` even during lockout): for `level2_optional` with `otp` selected on a fresh password attempt (`Level1AuthCompleted`) with a revision and no prior failed skip, evaluates `PurposeNewSkip` and `SelectSkipCandidate` against the presented cookie; a match stores provisional `RememberBrowserSkip` and redirects to `/auth/completed`, otherwise routes to the selected method's step (`/auth/otp`, #1172 decisions 5 and 10)
+- If no accepted primary is held and target is `level2_optional` → skip to auth completed (clearing any adopted `remembered_browser` marker)
+- If no accepted primary is held and target is `level2_mandatory` → selects the first accepted enrollable primary's setup step (`/auth/otp` in the fixed default)
+- Any other target (`level1` or unknown) returns `invalid targetAcrLevel: ...`
 
 ### Session Reuse (SSO)
 When user has valid session (`UserSession` in DB + session cookie):
@@ -1029,7 +1036,7 @@ When user has valid session (`UserSession` in DB + session cookie):
 - Every whole-row session write takes the session's row first (`AcquireUserSessionRow`) and reads it
   after, in one transaction: `BumpUserSession`, and `BindUserSession`, which is `/auth/completed`'s
   reuse arm and also writes a replacing authentication, the auth time and — when passed a non-nil
-  captured `otpConfigGeneration` — promotes `otp_config_generation` (`PromoteUserSessionOTPConfigGeneration`)
+  captured `level2Generation` — promotes `otp_config_generation` (`PromoteUserSessionLevel2Generation`)
   on that same transaction rather than in a second write after commit (#1172 decision 7). Read without
   the lock, a concurrent removal's lowering was written back over (#542).
   The token endpoint and `prompt=none` bump with no methods, no level and no generation promotion. Under the session's row
@@ -1039,8 +1046,8 @@ When user has valid session (`UserSession` in DB + session cookie):
   and the row holds neither the `AuthTime` it adopted (`AdoptedAuthTime`, the SSO case, which enters
   no credential of its own) nor the ceremony's own credential instant (its own earlier bind, which a
   reload after a later failure binds again), or — for a replacing bind or same-user replacement —
-  whose `PasswordAuthTime` is older than the session's `PasswordAuthTime` (so an earlier password
-  entry is refused even when a later second factor makes its `AuthTime` later), writes nothing —
+  whose `Level1AuthTime` is older than the session's `Level1AuthTime` (so an earlier first-level
+  proof is refused even when a later second factor makes its `AuthTime` later), writes nothing —
   including no OTP configuration generation promotion — and
   returns `ErrStaleAuthentication` (#538, #1107, #1172 decision 7): a newer sign-in's level, methods, `auth_time`,
   `password_auth_time`, `KeepSignedIn` answer and `otp_config_generation` are not overwritten or replaced by an older
@@ -1105,10 +1112,10 @@ When user has valid session (`UserSession` in DB + session cookie):
   refreshes included. Otherwise, under Let each user choose it reads the post-authentication Keep me
   signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a bool; no key counts as
   No). The answer travels on the ceremony (`AuthContext.KeepSignedIn`, cleared to `nil` by
-  `RecordPasswordVerified` and written only by `RecordKeepSignedInAnswer`), and `/auth/completed`
-  records it only when the ceremony entered the password: the create arm in
+  `RecordLevel1Verified` and written only by `RecordKeepSignedInAnswer`), and `/auth/completed`
+  records it only when the ceremony verified level 1 itself: the create arm in
   `RegenerateSessionAndBind`'s write, the reuse arm (`replaceAuthentication`) through
-  `RecordKeepSignedIn` after the bind. At that password entry `/auth/completed` reads the user's
+  `RecordKeepSignedIn` after the bind. At that fresh level-1 proof `/auth/completed` reads the user's
   current permission scopes (`GetUserPermissionScopes`) and checks
   `permissions.IsAdministrativeScope` (the seventeen administrative permissions on `authserver`,
   directly, through a role, or through a group), reusing the pre-bind check when the user is an
@@ -1118,9 +1125,9 @@ When user has valid session (`UserSession` in DB + session cookie):
   the answer said; for a non-administrator, `sessionkeys.NeverKeepSignedIn` is deleted, and under
   `ask` `sessionkeys.KeepSignedIn` records the answer (outside `ask`, any prior answer is discarded
   so `user_sessions.keep_signed_in` is false and `sessionkeys.KeepSignedIn` is deleted). No
-  permission is read after the password entry: an SSO pass leaves both keys as they are, and the
-  next password entry sets or clears them anew (#743, #778, #1107 decision 7, #1167). Each record
-  stamps the answer and mark with its ceremony's `PasswordVerifiedAt`
+  permission is read after that proof: an SSO pass leaves both keys as they are, and the
+  next fresh level-1 proof sets or clears them anew (#743, #778, #1107 decision 7, #1167, #1109). Each record
+  stamps the answer and mark with its ceremony's `Level1VerifiedAt`
   (`sessionkeys.KeepSignedInPasswordAt`), and `RecordKeepSignedIn` leaves a record stamped later as
   it is, checked in its conditional write: two held ceremonies can bind in one order and record in
   the other, and the newer password entry's answer and mark must stand. The create arm records its
@@ -1128,19 +1135,85 @@ When user has valid session (`UserSession` in DB + session cookie):
 
 ## SSO and ACR/AMR Details
 
+### Sign-in Method Registry (`signinmethods/registry.go`, #1109)
+One ordered auth-server registry (`signinmethods.Default()`) owns method metadata, fixed defaults,
+selection, holding checks, proof recognition and mandatory-level credit, keeping protocol values
+(`Protocol`: stable ID, factor kinds, standalone multi-factor and phishing-resistance flags,
+ordered AMR values) separate from ceremony flow wiring (`Flow`: allowed levels, enrollment
+requirement, holding predicate, deployment/account needs, fallback linkage and step routing):
+- `pwd` (knowledge, level 1, held when `PasswordHash != ""`, step `level1_password` / `/auth/pwd`);
+  level 1 does not check holdings at selection because the account is unknown, and
+  `PasswordSubmission` checks `IsHeld("pwd", user)` on submission while preserving dummy-hash work
+  and the generic refusal for unknown or passwordless accounts
+- `otp` (possession, level 2, requires enrollment, held when `OTPEnabled` even during lockout, step
+  and setup step `level2_otp` / `/auth/otp`)
+- `recovery_code` (possession, fallback of `otp`: inherits `otp`'s placement, enrollment and
+  holding, never independently selectable)
+- Fixed default policy: level 1 accepts `["pwd"]`, level 2 accepts `["otp"]`. A standalone
+  multi-factor first method also completes level 2 (`MethodCompletesLevel2` /
+  `ProofCompletesLevel2`, read by `Level1Completion` and `LevelClaimsUnnamedFactor`).
+  `HoldsAnyRegisteredAtLevel` checks whether a user holds any registered selectable primary method
+  at a level independent of selection policy, lockout and skip markers, driving all four
+  password-grant level-2 checks (#1109 decision 7).
+
+### Sign-in Account Lookup and Authenticator Account Labels (`signinmethods/identity.go`, #1109)
+- **Shared normalization and email-backed resolver**: `signinmethods.NormalizeSignInIdentifier`
+  (trim surrounding whitespace and fold to lowercase) is the single normalization rule shared by
+  both password sign-in paths (`HandleAuthPwdPost`, `RequirePasswordChallenge`,
+  `authflow.PasswordSubmission`, `protocolvalidation.TokenValidator`, `HandleTokenPost` and
+  `respondPassword`), rate-limit account keying (`ratelimit.AccountKey`) and rate-limit refusal
+  digests (`LimitPwd` and `LimitROPC`). Both `authflow.PasswordSubmission` and
+  `protocolvalidation.TokenValidator` resolve accounts through
+  `signinmethods.NewEmailAccountResolver`, which normalizes the identifier and resolves by email
+  alone (`GetUserByEmail`). In the password grant, raw missing-username validation
+  (`len(input.Username) == 0`) stays ahead of normalization so whitespace-only usernames remain a
+  charged wrong guess (`WrongCredentialsError` / `invalid_grant`). Address-specific flows
+  (self-registration, forgot-password recovery, email verification and mail delivery) stay outside
+  this resolver; usernames belong to #674.
+- **Shared authenticator account label**: `signinmethods.AccountLabel(user)` supplies the account
+  label at both enrollment sites (`authflow.OTPPrompt` for `/auth/otp` and
+  `apihandlers.HandleAccountOTPEnrollmentGet` for `GET /api/v1/account/otp/enrollment`), returning
+  the saved email address today. `otp.KeyGenerator.GenerateKeyURL(accountLabel, appName)` and the
+  `OTPSecretGenerator` / `otpKeyGenerator` ports take a generalized `accountLabel` while keeping
+  the existing length limit (254 characters), Key URI Format escaping, URL bytes and QR rendering.
+
 ### AMR (Authentication Methods Reference)
-Three methods tracked (`oidc/auth_method.go`): `pwd` (password), `otp` (time-based OTP) and
-`recovery_code` (a recovery code entered in place of an authenticator code, Goiabada's own value,
-#257). Stored as space-separated string in `AuthContext.AuthMethods` and `UserSession.AuthMethods`.
-Output in tokens as JSON array per OIDC spec: `"amr": ["pwd", "otp"]`, or `["pwd", "recovery_code"]`
-for a recovery-code sign-in. `AuthContext.ClaimsOTP` counts either second-factor method as a claim
-the authenticator backs, tied to its `otp_config_generation`, so removing the authenticator lowers
-a recovery-code session and restarts a ceremony in flight exactly as for a code (#542).
+Three methods tracked (`oidc/auth_method.go`, registered in `signinmethods/registry.go`): `pwd`
+(password, knowledge), `otp` (time-based OTP, possession) and
+`recovery_code` (a recovery code entered in place of an authenticator code, possession, Goiabada's
+own value, #257). Ceremonies (`AuthContext.AuthMethods`) and sessions (`UserSession.AuthMethods`)
+store the space-separated proved method IDs and any skip marker (`"pwd"`, `"pwd otp"`,
+`"pwd recovery_code"`, or `"pwd remembered_browser"`), never `mfa`.
+
+At new authorization issuance, `signinmethods.Registry.ProjectAMR` / `ProjectAMRString` expands
+whitespace-separated method IDs in order to their declared `Protocol.AMRValues`, preserves specific
+values' order and multiplicity, passes through unknown words and `remembered_browser` with zero
+credit, discards incoming literal `mfa` before deriving the summary, and appends `mfa` (RFC 8176)
+once at the end when the proved registered methods span at least two distinct factor kinds or
+include a `StandaloneMultiFactor` method (#1109 decision 4). Empty projections omit `amr`.
+
+- **Authorization code grants**: `CodeIssuer` projects once at `insertAuthCode` (after proof and
+  skip checks) and stores the final space-separated list in `codes.auth_methods` (e.g., `"pwd"`,
+  `"pwd otp mfa"`, `"pwd recovery_code mfa"`, `"pwd remembered_browser"`). `TokenIssuer` splits the
+  saved `code.AuthMethods` verbatim with no re-projection at code redemption and on every refresh
+  (`createTokenInputFromCode`), preserving pre-upgrade grants (`["pwd", "otp"]`) and new grants
+  (`["pwd", "otp", "mfa"]`) in both ID and access tokens across upgrades and rollbacks (#1109
+  decision 1; RFC 9068 §2.2.1; OIDC Core §12.2).
+- **Implicit and password grants**: `TokenIssuer.createTokenInputFromImplicit` projects the
+  ceremony's proved methods directly, and `createTokenInputFromROPC` projects `signinmethods.IDPassword`
+  (producing `["pwd"]` under the default registry). Machine tokens (`client_credentials`) emit no
+  `amr`.
+
+`AuthContext.ClaimsLevel2` delegates to
+`signinmethods.Default().ClaimsLevel2Method`, counting any registered level-2 method (including
+its fallbacks, such as `recovery_code`) tied to `Level2Generation` (`otp_config_generation`), so
+removing the level-2 credential lowers a recovery-code session and restarts a ceremony in flight
+exactly as for a one-time code (#542, #1109).
 A separate private marker, `oidc.AMRRememberedBrowser` (`remembered_browser`, outside
 `oidc.AuthMethod`), marks an optional second-factor step skipped via a remembered browser as
 `pwd remembered_browser` (`["pwd", "remembered_browser"]`): it contributes zero factor kinds,
-`AuthContext.ClaimsOTP` returns `false`, and it never satisfies `level2_mandatory` (see
-**Remembered browser** below).
+`AuthContext.ClaimsLevel2` returns `false`, and it never earns `mfa` or satisfies
+`level2_mandatory` (see **Remembered browser** below).
 
 ### UserSession Model
 ```
@@ -1151,10 +1224,10 @@ UserSession (DB)
 ├── AuthMethods ("pwd", "pwd otp", "pwd recovery_code", or "pwd remembered_browser")
 ├── ACRLevel ("urn:goiabada:level1" etc.)
 ├── AuthTime (when auth occurred: the last credential, a code's time after a step-up)
-├── PasswordAuthTime (when the password was last entered; a removal lowers AuthTime to it)
+├── Level1AuthTime (db `password_auth_time`: when level 1 was last verified; a removal lowers AuthTime to it)
 ├── KeepSignedIn (bool: answer recorded at the last password entry; false for administrators)
 ├── AuthStateGeneration (snapshot of users.auth_state_generation)
-├── OTPConfigGeneration (snapshot of users.otp_config_generation)
+├── Level2Generation (db `otp_config_generation`: snapshot of users.otp_config_generation)
 ├── RememberedBrowserManagementID (nullable 32-char snapshot of the linked remembered browser; dont-update)
 ├── DeviceID (digest of the separate device cookie, for same-browser session replacement)
 └── UserID
@@ -1167,18 +1240,21 @@ Valid if ALL true (with `IdleTimeoutSeconds` and `MaxLifetimeSeconds` from `Sett
 3. If `max_age` param: `now <= AuthTime + max_age` (`Started` when `AuthTime` is zero)
 
 ### ACR Step-Up Logic (`ceremony/step_up.go`)
-One rule, `StepUpOwed`, read by `authflow.Level1Completion` and `authflow.SilentAuthentication`.
-Uses `record.ACRLevel.IsHigherThan()` for comparison (priority: level1=1, level2_optional=2,
+One rule, `StepUpOwed` (delegating to `StepUpOwedWithRegistry(signinmethods.Default(), ...)`), read
+by `authflow.Level1Completion` (passing its registry) and `authflow.SilentAuthentication`. Uses
+`record.ACRLevel.IsHigherThan()` for comparison (priority: level1=1, level2_optional=2,
 level2_mandatory=3).
 
 **With valid session:**
 - Target ACR higher than session ACR → redirect to level2 (step-up)
-- Target `level2_mandatory` and the user has no authenticator → redirect to level2 to set one up
-  (`StepUpAuthenticatorMissing`; `prompt=none` answers "Additional authentication setup required")
-- Session `OTPConfigGeneration` != user's + target requires level2 → re-prompt OTP
+- Target `level2_mandatory` and the user holds no level-2 method → redirect to level2 to set one up
+  (`StepUpLevel2MethodMissing`; `prompt=none` answers "Additional authentication setup required")
+- Session `Level2Generation` != user's + target requires level2 → re-prompt level2
+  (`StepUpLevel2GenerationChanged`)
 - Target above level 1 and session carries `remembered_browser` (`HasRememberedBrowserMethod`) →
   requires `target == level2_optional`, `session.ACRLevel == level2_optional`, exact canonical
-  `pwd remembered_browser` (`IsCanonicalRememberedBrowserMethods`), and destination reuse permission
+  `pwd remembered_browser` (`CanonicalRememberedBrowserMethods` /
+  `IsCanonicalRememberedBrowserMethods`), and destination reuse permission
   (`rememberedBrowserReuseAllowed`), otherwise `StepUpRememberedBrowser` (interactive SSO routes to
   `/auth/level2`; `prompt=none` answers `interaction_required`, "Higher authentication level
   required"). Repeated, reversed, mixed, or malformed markers earn no credit even when reuse is
@@ -1193,17 +1269,19 @@ level2_mandatory=3).
 Token ACR = `max(targetACR, sessionACR)`, against the session the ceremony bound to. SSO reuse never
 downgrades within a session, with one exception (#1172 decision 6): a `level1` target reusing a
 valid session marked with `remembered_browser` projects `urn:goiabada:level1`, the session's
-`PasswordAuthTime` (`ceremony.ProjectedAuthTime`), and `["pwd", "remembered_browser"]` onto the
+`Level1AuthTime` (`ceremony.ProjectedAuthTime`), and `["pwd", "remembered_browser"]` onto the
 grant without altering the session proof or consulting `remembered_browsers`. A ceremony that
 authenticated afresh has just written its target onto that session, so its token ACR is the target
 (#537).
 
 A stored sign-in (`codes`) keeps its level and methods, and every refresh of its grant copies them
 into the new tokens. A level never claims a second factor its methods do not name: `level2_mandatory`
-needs `otp` or `recovery_code` in the methods, whole, case-exact names in the list split on single
-spaces, the boundaries migration 000097 matches; a tab separates nothing there, though
-`AuthContext.ClaimsOTP`, which triggers the authenticator checks, splits on any whitespace.
-`ceremony.LevelClaimsUnnamedFactor` is the rule's one statement (#199). Releases before 1.7.0
+needs an exact registered level-2 method (including a fallback such as `recovery_code`) or a
+standalone multi-factor method in the list split on literal single spaces, the boundaries migration
+000097 matches; a tab separates nothing there, though `AuthContext.ClaimsLevel2`
+(`signinmethods.Registry.ClaimsLevel2Method`), which triggers the authenticator checks, splits on
+any whitespace. `signinmethods.Registry.LevelClaimsUnnamedFactor` is the rule's one statement
+(#199, #1109). Releases before 1.7.0
 broke it through three bugs, since fixed: the cross-user bind (#133), a user's own expired session
 lending its level to a fresh password sign-in, and `prompt=login` over a level 3 session (#537).
 Migration 000097 lowered every stored sign-in breaking it to `level1`, and changed nothing else; its
@@ -1218,7 +1296,7 @@ offline grant they reach only a session row that still exists.
 
 ### Re-authentication over a session (#537)
 A ceremony that verified the password itself is a **new authentication**, not an extension of the
-browser's session. That is `AuthContext.Level1AuthCompleted`, set only by `RecordPasswordVerified`,
+browser's session. That is `AuthContext.Level1AuthCompleted`, set only by `RecordLevel1Verified`,
 and it covers `prompt=login` over a valid session, an `id_token_hint` naming someone else, and a
 restart. OIDC Core 1.0 section 3.1.2.3 says that with `prompt=login` the server "MUST reauthenticate
 the End-User even if the End-User is already authenticated", and section 2 defines `acr`, `amr` and
@@ -1251,60 +1329,75 @@ methods back instead (`pwd otp` beside the fresh `auth_time`) claims a code that
 at that time, which PR #238 decision 9 rejected. `max_age` already worked this way: a session
 outside it is not valid, so the ceremony takes the create arm.
 
-### OTP config generation
-`users.otp_config_generation` is a per-user counter, advanced by one at every site that establishes
-or removes an authenticator (`otpcredential.Establish` and `otpcredential.Remove`), inside the same
-transaction as the write that changed it. `user_sessions.otp_config_generation` records the value
-that session last satisfied, so a session owes a level 2 re-prompt whenever the two differ. Being
-per user means one statement covers every session of that user.
+### Level-2 generation and evidence
+`users.otp_config_generation` (mapped to `record.User.Level2Generation`, with JSON wire key
+`OtpConfigGeneration` on `AuthContext` and `OtpClaimGeneration` for `Level2EvidenceGeneration`) is
+one per-user generation counter covering all level-2 credentials (#1109 decision 6). It advances by
+one at every site that establishes or removes a level-2 credential (`IncrementUserLevel2Generation`
+in `otpcredential.Establish` and `otpcredential.Remove`), inside the same transaction as the write
+that changed it. `user_sessions.otp_config_generation` (`record.UserSession.Level2Generation`)
+records the value that session last satisfied, so a session owes a level-2 re-prompt whenever the
+two differ. Being per user means one statement covers every session of that user.
 
-Establishing an authenticator (`otpcredential.Establish`, running in
+Enrolling a level-2 credential routes through one shared conflict-retrying transactional revocation
+call (`revocation.RevokePasswordGrantsTx`, used by `otpcredential.Establish`, running in
 `data.RunInTransactionRetryingConflict` so a family-record conflict with an overlapping revocation
-retries cleanly) also permanently revokes every live password-grant refresh token the user holds at
+retries cleanly), permanently revoking every live password-grant refresh token the user holds at
 every client in the same transaction via `revocation.RevokePasswordGrants` under
-`ReasonTwoFactorEnabled`, recording their families revoked so their access tokens are refused at
-once at the auth server's own endpoints and at introspection (#949 decision 5). Browser sign-in
-tokens are untouched, no back-channel logout token is sent, families already recorded keep their
-first reason and time, and both enrolment sites (`PUT /api/v1/account/otp` and `POST /auth/otp`)
-write `audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call
-moved at least one token from live to revoked.
+`ReasonTwoFactorEnabled` and recording their families revoked so their access tokens are refused at
+once at the auth server's own endpoints and at introspection (#949 decision 5, #1109 decision 7).
+Browser sign-in tokens are untouched, no back-channel logout token is sent, families already
+recorded keep their first reason and time, removing a level-2 credential later never revives revoked
+grants, and both enrollment sites (`PUT /api/v1/account/otp` and `POST /auth/otp`) write
+`audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call moved at
+least one token from live to revoked.
 
 A removal also purges the user's stored remembered browsers (under the held user row lock, before
 lowering sessions, returning the deleted count in `RemoveResult.ForgottenRememberedBrowserCount`,
 #1170 decision 4) and lowers each of the user's sessions, in the same transaction and one statement
-(`LowerUserSessionsToPassword`), to what a password alone reaches: `auth_methods` becomes `pwd`,
-`level2_mandatory` becomes `level2_optional`, `auth_time` goes back to `password_auth_time` (the
-time the password was entered, since after a code `auth_time` is the code's and `["pwd"]` beside it
-would claim a password entered then, OIDC Core 1.0 section 2), and any
-`remembered_browser_management_id` association is cleared to `NULL` (#1172 decision 7). Without it a session that reached
-level 3 went on claiming level 3 and `["pwd","otp"]` in every SSO token after the authenticator was
-gone. `password_auth_time` is written whenever a sign-in verifies the password: the create arm, and
-the reuse arm when it replaces the session's authentication (#537); a step-up leaves it. Migration
-000062 added it and ended every stored session, whose password time could not be recovered.
+(`LowerUserSessions`), to the target returned by `signinmethods.Registry.Level2RemovalLoweringTarget()`.
+Today, with one selectable level-1 method (`pwd`), that target lowers `auth_methods` to `pwd`,
+`level2_mandatory` to `level2_optional`, `auth_time` back to `password_auth_time` (the time level 1
+was entered, since after a level-2 factor `auth_time` is the factor's and `["pwd"]` beside it would
+claim a password entered then, OIDC Core 1.0 section 2), and clears any
+`remembered_browser_management_id` association to `NULL` (#1172 decision 7, #1109).
+`Level2RemovalLoweringTarget` refuses registries with zero or more than one selectable level-1
+method (or a standalone multi-factor first method) so adding a second independent level-1 method
+cannot silently rewrite every lowered session to one method string; storage receives the derived
+target rather than hardcoding `pwd`. Without lowering, a session that reached level 3 went on
+claiming level 3 and `["pwd","otp"]` in every SSO token after the authenticator was gone.
+`password_auth_time` (`record.UserSession.Level1AuthTime`) is written whenever a sign-in verifies
+level 1: the create arm, and the reuse arm when it replaces the session's authentication (#537); a
+step-up leaves it. Migration 000062 added it and ended every stored session, whose password time
+could not be recovered.
 
-A ceremony in flight adopted the session's methods before the lowering, so its claim to a code is
-checked against the authenticator it came from (`otpcredential.OTPClaim`):
-`AuthContext.OTPClaimGeneration` is the session's snapshot when it adopted the session, and the
-generation the code was checked against or enrolled at when it entered one, and the claim stands
-only while the user's `otp_config_generation` is still that and the user has an authenticator. A
-removal, and a removal followed by a new enrolment, both move it. `/auth/completed` and
-`/auth/issue` restart a ceremony whose claim no longer stands, rather than merging `otp` back into
-the session or issuing it in a code; `prompt=none` there answers `login_required`. The session
-writes (`BindUserSession`, `StartNewUserSession`) and both issuers ask again first in their
-transactions, under the user's row lock (`OTPClaim.Recheck`), which a removal takes first, so a
-removal landing after the handler's check either waits for the write and then lowers it, or is seen.
+A ceremony in flight adopted the session's methods before the lowering, so its level-2 evidence is
+checked against the user's current holdings and generation (`signinmethods.Level2Evidence`):
+`AuthContext.Level2EvidenceGeneration` (`json:"OtpClaimGeneration"`) is the session's snapshot when
+it adopted the session, and the generation the level-2 credential was checked against or enrolled at
+when it completed level 2 (`AuthContext.RecordLevel2Verified`, which `RecordOTPVerified` and
+`RecordRecoveryCodeVerified` call without touching `Level1Level2Generation`). The evidence stands
+only while the user still holds at least one level-2 method in `signinmethods.Registry`
+(`HoldsAnyAtLevel`) and `user.Level2Generation` matches the non-nil captured generation; a nil
+generation, an ahead or behind generation, a removal, and a removal followed by a new enrolment all
+fail closed (`signinmethods.ErrLevel2EvidenceStale`). `/auth/completed` and `/auth/issue` restart a
+ceremony whose evidence no longer stands, rather than merging level-2 methods back into the session
+or issuing them in a code; `prompt=none` there answers `login_required`. The session writes
+(`BindUserSession`, `StartNewUserSession`) and both issuers ask again first in their transactions,
+under the user's row lock (`Level2Evidence.Recheck`), which a removal takes first, so a removal
+landing after the handler's check either waits for the write and then lowers it, or is seen.
 Tokens already issued, and the refresh tokens that renew them, keep their claims: ending the user's
-sessions revokes those (#542 decision 1).
+sessions revokes those (#542 decision 1, #1109 decision 6).
 
 Both readers, `authflow.Level1Completion` and `authflow.SilentAuthentication`, only compare and
 write nothing, so an abandoned ceremony spends no re-prompt. The snapshot is captured onto
-`AuthContext` at `authflow.PasswordSubmission` and on every arm of `authflow.Level2Selection`, and
-promoted once, at `/auth/completed`: `StartNewUserSession` writes it on the create arm, and on the
-reuse arm, when the target ACR is above level 1 and a snapshot was captured, `Completion` passes it
-to `BindUserSession`, which runs `PromoteUserSessionOTPConfigGeneration` inside the binding
-transaction after `UpdateUserSession` (so proof, client association, and generation commit or roll
-back together, and a stale or rejected bind promotes nothing). Both columns are `dont-update` (#242,
-#1172 decision 7).
+`AuthContext.Level2Generation` at `authflow.PasswordSubmission` and on every arm of
+`authflow.Level2Selection`, and promoted once, at `/auth/completed`: `StartNewUserSession` writes it
+on the create arm, and on the reuse arm, when the target ACR is above level 1 and a snapshot was
+captured, `Completion` passes it to `BindUserSession`, which runs
+`PromoteUserSessionLevel2Generation` inside the binding transaction after `UpdateUserSession` (so
+proof, client association, and generation commit or roll back together, and a stale or rejected bind
+promotes nothing). Both `otp_config_generation` columns are `dont-update` (#242, #1172 decision 7).
 
 ### Scenario Summary
 
@@ -1323,11 +1416,11 @@ back together, and a stale or rejected bind promotes nothing). Both columns are 
 - The user's authenticator removed → the session is already lowered to `level2_optional` and `pwd`,
   its `auth_time` the password's, and every later token says so (#542)
 - Session ACR < target ACR → step-up required (prompt for OTP)
-- Session `OTPConfigGeneration` != user's + target requires level2 → re-prompt OTP
+- Session `Level2Generation` != user's + target requires level2 → re-prompt level2
 - Marked optional session (`pwd remembered_browser`) → at `level2_optional`, requires destination
   reuse permission and the matching active entry, else equal-level step-up to a real second factor
   (clearing the marker and association); at `level1`, projects `urn:goiabada:level1` and
-  `PasswordAuthTime` without checking an entry (#1172 decisions 6–8)
+  `Level1AuthTime` without checking an entry (#1172 decisions 6–8)
 
 **Re-authentication (`prompt=login` over the user's own valid session, #537):**
 - Exactly the fresh login table above, whatever the session held: the same prompts, ACR and AMR
@@ -1347,13 +1440,16 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
 ### Trusted policy inputs and restriction composition (#1172 decision 11, #1173 decision 1)
 - **Single source of trusted policy inputs (`rememberbrowser.TrustedInputs`, `SignInPolicy`):**
   `server.Server.rememberBrowserPolicy()` constructs one `rememberbrowser.SignInPolicy` from
-  `rememberbrowser.DefaultTrustedInputs(cfg.AuthServer.IsCookieSecure())` (`DefaultMethodAcceptance()`
-  and `ForcedStepUp: false`, with no invented risk signal). The zero value of `SignInPolicy` fails
-  closed (`CookieSecure: false`, no accepted methods), and plain-HTTP builds (`IsCookieSecure() ==
-  false`) freeze `RememberBrowserMaxDays = 0` and deny every live purpose with
-  `ReasonInsecureTransport`. `MethodAcceptance.Compose`, `TrustedInputs.Compose`, and
-  `SignInPolicy.WithRestrictions` combine future framework or method-selection restrictions so
-  either side vetoes without ever widening transport or relaxing a denied input.
+  `rememberbrowser.DefaultTrustedInputs(cfg.AuthServer.IsCookieSecure())` (`DefaultMethodAcceptance()`,
+  derived from `signinmethods.Default()` via `MethodAcceptanceFromRegistry` using
+  `AcceptsAtLevel(Level1, IDPassword)` and `AcceptsAtLevel(Level2, IDOTP)` without broadening
+  eligibility to other methods, and `ForcedStepUp: false`, with no invented risk signal). The zero
+  value of `MethodAcceptance` and `SignInPolicy` fail closed (`CookieSecure: false`, no accepted
+  methods), and plain-HTTP builds (`IsCookieSecure() == false`) freeze `RememberBrowserMaxDays = 0`
+  and deny every live purpose with `ReasonInsecureTransport`. `MethodAcceptance.Compose`,
+  `TrustedInputs.Compose`, and `SignInPolicy.WithRestrictions` combine future framework or
+  method-selection restrictions so either side vetoes without ever widening transport or relaxing a
+  denied input.
   `SignInPolicy.FreezeMaxDays` computes `ceremony.Request.RememberBrowserMaxDays`, and
   `SignInPolicy.Evaluate` supplies the policy's trusted transport, method-acceptance, and
   forced-step-up facts consistently across sign-in steps.
@@ -1386,7 +1482,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   auth server URL is HTTPS per `AuthServerConfig.IsCookieSecure()` (trusted configuration, never
   untrusted forwarding headers), both policy switches allow and the lifetime is 1–90, the client
   is enabled with `AuthorizationCodeEnabled`, deployment and client accept password and TOTP
-  (`rememberbrowser.DefaultMethodAcceptance()` today), no forced step-up applies, `response_type`
+  (`rememberbrowser.DefaultMethodAcceptance()`, derived from `signinmethods.Default()` via
+  `MethodAcceptanceFromRegistry`), no forced step-up applies, `response_type`
   is exact code-only (`protocolvalidation.ParseResponseType.IsCodeOnly()`, regardless of `openid`
   scope or `response_mode`), both frozen `TargetACRLevel` and current `Client.DefaultACRLevel` are
   `urn:goiabada:level2_optional`, neither recognized level 2 URN (`level2_optional` or
@@ -1403,28 +1500,31 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   current transport, deployment, client, method-acceptance, forced-step-up and request conditions
   (so an in-flight disable or client-default change suppresses eligibility without retargeting the
   ceremony, and a later enable cannot open a closed request), plus a matching enabled account,
-  `id_token_hint` subject match when present, and an already enrolled usable TOTP (`OTPEnabled`,
-  non-empty `OTPSecretEncrypted`, `!OTPAuthenticatorDisabled()`, and no required setup or pending
-  `OTPKeyURL`):
+  `id_token_hint` subject match when present, and an already enrolled usable TOTP
+  (`signinmethods.Default().IsHeld(IDOTP, user)`, non-empty `OTPSecretEncrypted`,
+  `!OTPAuthenticatorDisabled()`, and no required setup or pending `OTPKeyURL`):
   - `PurposeOffer`: at `level2_otp` after this attempt verified the user's password
-    (`Level1AuthCompleted`, matching `UserID`, `AuthStateGeneration`, `OTPConfigGeneration`,
-    `PasswordAuthStateGeneration` and `PasswordOTPConfigGeneration`, within the 30-minute
-    `PasswordProofMaxAge`, and no prior skip); returns `LifetimeDays = min(frozen, current)`.
+    (`Level1AuthCompleted` with `pwd` in `AuthMethods`, matching `UserID`, `AuthStateGeneration`,
+    `Level2Generation`, `Level1AuthStateGeneration` and `Level1Level2Generation`, within the
+    30-minute `Level1ProofMaxAge`, and no prior skip via `ceremony.HasRememberedBrowserMethod`);
+    returns `LifetimeDays = min(frozen, current)`.
   - `PurposeCreate`: that eligible path, deliberate `OptIn` (initially `false`), and trusted
     verification of the already enrolled TOTP (`SecondFactorProofEnrolledTOTP`) at or after
-    `PasswordVerifiedAt` (wrong/replayed codes, recovery codes, enrollment, SSO-only step-up,
+    `Level1VerifiedAt` (wrong/replayed codes, recovery codes, enrollment, SSO-only step-up,
     prior skips and forged choices deny; AMR strings alone grant nothing); returns
     `LifetimeDays = min(frozen, current)`.
   - `PurposeNewSkip`: post-password attempt state (`level1_password_completed`, `requires_level_2`
-    or `authentication_completed`), this attempt's own valid password and matching current and
+    or `authentication_completed`), this attempt's own valid password proof (`Level1AuthCompleted`
+    with `pwd` in `AuthMethods`) and matching current and
     original password generations, and a currently valid trusted entry owned by that user (no
     checkbox required; a cookie alone cannot sign in or upgrade a `level1` session); returns
     `LifetimeDays = 0` (no skip renews an entry).
   - `PurposeReuse`: no fresh password in this attempt (`!Level1AuthCompleted`), an otherwise
     fitting valid owned `level2_optional` session with non-zero `AuthTime` and matching
-    `AuthStateGeneration`/`OTPConfigGeneration` already marked with the exact canonical pair
-    `pwd remembered_browser` in that order with one space (repeated, reversed, mixed, or malformed
-    values such as `otp` or `recovery_code` earn no credit, #1172 decision 6), plus the matching
+    `AuthStateGeneration`/`Level2Generation` already marked with the shared exact canonical pair
+    `ceremony.CanonicalRememberedBrowserMethods` (`pwd remembered_browser`, checked by
+    `ceremony.IsCanonicalRememberedBrowserMethods`; repeated, reversed, mixed, or malformed
+    values such as `otp` or `recovery_code` earn no credit, #1172 decision 6, #1109), plus the matching
     still-valid entry and session binding (`MatchesSessionBinding`); when the ceremony has already
     adopted a session, the adopted snapshot must still match the current authentication (present
     non-zero `AdoptedSessionAuthTime` and any non-nil `AuthenticatedAt` within #538's microsecond
@@ -1438,46 +1538,46 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     `Level1AuthCompleted`, spent bind permission (`RememberBrowserSpent` with no unspent offer,
     opt-in, or skip), a non-nil `RememberBrowserBoundSkip` snapshot matching the live owned valid
     `level2_optional` session (`UserID`, `SessionIdentifier`, canonical `pwd remembered_browser`
-    methods, `PasswordVerifiedAt`/`AuthenticatedAt` against session `PasswordAuthTime`/`AuthTime`
+    methods, `PasswordVerifiedAt`/`AuthenticatedAt` against session `Level1AuthTime`/`AuthTime`
     at #538's microsecond precision, canonical `RememberedBrowserManagementID`, and both current
-    and original password generations against live rows), and a matching still-valid entry and
+    and original first-proof generations against live rows), and a matching still-valid entry and
     session binding. Unlike `PurposeNewSkip`, it does not reapply the 30-minute
-    `PasswordProofMaxAge` cap (so legal acceptance or consent may exceed 30 minutes while session
+    `Level1ProofMaxAge` cap (so legal acceptance or consent may exceed 30 minutes while session
     and entry stay valid); it forbids `prompt=none` and returns `LifetimeDays = 0`.
 - **Private marker (`oidc.AMRRememberedBrowser = "remembered_browser"`):** declared
   separately from `oidc.AuthMethod`, outside selectable or proof-bearing methods. It contributes
   zero factor kinds, supplies no enrollment or last allowed method for lockout checks, earns no
-  `otp`, `mfa` or `level2_mandatory` credit (`ClaimsOTP` returns `false`;
-  `LevelClaimsUnnamedFactor` still refuses `level2_mandatory` without `otp` or `recovery_code`
-  while allowing `level2_optional` with one factor), and cannot make a password grant eligible.
+  `otp`, `mfa` or `level2_mandatory` credit (`ClaimsLevel2` / `ClaimsLevel2Method` returns `false`;
+  `signinmethods.Registry.LevelClaimsUnnamedFactor` still refuses `level2_mandatory` without a
+  level-2 or standalone multi-factor proof while allowing `level2_optional` with one factor), and cannot make a password grant eligible.
   Discovery and the three ACR levels stay unchanged. Skipped ID tokens and user access tokens
   carry `acr: "urn:goiabada:level2_optional"`, `amr: ["pwd", "remembered_browser"]`, and
   `auth_time` set to password verification time (and `level1` targets reusing a marked session
-  project `urn:goiabada:level1`, `["pwd", "remembered_browser"]`, and `PasswordAuthTime`),
+  project `urn:goiabada:level1`, `["pwd", "remembered_browser"]`, and `Level1AuthTime`),
   documented as a private value despite OIDC Core 1.0 section 2's registered-value recommendation,
   because the IANA AMR registry has no exact marker and RFC 8176 sections 2–3 distinguish policy
   satisfied from methods used; refreshed tokens preserve those original claims per RFC 9068
   section 2.2.1 and OIDC Core 1.0 section 12.2.
 
 ### Ceremony attempt storage and single-use consumption
-- **Password generation snapshots (`PasswordAuthStateGeneration`, `PasswordOTPConfigGeneration`):**
+- **First-proof generation snapshots (`Level1AuthStateGeneration`, `Level1Level2Generation`):**
   additive `*int64` attempt fields on `ceremony.AuthContext` (`json:"PasswordAuthStateGeneration"`,
-  `json:"PasswordOtpConfigGeneration"`) captured by `RecordPasswordVerified` from the user at
-  password verification and never overwritten by later level 2 `OTPConfigGeneration` capture or
-  enrollment promotion (#1172 decision 3). `rememberbrowser.Evaluate`'s `checkAttemptPasswordProof`
+  `json:"PasswordOtpConfigGeneration"`) captured by `RecordLevel1Verified` from the user at
+  level-1 verification and never overwritten by later level 2 `Level2Generation` capture or
+  enrollment promotion (#1172 decision 3, #1109 decisions 5 and 6). `rememberbrowser.Evaluate`'s `checkAttemptPasswordProof`
   requires both non-nil snapshots to match the current user alongside `AuthStateGeneration` and
-  `OTPConfigGeneration`, so legacy ceremonies decoded without them or attempts whose authenticator
-  generation moved after password verification confer no remembered-browser exception.
+  `Level2Generation`, so legacy ceremonies decoded without them or attempts whose level-2
+  generation moved after level-1 verification confer no remembered-browser exception.
 - **Tagged attempt fields and opaque skip carrier:** `RememberBrowserRevision`,
   `RememberBrowserOffer`, `RememberBrowserOptIn`, `RememberBrowserSkip`, `RememberBrowserSpent`,
   `RememberBrowserSkipAttempted`, and `RememberBrowserBoundSkip` are additive explicitly JSON-tagged
   attempt fields encoded flat in the ceremony JSON, preserving all existing keys and adding no
-  `AuthState`. `AuthContext.Restart()` and `RecordPasswordVerified()` clear all of them (and
-  `Restart()` clears both password-generation pointers) while leaving the immutable `Request`
+  `AuthState`. `AuthContext.Restart()` and `RecordLevel1Verified()` clear all of them (and
+  `Restart()` clears both first-proof generation pointers) while leaving the immutable `Request`
   intact.
   - `RememberBrowserOffer` stores a fresh random `OfferID` and bounded `DisplayedDays`
     (`min(frozen, current)` in 1–90), matched in constant time and cleared when leaving OTP
-    (`RecordOTPVerified`, `RecordRecoveryCodeVerified`).
+    (`RecordLevel2Verified`, via `RecordOTPVerified` / `RecordRecoveryCodeVerified`).
   - `RememberBrowserOptIn` carries `OfferID`, bounded `DisplayedDays` and `AcceptedDays`,
     `ProofKind` (`password_and_existing_totp`), UTC `PasswordVerifiedAt` and `OTPVerifiedAt` (at or
     after `PasswordVerifiedAt`), and both password generations as `*int64` (distinguishing explicit
@@ -1505,8 +1605,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     association, and both generations through code insertion (#1172 decision 8). `SaveAuthContextIfExpected`
     refuses invalid `RememberBrowserBoundSkip` payloads and requires `RememberBrowserSpent`.
 - **Conditional transitions and single-use consumption (`ceremony.Store`, `handlers.CeremonyStore`,
-  `handlers.browserSession`):** `RecordPasswordVerified` assigns a fresh random
-  `RememberBrowserRevision` when `Request.RememberBrowserMaxDays > 0`, and `Restart()` resets it to
+  `handlers.browserSession`):** `RecordLevel1Verified` assigns a fresh distinct random
+  `RememberBrowserRevision` when `Request.RememberBrowserMaxDays > 0` (clearing it otherwise), and `Restart()` resets it to
   `""` so a post-restart attempt never reuses an earlier revision (#1172 decision 4). When a
   ceremony carries remembered-browser tracking or state, `authflow` saves transitions across level 1
   completion, level 2 selection, OTP, Stay signed in, completion, and restart through
@@ -1572,7 +1672,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   enabled account, an enrolled TOTP authenticator (`OTPEnabled`) with a non-empty
   `OTPSecretEncrypted`, no consecutive-failure lockout (`!user.OTPAuthenticatorDisabled()`, because
   `OTPEnabled` remains true while an authenticator is locked out), and exact matches on both
-  `AuthStateGeneration` and `OTPConfigGeneration`. Generation checks remain authoritative, and
+  `AuthStateGeneration` and `Level2Generation`. Generation checks remain authoritative, and
   password changes and resets, account disable, user-wide revocation, operator recovery,
   authenticator removal or replacement, and account deletion also physically purge the owner's
   `remembered_browsers` rows in the same transaction under the owner lock before session or cascade
@@ -1585,9 +1685,9 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   settings (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or
   owner set → replaced or reused session (`AcquireUserSessionRow`). `AcquireLocksTx` implements the
   users → settings → client phase inside the caller's transaction: it sorts and deduplicates
-  involved user IDs ascending, locks the signing-in user even when `OTPClaim.Claimed` is false,
-  rechecks a claimed `OTPClaim` against the locked user row (returning
-  `otpcredential.ErrAuthenticatorRemoved` before locking settings or client when stale), leaves
+  involved user IDs ascending, locks the signing-in user even when `Level2Evidence.Claimed` is false,
+  rechecks claimed `Level2Evidence` against the locked user row (returning
+  `signinmethods.ErrLevel2EvidenceStale` before locking settings or client when stale), leaves
   `settings.updated_at` and `clients.updated_at` untouched, and uses current locking reads across
   waits so callers can sample time and evaluate final conditions after waits without reading a
   stale MySQL snapshot. Ordinary code issuance continues using `GetClientByIDForShare` (`FOR KEY
@@ -1621,12 +1721,12 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
 - **How #1172 locks both owners in order and preserves the OTP recheck before mutation**: At the
   start of every participating opt-in transaction attempt (before ordinary reads, entry mutations,
   or session locks), #1172 calls `rememberedbrowser.AcquireLocksTx` with
-  `UserIDs: hint.LockUserIDs(signingInUserID)`, `SettingsID`, `ClientID`, `OTPClaimUserID`, and
-  `OTPClaim` (#1169 decisions 7 and 10). `LockUserIDs` returns `[signingInUserID]` when no
+  `UserIDs: hint.LockUserIDs(signingInUserID)`, `SettingsID`, `ClientID`, `Level2EvidenceUserID`, and
+  `Level2Evidence` (#1169 decisions 7 and 10, #1109). `LockUserIDs` returns `[signingInUserID]` when no
   predecessor is recognized or the predecessor belongs to the same user, and the two distinct owner
   IDs sorted ascending for cross-account replacement. `AcquireLocksTx` locks every involved user
-  row (`GetUserByIDForUpdate`) in ascending ID order first, immediately rechecks `OTPClaim` against
-  the locked signing-in user row (returning `otpcredential.ErrAuthenticatorRemoved` before taking
+  row (`GetUserByIDForUpdate`) in ascending ID order first, immediately rechecks `Level2Evidence` against
+  the locked signing-in user row (returning `signinmethods.ErrLevel2EvidenceStale` before taking
   settings/client locks or mutating any remembered-browser or session row when the authenticator
   was removed or replaced), and then takes non-mutating shared locks on settings and client
   (`GetSettingsByIDForShare`, `GetClientByIDForPolicyShare`). Next, still before any replaced or
@@ -1644,8 +1744,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   only an explicit opt-in (`CreationProof.ExplicitOptIn`) from an active completing ceremony
   (`CeremonyActive`) with fresh password-then-existing-TOTP proof
   (`ProofKindPasswordAndExistingTOTP`, `!OTPSetupRequired`, non-zero timestamps with
-  `OTPVerifiedAt >= PasswordVerifiedAt` and `PasswordVerifiedAt` within `ceremony.PasswordProofMaxAge`
-  of post-wait `Now`), matching `AuthStateGeneration` and `OTPConfigGeneration`, eligible locked
+  `OTPVerifiedAt >= PasswordVerifiedAt` and `PasswordVerifiedAt` within `ceremony.Level1ProofMaxAge`
+  of post-wait `Now`), matching `AuthStateGeneration` and `Level2Generation`, eligible locked
   user, enabled policy, allowed client, and valid 1–90 day frozen and accepted lifetime ceilings. Missing evidence, abandoned/stale/superseded ceremonies,
   recovery, enrollment, prior-skip, and session-only proofs, client refusals, and ordinary
   non-opt-in sign-ins return `OptInResult{Created: false}` with zero writes, leaving any foreign
@@ -1706,7 +1806,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     `StartNewUserSessionWithOptIn` and `BindUserSessionWithOptIn` compose `AcquireLocksTx` →
     `AcquireOptInEntriesTx` → `AcquireUserSessionRow` → single post-wait clock sample →
     `FreezeMaxDays`/`BoundedLifetimeDays`/`ConfirmOptInTx` → session write (and
-    `PromoteUserSessionOTPConfigGeneration` on reuse) in one transaction, discarding transient
+    `PromoteUserSessionLevel2Generation` on reuse) in one transaction, discarding transient
     candidates on retries, rollbacks, errors, or `data.ErrCommitOutcomeUnknown`. Committed
     replacements and cap evictions are audited via `rememberedbrowser.LogSignInRemovals` immediately
     after commit; `PublishRememberedBrowserOptIn` emits the cookie and `rememberedbrowser.LogCreated`
@@ -1728,8 +1828,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   (JSON-serializable for server-side ceremony persistence, failing closed on missing or invalid
   fields). Lookup errors propagate with an unselected reference and never authorize a skip (#1169
   decision 6).
-- **Replacing skipped proof on genuine step-up or reauthentication (#1172 decision 7)**:
-  - *Ceremony marker removal (`ceremony.AuthContext.ClearRememberedBrowserMethod`)*:
+- **Replacing skipped proof on genuine step-up or reauthentication (#1172 decision 7, #1109)**:
+  - *Ceremony marker removal (`ceremony.StripRememberedBrowserMethod`, `ceremony.AuthContext.ClearRememberedBrowserMethod`)*:
     `RecordOTPVerified` and `RecordRecoveryCodeVerified` strip any `remembered_browser` marker
     adopted from a marked session before adding `otp` or `recovery_code`, leaving `AuthMethods` as
     `pwd otp` or `pwd recovery_code` (and `Level2Selection` strips it when skipping optional OTP
@@ -1738,11 +1838,14 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     the authenticator is locked out without renewing trust.
   - *Atomic session binding and association clearing (`usersession.Manager.BindUserSession`,
     `BindUserSessionWithOptIn`)*: For any owned bind that replaces authentication (`replace = true`,
-    including downward replacement to `level1` per #537) or steps up with a genuine second factor
-    (`otp` or `recovery_code`), `bindUserSession` acquires the owning user row first via
-    `rememberedbrowser.AcquireLocksTx` (rechecking any claimed `OTPClaim` on that locked row)
+    including downward replacement to `level1` per #537) or steps up with a registry-recognized
+    level-2 proof (`signinmethods.Registry.ProofCompletesLevel2`, covering registered level-2
+    methods, fallbacks, and standalone multi-factor methods rather than an independent factor list),
+    `bindUserSession` acquires the owning user row first via
+    `rememberedbrowser.AcquireLocksTx` (rechecking any claimed `Level2Evidence` on that locked row)
     before `AcquireUserSessionRow`, preserving the `users → user_sessions` lock order. On genuine
-    step-up over a marked session, `bindUserSession` strips `remembered_browser`, stores the real
+    step-up over a marked session (`ceremony.HasRememberedBrowserMethod`), `bindUserSession` strips
+    `remembered_browser` via `ceremony.StripRememberedBrowserMethod`, stores the real
     level and methods (`pwd otp` or `pwd recovery_code`), advances `auth_time` to the factor
     instant while preserving `password_auth_time` and `keep_signed_in`, promotes
     `otp_config_generation` when passed, and clears any non-null `remembered_browser_management_id`
@@ -1750,24 +1853,26 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     `remembered_browsers` row. Fresh password replacement (`replace = true`, including
     `BindUserSessionWithOptIn`) replaces the entire proof, `password_auth_time`, and
     `keep_signed_in`, and clears any obsolete `remembered_browser_management_id` in the same
-    transaction. `WillRaisePrivilege` counts a real second factor over `pwd remembered_browser` as
-    a privilege raise even at equal optional ACR so `/auth/completed` rotates the browser session
+    transaction. `WillRaisePrivilege` (delegating to `WillRaisePrivilegeWithRegistry`) counts a
+    registry-recognized level-2 proof over any `remembered_browser`-marked session as
+    a privilege raise even at equal optional ACR (including malformed mixed markers) so
+    `/auth/completed` rotates the browser session
     identifier before binding; `#538` stale refusals (`ErrStaleAuthentication`), foreign-user
-    refusals, and failed `OTPClaim` rechecks exit before writing, promoting, or clearing.
+    refusals, and failed `Level2Evidence` rechecks exit before writing, promoting, or clearing.
     `raisesAuthMethods` and `mergeAuthMethods` ignore `remembered_browser` in incoming methods so
     non-replacing binds never inject the marker onto an unmarked or lowered session, while
     ordinary unmarked merges, SSO reuse (e.g. level 1 target), and `BumpUserSession` (refresh)
     preserve a marked session's proof and association untouched.
 - **How #1172 composes participating `StartNewUserSession` and `bindUserSession` attempts**:
-  Ordinary unmarked `StartNewUserSession` attempts start with `OTPClaim.Recheck` (locking one
-  user only when `OTPClaim.Claimed` is true), while owned replacing and real-second-factor
+  Ordinary unmarked `StartNewUserSession` attempts start with `Level2Evidence.Recheck` (locking one
+  user only when `Level2Evidence.Claimed` is true), while owned replacing and real-second-factor
   `bindUserSession` attempts already lock the owning user via `AcquireLocksTx` before
   `AcquireUserSessionRow` so obsolete session associations can be cleared in lock order. For
   participating opt-in and skip attempts in both paths (#1169 decisions 7 and 10), #1172 begins
   the attempt — before any ordinary read or `AcquireUserSessionRow` — with:
   1. `rememberedbrowser.AcquireLocksTx` locking the signing-in user (`GetUserByIDForUpdate`) even
-     when `OTPClaim.Claimed` is false (or both involved owners in ascending ID order for
-     cross-account opt-in replacement), rechecking any claimed `OTPClaim` against the locked user
+     when `Level2Evidence.Claimed` is false (or both involved owners in ascending ID order for
+     cross-account opt-in replacement), rechecking any claimed `Level2Evidence` against the locked user
      row before proceeding, then taking non-mutating shared locks on settings and client
      (`GetSettingsByIDForShare`, `GetClientByIDForPolicyShare`);
   2. `rememberedbrowser.AcquireEntryLockTx` locking the exact `remembered_browsers` row via
@@ -1783,7 +1888,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   deployment policy (enabled flag and validated 1–90 day lifetime cap) from `locks.Settings` and
   client permission from `locks.Client.AllowRememberedBrowser` while keeping request-level `Policy`
   and `ClientAllowed` only as further restrictions. `ConfirmNewSkipTx` requires this ceremony's
-  fresh password proof (within `ceremony.PasswordProofMaxAge` of post-wait `Now`), approved purpose,
+  fresh password proof (within `ceremony.Level1ProofMaxAge` of post-wait `Now`), approved purpose,
   active ceremony, enabled policy, allowed client, current generations, the matching live
   `SkipReference`, and the same entry and presented cookie again under lock, and returns
   `NewSkipResult` without mutating `remembered_browsers`, crediting OTP, or touching OTP counters.
@@ -1798,7 +1903,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   terminating or modifying the session (#1169 decisions 3 and 6).
 - **Live sign-in new-skip flow (`/auth/level2` and `/auth/completed`, #1172 decisions 3, 4, 5, 8 and 9)**:
   - *Provisional selection (`authflow.Level2Selection`, `handler_auth_level2.go`)*: Runs
-    `checkStepProof` first, loads the client, captures `OTPConfigGeneration`, and checks
+    `checkStepProof` first, loads the client, captures `Level2Generation`, and checks
     `decideLevel2Arm`. Only when `targetACRLevel == level2_optional`, `user.OTPEnabled` is true,
     `Level1AuthCompleted` is true (never on SSO-only step-up),
     `RememberBrowserRevision` is set, and no prior skip failed (`!RememberBrowserSkipAttempted`),
@@ -1823,8 +1928,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     `BindUserSessionWithSkip` (`replace = true`, acquiring `AcquireLocksTx` → `AcquireEntryLockTx`
     → `AcquireUserSessionRow`, checking `staleAuthentication`, sampling the clock once after waits,
     and running locked `PurposeNewSkip` + `ConfirmNewSkipTx` before stamping `level2_optional`,
-    canonical `pwd remembered_browser`, `PasswordAuthTime`, and the exact management ID via
-    `CreateUserSession` or `BindSessionAssociationTx` + `PromoteUserSessionOTPConfigGeneration`).
+    `ceremony.CanonicalRememberedBrowserMethods` (`pwd remembered_browser`), `Level1AuthTime`, and the exact management ID via
+    `CreateUserSession` or `BindSessionAssociationTx` + `PromoteUserSessionLevel2Generation`).
     If the skip fails pre-bind or returns `usersession.ErrRememberedBrowserSkipDeclined` (rolling
     back the transaction with zero writes), `fallbackFailedSkip` returns the ceremony to
     `/auth/level2` (`AuthStateRequiresLevel2`, `RememberBrowserSkipAttempted = true`,
@@ -1856,7 +1961,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     `checkStepProof`) and `decideSilentAuthentication` (`prompt=none`, after session existence,
     validity/`max_age`, enabled user, and `id_token_hint`, and before scope, legal documents, and
     consent) check `ceremony.NeedsRememberedBrowserReuseCheck`. Only when a valid owned
-    `level2_optional` session with matching `OTPConfigGeneration` carries exact canonical
+    `level2_optional` session with matching `Level2Generation` carries exact canonical
     `pwd remembered_browser` do they read `__Host-authserver_remembered` through
     `RememberedBrowserCookie.Read` and run read-only `evaluateRememberedBrowserReuseReadOnly`
     (`PurposeReuse` + `GetRememberedBrowserBySecretHash` + `EvaluateEntryActive` matching the
@@ -2015,7 +2120,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   deleted row count (active and stale alike) in `UserAuthStateResult.ForgottenRememberedBrowserCount`
   without changing `EventRevokedUserAuthState`'s payload. Likewise, `otpcredential.Remove` and
   `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
-  after `IncrementUserOTPConfigGeneration` and before `LowerUserSessionsToPassword`, reporting the
+  after `IncrementUserLevel2Generation` and before `LowerUserSessions`, reporting the
   deleted row count in `RemoveResult.ForgottenRememberedBrowserCount` without ending live sessions.
   Account deletion (`HandleAccountDeletionPost`) and admin user deletion (`HandleUserDelete`) call
   `DeleteRememberedBrowsersByUserID` inside their deletion transaction under the held

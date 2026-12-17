@@ -8,41 +8,85 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
-// The whole table for /auth/level2's choice of arm. The cases of HandleAuthLevel2Get in handlers each
-// drive one arm to its save and redirect; which arm a target and an enrolment get is decided here
-// (#437 seam 1).
+// decideLevel2Arm adapts signinmethods.Registry.SelectLevel2 to ceremony states and routes. The
+// default level-2 policy matrix lives in internal/signinmethods (TestDefaultRegistry_SelectLevel1AndLevel2);
+// this test covers the adapter's skip mapping, error propagation, and default-registry fallback,
+// while TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup covers custom verify/setup routing (#1109).
 func TestDecideLevel2Arm(t *testing.T) {
-	testCases := []struct {
-		name       string
-		target     record.ACRLevel
-		userHasOTP bool
-		wantState  ceremony.AuthState
-		wantPath   string
-		wantErr    string
-	}{
-		{"optional with OTP asks for it", record.ACRLevel2Optional, true, ceremony.AuthStateLevel2OTP, "/auth/otp", ""},
-		{"optional without OTP skips it", record.ACRLevel2Optional, false, ceremony.AuthStateAuthenticationCompleted, "/auth/completed", ""},
-		{"mandatory with OTP asks for it", record.ACRLevel2Mandatory, true, ceremony.AuthStateLevel2OTP, "/auth/otp", ""},
-		{"mandatory without OTP enrols", record.ACRLevel2Mandatory, false, ceremony.AuthStateLevel2OTP, "/auth/otp", ""},
-		{"level1 never reaches this hop", record.ACRLevel1, true, "", "", "invalid targetAcrLevel: urn:goiabada:level1"},
-		{"an unknown level is refused", "urn:goiabada:level3", false, "", "", "invalid targetAcrLevel: urn:goiabada:level3"},
-	}
+	t.Run("nil registry uses default and maps skip to authentication_completed", func(t *testing.T) {
+		sel, state, path, err := decideLevel2Arm(nil, record.ACRLevel2Optional, &record.User{OTPEnabled: false})
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			state, path, err := decideLevel2Arm(tc.target, tc.userHasOTP)
+		require.NoError(t, err)
+		assert.Equal(t, signinmethods.Level2Skip, sel.Outcome)
+		assert.Equal(t, ceremony.AuthStateAuthenticationCompleted, state)
+		assert.Equal(t, "/auth/completed", path)
+	})
 
-			if tc.wantErr != "" {
-				require.EqualError(t, err, tc.wantErr)
-				assert.Empty(t, state)
-				assert.Empty(t, path)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantState, state)
-			assert.Equal(t, tc.wantPath, path)
-		})
-	}
+	t.Run("propagates selection error with empty state and path", func(t *testing.T) {
+		_, state, path, err := decideLevel2Arm(signinmethods.Default(), record.ACRLevel1, &record.User{OTPEnabled: true})
+
+		require.EqualError(t, err, "invalid targetAcrLevel: urn:goiabada:level1")
+		assert.Empty(t, state)
+		assert.Empty(t, path)
+	})
+}
+
+func TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup(t *testing.T) {
+	reg, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          "webauthn",
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"hwk"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: false,
+				Held:               func(u *record.User) bool { return u != nil && u.Username == "has-key" },
+				Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          signinmethods.IDOTP,
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"otp"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:               signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				SetupStep:          signinmethods.Step{State: "level2_otp_setup", Path: "/auth/otp/setup"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          signinmethods.IDRecoveryCode,
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"recovery_code"},
+			},
+			Flow: signinmethods.Flow{
+				FallbackOf: signinmethods.IDOTP,
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	sel, state, path, err := decideLevel2Arm(reg, record.ACRLevel2Optional, &record.User{Username: "has-key", OTPEnabled: true})
+	require.NoError(t, err)
+	assert.Equal(t, signinmethods.Level2Verify, sel.Outcome)
+	assert.Equal(t, "webauthn", sel.Method.ID())
+	assert.Equal(t, ceremony.AuthState("level2_webauthn"), state)
+	assert.Equal(t, "/auth/webauthn", path)
+
+	sel, state, path, err = decideLevel2Arm(reg, record.ACRLevel2Mandatory, &record.User{})
+	require.NoError(t, err)
+	assert.Equal(t, signinmethods.Level2Setup, sel.Outcome)
+	assert.Equal(t, signinmethods.IDOTP, sel.Method.ID())
+	assert.Equal(t, ceremony.AuthState("level2_otp_setup"), state)
+	assert.Equal(t, "/auth/otp/setup", path)
 }

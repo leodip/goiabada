@@ -84,7 +84,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 			Enabled:             true,
 			AuthStateGeneration: preCompletionGeneration,
 			OTPEnabled:          true,
-			OTPConfigGeneration: 2,
+			Level2Generation:    2,
 		}
 	}
 
@@ -92,7 +92,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		for _, step := range preCompletionSteps() {
 			t.Run(step.name, func(t *testing.T) {
 				var adjust []func(*ceremony.Request)
-				if step.passwordState == ceremony.AuthStateLevel1PasswordCompleted {
+				if step.passwordState == ceremony.AuthStateLevel1Completed {
 					adjust = append(adjust, func(r *ceremony.Request) {
 						r.DeferredErrorCode = "invalid_scope"
 						r.DeferredErrorDescription = "bad scope"
@@ -100,7 +100,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 				}
 				f := newPreCompletionProofFixture(t, step.passwordState, true, adjust...)
 				f.now = fixedClock
-				f.authContext.PasswordVerifiedAt = &expiredAt
+				f.authContext.Level1VerifiedAt = &expiredAt
 				f.authContext.AuthenticatedAt = &expiredAt
 				f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
@@ -123,7 +123,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f := newOTPProofFixture(t, true, "")
 		f.now = fixedClock
 		f.authContext.AuthStateGeneration = preCompletionGeneration
-		f.authContext.PasswordVerifiedAt = &expiredAt
+		f.authContext.Level1VerifiedAt = &expiredAt
 		f.authContext.AuthenticatedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
@@ -144,7 +144,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f := newOTPProofFixture(t, true, "")
 		f.now = fixedClock
 		f.authContext.AuthStateGeneration = preCompletionGeneration
-		f.authContext.PasswordVerifiedAt = &expiredAt
+		f.authContext.Level1VerifiedAt = &expiredAt
 		f.authContext.AuthenticatedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
@@ -165,7 +165,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f := newOTPProofFixture(t, true, "")
 		f.now = fixedClock
 		f.authContext.AuthStateGeneration = preCompletionGeneration
-		f.authContext.PasswordVerifiedAt = &expiredAt
+		f.authContext.Level1VerifiedAt = &expiredAt
 		f.authContext.AuthenticatedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
@@ -198,7 +198,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		ac.AuthStateGeneration = preCompletionGeneration
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &expiredAt
-		ac.PasswordVerifiedAt = &expiredAt
+		ac.Level1VerifiedAt = &expiredAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = fixedClock
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
@@ -246,7 +246,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		ac.AuthStateGeneration = preCompletionGeneration
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &expiredAt
-		ac.PasswordVerifiedAt = &expiredAt
+		ac.Level1VerifiedAt = &expiredAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = fixedClock
 		ownSession := &record.UserSession{
@@ -300,7 +300,7 @@ func TestPasswordCap_MissingOrZeroPasswordTimeRestarts(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name+" at GET /auth/otp", func(t *testing.T) {
 			f := newOTPProofFixture(t, true, "")
-			f.authContext.PasswordVerifiedAt = tc.passwordVerifiedAt
+			f.authContext.Level1VerifiedAt = tc.passwordVerifiedAt
 			f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 				ID:                  1,
 				Enabled:             true,
@@ -338,7 +338,7 @@ func TestPasswordCap_MissingOrZeroPasswordTimeRestarts(t *testing.T) {
 			ac.AuthStateGeneration = otpProofGeneration
 			ac.Level1AuthCompleted = true
 			ac.AuthenticatedAt = &recent
-			ac.PasswordVerifiedAt = tc.passwordVerifiedAt
+			ac.Level1VerifiedAt = tc.passwordVerifiedAt
 			f := newCompletedCapFixture(t, ac)
 			f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
 			f.database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Once()
@@ -382,7 +382,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 
 	t.Run("GET /auth/otp at exactly 30 minutes stands", func(t *testing.T) {
 		f := newOTPProofFixture(t, true, "")
-		f.authContext.PasswordVerifiedAt = &passwordAt
+		f.authContext.Level1VerifiedAt = &passwordAt
 		f.authContext.AuthenticatedAt = &passwordAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
@@ -417,7 +417,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 
 	t.Run("GET /auth/otp a moment past 30 minutes starts over", func(t *testing.T) {
 		f := newOTPProofFixture(t, true, "")
-		f.authContext.PasswordVerifiedAt = &passwordAt
+		f.authContext.Level1VerifiedAt = &passwordAt
 		f.authContext.AuthenticatedAt = &passwordAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
@@ -462,7 +462,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 		ac.AuthStateGeneration = otpProofGeneration
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &passwordAt
-		ac.PasswordVerifiedAt = &passwordAt
+		ac.Level1VerifiedAt = &passwordAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = func() time.Time { return exactThirty }
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
@@ -522,7 +522,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 		ac.AuthStateGeneration = otpProofGeneration
 		ac.Level1AuthCompleted = true
 		ac.AuthenticatedAt = &passwordAt
-		ac.PasswordVerifiedAt = &passwordAt
+		ac.Level1VerifiedAt = &passwordAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = func() time.Time { return justPastThirty }
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
@@ -571,7 +571,7 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 	require.NoError(t, err)
 
 	f := newOTPProofFixture(t, true, "")
-	f.authContext.PasswordVerifiedAt = &passwordAt
+	f.authContext.Level1VerifiedAt = &passwordAt
 	f.authContext.AuthenticatedAt = &passwordAt
 	user := &record.User{
 		ID:                  1,
@@ -580,7 +580,7 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 		AuthStateGeneration: otpProofGeneration,
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  encSecret,
-		OTPConfigGeneration: 3,
+		Level2Generation:    3,
 	}
 	f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
 	f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.AnythingOfType("int64"), int64(3)).
@@ -592,8 +592,8 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 	f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.AnythingOfType("*ceremony.AuthContext")).
 		Run(func(args mock.Arguments) {
 			ac := args.Get(2).(*ceremony.AuthContext)
-			require.NotNil(t, ac.PasswordVerifiedAt)
-			assert.True(t, passwordAt.Equal(*ac.PasswordVerifiedAt), "accepted code must not move PasswordVerifiedAt")
+			require.NotNil(t, ac.Level1VerifiedAt)
+			assert.True(t, passwordAt.Equal(*ac.Level1VerifiedAt), "accepted code must not move PasswordVerifiedAt")
 			require.NotNil(t, ac.AuthenticatedAt)
 			assert.True(t, otpAt.Equal(*ac.AuthenticatedAt), "AuthenticatedAt moves to the code's instant")
 			saved = *ac
@@ -651,7 +651,7 @@ func TestPasswordCap_PrecedenceInRule(t *testing.T) {
 
 	t.Run("disabled account with expired password answers access_denied", func(t *testing.T) {
 		f := newOTPProofFixture(t, true, "")
-		f.authContext.PasswordVerifiedAt = &expiredAt
+		f.authContext.Level1VerifiedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
 			Enabled:             false,
@@ -669,7 +669,7 @@ func TestPasswordCap_PrecedenceInRule(t *testing.T) {
 
 	t.Run("moved generation with expired password restarts with generation_moved", func(t *testing.T) {
 		f := newOTPProofFixture(t, true, "")
-		f.authContext.PasswordVerifiedAt = &expiredAt
+		f.authContext.Level1VerifiedAt = &expiredAt
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
 			Enabled:             true,
@@ -694,7 +694,7 @@ func TestPasswordCap_SessionBackedSignInIsNotCapped(t *testing.T) {
 
 	t.Run("GET /auth/otp with valid owned session stands", func(t *testing.T) {
 		f := newOTPProofFixture(t, false, "")
-		f.authContext.PasswordVerifiedAt = nil
+		f.authContext.Level1VerifiedAt = nil
 		f.authContext.AdoptedSessionAuthTime = &oldAdopted
 		f.armValidSession(1)
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
@@ -734,7 +734,7 @@ func TestPasswordCap_SessionBackedSignInIsNotCapped(t *testing.T) {
 		ac.AuthMethods = "pwd"
 		ac.AuthStateGeneration = otpProofGeneration
 		ac.Level1AuthCompleted = false
-		ac.PasswordVerifiedAt = nil
+		ac.Level1VerifiedAt = nil
 		ac.AdoptedSessionAuthTime = &oldAdopted
 		f := newCompletedCapFixture(t, ac)
 		sess := &record.UserSession{
@@ -797,7 +797,7 @@ func TestPasswordCap_RecordedInSessionIsNotCapped(t *testing.T) {
 		ac.Scope = "openid profile"
 		ac.Level1AuthCompleted = true
 		ac.AuthStateGeneration = postCompletionGeneration
-		ac.PasswordVerifiedAt = passwordAt
+		ac.Level1VerifiedAt = passwordAt
 		store := handlersmocks.NewCeremonyStore(t)
 		store.On("GetAuthContext", mock.Anything).Return(ac, nil)
 		return &postCompletionProofFixture{

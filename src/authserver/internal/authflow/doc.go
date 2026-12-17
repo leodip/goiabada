@@ -12,7 +12,8 @@
 //     /auth/level1completed, or SilentAuthentication.
 //   - AuthorizationParking, POST /auth/authorize: refuses what the GET would refuse on the page, and
 //     parks the rest under a one-time handle for the GET the handler redirects to (#246).
-//   - SelectLevel1Method, GET /auth/level1: chooses the level 1 method, today always the password.
+//   - Level1Selection, GET /auth/level1: chooses the level 1 method from the sign-in method
+//     registry (today password), without checking user holdings since the account is unknown.
 //   - PasswordPrompt, GET /auth/pwd and a POST /auth/pwd that is refused: the client block of the
 //     password form, which the handler renders, on the POST only beside a refusal, and loaded only
 //     then.
@@ -37,7 +38,7 @@
 //     (checkStepProof); GET then takes the enrolment's recovery codes off the ceremony to show
 //     once, and POST moves the ceremony on to authentication_completed.
 //   - Completion, GET /auth/completed: decides on the user (decideBeforeBinding, including the
-//     30-minute password cap for password-backed sign-ins), binds the ceremony
+//     30-minute level-1 proof cap for fresh level-1 sign-ins), binds the ceremony
 //     to a user session by reusing the browser's or creating one, or restarts it at level 1
 //     (decideCompletion), then sends it to the acceptance step when the user owes a legal document,
 //     or to consent or to issuance (decideAfterBinding).

@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -675,6 +676,127 @@ func TestValidateTokenRequest_ROPC_UserWith2FA(t *testing.T) {
 	var wrong *WrongCredentialsError
 	assert.NotErrorAs(t, err, &wrong,
 		"the password was right, so the token handler charges no failure budget (#908 decision 1)")
+
+	t.Run("locked-out authenticator still counts as held", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
+			protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
+		lockedUser := &record.User{
+			ID:                     2,
+			Email:                  "locked@example.com",
+			PasswordHash:           passwordHash,
+			Enabled:                true,
+			OTPEnabled:             true,
+			OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
+		}
+		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
+		mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "locked@example.com").Return(lockedUser, nil).Once()
+
+		res, err := validator.ValidateTokenRequest(ctx, settings, &ValidateTokenRequestInput{
+			GrantType: "password",
+			ClientID:  "ropc-client",
+			Username:  "locked@example.com",
+			Password:  "correctpassword",
+		})
+		assert.Nil(t, res)
+		assertRefusal(t, err, wantRefusal{
+			code:        "invalid_grant",
+			description: PasswordGrantTwoFactorRefusal().Description(),
+			status:      http.StatusBadRequest,
+		})
+		var wrong *WrongCredentialsError
+		assert.NotErrorAs(t, err, &wrong)
+	})
+
+	t.Run("uses shared level-2 holding predicate independent of selection", func(t *testing.T) {
+		// Register a non-OTP level-2 method that is intentionally omitted from defaultPolicy.Level2.
+		reg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{
+				Level1: []string{signinmethods.IDPassword},
+				Level2: nil,
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDPassword,
+					FactorKinds: signinmethods.FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "security_key",
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+					Step:               signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		// User holds the unselected non-OTP level-2 method (OTPEnabled is false): refused.
+		mockDB := datamocks.NewDatabase(t)
+		validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
+			protocolvalidationmocks.NewPermissionChecker(t), testDataCipher).WithRegistry(reg)
+		keyUser := &record.User{
+			ID:                  3,
+			Email:               "key@example.com",
+			PasswordHash:        passwordHash,
+			Enabled:             true,
+			OTPEnabled:          false,
+			PhoneNumberVerified: true,
+		}
+		mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
+		mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "key@example.com").Return(keyUser, nil).Once()
+
+		res, err := validator.ValidateTokenRequest(ctx, settings, &ValidateTokenRequestInput{
+			GrantType: "password",
+			ClientID:  "ropc-client",
+			Username:  "key@example.com",
+			Password:  "correctpassword",
+		})
+		assert.Nil(t, res)
+		assertRefusal(t, err, wantRefusal{
+			code:        "invalid_grant",
+			description: PasswordGrantTwoFactorRefusal().Description(),
+			status:      http.StatusBadRequest,
+		})
+
+		// User has OTPEnabled=true, but does not hold any level-2 method in this registry: accepted.
+		mockDB2 := datamocks.NewDatabase(t)
+		validator2 := NewTokenValidator(mockDB2, protocolvalidationmocks.NewTokenParser(t),
+			protocolvalidationmocks.NewPermissionChecker(t), testDataCipher).WithRegistry(reg)
+		nonHolder := &record.User{
+			ID:                  4,
+			Email:               "nonholder@example.com",
+			PasswordHash:        passwordHash,
+			Enabled:             true,
+			OTPEnabled:          true,
+			PhoneNumberVerified: false,
+		}
+		mockDB2.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "ropc-client").Return(client, nil).Once()
+		mockDB2.On("GetUserByEmail", mock.Anything, mock.Anything, "nonholder@example.com").Return(nonHolder, nil).Once()
+		expectNoLegalDocumentsOwed(mockDB2)
+
+		res2, err := validator2.ValidateTokenRequest(ctx, settings, &ValidateTokenRequestInput{
+			GrantType: "password",
+			ClientID:  "ropc-client",
+			Username:  "nonholder@example.com",
+			Password:  "correctpassword",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, res2)
+	})
 }
 
 // A client whose default ACR level is level 2 (mandatory) is refused before the account is

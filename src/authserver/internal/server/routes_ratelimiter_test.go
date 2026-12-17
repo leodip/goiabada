@@ -359,7 +359,7 @@ func otpCeremonyCookie(t *testing.T, s *Server) *http.Cookie {
 	ac.UserID = 1
 	ac.OTPKeyURL = routesTestOTPKeyURL
 	ac.Level1AuthCompleted = true
-	ac.PasswordVerifiedAt = &passwordAt
+	ac.Level1VerifiedAt = &passwordAt
 	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r, ac))
 
 	cookies := recorder.Result().Cookies()

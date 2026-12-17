@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -41,11 +42,12 @@ const legalDocumentsOwedNoBrowserSignInErrorMsg = "The user has not accepted a l
 	"'All apps' already covers it. " +
 	"To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in."
 
-// PasswordGrantTwoFactorRefusal is the password grant's refusal for a user who has two-factor
-// authentication enabled. Two places emit it: validatePasswordGrant when the user already has an
-// authenticator, and the token handler's password responder when an enrolment committed between
-// password validation and the grant's first refresh token (#949 decision 8). Neither is a
-// WrongCredentialsError, so neither charges the wrong-password budgets.
+// PasswordGrantTwoFactorRefusal is the password grant's refusal for a user who holds a level-2
+// sign-in method (two-factor authentication). Two places emit it: validatePasswordGrant when the
+// user already holds a level-2 method, and the token handler's password responder when a level-2
+// enrollment committed between password validation and the grant's first refresh token (#949
+// decision 8, #1109 decision 7). Neither is a WrongCredentialsError, so neither charges the
+// wrong-password budgets.
 func PasswordGrantTwoFactorRefusal() *oauth.ErrorDetail {
 	return oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 		"Resource owner password credentials grant is not available for accounts with "+
@@ -142,17 +144,15 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 
 	// Validate resource owner credentials.
 	//
-	// Normalized to exactly what the rate limiter's account key does, and to what every
-	// write path stores, for the reasons at /auth/pwd: the limiter and the account it
-	// protects must agree about which account a request is, and mysql and mssql compare
-	// email case-insensitively while postgres and sqlite do not (#219).
+	// Resolved through the shared email-backed sign-in resolver (trimmed and lowercased via
+	// signinmethods.NormalizeSignInIdentifier), matching /auth/pwd, the shared rate limiter's
+	// account key and audit digests (#219, #1109 decision 8).
 	//
 	// Deliberately not applied to the missing-username check above, which stays on the
 	// raw value: normalizing first would turn a whitespace-only username from
 	// a wrong guess into invalid_request, and only a wrong guess is charged to the account's
 	// rate-limit budget.
-	username := strings.ToLower(strings.TrimSpace(input.Username))
-	user, err := val.database.GetUserByEmail(ctx, nil, username)
+	user, err := val.accountResolver.Resolve(ctx, input.Username)
 	if err != nil {
 		return nil, err
 	}
@@ -181,9 +181,10 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 		return nil, userDisabled("The user account is disabled.", user.ID)
 	}
 
-	// Block ROPC for users with 2FA enabled
-	// ROPC cannot securely support a second factor, so allowing it would bypass 2FA security
-	if user.OTPEnabled {
+	// Block ROPC for users who hold any registered level-2 sign-in method, independent of
+	// selection policy, lockout and skip markers (#1109 decision 7). ROPC cannot securely support a
+	// second factor, so allowing it would bypass two-factor security.
+	if val.registryOrDefault().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user) {
 		return nil, PasswordGrantTwoFactorRefusal()
 	}
 

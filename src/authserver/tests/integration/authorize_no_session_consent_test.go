@@ -3,7 +3,6 @@ package integration
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -590,7 +589,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Optional_Pwd_OTPEnabled_ConsentIsR
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Optional, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	consent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, user.ID, client.ID)
@@ -738,7 +737,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPDisabled_ConsentI
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	consent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, user.ID, client.ID)
@@ -888,7 +887,7 @@ func TestAuthorize_NoExistingSession_ACRLevel2Mandatory_Pwd_OTPEnabled_ConsentIs
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	consent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, user.ID, client.ID)

@@ -98,7 +98,7 @@ func assertCarriedOn(t *testing.T, signIns *signInsHeld) {
 	assert.Equal(t, aCeremonyID, signIns.rotatedID)
 	assert.Equal(t, newAccountID, signIns.rotatedTo)
 	require.NotNil(t, signIns.saved)
-	assert.Equal(t, ceremony.AuthStateLevel1PasswordCompleted, signIns.saved.AuthState)
+	assert.Equal(t, ceremony.AuthStateLevel1Completed, signIns.saved.AuthState)
 	assert.Equal(t, newAccountID, signIns.saved.UserID)
 	assert.True(t, signIns.saved.Level1AuthCompleted)
 	assert.Equal(t, "shop", signIns.saved.Request().ClientID)
@@ -440,7 +440,7 @@ func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
 			Enabled:                true,
 			EmailVerified:          true,
 			AuthStateGeneration:    4,
-			OTPConfigGeneration:    2,
+			Level2Generation:       2,
 			PasswordHash:           "old-password-hash",
 			ForgotPasswordCodeHash: codeHash,
 			ForgotPasswordCodeIssuedAt: sql.NullTime{
@@ -482,8 +482,8 @@ func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
 		assertCarriedOn(t, signIns)
 		assert.Equal(t, int64(5), signIns.saved.AuthStateGeneration,
 			"the carried-on sign-in must record the post-revocation generation")
-		require.NotNil(t, signIns.saved.OTPConfigGeneration)
-		assert.Equal(t, int64(2), *signIns.saved.OTPConfigGeneration)
+		require.NotNil(t, signIns.saved.Level2Generation)
+		assert.Equal(t, int64(2), *signIns.saved.Level2Generation)
 		assert.Contains(t, *audited, audit.EventAuthSuccessPwd)
 		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 

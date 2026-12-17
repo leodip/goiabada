@@ -103,6 +103,56 @@ func TestCreateAuthCode(t *testing.T) {
 		"the code's auth_time is the ceremony's, never the moment it was issued")
 
 	mockDB.AssertExpectations(t)
+
+	// Project AMR once at the code insert boundary without mutating the ceremony input (#1109 decision 4).
+	amrCases := []struct {
+		name      string
+		acrLevel  record.ACRLevel
+		inMethods string
+		wantSaved string
+	}{
+		{name: "password alone", acrLevel: record.ACRLevel1, inMethods: "pwd", wantSaved: "pwd"},
+		{name: "password plus otp at mandatory level", acrLevel: record.ACRLevel2Mandatory, inMethods: "pwd otp", wantSaved: "pwd otp mfa"},
+		{name: "password plus otp at optional level", acrLevel: record.ACRLevel2Optional, inMethods: "pwd otp", wantSaved: "pwd otp mfa"},
+		{name: "password plus recovery code", acrLevel: record.ACRLevel2Mandatory, inMethods: "pwd recovery_code", wantSaved: "pwd recovery_code mfa"},
+		{name: "remembered browser skip stays unmarked for mfa", acrLevel: record.ACRLevel2Optional, inMethods: "pwd remembered_browser", wantSaved: "pwd remembered_browser"},
+		{name: "supplied mfa without multi-factor proof is discarded", acrLevel: record.ACRLevel1, inMethods: "pwd mfa", wantSaved: "pwd"},
+		{name: "empty methods stay empty", acrLevel: record.ACRLevel1, inMethods: "", wantSaved: ""},
+	}
+	for _, tc := range amrCases {
+		t.Run("projects AMR at insert: "+tc.name, func(t *testing.T) {
+			caseDB := datamocks.NewDatabase(t)
+			caseIssuer := NewCodeIssuer(caseDB)
+			var persisted *record.Code
+
+			caseDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(testClient, nil).Once()
+			caseDB.On("GetClientByIDForShare", mock.Anything, mock.Anything, testClient.ID).Return(testClient, nil).Once()
+			caseDB.On("CreateCode", mock.Anything, mock.Anything, mock.AnythingOfType("*record.Code")).
+				Run(func(args mock.Arguments) {
+					persisted = args.Get(2).(*record.Code)
+				}).
+				Return(nil).Once()
+
+			caseInput := &CreateCodeInput{
+				ClientID:          "test-client",
+				UserID:            123,
+				Scope:             "openid",
+				RedirectURI:       "https://example.com/callback",
+				ACRLevel:          tc.acrLevel,
+				AuthMethods:       tc.inMethods,
+				AuthenticatedAt:   codeAuthTime(),
+				SessionIdentifier: "session123",
+			}
+
+			got, createErr := caseIssuer.createAuthCode(context.Background(), nil, caseInput)
+			require.NoError(t, createErr)
+			require.NotNil(t, persisted)
+			assert.Equal(t, tc.wantSaved, persisted.AuthMethods)
+			assert.Equal(t, tc.wantSaved, got.AuthMethods)
+			assert.Equal(t, tc.inMethods, caseInput.AuthMethods, "input methods must not be mutated")
+			caseDB.AssertExpectations(t)
+		})
+	}
 }
 
 // A code requested with dpop_jkt is written bound to that key, and one requested without it is

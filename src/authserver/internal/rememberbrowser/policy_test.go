@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,7 +59,7 @@ func baseUser() *record.User {
 		OTPSecretEncrypted:     []byte("sealed-totp-secret"),
 		OTPConsecutiveFailures: 0,
 		AuthStateGeneration:    5,
-		OTPConfigGeneration:    3,
+		Level2Generation:       3,
 	}
 }
 
@@ -90,7 +91,7 @@ func baseOfferInput() EvaluationInput {
 	user := baseUser()
 	req := baseAuthorizedRequest(client)
 	ac := ceremony.NewAuthContext(req)
-	ac.RecordPasswordVerified(user, fixedNow.Add(-5*time.Minute), nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, fixedNow.Add(-5*time.Minute))
 	ac.AuthState = ceremony.AuthStateLevel2OTP
 
 	return EvaluationInput{
@@ -120,7 +121,7 @@ func baseNewSkipInput() EvaluationInput {
 	user := baseUser()
 	req := baseAuthorizedRequest(client)
 	ac := ceremony.NewAuthContext(req)
-	ac.RecordPasswordVerified(user, fixedNow.Add(-2*time.Minute), nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, fixedNow.Add(-2*time.Minute))
 	ac.AuthState = ceremony.AuthStateRequiresLevel2
 
 	return EvaluationInput{
@@ -148,11 +149,11 @@ func baseReuseSession(user *record.User) *record.UserSession {
 		Started:             fixedNow.Add(-2 * time.Hour),
 		LastAccessed:        fixedNow.Add(-5 * time.Minute),
 		AuthTime:            fixedNow.Add(-2 * time.Hour),
-		PasswordAuthTime:    fixedNow.Add(-2 * time.Hour),
+		Level1AuthTime:      fixedNow.Add(-2 * time.Hour),
 		ACRLevel:            record.ACRLevel2Optional,
 		AuthMethods:         oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 }
 
@@ -200,16 +201,16 @@ func baseIssueBoundSkipInput() EvaluationInput {
 		Started:                       pwdAt,
 		LastAccessed:                  fixedNow.Add(-2 * time.Minute),
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Valid: true},
 	}
 
 	ac := ceremony.NewAuthContext(req)
-	ac.RecordPasswordVerified(user, pwdAt, nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdAt)
 	ac.ACRLevel = record.ACRLevel2Optional
 	ac.AuthMethods = session.AuthMethods
 	ac.AuthenticatedAt = &pwdAt
@@ -676,7 +677,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				in.Client = baseAdminConsoleClient()
 				req := baseAuthorizedRequest(in.Client)
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				return in
@@ -707,7 +708,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseNewSkipInput()
 				in.User = baseAdminUser()
-				in.AuthContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+				in.AuthContext.AuthState = ceremony.AuthStateLevel1Completed
 				return in
 			},
 			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
@@ -734,8 +735,8 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 			name: "Offer allowed at exact 30-minute password proof boundary",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				atLimit := fixedNow.Add(-ceremony.PasswordProofMaxAge)
-				in.AuthContext.PasswordVerifiedAt = &atLimit
+				atLimit := fixedNow.Add(-ceremony.Level1ProofMaxAge)
+				in.AuthContext.Level1VerifiedAt = &atLimit
 				return in
 			},
 			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
@@ -744,7 +745,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 			name: "Create allowed when TOTP verified at exact password timestamp",
 			build: func() EvaluationInput {
 				in := baseCreateInput()
-				in.SecondFactorVerifiedAt = *in.AuthContext.PasswordVerifiedAt
+				in.SecondFactorVerifiedAt = *in.AuthContext.Level1VerifiedAt
 				return in
 			},
 			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
@@ -756,7 +757,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.Prompt = "consent"
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				return in
@@ -812,7 +813,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.RememberBrowserMaxDays = 14
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				in.Settings.RememberBrowserLifetimeDays = 60
@@ -827,7 +828,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.RememberBrowserMaxDays = 10
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				in.Settings.RememberBrowserLifetimeDays = 90
@@ -842,7 +843,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.RememberBrowserMaxDays = 0
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				return in
@@ -869,7 +870,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.RememberBrowserMaxDays = 91
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				return in
@@ -883,7 +884,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.RememberBrowserMaxDays = -5
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-2*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-2*time.Minute))
 				ac.AuthState = ceremony.AuthStateRequiresLevel2
 				in.AuthContext = ac
 				return in
@@ -940,7 +941,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.TargetACRLevel = ""
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				return in
@@ -957,7 +958,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.TargetACRLevel = "urn:goiabada:removed_level"
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-2*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-2*time.Minute))
 				ac.AuthState = ceremony.AuthStateRequiresLevel2
 				in.AuthContext = ac
 				return in
@@ -1014,7 +1015,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.Prompt = "none"
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				return in
@@ -1028,7 +1029,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.Prompt = "none"
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-5*time.Minute))
 				ac.AuthState = ceremony.AuthStateLevel2OTP
 				in.AuthContext = ac
 				return in
@@ -1042,7 +1043,7 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.Prompt = "none"
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, fixedNow.Add(-2*time.Minute), nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, fixedNow.Add(-2*time.Minute))
 				ac.AuthState = ceremony.AuthStateRequiresLevel2
 				in.AuthContext = ac
 				return in
@@ -1186,8 +1187,8 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			name: "Offer denied when password proof expired past 30 minutes",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				expired := fixedNow.Add(-ceremony.PasswordProofMaxAge - time.Second)
-				in.AuthContext.PasswordVerifiedAt = &expired
+				expired := fixedNow.Add(-ceremony.Level1ProofMaxAge - time.Second)
+				in.AuthContext.Level1VerifiedAt = &expired
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonPasswordProofExpired, LifetimeDays: 0},
@@ -1196,7 +1197,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			name: "Offer denied when PasswordVerifiedAt is missing",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.AuthContext.PasswordVerifiedAt = nil
+				in.AuthContext.Level1VerifiedAt = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonPasswordProofExpired, LifetimeDays: 0},
@@ -1211,68 +1212,68 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when OTPConfigGeneration moved",
+			name: "Offer denied when Level2Generation moved",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.User.OTPConfigGeneration++
+				in.User.Level2Generation++
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when OTPConfigGeneration is nil",
+			name: "Offer denied when Level2Generation is nil",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.AuthContext.OTPConfigGeneration = nil
+				in.AuthContext.Level2Generation = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when PasswordAuthStateGeneration is nil (legacy attempt)",
+			name: "Offer denied when Level1AuthStateGeneration is nil (legacy attempt)",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.AuthContext.PasswordAuthStateGeneration = nil
+				in.AuthContext.Level1AuthStateGeneration = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when PasswordOTPConfigGeneration is nil (legacy attempt)",
+			name: "Offer denied when Level1Level2Generation is nil (legacy attempt)",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.AuthContext.PasswordOTPConfigGeneration = nil
+				in.AuthContext.Level1Level2Generation = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when PasswordOTPConfigGeneration moved even if level 2 OTPConfigGeneration was updated",
+			name: "Offer denied when Level1Level2Generation moved even if level 2 Level2Generation was updated",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.User.OTPConfigGeneration++
-				updated := in.User.OTPConfigGeneration
-				in.AuthContext.OTPConfigGeneration = &updated
+				in.User.Level2Generation++
+				updated := in.User.Level2Generation
+				in.AuthContext.Level2Generation = &updated
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "NewSkip denied when PasswordOTPConfigGeneration moved even if level 2 OTPConfigGeneration was updated",
+			name: "NewSkip denied when Level1Level2Generation moved even if level 2 Level2Generation was updated",
 			build: func() EvaluationInput {
 				in := baseNewSkipInput()
-				in.User.OTPConfigGeneration++
-				updated := in.User.OTPConfigGeneration
-				in.AuthContext.OTPConfigGeneration = &updated
+				in.User.Level2Generation++
+				updated := in.User.Level2Generation
+				in.AuthContext.Level2Generation = &updated
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Create denied when PasswordAuthStateGeneration is nil (legacy attempt)",
+			name: "Create denied when Level1AuthStateGeneration is nil (legacy attempt)",
 			build: func() EvaluationInput {
 				in := baseCreateInput()
-				in.AuthContext.PasswordAuthStateGeneration = nil
+				in.AuthContext.Level1AuthStateGeneration = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
@@ -1285,6 +1286,17 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonPreviousSkipNotEligible, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when fresh level-1 proof is not password",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.Restart()
+				in.AuthContext.RecordLevel1Verified("passkey", in.User, fixedNow.Add(-5*time.Minute))
+				in.AuthContext.AuthState = ceremony.AuthStateLevel2OTP
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
 		},
 
 		// Create proof and opt-in checks.
@@ -1359,10 +1371,21 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
 		},
 		{
+			name: "Create denied when fresh level-1 proof is not password",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.AuthContext.Restart()
+				in.AuthContext.RecordLevel1Verified("passkey", in.User, fixedNow.Add(-5*time.Minute))
+				in.AuthContext.AuthState = ceremony.AuthStateLevel2OTP
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
 			name: "Create denied when SecondFactorVerifiedAt is before PasswordVerifiedAt",
 			build: func() EvaluationInput {
 				in := baseCreateInput()
-				in.SecondFactorVerifiedAt = in.AuthContext.PasswordVerifiedAt.Add(-time.Second)
+				in.SecondFactorVerifiedAt = in.AuthContext.Level1VerifiedAt.Add(-time.Second)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonTOTPNotAfterPassword, LifetimeDays: 0},
@@ -1417,11 +1440,22 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
 		},
 		{
+			name: "NewSkip denied when fresh level-1 proof is not password",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.AuthContext.Restart()
+				in.AuthContext.RecordLevel1Verified("passkey", in.User, fixedNow.Add(-2*time.Minute))
+				in.AuthContext.AuthState = ceremony.AuthStateRequiresLevel2
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
 			name: "NewSkip denied when password proof expired",
 			build: func() EvaluationInput {
 				in := baseNewSkipInput()
-				expired := fixedNow.Add(-ceremony.PasswordProofMaxAge - time.Second)
-				in.AuthContext.PasswordVerifiedAt = &expired
+				expired := fixedNow.Add(-ceremony.Level1ProofMaxAge - time.Second)
+				in.AuthContext.Level1VerifiedAt = &expired
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonPasswordProofExpired, LifetimeDays: 0},
@@ -1528,10 +1562,10 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Reuse denied when session OTPConfigGeneration moved",
+			name: "Reuse denied when session Level2Generation moved",
 			build: func() EvaluationInput {
 				in := baseReuseInput()
-				in.Session.OTPConfigGeneration--
+				in.Session.Level2Generation--
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -1546,10 +1580,10 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Reuse denied when adopted ceremony OTPClaimGeneration is nil",
+			name: "Reuse denied when adopted ceremony Level2EvidenceGeneration is nil",
 			build: func() EvaluationInput {
 				in := baseReuseInput()
-				in.AuthContext.OTPClaimGeneration = nil
+				in.AuthContext.Level2EvidenceGeneration = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -1738,7 +1772,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 				in := baseReuseInput()
 				newer := fixedNow.Add(-1 * time.Minute)
 				in.Session.AuthTime = newer
-				in.Session.PasswordAuthTime = newer
+				in.Session.Level1AuthTime = newer
 				in.Session.LastAccessed = newer
 				return in
 			},
@@ -1860,7 +1894,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseIssueBoundSkipInput()
 				in.Session.AuthTime = in.Session.AuthTime.Add(500 * time.Nanosecond)
-				in.Session.PasswordAuthTime = in.Session.PasswordAuthTime.Add(500 * time.Nanosecond)
+				in.Session.Level1AuthTime = in.Session.Level1AuthTime.Add(500 * time.Nanosecond)
 				return in
 			},
 			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
@@ -1881,7 +1915,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 				req := in.AuthContext.Request()
 				req.Prompt = "none"
 				ac := ceremony.NewAuthContext(req)
-				ac.RecordPasswordVerified(in.User, *in.AuthContext.PasswordVerifiedAt, nil)
+				ac.RecordLevel1Verified(signinmethods.IDPassword, in.User, *in.AuthContext.Level1VerifiedAt)
 				ac.ACRLevel = record.ACRLevel2Optional
 				ac.AuthMethods = in.Session.AuthMethods
 				ac.AuthenticatedAt = in.AuthContext.AuthenticatedAt
@@ -1960,7 +1994,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			name: "IssueBoundSkip denied when password auth state generation is missing",
 			build: func() EvaluationInput {
 				in := baseIssueBoundSkipInput()
-				in.AuthContext.PasswordAuthStateGeneration = nil
+				in.AuthContext.Level1AuthStateGeneration = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
@@ -1969,7 +2003,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			name: "IssueBoundSkip denied when OTP config generation moved",
 			build: func() EvaluationInput {
 				in := baseIssueBoundSkipInput()
-				in.User.OTPConfigGeneration++
+				in.User.Level2Generation++
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -1978,7 +2012,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			name: "IssueBoundSkip denied when password OTP config generation is missing",
 			build: func() EvaluationInput {
 				in := baseIssueBoundSkipInput()
-				in.AuthContext.PasswordOTPConfigGeneration = nil
+				in.AuthContext.Level1Level2Generation = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -2000,6 +2034,51 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied for double-spaced live session methods",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "pwd  remembered_browser"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied for tab-delimited live session methods",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "pwd\tremembered_browser"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied for reversed live session methods",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "remembered_browser pwd"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when destination client disallows remembered browser",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Client.AllowRememberedBrowser = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDisallowed, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when method acceptance is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Methods = MethodAcceptance{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
 		},
 		{
 			name: "IssueBoundSkip denied when bind permission was not spent",
@@ -2051,7 +2130,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			name: "IssueBoundSkip denied when live session password_auth_time moved by exact microsecond",
 			build: func() EvaluationInput {
 				in := baseIssueBoundSkipInput()
-				in.Session.PasswordAuthTime = in.Session.PasswordAuthTime.Add(time.Microsecond)
+				in.Session.Level1AuthTime = in.Session.Level1AuthTime.Add(time.Microsecond)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
@@ -2167,6 +2246,116 @@ func TestTrustedInputs_DefaultAndCompose(t *testing.T) {
 		noTOTP.Methods.ClientAcceptsTOTP = false
 		assert.False(t, base.Compose(noTOTP).Methods.AllowsPasswordAndTOTP())
 		assert.False(t, noTOTP.Compose(base).Methods.AllowsPasswordAndTOTP())
+	})
+
+	t.Run("MethodAcceptanceFromRegistry aligns defaults with registry without broadening TOTP eligibility", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, MethodAcceptance{}, MethodAcceptanceFromRegistry(nil))
+		assert.False(t, MethodAcceptanceFromRegistry(nil).AllowsPasswordAndTOTP())
+		assert.Equal(t, DefaultMethodAcceptance(), MethodAcceptanceFromRegistry(signinmethods.Default()))
+		assert.True(t, MethodAcceptanceFromRegistry(signinmethods.Default()).AllowsPasswordAndTOTP())
+
+		pwdMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          signinmethods.IDPassword,
+				FactorKinds: signinmethods.FactorKnowledge,
+				AMRValues:   []string{"pwd"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+				Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+			},
+		}
+		otpMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          signinmethods.IDOTP,
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"otp"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:               signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+			},
+		}
+		smsMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          "sms_otp",
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"sms"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil },
+				Step:               signinmethods.Step{State: "level2_sms", Path: "/auth/sms"},
+			},
+		}
+		passkeyMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:                    "passkey",
+				FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+				StandaloneMultiFactor: true,
+				AMRValues:             []string{"hwk"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil },
+				Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		}
+
+		// Another level-2 method without TOTP must not satisfy TOTP acceptance.
+		noTOTPReg, err := signinmethods.NewRegistry(pwdMethod, smsMethod)
+		require.NoError(t, err)
+		noTOTPAcc := MethodAcceptanceFromRegistry(noTOTPReg)
+		assert.True(t, noTOTPAcc.DeploymentAcceptsPassword)
+		assert.True(t, noTOTPAcc.ClientAcceptsPassword)
+		assert.False(t, noTOTPAcc.DeploymentAcceptsTOTP)
+		assert.False(t, noTOTPAcc.ClientAcceptsTOTP)
+		assert.False(t, noTOTPAcc.AllowsPasswordAndTOTP())
+
+		// Verify FreezeMaxDays refuses with ReasonMethodsNotAccepted when registry omits TOTP.
+		settings := baseSettings()
+		client := baseClient()
+		req := baseAuthorizedRequest(client)
+		req.RememberBrowserMaxDays = 0
+		assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+			FreezeMaxDays(AuthorizationCeilingInput{
+				CookieSecure: true,
+				Settings:     settings,
+				Client:       client,
+				Request:      req,
+				Methods:      noTOTPAcc,
+			}))
+
+		// Registered TOTP omitted from the default level-2 policy must not be accepted.
+		otpExcludedReg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{"sms_otp"}},
+			pwdMethod, otpMethod, smsMethod,
+		)
+		require.NoError(t, err)
+		assert.False(t, MethodAcceptanceFromRegistry(otpExcludedReg).AllowsPasswordAndTOTP())
+
+		// Another level-1 method without password must not satisfy password acceptance.
+		noPwdReg, err := signinmethods.NewRegistry(passkeyMethod, otpMethod)
+		require.NoError(t, err)
+		noPwdAcc := MethodAcceptanceFromRegistry(noPwdReg)
+		assert.False(t, noPwdAcc.DeploymentAcceptsPassword)
+		assert.False(t, noPwdAcc.ClientAcceptsPassword)
+		assert.True(t, noPwdAcc.DeploymentAcceptsTOTP)
+		assert.True(t, noPwdAcc.ClientAcceptsTOTP)
+		assert.False(t, noPwdAcc.AllowsPasswordAndTOTP())
+
+		// Additional methods alongside password + TOTP preserve password + TOTP acceptance.
+		withExtraReg, err := signinmethods.NewRegistry(pwdMethod, otpMethod, smsMethod)
+		require.NoError(t, err)
+		assert.True(t, MethodAcceptanceFromRegistry(withExtraReg).AllowsPasswordAndTOTP())
 	})
 }
 

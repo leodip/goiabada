@@ -58,7 +58,7 @@ func abandonedAttempt(state ceremony.AuthState) *ceremony.AuthContext {
 	ac.AuthenticatedAt = &authenticatedAt
 	ac.Level1AuthCompleted = false
 	ac.AuthStateGeneration = 7
-	ac.OTPConfigGeneration = &otpConfigGeneration
+	ac.Level2Generation = &otpConfigGeneration
 	return ac
 }
 
@@ -225,7 +225,7 @@ func TestAuthCompleted_ALegacyRestartedContextIsDeniedAnEmptyScope(t *testing.T)
 	authContext.UserID = 1
 	authContext.AuthMethods = "pwd"
 	authContext.AuthenticatedAt = &pwdAuthTime
-	authContext.PasswordVerifiedAt = &pwdAuthTime
+	authContext.Level1VerifiedAt = &pwdAuthTime
 	authContext.Level1AuthCompleted = true
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 

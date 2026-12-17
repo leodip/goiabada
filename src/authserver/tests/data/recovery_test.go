@@ -251,14 +251,14 @@ func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
 			if req.RemoveOTP {
 				assert.True(t, outcome.OTPRemoved)
 				assert.False(t, after.OTPEnabled, "the authenticator is removed")
-				assert.Equal(t, f.user.OTPConfigGeneration+1, after.OTPConfigGeneration)
+				assert.Equal(t, f.user.Level2Generation+1, after.Level2Generation)
 				assert.Equal(t, 0, unusedRecoveryCodes(t, f.user.ID), "the recovery codes go with it")
 			} else {
 				assert.False(t, outcome.OTPRemoved)
 				assert.True(t, after.OTPEnabled, "the authenticator is untouched")
 				assert.Equal(t, 10, unusedRecoveryCodes(t, f.user.ID), "and so are its recovery codes")
 				assert.Equal(t, f.user.OTPSecretEncrypted, after.OTPSecretEncrypted)
-				assert.Equal(t, f.user.OTPConfigGeneration, after.OTPConfigGeneration)
+				assert.Equal(t, f.user.Level2Generation, after.Level2Generation)
 			}
 			if req.GrantManage {
 				assert.True(t, outcome.ManageGranted)
@@ -459,7 +459,7 @@ func TestRecovery_AFailedGrantRollsBackEarlierActions(t *testing.T) {
 			assert.Equal(t, f.user.PasswordHash, after.PasswordHash, "the password is as it was")
 			assert.True(t, after.OTPEnabled, "the authenticator is still enrolled")
 			assert.Equal(t, f.user.OTPSecretEncrypted, after.OTPSecretEncrypted)
-			assert.Equal(t, f.user.OTPConfigGeneration, after.OTPConfigGeneration)
+			assert.Equal(t, f.user.Level2Generation, after.Level2Generation)
 			assert.Equal(t, 10, unusedRecoveryCodes(t, f.user.ID), "and so are its recovery codes")
 			assert.Equal(t, f.user.AuthStateGeneration, after.AuthStateGeneration, "the generation did not move")
 			assert.Equal(t, []int64{f.otherPermission.ID}, heldPermissionIDs(t, f.user.ID), "manage is not granted")
@@ -503,11 +503,11 @@ func TestRecovery_RemovesTheAuthenticatorAChangeHoldingTheRowLeft(t *testing.T) 
 			require.NoError(t, err)
 			require.True(t, removed.Removed)
 			assert.Equal(t, int64(2), removed.ForgottenRememberedBrowserCount)
-			established, err := database.TryEstablishUserOTP(ctx, holder, f.user.ID, f.user.OTPConfigGeneration+1,
+			established, err := database.TryEstablishUserOTP(ctx, holder, f.user.ID, f.user.Level2Generation+1,
 				[]byte("the new authenticator's seed"))
 			require.NoError(t, err)
 			require.True(t, established)
-			_, err = database.IncrementUserOTPConfigGeneration(ctx, holder, f.user.ID)
+			_, err = database.IncrementUserLevel2Generation(ctx, holder, f.user.ID)
 			require.NoError(t, err)
 
 			recorder := &recoveryAuditRecorder{}
@@ -526,7 +526,7 @@ func TestRecovery_RemovesTheAuthenticatorAChangeHoldingTheRowLeft(t *testing.T) 
 			after, err := database.GetUserByID(ctx, nil, f.user.ID)
 			require.NoError(t, err)
 			assert.False(t, after.OTPEnabled, "the authenticator enrolled while the recovery waited is removed")
-			assert.Equal(t, f.user.OTPConfigGeneration+3, after.OTPConfigGeneration)
+			assert.Equal(t, f.user.Level2Generation+3, after.Level2Generation)
 			want := []string{audit.EventDisabledOTP}
 			if grantManage {
 				want = append(want, audit.EventAddedUserPermission, audit.EventAdministrativePermissionChanged)
@@ -559,11 +559,11 @@ func TestRecovery_AGrantAndARemovalRemoveAnEnrolmentHoldingTheRow(t *testing.T) 
 
 	holder := beginTx(t)
 	require.NoError(t, database.AcquireUserRow(ctx, holder, f.user.ID))
-	established, err := database.TryEstablishUserOTP(ctx, holder, f.user.ID, f.user.OTPConfigGeneration,
+	established, err := database.TryEstablishUserOTP(ctx, holder, f.user.ID, f.user.Level2Generation,
 		[]byte("the newly enrolled authenticator's seed"))
 	require.NoError(t, err)
 	require.True(t, established)
-	_, err = database.IncrementUserOTPConfigGeneration(ctx, holder, f.user.ID)
+	_, err = database.IncrementUserLevel2Generation(ctx, holder, f.user.ID)
 	require.NoError(t, err)
 
 	recorder := &recoveryAuditRecorder{}
@@ -587,7 +587,7 @@ func TestRecovery_AGrantAndARemovalRemoveAnEnrolmentHoldingTheRow(t *testing.T) 
 	after, err := database.GetUserByID(ctx, nil, f.user.ID)
 	require.NoError(t, err)
 	assert.False(t, after.OTPEnabled, "the authenticator enrolled while the recovery waited is removed")
-	assert.Equal(t, f.user.OTPConfigGeneration+2, after.OTPConfigGeneration)
+	assert.Equal(t, f.user.Level2Generation+2, after.Level2Generation)
 	assert.True(t, got.outcome.OTPRemoved, "the operator is told an authenticator was removed")
 	assert.True(t, got.outcome.ManageGranted)
 	// The fixture's remembered browsers were already purged by otpcredential.Remove above, so

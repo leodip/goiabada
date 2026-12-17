@@ -10,7 +10,7 @@ This page helps you choose how strongly users sign in to your app, and check how
 Two claims in every ID token, and in every access token issued for a user, tell your app about the sign-in:
 
 - **`acr`** (Authentication Context Class Reference) is the authentication level the sign-in satisfied. Goiabada has three levels, from a password alone to a mandatory password and second factor.
-- **`amr`** (Authentication Methods References) is what actually happened during that sign-in: `pwd` for a password, `otp` for a one-time code from an authenticator app, which is what [two-factor authentication](/concepts/glossary/#two-factor-authentication) adds, `recovery_code` for a [recovery code](/concepts/glossary/#recovery-code) entered instead of that code, and—when a remembered browser skips an optional code—`remembered_browser`.
+- **`amr`** (Authentication Methods References) is what actually happened during that sign-in: `pwd` for a password, `otp` for a one-time code from an authenticator app, which is what [two-factor authentication](/concepts/glossary/#two-factor-authentication) adds, `recovery_code` for a [recovery code](/concepts/glossary/#recovery-code) entered instead of that code, `mfa` when the sign-in proved more than one factor kind, and—when a remembered browser skips an optional code—`remembered_browser`.
 
 ## Require a level
 
@@ -30,7 +30,7 @@ Two claims in every ID token, and in every access token issued for a user, tell 
    ```json
    {
      "acr": "urn:goiabada:level2_mandatory",
-     "amr": ["pwd", "otp"]
+     "amr": ["pwd", "otp", "mfa"]
    }
    ```
 
@@ -48,21 +48,22 @@ They're in that order, weakest first. Each level satisfies itself and every leve
 
 ## Methods
 
-`acr` states which policy the sign-in satisfied, while `amr` states which methods were actually used ([RFC 8176 section 3](https://www.rfc-editor.org/rfc/rfc8176#section-3)). `amr` lists them in the order used—for example `["pwd"]`, `["pwd", "otp"]`, `["pwd", "recovery_code"]`, or, when a remembered browser skips an optional second-factor step, `["pwd", "remembered_browser"]`. Goiabada never sends `mfa`.
+`acr` states which policy the sign-in satisfied, while `amr` states which methods were actually used ([RFC 8176 section 3](https://www.rfc-editor.org/rfc/rfc8176#section-3)). `amr` lists the methods in the order used and appends `mfa` at the end when the sign-in proved multiple factor kinds—for example `["pwd"]`, `["pwd", "otp", "mfa"]`, `["pwd", "recovery_code", "mfa"]`, or, when a remembered browser skips an optional second-factor step, `["pwd", "remembered_browser"]`.
 
-| Method | Meaning | Counts as a factor |
+| Value | Meaning | Counts as a factor |
 |---|---|---|
-| `pwd` | Password | Yes (first factor) |
-| `otp` | Six-digit one-time code from the user's authenticator app | Yes (second factor) |
-| `recovery_code` | Single-use [recovery code](/guides/require-two-factor-authentication/#recovery-codes) entered instead of a one-time code | Yes (second factor) |
+| `pwd` | Password | Yes (knowledge) |
+| `otp` | Six-digit one-time code from the user's authenticator app | Yes (possession) |
+| `recovery_code` | Single-use [recovery code](/guides/require-two-factor-authentication/#recovery-codes) entered instead of a one-time code | Yes (possession) |
+| `mfa` | Summary added when the sign-in proved more than one factor kind | Summary of the factors above |
 | `remembered_browser` | Optional one-time code skipped via a [remembered browser](/guides/require-two-factor-authentication/#remembering-a-browser) | No (zero additional factors) |
 
-`recovery_code` and `remembered_browser` are specific to Goiabada. When a remembered browser skips the code, `auth_time` is when the user entered their password.
+`recovery_code` and `remembered_browser` are specific to Goiabada. `mfa` is defined in [RFC 8176 section 2](https://www.rfc-editor.org/rfc/rfc8176#section-2) and appears alongside the specific methods, never on a remembered-browser skip. When a remembered browser skips the code, `auth_time` is when the user entered their password.
 
 **Don't infer a second factor from `urn:goiabada:level2_optional` alone.** You can check for one in either of these ways.
 
-- Require `urn:goiabada:level2_mandatory` in `acr`—Goiabada issues it only when `amr` includes `otp` or `recovery_code`.
-- At `urn:goiabada:level2_optional`, check `amr` for `otp` or `recovery_code`. An app that accepts only `otp` refuses users who signed in with a recovery code.
+- Require `urn:goiabada:level2_mandatory` in `acr`—Goiabada issues it only when the sign-in proved a second factor (`otp` or `recovery_code`).
+- At `urn:goiabada:level2_optional`, check whether `amr` contains `mfa` (or check for `otp` or `recovery_code` when your app needs to know which method was used). Don't compare `amr` as an exact array; an app that accepts only `otp` refuses users who signed in with a recovery code.
 
 Tokens from a refresh token—session-bound and offline alike—carry the `acr`, `amr` and `auth_time` of the sign-in they came from, even if the session later steps up to a second factor or a remembered browser is forgotten ([RFC 9068 section 2.2.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1), [OpenID Connect Core 1.0 section 12.2](https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse)). Tokens from the [password grant](/legacy-flows/ropc/) carry `urn:goiabada:level1` and `["pwd"]`.
 
@@ -83,12 +84,12 @@ When the browser has no session with the auth server, the level and the user's t
 | `urn:goiabada:level1` | No | A password | `urn:goiabada:level1` | `["pwd"]` |
 | `urn:goiabada:level1` | Yes | A password | `urn:goiabada:level1` | `["pwd"]` |
 | `urn:goiabada:level2_optional` | No | A password | `urn:goiabada:level2_optional` | `["pwd"]` |
-| `urn:goiabada:level2_optional` | Yes (no eligible remembered-browser skip) | A password and a code | `urn:goiabada:level2_optional` | `["pwd", "otp"]` |
+| `urn:goiabada:level2_optional` | Yes (no eligible remembered-browser skip) | A password and a code | `urn:goiabada:level2_optional` | `["pwd", "otp", "mfa"]` |
 | `urn:goiabada:level2_optional` | Yes (eligible remembered-browser skip) | A password | `urn:goiabada:level2_optional` | `["pwd", "remembered_browser"]` |
-| `urn:goiabada:level2_mandatory` | No | A password, then sets up two-factor authentication and enters a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp"]` |
-| `urn:goiabada:level2_mandatory` | Yes | A password and a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp"]` |
+| `urn:goiabada:level2_mandatory` | No | A password, then sets up two-factor authentication and enters a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp", "mfa"]` |
+| `urn:goiabada:level2_mandatory` | Yes | A password and a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp", "mfa"]` |
 
-`urn:goiabada:level2_optional` with `["pwd"]` alone is the level working as intended: the user hasn't set up two-factor authentication. If your app wants to nudge them to, that's the case to look for. Entering a recovery code instead of a one-time code produces `["pwd", "recovery_code"]` at the same level.
+`urn:goiabada:level2_optional` with `["pwd"]` alone is the level working as intended: the user hasn't set up two-factor authentication. If your app wants to nudge them to, that's the case to look for. Entering a recovery code instead of a one-time code produces `["pwd", "recovery_code", "mfa"]` at the same level.
 
 See [Remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser) for when a user can skip the code.
 

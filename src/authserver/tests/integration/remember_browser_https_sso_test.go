@@ -232,7 +232,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		offlineRefreshA := tokensA["refresh_token"].(string)
 		require.NotEmpty(t, offlineRefreshA)
 
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 		for _, raw := range []string{tokensA["id_token"].(string), tokensA["access_token"].(string)} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))
@@ -396,7 +396,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		for _, raw := range []string{tokensStrict["id_token"].(string), tokensStrict["access_token"].(string)} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "otp"}, parsed.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsed.Claims["amr"])
 		}
 
 		sessAfterStepUp, err := database.GetUserSessionByID(context.Background(), nil, markedSession.ID)
@@ -404,7 +404,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		assert.Equal(t, record.ACRLevel2Optional, sessAfterStepUp.ACRLevel)
 		assert.Equal(t, "pwd otp", sessAfterStepUp.AuthMethods)
 		assert.False(t, sessAfterStepUp.RememberedBrowserManagementID.Valid, "step-up must clear remembered_browser_management_id")
-		assert.Equal(t, markedSession.PasswordAuthTime.UTC().Truncate(time.Microsecond), sessAfterStepUp.PasswordAuthTime.UTC().Truncate(time.Microsecond))
+		assert.Equal(t, markedSession.Level1AuthTime.UTC().Truncate(time.Microsecond), sessAfterStepUp.Level1AuthTime.UTC().Truncate(time.Microsecond))
 
 		// Remembered browser cookie and entry survive step-up without being deleted or renewed.
 		retained := cookiesByName(browser.Jar, fx.baseURL, "__Host-authserver_remembered")
@@ -422,7 +422,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		_ = resp.Body.Close()
 		tokensStrictSilent := fx.exchangeCode(browser, strictClient.ClientIdentifier, strictSecret, codeStrictSilent, strictRedirect.URI, verifierStrictSilent)
 		parsedStrictSilent := fx.verifyToken(tokensStrictSilent["id_token"].(string))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedStrictSilent.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedStrictSilent.Claims["amr"])
 
 		// 6. Refresh BOTH original marked grants AFTER step-up: session-bound (clientB) and offline (clientA)
 		// must both preserve their original marked claims and password auth_time!
@@ -465,7 +465,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		tokensA, markedSession := fx.signInAfterSignOutWithSkip(
 			browser, clientA, secretA, redirectA.URI, "openid profile offline_access", user, password)
 		offlineRefreshA := tokensA["refresh_token"].(string)
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 
 		// Also obtain a session-bound marked grant on clientB before remote forget.
 		verifierB := testCodeVerifier + "-rf-b-" + fake.LetterN(8)
@@ -493,7 +493,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		require.True(t, ok)
 		require.NotEmpty(t, ownerToken)
 		parsedOwnerAT := fx.verifyToken(ownerToken)
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedOwnerAT.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedOwnerAT.Claims["amr"])
 
 		listResp, _ := fx.apiRequest(remoteBrowser, http.MethodGet, "/api/v1/account/remembered-browsers", ownerToken, nil)
 		require.Equal(t, http.StatusOK, listResp.StatusCode)
@@ -636,7 +636,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			browser, clientA, secretA, redirectA.URI, "openid profile offline_access", user, password)
 		offlineRefreshA := tokensA["refresh_token"].(string)
 		require.NotEmpty(t, offlineRefreshA)
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 
 		verifierB := testCodeVerifier + "-pol-b-" + fake.LetterN(8)
 		resp := fx.loadPageRaw(browser, fx.silentAuthorizeURL(
@@ -922,7 +922,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			tokens := fx.exchangeCode(browser, strictClient.ClientIdentifier, strictSecret, codeVal, strictRedirect.URI, verifier)
 			parsedID := fx.verifyToken(tokens["id_token"].(string))
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsedID.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "recovery_code"}, parsedID.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, parsedID.Claims["amr"])
 
 			sessAfter, err := database.GetUserSessionByID(context.Background(), nil, markedSession.ID)
 			require.NoError(t, err)
@@ -987,7 +987,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			tokensS := fx.exchangeCode(browser, strictClient.ClientIdentifier, strictSecret, codeS, strictRedirect.URI, verifierS)
 			parsedS := fx.verifyToken(tokensS["id_token"].(string))
 			assert.Equal(t, record.ACRLevel2Mandatory.String(), parsedS.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "otp"}, parsedS.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedS.Claims["amr"])
 		})
 	})
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -216,7 +217,7 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 				ac.AuthMethods = "pwd"
 				ac.Level1AuthCompleted = true
 				ac.AuthenticatedAt = &at
-				ac.PasswordVerifiedAt = &at
+				ac.Level1VerifiedAt = &at
 				ac.KeepSignedIn = answer
 				return ac
 			}
@@ -386,7 +387,7 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 				ac.AuthMethods = "pwd"
 				ac.Level1AuthCompleted = true
 				ac.AuthenticatedAt = &at
-				ac.PasswordVerifiedAt = &at
+				ac.Level1VerifiedAt = &at
 				ac.KeepSignedIn = answer
 				return ac
 			}
@@ -509,29 +510,28 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			ceremonies, store := newRealAuthServerSessionStore(t, database)
 
 			user := &record.User{
-				ID:                  10,
-				Subject:             "sub-10",
-				Enabled:             true,
-				OTPEnabled:          tc.secondFactorMethod != "",
-				OTPConfigGeneration: 1,
+				ID:               10,
+				Subject:          "sub-10",
+				Enabled:          true,
+				OTPEnabled:       tc.secondFactorMethod != "",
+				Level2Generation: 1,
 			}
 
 			older := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-older-unticked", ClientID: "test-client"})
 			older.Scope = "openid"
-			older.RecordPasswordVerified(user, olderPwdAt, &unticked)
+			older.RecordLevel1Verified(signinmethods.IDPassword, user, olderPwdAt)
 			switch tc.secondFactorMethod {
 			case "otp":
-				older.RecordOTPVerified(laterCodeAt, user.OTPConfigGeneration, false)
+				older.RecordOTPVerified(laterCodeAt, user.Level2Generation, false)
 			case "recovery_code":
-				older.RecordRecoveryCodeVerified(laterCodeAt, user.OTPConfigGeneration)
-			default:
-				older.AuthState = ceremony.AuthStateAuthenticationCompleted
+				older.RecordRecoveryCodeVerified(laterCodeAt, user.Level2Generation)
 			}
+			older.RecordKeepSignedInAnswer(unticked)
 
 			newer := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-newer-ticked", ClientID: "test-client"})
 			newer.Scope = "openid"
-			newer.RecordPasswordVerified(user, newerPwdAt, &ticked)
-			newer.AuthState = ceremony.AuthStateAuthenticationCompleted
+			newer.RecordLevel1Verified(signinmethods.IDPassword, user, newerPwdAt)
+			newer.RecordKeepSignedInAnswer(ticked)
 
 			row := record.UserSession{
 				ID:                5,
@@ -542,7 +542,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 				ACRLevel:          record.ACRLevel1,
 				AuthMethods:       "pwd",
 				AuthTime:          started,
-				PasswordAuthTime:  started,
+				Level1AuthTime:    started,
 				KeepSignedIn:      true,
 				Clients:           []record.UserSessionClient{{ID: 1, ClientID: 1, UserSessionID: 5}},
 			}
@@ -629,7 +629,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			require.Equal(t, "/auth/issue", newerRes.NextStep)
 			require.NoError(t, newerRes.SaveErr)
 			require.True(t, row.AuthTime.Equal(newerPwdAt), "newer Yes entry updated the session's auth_time")
-			require.True(t, row.PasswordAuthTime.Equal(newerPwdAt), "newer Yes entry updated the session's password_auth_time")
+			require.True(t, row.Level1AuthTime.Equal(newerPwdAt), "newer Yes entry updated the session's password_auth_time")
 			require.True(t, row.KeepSignedIn, "newer Yes entry kept the session kept")
 
 			// 2. Older No entry arrives second; it must be refused as stale instead of replacing the session.
@@ -639,7 +639,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			assert.True(t, olderRes.Stale, "older No entry must be refused as stale")
 
 			assert.True(t, row.AuthTime.Equal(newerPwdAt), "the newer session's auth_time stands")
-			assert.True(t, row.PasswordAuthTime.Equal(newerPwdAt), "the newer session's password_auth_time stands")
+			assert.True(t, row.Level1AuthTime.Equal(newerPwdAt), "the newer session's password_auth_time stands")
 			assert.True(t, row.KeepSignedIn, "the newer Yes answer stands on the user session")
 			assert.Empty(t, logoutSender.deliveries, "no back-channel logout delivery is sent")
 			database.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)

@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,7 +38,7 @@ func seedMarkedOptionalSessionOn(t *testing.T, db data.Database, user *record.Us
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		KeepSignedIn:                  false,
 		IPAddress:                     "127.0.0.1",
 		DeviceName:                    "Chrome",
@@ -46,7 +47,7 @@ func seedMarkedOptionalSessionOn(t *testing.T, db data.Database, user *record.Us
 		UserAgent:                     "Mozilla/5.0",
 		DeviceID:                      "device-marked",
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		UserID:                        user.ID,
 	}
@@ -71,9 +72,9 @@ func buildMarkedCodeInput(t *testing.T, freshBound bool, user *record.User, sett
 
 	ac := ceremony.NewAuthContext(req)
 	ac.Scope = "openid profile"
-	pwdAt := session.PasswordAuthTime
+	pwdAt := session.Level1AuthTime
 	if freshBound {
-		ac.RecordPasswordVerified(user, pwdAt, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdAt)
 		ac.ACRLevel = record.ACRLevel2Optional
 		ac.AuthMethods = session.AuthMethods
 		ac.AuthenticatedAt = &pwdAt

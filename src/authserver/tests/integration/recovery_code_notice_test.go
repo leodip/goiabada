@@ -242,7 +242,7 @@ func TestAuthOTP_TheRefusalThatDisablesTheAuthenticatorTellsTheUserOnce(t *testi
 			// through the form would take 99 refusals behind the otp rate tier.
 			for i := 0; i < record.OTPConsecutiveFailureLimit-1; i++ {
 				disabled, err := database.IncrementUserOTPConsecutiveFailures(context.Background(), nil, user.ID,
-					user.OTPConfigGeneration)
+					user.Level2Generation)
 				require.NoError(t, err)
 				require.False(t, disabled)
 			}

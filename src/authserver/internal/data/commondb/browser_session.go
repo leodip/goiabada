@@ -189,7 +189,7 @@ func (d *Database) GetBrowserSessionByOwnerAndSessionIDHash(ctx context.Context,
 // reporting whether a row transitioned.
 //
 // Narrow rather than the house's full-row Update<Model> for the reason
-// PromoteUserSessionOTPConfigGeneration is narrow: it sits on a per-request path, and the
+// PromoteUserSessionLevel2Generation is narrow: it sits on a per-request path, and the
 // caller holds no surrogate id to write a whole row back by.
 //
 // The expires_at > now term is in the WHERE for the same reason it is in the read above.

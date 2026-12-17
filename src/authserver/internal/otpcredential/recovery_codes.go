@@ -166,7 +166,7 @@ type RecoveryCodeDatabase interface {
 // The caller records the claim against the generation of the authenticator user was read with: the
 // codes are deleted in the removal's transaction and the generation moves with it, so a code
 // accepted from a set whose authenticator is removed meanwhile stands for nothing at
-// /auth/completed (OTPClaim).
+// /auth/completed (signinmethods.Level2Evidence).
 func UseRecoveryCode(ctx context.Context, db RecoveryCodeDatabase, user *record.User, code string) (RecoveryCodeResult, error) {
 	if !user.OTPEnabled {
 		return RecoveryCodeResult{Outcome: RecoveryCodeWrong}, nil

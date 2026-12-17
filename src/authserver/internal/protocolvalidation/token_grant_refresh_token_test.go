@@ -2226,7 +2226,7 @@ func TestValidateTokenRequest_RefreshToken_SessionOwnership(t *testing.T) {
 // It is not what corrects the level of a grant cross-bound before #133's fix, whose session row
 // is long gone: migration 000097 lowered every stored sign-in whose level claims a second factor
 // its methods do not name, so its next refresh reads the lowered level, and /auth/issue refuses to
-// issue such a level (ceremony.LevelClaimsUnnamedFactor, #199).
+// issue such a level (signinmethods.Registry.LevelClaimsUnnamedFactor, #199, #1109).
 //
 // The three rows are the same three the code branch has, and the middle one carries the same
 // weight for a stronger reason here: "the session is gone" is not an edge case for an offline

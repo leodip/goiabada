@@ -46,7 +46,7 @@ func enrolledNoticeUser(t *testing.T, locale string) *record.User {
 	user.Locale = locale
 	user.OTPEnabled = true
 	user.OTPSecretEncrypted = encryptOTPForTest(t, otpTestMintedSecret(t))
-	user.OTPConfigGeneration = 3
+	user.Level2Generation = 3
 	return user
 }
 
@@ -72,7 +72,7 @@ func otpNoticeCeremony() *ceremony.AuthContext {
 	ac.AuthState = ceremony.AuthStateLevel2OTP
 	ac.UserID = 1
 	ac.Level1AuthCompleted = true
-	ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 	return ac
 }
 
@@ -302,12 +302,12 @@ func stubRefusedCode(database *datamocks.Database, auditLogger *handlersmocks.Au
 		Return(&record.Client{ClientIdentifier: "test-client"}, nil)
 	if replay {
 		database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, user.ID, mock.Anything,
-			user.OTPConfigGeneration).Return(false, nil).Once()
+			user.Level2Generation).Return(false, nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventOTPCodeReplayDetected, mock.Anything).Return().Once()
 	}
 	expectOTPWriteTransactions(database)
 	expectUserRowLocked(database, user)
-	database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, mock.Anything, user.ID, user.OTPConfigGeneration).
+	database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, mock.Anything, user.ID, user.Level2Generation).
 		Return(reachesLimit, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedOTP, mock.Anything).Return().Once()
 	if reachesLimit {
@@ -411,11 +411,11 @@ func TestHandleAuthOTPPost_TellsTheLockoutOfAReplayWithoutReadingTheUserAgain(t 
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(otpNoticeCeremony(), nil)
 			database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
 			database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, user.ID, mock.Anything,
-				user.OTPConfigGeneration).Return(false, nil).Once()
+				user.Level2Generation).Return(false, nil).Once()
 			expectOTPWriteTransactions(database)
 			expectUserRowLocked(database, user)
 			database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, mock.Anything, user.ID,
-				user.OTPConfigGeneration).Return(true, nil).Once()
+				user.Level2Generation).Return(true, nil).Once()
 			database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(tc.reread, tc.readErr).Maybe()
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 				Return(&record.Client{ClientIdentifier: "test-client"}, nil).Once()

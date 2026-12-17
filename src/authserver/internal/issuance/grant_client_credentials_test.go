@@ -112,6 +112,8 @@ func TestIssueClientCredentialsGrant(t *testing.T) {
 			assert.Equal(t, tt.expectedAud, claims["aud"])
 			assert.Equal(t, "Bearer", claims["typ"])
 			assert.Equal(t, tt.scope, claims["scope"])
+			_, hasAMR := claims["amr"]
+			assert.False(t, hasAMR, "machine client_credentials tokens must omit amr")
 
 			assertTimeClaimEqual(t, claims, "iat", now, "iat should be now")
 			assertTimeClaimEqual(t, claims, "nbf", now, "nbf should be now")
