@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -57,7 +58,7 @@ func (r *RememberedBrowserReuse) active() bool {
 // last-use update.
 func confirmRememberedBrowserReuseTx(tx *sql.Tx, locks rememberedbrowser.AcquiredLocks,
 	lockedEntry rememberedbrowser.LockedEntry, userID int64, userSession *record.UserSession,
-	reuse *RememberedBrowserReuse, now time.Time) (bool, error) {
+	reuse *RememberedBrowserReuse, registry *signinmethods.Registry, now time.Time) (bool, error) {
 
 	if !reuse.active() {
 		return false, nil
@@ -96,7 +97,7 @@ func confirmRememberedBrowserReuseTx(tx *sql.Tx, locks rememberedbrowser.Acquire
 	}
 
 	acCopy := reuse.AuthContext
-	policyDecision := reuse.Policy.Evaluate(rememberbrowser.EvaluationInput{
+	policyDecision := reuse.Policy.WithDefaultRegistry(registry).Evaluate(rememberbrowser.EvaluationInput{
 		Purpose:          rememberbrowser.PurposeReuse,
 		Now:              now,
 		Settings:         locks.Settings,
@@ -204,7 +205,7 @@ func (u *Manager) BindUserSessionWithReuse(ctx context.Context, sessionIdentifie
 			return errs.WithStack(ErrRememberedBrowserReuseDeclined)
 		}
 
-		confirmed, reuseErr := confirmRememberedBrowserReuseTx(tx, locks, lockedEntry, authentication.UserID, userSession, reuse, utcNow)
+		confirmed, reuseErr := confirmRememberedBrowserReuseTx(tx, locks, lockedEntry, authentication.UserID, userSession, reuse, u.registryOrDefault(), utcNow)
 		if reuseErr != nil {
 			return reuseErr
 		}

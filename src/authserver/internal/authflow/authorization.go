@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -140,6 +141,7 @@ type Authorization struct {
 	// rememberBrowser supplies the trusted transport, method-acceptance, and forced-step-up
 	// facts used to freeze the authorization ceiling (#1168 decision 6, #1172 decisions 1 and 11).
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 }
 
 // NewAuthorization builds the operation over the database, the session validity check, the
@@ -152,7 +154,19 @@ func NewAuthorization(database authorizationDatabase, sessions sessionValidity, 
 
 	return &Authorization{database: database, sessions: sessions, validator: validator, tokenParser: tokenParser,
 		redirects: redirects, auditLogger: auditLogger, silentAuthentication: silentAuthentication,
-		rememberBrowser: rememberBrowser}
+		rememberBrowser: rememberBrowser, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry used to evaluate active deployment sign-in
+// methods when freezing the remembered-browser ceiling; nil uses signinmethods.Default() (#1110
+// decision 1).
+func (o *Authorization) WithRegistry(registry *signinmethods.Registry) *Authorization {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
+	return o
 }
 
 // AuthorizePageRefusal is a request /auth/authorize answers on its refusal page and never by

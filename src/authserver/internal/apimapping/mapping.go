@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
 )
@@ -807,9 +809,15 @@ func ToClientSecretRotationStatusResponse(r *record.AdminConsoleSecretRotation) 
 }
 
 // ToClientGlobalSettingsResponse projects the installation defaults a client can inherit and the
-// deployment remembered-browser switch, returned beside client on GET /api/v1/admin/clients/{id}
-// (#1131, #1168).
+// deployment remembered-browser status, returned beside client on GET /api/v1/admin/clients/{id}
+// (#1131, #1168, #1110 decision 10).
 func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalSettingsResponse {
+	return ToClientGlobalSettingsResponseWithRegistry(settings, signinmethods.Default())
+}
+
+// ToClientGlobalSettingsResponseWithRegistry projects ClientGlobalSettingsResponse evaluating
+// RememberBrowserBlockedByPolicy against registry's active deployment policy (#1110 decision 10).
+func ToClientGlobalSettingsResponseWithRegistry(settings *record.Settings, registry *signinmethods.Registry) api.ClientGlobalSettingsResponse {
 	if settings == nil {
 		return api.ClientGlobalSettingsResponse{}
 	}
@@ -823,6 +831,7 @@ func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalS
 		IncludeOpenIDConnectClaimsInAccessToken: settings.IncludeOpenIDConnectClaimsInAccessToken,
 		IncludeOpenIDConnectClaimsInIDToken:     settings.IncludeOpenIDConnectClaimsInIDToken,
 		RememberBrowserEnabled:                  settings.RememberBrowserEnabled,
+		RememberBrowserBlockedByPolicy:          !rememberbrowser.DeploymentMethodsAcceptRememberedBrowser(registry, settings),
 	}
 }
 

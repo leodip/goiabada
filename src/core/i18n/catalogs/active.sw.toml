@@ -1196,6 +1196,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Kulingana na mipangilio iliyohifadhiwa, mteja huyu anaweza kutoa chaguo la kukumbuka kivinjari wakati masharti ya kuingia yanapotimizwa (kama vile kupitia HTTPS kwa mtumiaji aliyesajiliwa bila ombi kali zaidi)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Kulingana na mipangilio iliyohifadhiwa, mteja huyu hawezi kutoa chaguo la kukumbuka kivinjari:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Vivinjari vilivyokumbukwa vimezimwa katika mipangilio ya jumla."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "Sera ya sasa ya kuingia inazuia kukumbuka kivinjari kwa mteja huyu."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Mteja huyu amezimwa."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Ruhusu kukumbuka kivinjari kumezimwa kwa mteja huyu."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "Authorization code flow imezimwa kwa mteja huyu."

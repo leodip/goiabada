@@ -1267,6 +1267,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "بناء على الإعدادات المحفوظة، يمكن لهذا العميل عرض خيار تذكر المتصفح عند استيفاء شروط تسجيل الدخول (مثل استخدام HTTPS لمستخدم مسجل دون طلب أكثر صرامة)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "بناء على الإعدادات المحفوظة، لا يمكن لهذا العميل عرض خيار تذكر المتصفح:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "المتصفحات المحفوظة معطلة في الإعدادات العامة."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "سياسة تسجيل الدخول الحالية تمنع تذكر المتصفح لهذا العميل."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "هذا العميل معطل."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "خيار السماح بتذكر المتصفح متوقف لهذا العميل."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "الـ authorization code flow متوقف لهذا العميل."

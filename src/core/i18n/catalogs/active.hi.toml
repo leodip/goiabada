@@ -1213,6 +1213,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "सेव की गई सेटिंग के आधार पर, लॉग इन शर्तें पूरी होने पर यह क्लाइंट ब्राउज़र याद रखने का विकल्प दे सकता है (जैसे बिना किसी सख्त अनुरोध के पंजीकृत उपयोगकर्ता के लिए HTTPS पर)।"
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "सेव की गई सेटिंग के आधार पर, यह क्लाइंट ब्राउज़र याद रखने का विकल्प नहीं दे सकता:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "ग्लोबल सेटिंग में याद रखे गए ब्राउज़र बंद हैं।"
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "वर्तमान लॉग इन नीति इस क्लाइंट के लिए ब्राउज़र याद रखने से रोकती है।"
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "यह क्लाइंट अक्षम है।"
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "इस क्लाइंट के लिए ब्राउज़र याद रखने की अनुमति बंद है।"
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "इस क्लाइंट के लिए authorization code flow बंद है।"

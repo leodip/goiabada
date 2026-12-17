@@ -1209,6 +1209,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Согласно сохраненным настройкам, этот клиент может предлагать запомнить браузер при соблюдении условий входа (например, по HTTPS для подключившего пользователя без более строгого запроса)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Согласно сохраненным настройкам, этот клиент не может предлагать запомнить браузер:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Запомненные браузеры выключены в глобальных настройках."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "Текущая политика входа запрещает запоминать браузер для этого клиента."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Этот клиент отключен."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Для этого клиента выключена настройка Разрешить запоминать браузер."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "Для этого клиента выключен authorization code flow."

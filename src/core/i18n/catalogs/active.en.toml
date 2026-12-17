@@ -1170,6 +1170,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Based on saved settings, this client can offer to remember a browser when sign-in conditions are met (such as over HTTPS for an enrolled user without a stricter request)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Based on saved settings, this client cannot offer to remember a browser:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Remembered browsers are turned off in global settings."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "Current sign-in policy prevents remembering a browser for this client."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "This client is disabled."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Allow remembering a browser is off for this client."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "The authorization code flow is off for this client."

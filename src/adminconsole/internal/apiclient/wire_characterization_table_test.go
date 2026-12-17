@@ -2570,6 +2570,7 @@ func wireCharacterization() []wireCase {
 					got.GlobalSettings.TokenExpirationInSeconds,
 					got.GlobalSettings.PKCERequired,
 					got.GlobalSettings.RememberBrowserEnabled,
+					got.GlobalSettings.RememberBrowserBlockedByPolicy,
 					got.CallerCan.Change,
 					got.CallerCan.ReadOrReplaceSecret,
 					got.CallerCan.SwitchAdministrativeScopes,
@@ -2578,10 +2579,10 @@ func wireCharacterization() []wireCase {
 				}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/clients/3", contentType: charJSON, anySuccess2xx: true,
-			reply: `{"client":{"id":3,"allowRememberedBrowser":true},"globalSettings":{"tokenExpirationInSeconds":300,"pkceRequired":true,"rememberBrowserEnabled":true},` +
+			reply: `{"client":{"id":3,"allowRememberedBrowser":true},"globalSettings":{"tokenExpirationInSeconds":300,"pkceRequired":true,"rememberBrowserEnabled":true,"rememberBrowserBlockedByPolicy":true},` +
 				`"callerCan":{"change":true,"readOrReplaceSecret":false,"switchAdministrativeScopes":false,` +
 				`"setBackchannelLogoutUri":true,"addAuthServerToIntrospection":false}}`,
-			want: []any{int64(3), true, 300, true, true, true, false, false, true, false},
+			want: []any{int64(3), true, 300, true, true, true, true, false, false, true, false},
 		},
 		{
 			name: "GetBrand",

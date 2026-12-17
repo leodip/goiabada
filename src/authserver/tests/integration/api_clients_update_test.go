@@ -847,9 +847,11 @@ func TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser(
 }
 
 // TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch verifies that client detail exposes
-// client.allowRememberedBrowser separately from globalSettings.rememberBrowserEnabled to client
-// readers, and that toggling the deployment switch off and back on preserves the client's saved
-// choice (#1168 decisions 2 and 4).
+// client.allowRememberedBrowser separately from globalSettings.rememberBrowserEnabled and
+// globalSettings.rememberBrowserBlockedByPolicy to client readers, that toggling the deployment
+// switch off and back on preserves the client's saved choice, and that deployment sign-in methods
+// excluding password or TOTP set rememberBrowserBlockedByPolicy (#1168 decisions 2 and 4, #1110
+// decision 10).
 func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	restoreSettings(t)
 
@@ -871,7 +873,7 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	require.NotNil(t, stored)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, stored.ID) })
 
-	readDetail := func(t *testing.T) (clientAllow bool, globalEnabled bool) {
+	readDetail := func(t *testing.T) (clientAllow bool, globalEnabled bool, blockedByPolicy bool) {
 		t.Helper()
 		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(stored.ID, 10)
 		resp := makeAPIRequest(t, http.MethodGet, url, readerToken, nil)
@@ -887,7 +889,9 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 		require.True(t, ok, "client.allowRememberedBrowser must be a boolean")
 		gVal, ok := detail.GlobalSettings["rememberBrowserEnabled"].(bool)
 		require.True(t, ok, "globalSettings.rememberBrowserEnabled must be a boolean")
-		return cVal, gVal
+		bVal, ok := detail.GlobalSettings["rememberBrowserBlockedByPolicy"].(bool)
+		require.True(t, ok, "globalSettings.rememberBrowserBlockedByPolicy must be a boolean")
+		return cVal, gVal, bVal
 	}
 
 	// Disable the deployment switch through the Admin API.
@@ -898,9 +902,10 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	defer func() { _ = disableResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, disableResp.StatusCode)
 
-	clientAllow, globalEnabled := readDetail(t)
+	clientAllow, globalEnabled, blockedByPolicy := readDetail(t)
 	assert.True(t, clientAllow, "disabling global switch must preserve the client's saved allowance")
 	assert.False(t, globalEnabled, "globalSettings.rememberBrowserEnabled must reflect disabled global switch")
+	assert.False(t, blockedByPolicy, "default sign-in methods do not trigger policy blocker")
 
 	// Re-enable the deployment switch through the Admin API.
 	enableResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/admin/settings/remember-browser", manageToken, api.UpdateSettingsRememberBrowserRequest{
@@ -910,9 +915,23 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	defer func() { _ = enableResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, enableResp.StatusCode)
 
-	clientAllow, globalEnabled = readDetail(t)
+	clientAllow, globalEnabled, blockedByPolicy = readDetail(t)
 	assert.True(t, clientAllow, "re-enabling global switch must keep the client's saved allowance")
 	assert.True(t, globalEnabled, "globalSettings.rememberBrowserEnabled must reflect re-enabled global switch")
+	assert.False(t, blockedByPolicy, "default sign-in methods do not trigger policy blocker")
+
+	// When stored deployment sign-in methods no longer accept password at level 1 and TOTP at level 2
+	// together, client detail sets rememberBrowserBlockedByPolicy=true while preserving both switches.
+	settingsRow, err := database.GetSettingsByID(context.Background(), nil, 1)
+	require.NoError(t, err)
+	require.NotNil(t, settingsRow)
+	settingsRow.SignInMethodsLevel2 = `[]`
+	require.NoError(t, database.UpdateSettings(context.Background(), nil, settingsRow))
+
+	clientAllow, globalEnabled, blockedByPolicy = readDetail(t)
+	assert.True(t, clientAllow, "policy blocker must preserve client's saved allowance")
+	assert.True(t, globalEnabled, "policy blocker must keep rememberBrowserEnabled separate")
+	assert.True(t, blockedByPolicy, "globalSettings.rememberBrowserBlockedByPolicy must be true when TOTP is not accepted at level 2")
 }
 
 func TestAPIClientUpdatePut_MissingExpectedSettingsAndConcurrentConflictFlow(t *testing.T) {

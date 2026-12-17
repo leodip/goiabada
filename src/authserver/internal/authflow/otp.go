@@ -89,6 +89,7 @@ func (o *OTPPrompt) WithRegistry(registry *signinmethods.Registry) *OTPPrompt {
 		registry = signinmethods.Default()
 	}
 	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
 }
 
@@ -283,6 +284,7 @@ func (o *OTPSubmission) WithRegistry(registry *signinmethods.Registry) *OTPSubmi
 		registry = signinmethods.Default()
 	}
 	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
 }
 

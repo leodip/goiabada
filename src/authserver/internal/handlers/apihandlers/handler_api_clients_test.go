@@ -4114,6 +4114,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
 		IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
 		RememberBrowserEnabled                  bool `json:"rememberBrowserEnabled"`
+		RememberBrowserBlockedByPolicy          bool `json:"rememberBrowserBlockedByPolicy"`
 	}
 
 	wantKeys := []string{
@@ -4123,6 +4124,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 		"pkceRequired",
 		"refreshTokenOfflineIdleTimeoutInSeconds",
 		"refreshTokenOfflineMaxLifetimeInSeconds",
+		"rememberBrowserBlockedByPolicy",
 		"rememberBrowserEnabled",
 		"resourceOwnerPasswordCredentialsEnabled",
 		"tokenExpirationInSeconds",
@@ -4145,6 +4147,8 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     false,
 				RememberBrowserEnabled:                  true,
+				SignInMethodsLevel1:                     `["pwd"]`,
+				SignInMethodsLevel2:                     `["otp"]`,
 			},
 			want: wireGlobalSettings{
 				PKCERequired:                            true,
@@ -4156,6 +4160,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     false,
 				RememberBrowserEnabled:                  true,
+				RememberBrowserBlockedByPolicy:          false,
 			},
 		},
 		{
@@ -4170,6 +4175,8 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
 				RememberBrowserEnabled:                  false,
+				SignInMethodsLevel1:                     `["pwd"]`,
+				SignInMethodsLevel2:                     `["otp"]`,
 			},
 			want: wireGlobalSettings{
 				PKCERequired:                            false,
@@ -4181,10 +4188,11 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
 				RememberBrowserEnabled:                  false,
+				RememberBrowserBlockedByPolicy:          false,
 			},
 		},
 		{
-			name: "ROPC, ID-token claims and remember browser on",
+			name: "ROPC, ID-token claims, remember browser on, blocked by deployment sign-in methods",
 			settings: &record.Settings{
 				PKCERequired:                            false,
 				ImplicitFlowEnabled:                     false,
@@ -4195,6 +4203,8 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				IncludeOpenIDConnectClaimsInAccessToken: false,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
 				RememberBrowserEnabled:                  true,
+				SignInMethodsLevel1:                     `["pwd"]`,
+				SignInMethodsLevel2:                     `[]`,
 			},
 			want: wireGlobalSettings{
 				PKCERequired:                            false,
@@ -4206,6 +4216,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				IncludeOpenIDConnectClaimsInAccessToken: false,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
 				RememberBrowserEnabled:                  true,
+				RememberBrowserBlockedByPolicy:          true,
 			},
 		},
 	}
@@ -4238,7 +4249,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 			for k := range rawFields {
 				gotKeys = append(gotKeys, k)
 			}
-			assert.ElementsMatch(t, wantKeys, gotKeys, "globalSettings must carry exactly the eight default fields")
+			assert.ElementsMatch(t, wantKeys, gotKeys, "globalSettings must carry the exact declared fields")
 
 			var body struct {
 				Client         api.ClientResponse `json:"client"`

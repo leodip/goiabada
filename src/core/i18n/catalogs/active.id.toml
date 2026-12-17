@@ -1161,6 +1161,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Berdasarkan pengaturan tersimpan, client ini dapat menawarkan untuk mengingat browser ketika syarat masuk terpenuhi (seperti melalui HTTPS untuk pengguna terdaftar tanpa permintaan yang lebih ketat)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Berdasarkan pengaturan tersimpan, client ini tidak dapat menawarkan untuk mengingat browser:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Browser yang diingat dimatikan di pengaturan global."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "Kebijakan masuk saat ini mencegah mengingat browser untuk client ini."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Client ini dinonaktifkan."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Izinkan mengingat browser dimatikan untuk client ini."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "Authorization code flow dimatikan untuk client ini."

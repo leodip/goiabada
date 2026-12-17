@@ -1466,19 +1466,29 @@ storage/revocation/confirmation operations (#1169), the remembered-browser manag
 user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign-in audit contract
 (#1170), and sensitive-action step-up protection (#1171).
 
-### Trusted policy inputs and restriction composition (#1172 decision 11, #1173 decision 1)
+### Trusted policy inputs and restriction composition (#1172 decision 11, #1173 decision 1, #1110 decision 1)
 - **Single source of trusted policy inputs (`rememberbrowser.TrustedInputs`, `SignInPolicy`):**
   `server.Server.rememberBrowserPolicy()` constructs one `rememberbrowser.SignInPolicy` from
   `rememberbrowser.DefaultTrustedInputs(cfg.AuthServer.IsCookieSecure())` (`DefaultMethodAcceptance()`,
   derived from `signinmethods.Default()` via `MethodAcceptanceFromRegistry` using
   `AcceptsAtLevel(Level1, IDPassword)` and `AcceptsAtLevel(Level2, IDOTP)` without broadening
-  eligibility to other methods, and `ForcedStepUp: false`, with no invented risk signal). The zero
-  value of `MethodAcceptance` and `SignInPolicy` fail closed (`CookieSecure: false`, no accepted
-  methods), and plain-HTTP builds (`IsCookieSecure() == false`) freeze `RememberBrowserMaxDays = 0`
-  and deny every live purpose with `ReasonInsecureTransport`. `MethodAcceptance.Compose`,
-  `TrustedInputs.Compose`, and `SignInPolicy.WithRestrictions` combine future framework or
-  method-selection restrictions so either side vetoes without ever widening transport or relaxing a
-  denied input.
+  eligibility to other methods, and `ForcedStepUp: false`, with no invented risk signal). On every
+  `FreezeMaxDays` and `Evaluate` call (including locked `GetSettingsByIDForShare` reads in
+  `usersession` opt-in/skip/reuse confirmation and `CodeIssuer.issueMarkedOptionalAuthCode`),
+  `FreezeMaxDays` composes `in.Methods` with `MethodAcceptanceFromSettings(registry, in.Settings)`,
+  which parses the active deployment sign-in methods (`registry.ParsePolicy(settings).Usable`) and
+  requires both `IDPassword` at level 1 and `IDOTP` at level 2 to remain usable (other configured or
+  registered methods never broaden eligibility, and methods with unmet deployment prerequisites are
+  excluded). `DeploymentMethodsAcceptRememberedBrowser` exposes that same live predicate for
+  `apimapping.ToClientGlobalSettingsResponse` (`globalSettings.rememberBrowserBlockedByPolicy`, #1110
+  decision 10). The zero value of `MethodAcceptance` and `SignInPolicy` fail closed
+  (`CookieSecure: false`, no accepted methods), and plain-HTTP builds (`IsCookieSecure() == false`)
+  freeze `RememberBrowserMaxDays = 0` and deny every live purpose with `ReasonInsecureTransport`.
+  `MethodAcceptance.Compose`, `TrustedInputs.Compose`, `SignInPolicy.WithRestrictions` and
+  `SignInPolicy.WithDeploymentPolicy` combine restrictions so either side vetoes without ever
+  widening transport or relaxing a denied input. `SignInPolicy.WithRegistry` and
+  `SignInPolicy.WithDefaultRegistry` bind a sign-in method registry so synthetic-registry tests in
+  `authflow` and `usersession` evaluate active deployment methods against the same registry.
   `SignInPolicy.FreezeMaxDays` computes `ceremony.Request.RememberBrowserMaxDays`, and
   `SignInPolicy.Evaluate` supplies the policy's trusted transport, method-acceptance, and
   forced-step-up facts consistently across sign-in steps.
@@ -1511,8 +1521,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   auth server URL is HTTPS per `AuthServerConfig.IsCookieSecure()` (trusted configuration, never
   untrusted forwarding headers), both policy switches allow and the lifetime is 1–90, the client
   is enabled with `AuthorizationCodeEnabled`, deployment and client accept password and TOTP
-  (`rememberbrowser.DefaultMethodAcceptance()`, derived from `signinmethods.Default()` via
-  `MethodAcceptanceFromRegistry`), no forced step-up applies, `response_type`
+  (`in.Methods.Compose(rememberbrowser.MethodAcceptanceFromSettings(registry, settings))` against the
+  active deployment `SignInMethodsLevel1`/`SignInMethodsLevel2` policy), no forced step-up applies, `response_type`
   is exact code-only (`protocolvalidation.ParseResponseType.IsCodeOnly()`, regardless of `openid`
   scope or `response_mode`), both frozen `TargetACRLevel` and current `Client.DefaultACRLevel` are
   `urn:goiabada:level2_optional`, neither recognized level 2 URN (`level2_optional` or
@@ -1530,7 +1540,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   (so an in-flight disable or client-default change suppresses eligibility without retargeting the
   ceremony, and a later enable cannot open a closed request), plus a matching enabled account,
   `id_token_hint` subject match when present, and an already enrolled usable TOTP
-  (`signinmethods.Default().IsHeld(IDOTP, user)`, non-empty `OTPSecretEncrypted`,
+  (`registry.IsHeld(IDOTP, user)`, non-empty `OTPSecretEncrypted`,
   `!OTPAuthenticatorDisabled()`, and no required setup or pending `OTPKeyURL`):
   - `PurposeOffer`: at `level2_otp` after this attempt verified the user's password
     (`Level1AuthCompleted` with `pwd` in `AuthMethods`, matching `UserID`, `AuthStateGeneration`,

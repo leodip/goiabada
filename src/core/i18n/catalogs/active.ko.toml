@@ -1194,6 +1194,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "저장된 설정에 따라 로그인 조건이 충족되면(예: 더 엄격한 요청 없이 등록된 사용자가 HTTPS로 로그인하는 경우) 이 클라이언트는 브라우저 기억을 제안할 수 있습니다."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "저장된 설정에 따라 이 클라이언트는 브라우저 기억을 제안할 수 없습니다:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "전역 설정에서 기억된 브라우저가 꺼져 있습니다."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "현재 로그인 정책에 따라 이 클라이언트에서는 브라우저를 기억할 수 없습니다."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "이 클라이언트가 비활성화되어 있습니다."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "이 클라이언트에서 브라우저 기억 허용이 꺼져 있습니다."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "이 클라이언트에서 authorization code flow가 꺼져 있습니다."

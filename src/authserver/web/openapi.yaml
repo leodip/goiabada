@@ -5220,9 +5220,9 @@ paths:
       summary: Get client
       description: |
         Get client details by ID, along with `globalSettings`, the installation's defaults that
-        the client can inherit and the deployment's `rememberBrowserEnabled` switch, and
-        `callerCan`, which reports which guarded actions on this client the administrative policy
-        lets the caller take.
+        the client can inherit and the deployment's `rememberBrowserEnabled` switch and
+        `rememberBrowserBlockedByPolicy` flag, and `callerCan`, which reports which guarded
+        actions on this client the administrative policy lets the caller take.
 
         The response carries no client secret: read it from `getClientSecret`.
         `administrativeScopesAllowed` says whether the client may request the administrative
@@ -13196,7 +13196,7 @@ components:
 
     ClientGlobalSettingsResponse:
       type: object
-      description: Installation defaults a client can inherit and the global remembered-browser switch
+      description: Installation defaults a client can inherit and the deployment remembered-browser status
       properties:
         pkceRequired:
           type: boolean
@@ -13220,6 +13220,12 @@ components:
         rememberBrowserEnabled:
           type: boolean
           description: Whether remembering a browser is enabled globally for the deployment
+        rememberBrowserBlockedByPolicy:
+          type: boolean
+          description: >-
+            Read-only. True when the deployment's active sign-in methods do not accept both
+            password at level 1 and an authenticator app (TOTP) at level 2, preventing remembered
+            browsers even while `rememberBrowserEnabled` is true
       required:
         - pkceRequired
         - implicitFlowEnabled
@@ -13230,6 +13236,7 @@ components:
         - includeOpenIDConnectClaimsInAccessToken
         - includeOpenIDConnectClaimsInIdToken
         - rememberBrowserEnabled
+        - rememberBrowserBlockedByPolicy
 
     ClientCallerCanResponse:
       type: object

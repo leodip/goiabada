@@ -1180,6 +1180,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "根据已保存的设置，满足登录条件时（例如已注册双因素认证的用户通过 HTTPS 登录且无更严格要求），此客户端可以提供记住浏览器选项。"
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "根据已保存的设置，此客户端无法提供记住浏览器选项："
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "全局设置中已停用已记住的浏览器。"
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "当前登录策略阻止为此客户端记住浏览器。"
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "此客户端已停用。"
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "此客户端已关闭允许记住浏览器。"
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "此客户端已关闭 authorization code flow。"

@@ -12,6 +12,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1141,17 +1142,124 @@ func TestToClientResponse_AllowRememberedBrowserIsTheStoredValue(t *testing.T) {
 }
 
 // TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled pins the global remembered-browser
-// switch on ClientGlobalSettingsResponse alongside the inherited defaults (#1168 decision 4).
+// switch and deployment-methods policy blocker on ClientGlobalSettingsResponse alongside the
+// inherited defaults (#1168 decision 4, #1110 decision 10).
 func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T) {
 	assert.Equal(t, api.ClientGlobalSettingsResponse{}, ToClientGlobalSettingsResponse(nil))
 	for _, enabled := range []bool{true, false} {
 		got := ToClientGlobalSettingsResponse(&record.Settings{
 			PKCERequired:           true,
 			RememberBrowserEnabled: enabled,
+			SignInMethodsLevel1:    `["pwd"]`,
+			SignInMethodsLevel2:    `["otp"]`,
 		})
 		assert.True(t, got.PKCERequired)
 		assert.Equal(t, enabled, got.RememberBrowserEnabled)
+		assert.False(t, got.RememberBrowserBlockedByPolicy)
 	}
+
+	for _, tc := range []struct {
+		name string
+		l1   string
+		l2   string
+	}{
+		{name: "level 1 empty", l1: `[]`, l2: `["otp"]`},
+		{name: "level 2 empty", l1: `["pwd"]`, l2: `[]`},
+		{name: "malformed level 1", l1: `{bad`, l2: `["otp"]`},
+		{name: "unset methods", l1: "", l2: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ToClientGlobalSettingsResponse(&record.Settings{
+				RememberBrowserEnabled: true,
+				SignInMethodsLevel1:    tc.l1,
+				SignInMethodsLevel2:    tc.l2,
+			})
+			assert.True(t, got.RememberBrowserEnabled, "global switch stays separate from policy blocker")
+			assert.True(t, got.RememberBrowserBlockedByPolicy)
+		})
+	}
+
+	t.Run("synthetic registry deployment methods and SMTP prerequisite", func(t *testing.T) {
+		pwd, ok := signinmethods.Default().Method(signinmethods.IDPassword)
+		require.True(t, ok)
+		otp, ok := signinmethods.Default().Method(signinmethods.IDOTP)
+		require.True(t, ok)
+		otpWithSMTP := otp
+		otpWithSMTP.Flow.Needs.EmailDelivery = true
+
+		passkey := signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil },
+				Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		}
+		webauthn := signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "webauthn", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil },
+				Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+			},
+		}
+		reg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
+			pwd, otp, passkey, webauthn,
+		)
+		require.NoError(t, err)
+		smtpReg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
+			pwd, otpWithSMTP, passkey, webauthn,
+		)
+		require.NoError(t, err)
+
+		for _, tc := range []struct {
+			name        string
+			registry    *signinmethods.Registry
+			settings    *record.Settings
+			wantBlocked bool
+		}{
+			{
+				name:        "both pwd and otp accepted alongside alternatives",
+				registry:    reg,
+				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["passkey","pwd"]`, SignInMethodsLevel2: `["webauthn","otp"]`},
+				wantBlocked: false,
+			},
+			{
+				name:        "level 1 replaced with passkey only",
+				registry:    reg,
+				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["passkey"]`, SignInMethodsLevel2: `["otp"]`},
+				wantBlocked: true,
+			},
+			{
+				name:        "level 2 replaced with webauthn only",
+				registry:    reg,
+				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["webauthn"]`},
+				wantBlocked: true,
+			},
+			{
+				name:        "otp configured but unavailable when SMTP off",
+				registry:    smtpReg,
+				settings:    &record.Settings{RememberBrowserEnabled: true, SMTPEnabled: false, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","webauthn"]`},
+				wantBlocked: true,
+			},
+			{
+				name:        "otp available when SMTP on",
+				registry:    smtpReg,
+				settings:    &record.Settings{RememberBrowserEnabled: true, SMTPEnabled: true, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","webauthn"]`},
+				wantBlocked: false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := ToClientGlobalSettingsResponseWithRegistry(tc.settings, tc.registry)
+				assert.True(t, got.RememberBrowserEnabled)
+				assert.Equal(t, tc.wantBlocked, got.RememberBrowserBlockedByPolicy)
+			})
+		}
+	})
 }
 
 // =============================================================================

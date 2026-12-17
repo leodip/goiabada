@@ -1165,6 +1165,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Auf Grundlage der gespeicherten Einstellungen kann dieser Client das Merken eines Browsers anbieten, wenn die Anmeldebedingungen erfüllt sind (zum Beispiel über HTTPS für einen eingerichteten Benutzer ohne strengere Anforderung)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Auf Grundlage der gespeicherten Einstellungen kann dieser Client das Merken eines Browsers nicht anbieten:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Gemerkte Browser sind in den globalen Einstellungen deaktiviert."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "Die aktuelle Anmelderichtlinie verhindert das Merken eines Browsers für diesen Client."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Dieser Client ist deaktiviert."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Merken eines Browsers erlauben ist für diesen Client deaktiviert."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "Der Authorization Code Flow ist für diesen Client deaktiviert."

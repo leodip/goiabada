@@ -62,6 +62,7 @@ func (o *Level2Selection) WithRegistry(registry *signinmethods.Registry) *Level2
 		registry = signinmethods.Default()
 	}
 	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
 }
 

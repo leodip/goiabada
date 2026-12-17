@@ -286,6 +286,37 @@ func DefaultMethodAcceptance() MethodAcceptance {
 	return MethodAcceptanceFromRegistry(signinmethods.Default())
 }
 
+// MethodAcceptanceFromSettings derives deployment password/TOTP acceptance from settings and
+// registry's active deployment policy (#1110 decision 1). A nil registry or nil settings fails
+// closed (zero MethodAcceptance). Remembered-browser eligibility stays specific to password at
+// level 1 and TOTP at level 2: other configured or registered methods do not broaden acceptance,
+// and methods whose deployment prerequisites are unmet are excluded via DeploymentPolicy.Usable.
+func MethodAcceptanceFromSettings(registry *signinmethods.Registry, settings *record.Settings) MethodAcceptance {
+	if registry == nil || settings == nil {
+		return MethodAcceptance{}
+	}
+	policy := registry.ParsePolicy(settings)
+	acceptsPassword := registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword)
+	acceptsTOTP := registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level2, signinmethods.IDOTP)
+	return MethodAcceptance{
+		DeploymentAcceptsPassword: acceptsPassword,
+		DeploymentAcceptsTOTP:     acceptsTOTP,
+		ClientAcceptsPassword:     acceptsPassword,
+		ClientAcceptsTOTP:         acceptsTOTP,
+	}
+}
+
+// DeploymentMethodsAcceptRememberedBrowser reports whether settings and registry's active
+// deployment policy accept both password at level 1 and TOTP at level 2 for remembered browsers
+// (#1110 decisions 1 and 10). A nil registry defaults to signinmethods.Default(); nil settings
+// fail closed (false).
+func DeploymentMethodsAcceptRememberedBrowser(registry *signinmethods.Registry, settings *record.Settings) bool {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	return MethodAcceptanceFromSettings(registry, settings).AllowsPasswordAndTOTP()
+}
+
 // AllowsPasswordAndTOTP reports whether both deployment and client accept password and TOTP.
 func (m MethodAcceptance) AllowsPasswordAndTOTP() bool {
 	return m.DeploymentAcceptsPassword &&
@@ -351,12 +382,13 @@ func (t TrustedInputs) AuthorizationCeiling(settings *record.Settings, client *r
 }
 
 // SignInPolicy holds the trusted transport, method-acceptance, and forced-step-up facts for a
-// server's sign-in flow (#1172 decision 11, #1173 decision 1).
+// server's sign-in flow (#1172 decision 11, #1173 decision 1, #1110 decision 1).
 //
 // The zero value fails closed (insecure transport, no accepted methods). Normal auth server
 // builds construct it with NewSignInPolicy(DefaultTrustedInputs(cfg.AuthServer.IsCookieSecure())).
 type SignInPolicy struct {
-	inputs TrustedInputs
+	inputs   TrustedInputs
+	registry *signinmethods.Registry
 }
 
 // NewSignInPolicy builds a SignInPolicy from trusted inputs.
@@ -371,27 +403,65 @@ func (p SignInPolicy) TrustedInputs() TrustedInputs {
 	return p.inputs
 }
 
+// WithRegistry returns a copy of p configured to derive active deployment method acceptance from
+// settings using registry; nil uses signinmethods.Default() (#1110 decision 1).
+func (p SignInPolicy) WithRegistry(registry *signinmethods.Registry) SignInPolicy {
+	p.registry = registry
+	return p
+}
+
+// WithDefaultRegistry returns a copy of p using registry only when p has not already been bound to
+// an explicit registry.
+func (p SignInPolicy) WithDefaultRegistry(registry *signinmethods.Registry) SignInPolicy {
+	if p.registry == nil {
+		p.registry = registry
+	}
+	return p
+}
+
+func (p SignInPolicy) registryOrDefault() *signinmethods.Registry {
+	if p.registry != nil {
+		return p.registry
+	}
+	return signinmethods.Default()
+}
+
 // WithRestrictions returns a copy of p whose trusted inputs are composed with extra so either
 // vetoes (#1172 decision 11). It can only narrow restrictions.
 func (p SignInPolicy) WithRestrictions(extra TrustedInputs) SignInPolicy {
 	return SignInPolicy{
-		inputs: p.inputs.Compose(extra),
+		inputs:   p.inputs.Compose(extra),
+		registry: p.registry,
 	}
 }
 
-// FreezeMaxDays freezes the authorization ceiling using p's trusted inputs.
-func (p SignInPolicy) FreezeMaxDays(settings *record.Settings, client *record.Client,
-	req ceremony.Request) Decision {
-	return FreezeMaxDays(p.inputs.AuthorizationCeiling(settings, client, req))
+// WithDeploymentPolicy returns a copy of p narrowed by the active deployment sign-in method policy
+// derived from settings and p's registry (#1110 decision 1). It can only narrow eligibility.
+func (p SignInPolicy) WithDeploymentPolicy(settings *record.Settings) SignInPolicy {
+	return p.WithRestrictions(TrustedInputs{
+		CookieSecure: true,
+		Methods:      MethodAcceptanceFromSettings(p.registryOrDefault(), settings),
+	})
 }
 
-// Evaluate evaluates in using p's trusted transport, method-acceptance, and forced-step-up facts
-// (#1172 decision 11). A caller-supplied ForcedStepUp=true still vetoes; caller-supplied
+// FreezeMaxDays freezes the authorization ceiling using p's trusted inputs and the active
+// deployment method policy derived from settings and p's registry (#1110 decision 1).
+func (p SignInPolicy) FreezeMaxDays(settings *record.Settings, client *record.Client,
+	req ceremony.Request) Decision {
+	in := p.inputs.AuthorizationCeiling(settings, client, req)
+	in.Registry = p.registryOrDefault()
+	return FreezeMaxDays(in)
+}
+
+// Evaluate evaluates in using p's trusted transport, method-acceptance, forced-step-up facts, and
+// the active deployment method policy derived from in.Settings and p's registry (#1172 decision 11,
+// #1110 decision 1). A caller-supplied ForcedStepUp=true still vetoes; caller-supplied
 // CookieSecure and Methods are replaced by p's trusted inputs.
 func (p SignInPolicy) Evaluate(in EvaluationInput) Decision {
 	in.CookieSecure = p.inputs.CookieSecure
 	in.Methods = p.inputs.Methods
 	in.ForcedStepUp = p.inputs.ForcedStepUp || in.ForcedStepUp
+	in.Registry = p.registryOrDefault()
 	return Evaluate(in)
 }
 
@@ -439,6 +509,16 @@ type AuthorizationCeilingInput struct {
 	Request      ceremony.Request
 	Methods      MethodAcceptance
 	ForcedStepUp bool
+	// Registry configures the sign-in method registry used to derive active deployment method
+	// acceptance from Settings; nil uses signinmethods.Default() (#1110 decision 1).
+	Registry *signinmethods.Registry
+}
+
+func (in AuthorizationCeilingInput) registryOrDefault() *signinmethods.Registry {
+	if in.Registry != nil {
+		return in.Registry
+	}
+	return signinmethods.Default()
 }
 
 // EvaluationInput holds the trusted inputs for the shared side-effect-free remembered-browser
@@ -454,12 +534,22 @@ type EvaluationInput struct {
 	Session      *record.UserSession
 	Methods      MethodAcceptance
 	ForcedStepUp bool
+	// Registry configures the sign-in method registry used to derive active deployment method
+	// acceptance from Settings and check TOTP holdings; nil uses signinmethods.Default() (#1110 decision 1).
+	Registry *signinmethods.Registry
 
 	OTPSetupRequired       bool
 	OptIn                  bool
 	SecondFactorProof      SecondFactorProof
 	SecondFactorVerifiedAt time.Time
 	Entry                  EntryEvidence
+}
+
+func (in EvaluationInput) registryOrDefault() *signinmethods.Registry {
+	if in.Registry != nil {
+		return in.Registry
+	}
+	return signinmethods.Default()
 }
 
 func deny(reason Reason) Decision {
@@ -492,7 +582,8 @@ func FreezeMaxDays(in AuthorizationCeilingInput) Decision {
 	if !in.Client.AllowRememberedBrowser || (in.Client.ClientIdentifier == builtin.AdminConsoleClientIdentifier && in.Settings.AdminVerification == record.AdminVerifyAtEntry) {
 		return deny(ReasonClientDisallowed)
 	}
-	if !in.Methods.AllowsPasswordAndTOTP() {
+	methods := in.Methods.Compose(MethodAcceptanceFromSettings(in.registryOrDefault(), in.Settings))
+	if !methods.AllowsPasswordAndTOTP() {
 		return deny(ReasonMethodsNotAccepted)
 	}
 	if in.ForcedStepUp {
@@ -566,6 +657,7 @@ func Evaluate(in EvaluationInput) Decision {
 		Request:      req,
 		Methods:      in.Methods,
 		ForcedStepUp: in.ForcedStepUp,
+		Registry:     in.Registry,
 	})
 	if !base.Allowed {
 		return base
@@ -584,7 +676,7 @@ func Evaluate(in EvaluationInput) Decision {
 	if req.IDTokenHintSub != "" && in.User.Subject != req.IDTokenHintSub {
 		return deny(ReasonIDTokenHintMismatch)
 	}
-	if !signinmethods.Default().IsHeld(signinmethods.IDOTP, in.User) {
+	if !in.registryOrDefault().IsHeld(signinmethods.IDOTP, in.User) {
 		return deny(ReasonOTPNotEnabled)
 	}
 	if len(in.User.OTPSecretEncrypted) == 0 {

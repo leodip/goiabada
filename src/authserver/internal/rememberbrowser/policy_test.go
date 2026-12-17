@@ -20,6 +20,8 @@ func baseSettings() *record.Settings {
 	return &record.Settings{
 		RememberBrowserEnabled:           true,
 		RememberBrowserLifetimeDays:      30,
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 		UserSessionIdleTimeoutInSeconds:  3600,
 		UserSessionMaxLifetimeInSeconds:  86400,
 		KeepSignedIn:                     record.KeepSignedInAsk,
@@ -322,6 +324,87 @@ func TestFreezeMaxDays(t *testing.T) {
 			name: "prompt=none freezes positive ceiling so silent reuse can succeed",
 			mutate: func(in *AuthorizationCeilingInput) {
 				in.Request.Prompt = "none"
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "deployment methods without password at level 1 deny ceiling",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.SignInMethodsLevel1 = `[]`
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "deployment methods without TOTP at level 2 deny ceiling",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.SignInMethodsLevel2 = `[]`
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "malformed stored level 1 sign-in methods deny ceiling",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.SignInMethodsLevel1 = `{bad`
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "invalid extra entry ignored when valid password and TOTP remain usable",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.SignInMethodsLevel1 = `["unknown","pwd"]`
+				in.Settings.SignInMethodsLevel2 = `["otp","recovery_code"]`
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "synthetic registry with password and TOTP alongside other methods allows ceiling",
+			mutate: func(in *AuthorizationCeilingInput) {
+				reg := syntheticRememberBrowserRegistry(t, false)
+				in.Registry = reg
+				in.Settings.SignInMethodsLevel1 = `["passkey","pwd"]`
+				in.Settings.SignInMethodsLevel2 = `["webauthn","otp"]`
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "synthetic registry accepting only passkey at level 1 denies ceiling",
+			mutate: func(in *AuthorizationCeilingInput) {
+				reg := syntheticRememberBrowserRegistry(t, false)
+				in.Registry = reg
+				in.Settings.SignInMethodsLevel1 = `["passkey"]`
+				in.Settings.SignInMethodsLevel2 = `["otp"]`
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "synthetic registry accepting only webauthn at level 2 denies ceiling",
+			mutate: func(in *AuthorizationCeilingInput) {
+				reg := syntheticRememberBrowserRegistry(t, false)
+				in.Registry = reg
+				in.Settings.SignInMethodsLevel1 = `["pwd"]`
+				in.Settings.SignInMethodsLevel2 = `["webauthn"]`
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "synthetic TOTP needing email delivery denied when SMTP is off",
+			mutate: func(in *AuthorizationCeilingInput) {
+				reg := syntheticRememberBrowserRegistry(t, true)
+				in.Registry = reg
+				in.Settings.SMTPEnabled = false
+				in.Settings.SignInMethodsLevel1 = `["pwd"]`
+				in.Settings.SignInMethodsLevel2 = `["otp","webauthn"]`
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "synthetic TOTP needing email delivery allowed when SMTP is on",
+			mutate: func(in *AuthorizationCeilingInput) {
+				reg := syntheticRememberBrowserRegistry(t, true)
+				in.Registry = reg
+				in.Settings.SMTPEnabled = true
+				in.Settings.SignInMethodsLevel1 = `["pwd"]`
+				in.Settings.SignInMethodsLevel2 = `["otp","webauthn"]`
 			},
 			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
 		},
@@ -2436,6 +2519,139 @@ func TestSignInPolicy_TrustedInputsAndRestrictions(t *testing.T) {
 	assert.False(t, stillHTTP.TrustedInputs().CookieSecure, "WithRestrictions must never widen HTTP to HTTPS")
 	assert.Equal(t, Decision{Allowed: false, Reason: ReasonInsecureTransport, LifetimeDays: 0},
 		stillHTTP.Evaluate(baseOfferInput()))
+
+	// Deployment sign-in method settings veto FreezeMaxDays and all five purposes when password at
+	// level 1 or TOTP at level 2 is not accepted (#1110 decision 1).
+	for _, tc := range []struct {
+		name   string
+		mutate func(*record.Settings)
+	}{
+		{
+			name:   "level 1 missing password",
+			mutate: func(s *record.Settings) { s.SignInMethodsLevel1 = `[]` },
+		},
+		{
+			name:   "level 2 missing TOTP",
+			mutate: func(s *record.Settings) { s.SignInMethodsLevel2 = `[]` },
+		},
+	} {
+		t.Run("deployment methods "+tc.name, func(t *testing.T) {
+			deniedSettings := baseSettings()
+			tc.mutate(deniedSettings)
+			assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+				httpsPolicy.FreezeMaxDays(deniedSettings, client, req))
+
+			for _, in := range []EvaluationInput{baseOfferInput(), baseCreateInput(), baseNewSkipInput(), baseReuseInput(), baseIssueBoundSkipInput()} {
+				in.Settings = deniedSettings
+				assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+					httpsPolicy.Evaluate(in),
+					"deployment methods (%s) must veto %s", tc.name, in.Purpose)
+			}
+		})
+	}
+
+	// Synthetic multi-method registry: switching either level away from pwd or otp vetoes ceiling
+	// and all five purposes even when the other level and an alternative method remain usable,
+	// while keeping pwd and otp alongside other methods remains allowed.
+	t.Run("synthetic registry deployment methods across all five purposes", func(t *testing.T) {
+		reg := syntheticRememberBrowserRegistry(t, false)
+		synPolicy := httpsPolicy.WithRegistry(reg)
+
+		for _, tc := range []struct {
+			name        string
+			l1          string
+			l2          string
+			wantAllowed bool
+		}{
+			{name: "pwd and otp reordered with alternatives", l1: `["passkey","pwd"]`, l2: `["webauthn","otp"]`, wantAllowed: true},
+			{name: "passkey only at level 1", l1: `["passkey"]`, l2: `["otp"]`, wantAllowed: false},
+			{name: "webauthn only at level 2", l1: `["pwd"]`, l2: `["webauthn"]`, wantAllowed: false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s := baseSettings()
+				s.SignInMethodsLevel1 = tc.l1
+				s.SignInMethodsLevel2 = tc.l2
+
+				assert.Equal(t, tc.wantAllowed, DeploymentMethodsAcceptRememberedBrowser(reg, s))
+
+				freeze := synPolicy.FreezeMaxDays(s, client, req)
+				assert.Equal(t, tc.wantAllowed, freeze.Allowed)
+				if !tc.wantAllowed {
+					assert.Equal(t, ReasonMethodsNotAccepted, freeze.Reason)
+					assert.Equal(t, 0, freeze.LifetimeDays)
+				} else {
+					assert.Equal(t, 30, freeze.LifetimeDays)
+				}
+
+				for _, in := range []EvaluationInput{baseOfferInput(), baseCreateInput(), baseNewSkipInput(), baseReuseInput(), baseIssueBoundSkipInput()} {
+					in.Settings = s
+					dec := synPolicy.Evaluate(in)
+					assert.Equal(t, tc.wantAllowed, dec.Allowed, "purpose %s", in.Purpose)
+					if !tc.wantAllowed {
+						assert.Equal(t, ReasonMethodsNotAccepted, dec.Reason, "purpose %s", in.Purpose)
+						assert.Equal(t, 0, dec.LifetimeDays, "purpose %s", in.Purpose)
+					}
+				}
+			})
+		}
+
+		// WithDeploymentPolicy composes as a restriction that can only narrow eligibility.
+		passkeyOnly := baseSettings()
+		passkeyOnly.SignInMethodsLevel1 = `["passkey"]`
+		narrowed := synPolicy.WithDeploymentPolicy(passkeyOnly)
+		assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+			narrowed.FreezeMaxDays(settings, client, req),
+			"WithDeploymentPolicy veto must persist even when a later call passes default settings")
+		assert.False(t, httpPolicy.WithRegistry(reg).WithDeploymentPolicy(settings).TrustedInputs().CookieSecure,
+			"WithDeploymentPolicy must never widen HTTP to HTTPS")
+
+		// DeploymentMethodsAcceptRememberedBrowser fails closed on nil settings and defaults nil registry.
+		assert.False(t, DeploymentMethodsAcceptRememberedBrowser(reg, nil))
+		assert.True(t, DeploymentMethodsAcceptRememberedBrowser(nil, settings))
+	})
+}
+
+func syntheticRememberBrowserRegistry(t *testing.T, otpNeedsEmailDelivery bool) *signinmethods.Registry {
+	t.Helper()
+	pwd, ok := signinmethods.Default().Method(signinmethods.IDPassword)
+	require.True(t, ok)
+	otp, ok := signinmethods.Default().Method(signinmethods.IDOTP)
+	require.True(t, ok)
+	if otpNeedsEmailDelivery {
+		otp.Flow.Needs.EmailDelivery = true
+	}
+	passkey := signinmethods.Method{
+		Protocol: signinmethods.Protocol{
+			ID:          "passkey",
+			FactorKinds: signinmethods.FactorPossession | signinmethods.FactorInherence,
+			AMRValues:   []string{"hwk"},
+		},
+		Flow: signinmethods.Flow{
+			AllowedLevels:      signinmethods.Level1,
+			RequiresEnrollment: true,
+			Held:               func(u *record.User) bool { return u != nil },
+			Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+		},
+	}
+	webauthn := signinmethods.Method{
+		Protocol: signinmethods.Protocol{
+			ID:          "webauthn",
+			FactorKinds: signinmethods.FactorPossession,
+			AMRValues:   []string{"hwk"},
+		},
+		Flow: signinmethods.Flow{
+			AllowedLevels:      signinmethods.Level2,
+			RequiresEnrollment: true,
+			Held:               func(u *record.User) bool { return u != nil },
+			Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+		},
+	}
+	reg, err := signinmethods.NewRegistryWithDefaults(
+		signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
+		pwd, otp, passkey, webauthn,
+	)
+	require.NoError(t, err)
+	return reg
 }
 
 func TestAdminVerificationOnlyBlocksRememberingTheConsoleAtEntry(t *testing.T) {

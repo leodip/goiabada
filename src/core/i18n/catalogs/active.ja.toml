@@ -1175,6 +1175,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "保存済みの設定に基づき、ログイン条件を満たす場合（より厳しい要求がなく、二要素認証を設定済みのユーザーが HTTPS でログインする場合など）にこのクライアントはブラウザーの記憶を提案できます。"
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "保存済みの設定に基づき、このクライアントはブラウザーの記憶を提案できません："
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "グローバル設定で記憶されたブラウザーが無効になっています。"
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "現在のログインポリシーにより、このクライアントではブラウザーを記憶できません。"
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "このクライアントは無効になっています。"
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "このクライアントではブラウザーの記憶を許可する設定がオフです。"
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "このクライアントでは authorization code flow がオフです。"

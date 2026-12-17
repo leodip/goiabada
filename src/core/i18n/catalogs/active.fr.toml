@@ -1166,6 +1166,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Selon les paramètres enregistrés, ce client peut proposer de mémoriser un navigateur lorsque les conditions de connexion sont réunies (par exemple en HTTPS pour un utilisateur inscrit sans demande plus stricte)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Selon les paramètres enregistrés, ce client ne peut pas proposer de mémoriser un navigateur :"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Les navigateurs mémorisés sont désactivés dans les paramètres globaux."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "La politique de connexion actuelle empêche de mémoriser un navigateur pour ce client."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Ce client est désactivé."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Autoriser la mémorisation d’un navigateur est désactivé pour ce client."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "L’authorization code flow est désactivé pour ce client."

@@ -9,6 +9,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -47,7 +48,7 @@ func (o *RememberedBrowserOptIn) active() bool {
 // sign-in completes normally.
 func confirmRememberedBrowserOptInTx(ctx context.Context, db userSessionManagerDatabase, tx *sql.Tx,
 	locks rememberedbrowser.AcquiredLocks, lockedEntries rememberedbrowser.LockedOptInEntries,
-	userID int64, optIn *RememberedBrowserOptIn, now time.Time) (rememberedbrowser.OptInResult, error) {
+	userID int64, optIn *RememberedBrowserOptIn, registry *signinmethods.Registry, now time.Time) (rememberedbrowser.OptInResult, error) {
 
 	if !optIn.active() || optIn.SuppressCreation {
 		return rememberedbrowser.OptInResult{}, nil
@@ -63,7 +64,7 @@ func confirmRememberedBrowserOptInTx(ctx context.Context, db userSessionManagerD
 		return rememberedbrowser.OptInResult{}, nil
 	}
 
-	freeze := optIn.Policy.FreezeMaxDays(locks.Settings, locks.Client, optIn.Request)
+	freeze := optIn.Policy.WithDefaultRegistry(registry).FreezeMaxDays(locks.Settings, locks.Client, optIn.Request)
 	if !freeze.Allowed {
 		return rememberedbrowser.OptInResult{}, nil
 	}

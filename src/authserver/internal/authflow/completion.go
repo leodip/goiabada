@@ -185,6 +185,7 @@ func (o *Completion) WithRegistry(registry *signinmethods.Registry) *Completion 
 		registry = signinmethods.Default()
 	}
 	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -47,7 +48,7 @@ func (s *RememberedBrowserSkip) active() bool {
 // back the binding transaction and falls back to ordinary factor selection.
 func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.AcquiredLocks,
 	lockedEntry rememberedbrowser.LockedEntry, userID int64, skip *RememberedBrowserSkip,
-	now time.Time) (rememberedbrowser.NewSkipResult, error) {
+	registry *signinmethods.Registry, now time.Time) (rememberedbrowser.NewSkipResult, error) {
 
 	if !skip.active() {
 		return rememberedbrowser.NewSkipResult{}, nil
@@ -57,7 +58,7 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 		return rememberedbrowser.NewSkipResult{}, nil
 	}
 
-	policyDecision := skip.Policy.Evaluate(rememberbrowser.EvaluationInput{
+	policyDecision := skip.Policy.WithDefaultRegistry(registry).Evaluate(rememberbrowser.EvaluationInput{
 		Purpose:          rememberbrowser.PurposeNewSkip,
 		Now:              now,
 		Settings:         locks.Settings,

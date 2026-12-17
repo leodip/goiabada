@@ -2,6 +2,7 @@ package authflow
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -601,4 +602,137 @@ func TestActivePolicy_StepProofInterruptionsAcrossCeremonySteps(t *testing.T) {
 		}, ac, "", "127.0.0.1")
 		require.ErrorIs(t, err, signinmethods.ErrUnusablePolicy)
 	})
+
+	t.Run("Issuance locked settings reread removing TOTP from level 2 vetoes bound skip and restarts without writing a code", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+
+		secret := rememberedbrowser.MintSecret()
+		const mgmtID = "0123456789abcdef0123456789abcdef"
+
+		rbUser := &record.User{
+			ID:                  7,
+			Subject:             "sub-7",
+			Enabled:             true,
+			PasswordHash:        "hash",
+			OTPEnabled:          true,
+			OTPSecretEncrypted:  []byte("enc-secret"),
+			EmailVerified:       true,
+			AuthStateGeneration: 3,
+			Level2Generation:    2,
+		}
+		client := &record.Client{
+			ID:                       10,
+			ClientIdentifier:         "app",
+			Enabled:                  true,
+			AuthorizationCodeEnabled: true,
+			DefaultACRLevel:          record.ACRLevel2Optional,
+			AllowRememberedBrowser:   true,
+			RedirectURIs:             []record.RedirectURI{{URI: "https://app.example/cb"}},
+		}
+		initialSettings := &record.Settings{
+			ID:                              1,
+			RememberBrowserEnabled:          true,
+			RememberBrowserLifetimeDays:     30,
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
+		}
+		lockedSettings := &record.Settings{
+			ID:                              1,
+			RememberBrowserEnabled:          true,
+			RememberBrowserLifetimeDays:     30,
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["security_key"]`,
+		}
+		sess := &record.UserSession{
+			ID:                            91,
+			SessionIdentifier:             "sid-rb-91",
+			UserID:                        rbUser.ID,
+			Started:                       pwdTime,
+			LastAccessed:                  now.Add(-1 * time.Minute),
+			AuthTime:                      pwdTime,
+			Level1AuthTime:                pwdTime,
+			ACRLevel:                      record.ACRLevel2Optional,
+			AuthMethods:                   ceremony.CanonicalRememberedBrowserMethods,
+			AuthStateGeneration:           rbUser.AuthStateGeneration,
+			Level2Generation:              rbUser.Level2Generation,
+			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
+		}
+		entry := &record.RememberedBrowser{
+			ID:                  44,
+			UserID:              rbUser.ID,
+			ManagementID:        mgmtID,
+			CreatedAt:           now.Add(-2 * time.Hour),
+			ExpiresAt:           now.Add(20 * 24 * time.Hour),
+			AuthStateGeneration: rbUser.AuthStateGeneration,
+			Level2Generation:    rbUser.Level2Generation,
+		}
+
+		req := ceremony.Request{
+			CeremonyID:             "c-issue-rb",
+			ClientID:               client.ClientIdentifier,
+			RedirectURI:            "https://app.example/cb",
+			ResponseType:           "code",
+			ResponseMode:           "query",
+			RequestedScope:         "openid",
+			RememberBrowserMaxDays: 30,
+		}
+		req.SetTargetACRLevel(record.ACRLevel2Optional)
+		ac := ceremony.NewAuthContext(req)
+		ac.SetScope("openid")
+		ac.RecordLevel1Verified(signinmethods.IDPassword, rbUser, pwdTime)
+		ac.ACRLevel = record.ACRLevel2Optional
+		ac.AuthMethods = ceremony.CanonicalRememberedBrowserMethods
+		ac.AuthenticatedAt = &pwdTime
+		ac.RememberBrowserSpent = true
+		bound, ok := ac.NewRememberBrowserBoundSkip(sess)
+		require.True(t, ok)
+		ac.RememberBrowserBoundSkip = bound
+		ac.AuthState = ceremony.AuthStateReadyToIssueCode
+
+		// Pre-transaction reads observe initialSettings (["pwd"]/["otp"]), passing pre-check.
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), rbUser.ID).Return(rbUser, nil).Once()
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), sess.SessionIdentifier).Return(sess, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), client.ClientIdentifier).Return(client, nil).Once()
+		db.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
+
+		// Inside CodeIssuer's locked transaction, GetSettingsByIDForShare observes lockedSettings
+		// (["pwd"]/["security_key"]), where both levels remain usable and pwd is still allowed at L1,
+		// so only remembered-browser deployment method acceptance vetoes issuance under lock.
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.On("GetUserByIDForUpdate", mock.Anything, tx, rbUser.ID).Return(rbUser, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(lockedSettings, nil).Once()
+		db.On("GetClientByIDForPolicyShare", mock.Anything, tx, client.ID).Return(client, nil).Once()
+		db.On("GetRememberedBrowserBySecretHashForUpdate", mock.Anything, tx, secret.Digest()).Return(entry, nil).Once()
+		db.On("AcquireUserSessionRow", mock.Anything, tx, sess.SessionIdentifier).Return(true, nil).Once()
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, sess.SessionIdentifier).Return(sess, nil).Once()
+
+		codeIssuer := issuance.NewCodeIssuer(db).WithRegistry(reg).WithNow(func() time.Time { return now })
+		rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
+		op := NewIssuance(db, codeIssuer, nil, fakeSessionValidity{valid: true}, passThroughScopes{},
+			&fakeAuditLogger{}, activePolicyTokenMetricsStub{}, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now })
+
+		browser := &activePolicyRememberBrowserStub{secret: secret, hasCookie: true}
+		res, err := op.Run(context.Background(), browser, initialSettings, ac, sess.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+		assert.Nil(t, ac.RememberBrowserBoundSkip)
+		db.AssertNotCalled(t, "CreateCode", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+type activePolicyRememberBrowserStub struct {
+	activePolicyBrowserStub
+	secret    rememberedbrowser.Secret
+	hasCookie bool
+}
+
+func (b *activePolicyRememberBrowserStub) ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool) {
+	return b.secret, b.hasCookie
 }

@@ -1201,6 +1201,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Na podstawie zapisanych ustawień ten klient może zaproponować zapamiętanie przeglądarki, gdy spełnione są warunki logowania (na przykład przez HTTPS dla zapisanego użytkownika bez bardziej rygorystycznego żądania)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Na podstawie zapisanych ustawień ten klient nie może zaproponować zapamiętania przeglądarki:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Zapamiętane przeglądarki są wyłączone w ustawieniach globalnych."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "Obecne zasady logowania uniemożliwiają zapamiętanie przeglądarki dla tego klienta."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Ten klient jest wyłączony."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Opcja Zezwalaj na zapamiętywanie przeglądarki jest wyłączona dla tego klienta."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "Authorization code flow jest wyłączony dla tego klienta."

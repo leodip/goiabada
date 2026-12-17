@@ -1165,6 +1165,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "Según la configuración guardada, este cliente puede ofrecer recordar un navegador cuando se cumplan las condiciones de inicio de sesión (por ejemplo, por HTTPS para un usuario inscrito sin una solicitud más estricta)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "Según la configuración guardada, este cliente no puede ofrecer recordar un navegador:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "Los navegadores recordados están desactivados en la configuración global."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "La política de inicio de sesión actual impide recordar un navegador para este cliente."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Este cliente está desactivado."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Permitir recordar un navegador está desactivado para este cliente."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "El authorization code flow está desactivado para este cliente."

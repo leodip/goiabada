@@ -515,14 +515,14 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		}
 		if optInActive && !optIn.SuppressCreation {
 			var optInErr error
-			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, userID, optIn, utcNow)
+			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, userID, optIn, registry, utcNow)
 			if optInErr != nil {
 				return optInErr
 			}
 		}
 		if skipActive {
 			var skipErr error
-			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, userID, skip, utcNow)
+			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, userID, skip, registry, utcNow)
 			if skipErr != nil {
 				return skipErr
 			}
@@ -1027,14 +1027,14 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		}
 		if optInActive && !optIn.SuppressCreation {
 			var optInErr error
-			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, authentication.UserID, optIn, utcNow)
+			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, authentication.UserID, optIn, registry, utcNow)
 			if optInErr != nil {
 				return optInErr
 			}
 		}
 		if skipActive {
 			var skipErr error
-			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, authentication.UserID, skip, utcNow)
+			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, authentication.UserID, skip, registry, utcNow)
 			if skipErr != nil {
 				return skipErr
 			}

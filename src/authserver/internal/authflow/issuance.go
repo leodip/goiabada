@@ -100,6 +100,7 @@ func (o *Issuance) WithRegistry(registry *signinmethods.Registry) *Issuance {
 		registry = signinmethods.Default()
 	}
 	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
 }
 

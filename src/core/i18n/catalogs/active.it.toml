@@ -1169,6 +1169,7 @@
 "adminconsole.admin_clients.settings.remember_browser_summary.permitted" = "In base alle impostazioni salvate, questo client può proporre di ricordare un browser quando ricorrono le condizioni di accesso (ad esempio su HTTPS per un utente iscritto senza una richiesta più restrittiva)."
 "adminconsole.admin_clients.settings.remember_browser_summary.blocked" = "In base alle impostazioni salvate, questo client non può proporre di ricordare un browser:"
 "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" = "I browser ricordati sono disattivi nelle impostazioni globali."
+"adminconsole.admin_clients.settings.remember_browser_blocker.policy" = "I criteri di accesso attuali impediscono di ricordare un browser per questo client."
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Questo client è disattivo."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Consenti di ricordare un browser è disattivo per questo client."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "L'authorization code flow è disattivo per questo client."

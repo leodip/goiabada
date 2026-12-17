@@ -448,6 +448,8 @@ func TestHandleAuthorizeGet_ARequestHandleCapturesRememberBrowserMaxDays(t *test
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
 			RememberBrowserEnabled:      true,
 			RememberBrowserLifetimeDays: 21,
+			SignInMethodsLevel1:         `["pwd"]`,
+			SignInMethodsLevel2:         `["otp"]`,
 		}))
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, req)
