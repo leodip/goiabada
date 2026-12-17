@@ -77,6 +77,16 @@ func NeedsRememberedBrowserReuseCheck(target record.ACRLevel, session *record.Us
 //
 // A session ACR that does not parse is returned as an error; each caller decides what that answers.
 func StepUpOwed(target record.ACRLevel, session *record.UserSession, rememberedBrowserReuseAllowed bool) (StepUp, error) {
+	return StepUpOwedWithRegistry(signinmethods.Default(), target, session, rememberedBrowserReuseAllowed)
+}
+
+// StepUpOwedWithRegistry evaluates StepUpOwed using registry to determine whether session.User
+// currently holds an accepted level-2 method for a mandatory target (#1109). A nil registry uses
+// signinmethods.Default().
+func StepUpOwedWithRegistry(registry *signinmethods.Registry, target record.ACRLevel, session *record.UserSession, rememberedBrowserReuseAllowed bool) (StepUp, error) {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
 	if session == nil {
 		if TargetRequiresSecondFactor(target) {
 			return StepUpLevel, nil
@@ -96,7 +106,7 @@ func StepUpOwed(target record.ACRLevel, session *record.UserSession, rememberedB
 	// the generation alone, a session at level 3 whose user then removed their authenticator went
 	// on answering level 3 after any such sign-in, with no authenticator to answer it, while
 	// prompt=none refused the same request.
-	if target == record.ACRLevel2Mandatory && !signinmethods.Default().HoldsAnyAtLevel(signinmethods.Level2, &session.User) {
+	if target == record.ACRLevel2Mandatory && !registry.HoldsAnyAtLevel(signinmethods.Level2, &session.User) {
 		return StepUpLevel2MethodMissing, nil
 	}
 	if session.Level2Generation != session.User.Level2Generation && TargetRequiresSecondFactor(target) {

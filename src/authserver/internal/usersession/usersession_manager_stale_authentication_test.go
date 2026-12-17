@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
-	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 )
 
 // The ordering rule of the reuse arm (#538): a bind whose credential was accepted before the
@@ -134,7 +134,7 @@ func TestBindUserSession_ANewerSignInStillBindsAndAnEqualInstantIsCurrent(t *tes
 				record.ACRLevel1, "pwd", older, older
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
-			if tc.replace || namesRealSecondFactor(tc.methods) {
+			if tc.replace || signinmethods.Default().ProofCompletesLevel2(tc.methods) {
 				database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123}, nil).Once()
 			}
 			database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
@@ -190,7 +190,7 @@ func TestBindUserSession_NoAuthTimeTakesAnyInstantAndACarrylessBumpIsNeverStale(
 			require.True(t, session.AuthTime.IsZero())
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
-			if namesRealSecondFactor(tc.auth.AuthMethods) {
+			if signinmethods.Default().ProofCompletesLevel2(tc.auth.AuthMethods) {
 				database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).Return(&record.User{ID: 123}, nil).Once()
 			}
 			database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()

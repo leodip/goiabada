@@ -97,7 +97,7 @@ func fillStructFields(t *testing.T, ptr any, skipField string) {
 				UserID:              42,
 				SessionIdentifier:   name + "-session-id",
 				ACRLevel:            record.ACRLevel2Optional,
-				AuthMethods:         canonicalRememberedBrowserMethods,
+				AuthMethods:         CanonicalRememberedBrowserMethods,
 				PasswordVerifiedAt:  pwdAt,
 				AuthenticatedAt:     pwdAt,
 				ManagementID:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

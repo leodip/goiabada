@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
-	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
@@ -335,7 +334,7 @@ func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.T
 	}
 	if input.UserID <= 0 ||
 		input.ACRLevel != record.ACRLevel2Optional ||
-		input.AuthMethods != oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser {
+		!ceremony.IsCanonicalRememberedBrowserMethods(input.AuthMethods) {
 		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
 	}
 

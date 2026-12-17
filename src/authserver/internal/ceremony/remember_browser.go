@@ -10,6 +10,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/securerandom"
 )
 
@@ -322,15 +323,16 @@ func (s RememberBrowserBoundSkip) LogValue() slog.Value {
 	return slog.StringValue(redactedRememberBrowserValue)
 }
 
-// canonicalRememberedBrowserMethods is the exact stored auth_methods pair for a remembered-browser
-// skip ("pwd remembered_browser") (#1168 decision 8, #1172 decisions 6 and 8).
-const canonicalRememberedBrowserMethods = "pwd " + oidc.AMRRememberedBrowser
+// CanonicalRememberedBrowserMethods is the exact stored auth_methods pair for a remembered-browser
+// skip ("pwd remembered_browser") in that order with one ASCII space (#1168 decision 8, #1172
+// decisions 6 and 8, #1109 decision 6).
+const CanonicalRememberedBrowserMethods = signinmethods.IDPassword + " " + oidc.AMRRememberedBrowser
 
 // IsCanonicalRememberedBrowserMethods reports whether authMethods is the exact canonical
 // remembered-browser skip pair "pwd remembered_browser" in that order with one space (#1168
 // decision 8, #1172 decision 6). Repeated, reversed, mixed, or malformed values return false.
 func IsCanonicalRememberedBrowserMethods(authMethods string) bool {
-	return authMethods == canonicalRememberedBrowserMethods
+	return authMethods == CanonicalRememberedBrowserMethods
 }
 
 // authTimePrecision matches user_sessions.auth_time microsecond precision across engines (#538).
@@ -357,7 +359,7 @@ func (ac *AuthContext) NewRememberBrowserBoundSkip(userSession *record.UserSessi
 	if userSession.SessionIdentifier == "" {
 		return nil, false
 	}
-	if userSession.ACRLevel != record.ACRLevel2Optional || userSession.AuthMethods != canonicalRememberedBrowserMethods {
+	if userSession.ACRLevel != record.ACRLevel2Optional || !IsCanonicalRememberedBrowserMethods(userSession.AuthMethods) {
 		return nil, false
 	}
 	if !userSession.RememberedBrowserManagementID.Valid ||
@@ -421,7 +423,7 @@ func (s RememberBrowserBoundSkip) ValidForContext(ac *AuthContext) bool {
 	if s.ACRLevel != record.ACRLevel2Optional || ac.ACRLevel != record.ACRLevel2Optional {
 		return false
 	}
-	if s.AuthMethods != canonicalRememberedBrowserMethods || ac.AuthMethods != canonicalRememberedBrowserMethods {
+	if !IsCanonicalRememberedBrowserMethods(s.AuthMethods) || !IsCanonicalRememberedBrowserMethods(ac.AuthMethods) {
 		return false
 	}
 	if !record.IsCanonicalRememberedBrowserManagementID(s.ManagementID) {

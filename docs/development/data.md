@@ -788,9 +788,9 @@ added afterwards.
   `AcquireEntryLockTx` → `AcquireUserSessionRow` before checking `staleAuthentication`, sampling
   time once, running locked `PurposeNewSkip` and `ConfirmNewSkipTx`, and rolling back with
   `ErrRememberedBrowserSkipDeclined` (and discarded `NewSkipResult`) on any decline or
-  `BindSessionAssociationTx` refusal, while committing proof, `PromoteUserSessionLevel2Generation`,
-  and exact `remembered_browser_management_id` atomically on confirmation
-  (`remembered_browser_session_bind_test.go`). For interactive and silent SSO reuse of marked
+  `BindSessionAssociationTx` refusal, while committing `ceremony.CanonicalRememberedBrowserMethods`,
+  `PromoteUserSessionLevel2Generation`, and exact `remembered_browser_management_id` atomically on
+  confirmation (`remembered_browser_session_bind_test.go`). For interactive and silent SSO reuse of marked
   optional sessions (`#1172 decision 6`), `usersession.Manager.BindUserSessionWithReuse`
   (`internal/usersession/remember_browser_reuse.go`) acquires the same lock order
   (`AcquireLocksTx` → `AcquireEntryLockTx` → `AcquireUserSessionRow` →
@@ -811,7 +811,8 @@ added afterwards.
   Ordinary and level 1 authorization codes keep their existing lock sequence (`Level2Evidence.Recheck` →
   `AcquireUserSessionRow` → `GetClientByClientIdentifier` → `GetClientByIDForShare` → `CreateCode`).
   When issuing a `level2_optional` code carrying `remembered_browser`, `CodeIssuer.IssueAuthCode`
-  requires a non-nil `RememberedBrowserIssuanceCheck` (failing closed with
+  requires a non-nil `RememberedBrowserIssuanceCheck` and exact
+  `ceremony.IsCanonicalRememberedBrowserMethods` (failing closed with
   `ErrIssuingRememberedBrowserDenied` if absent or non-canonical) and acquires locks in decision 5's
   order before any ordinary read: `AcquireLocksTx` (`GetUserByIDForUpdate` with any `Level2Evidence`
   recheck → `GetSettingsByIDForShare` → `GetClientByIDForPolicyShare`, which also serializes

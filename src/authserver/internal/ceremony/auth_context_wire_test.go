@@ -437,7 +437,7 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 
 		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
 		ac.ACRLevel = record.ACRLevel2Optional
-		ac.AuthMethods = canonicalRememberedBrowserMethods
+		ac.AuthMethods = CanonicalRememberedBrowserMethods
 		ac.Level1VerifiedAt = &pwdAt
 		ac.AuthenticatedAt = &pwdAt
 		ac.AuthStateGeneration = authGen
@@ -450,7 +450,7 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 			UserID:              ac.UserID,
 			SessionIdentifier:   "sess-bound-1",
 			ACRLevel:            record.ACRLevel2Optional,
-			AuthMethods:         canonicalRememberedBrowserMethods,
+			AuthMethods:         CanonicalRememberedBrowserMethods,
 			PasswordVerifiedAt:  pwdAt,
 			AuthenticatedAt:     pwdAt,
 			ManagementID:        "cccccccccccccccccccccccccccccccc",

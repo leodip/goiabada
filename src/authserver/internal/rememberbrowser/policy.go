@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
-	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
 const (
@@ -259,15 +259,30 @@ type MethodAcceptance struct {
 	ClientAcceptsTOTP         bool
 }
 
-// DefaultMethodAcceptance returns the fixed method availability before #828: password and TOTP
-// are accepted by both the deployment and the client.
-func DefaultMethodAcceptance() MethodAcceptance {
-	return MethodAcceptance{
-		DeploymentAcceptsPassword: true,
-		DeploymentAcceptsTOTP:     true,
-		ClientAcceptsPassword:     true,
-		ClientAcceptsTOTP:         true,
+// MethodAcceptanceFromRegistry derives default deployment and client password/TOTP acceptance from
+// registry's default level-1 and level-2 policies (#1109). A nil registry fails closed (zero
+// MethodAcceptance). Remembered-browser eligibility stays specific to password at level 1 and TOTP
+// at level 2: other registered methods do not broaden acceptance.
+func MethodAcceptanceFromRegistry(registry *signinmethods.Registry) MethodAcceptance {
+	if registry == nil {
+		return MethodAcceptance{}
 	}
+	acceptsPassword := registry.AcceptsAtLevel(signinmethods.Level1, signinmethods.IDPassword)
+	acceptsTOTP := registry.AcceptsAtLevel(signinmethods.Level2, signinmethods.IDOTP)
+	return MethodAcceptance{
+		DeploymentAcceptsPassword: acceptsPassword,
+		DeploymentAcceptsTOTP:     acceptsTOTP,
+		ClientAcceptsPassword:     acceptsPassword,
+		ClientAcceptsTOTP:         acceptsTOTP,
+	}
+}
+
+// DefaultMethodAcceptance returns the fixed method availability derived from signinmethods.Default()
+// (#1109): password at level 1 and TOTP at level 2 are accepted by both the deployment and the
+// client. Explicit deployment and client acceptance flags remain separate so future settings and
+// client overrides can veto independently.
+func DefaultMethodAcceptance() MethodAcceptance {
+	return MethodAcceptanceFromRegistry(signinmethods.Default())
 }
 
 // AllowsPasswordAndTOTP reports whether both deployment and client accept password and TOTP.
@@ -568,7 +583,7 @@ func Evaluate(in EvaluationInput) Decision {
 	if req.IDTokenHintSub != "" && in.User.Subject != req.IDTokenHintSub {
 		return deny(ReasonIDTokenHintMismatch)
 	}
-	if !in.User.OTPEnabled {
+	if !signinmethods.Default().IsHeld(signinmethods.IDOTP, in.User) {
 		return deny(ReasonOTPNotEnabled)
 	}
 	if len(in.User.OTPSecretEncrypted) == 0 {
@@ -591,7 +606,7 @@ func Evaluate(in EvaluationInput) Decision {
 		if reason := checkAttemptPasswordProof(in); reason != ReasonAllowed {
 			return deny(reason)
 		}
-		if in.SecondFactorProof == SecondFactorProofPreviousSkip || hasAMRToken(in.AuthContext.AuthMethods, oidc.AMRRememberedBrowser) {
+		if in.SecondFactorProof == SecondFactorProofPreviousSkip || ceremony.HasRememberedBrowserMethod(in.AuthContext.AuthMethods) {
 			return deny(ReasonPreviousSkipNotEligible)
 		}
 		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: boundedDays}
@@ -603,10 +618,10 @@ func Evaluate(in EvaluationInput) Decision {
 		if reason := checkAttemptPasswordProof(in); reason != ReasonAllowed {
 			return deny(reason)
 		}
-		if hasAMRToken(in.AuthContext.AuthMethods, oidc.AMRRememberedBrowser) {
+		if ceremony.HasRememberedBrowserMethod(in.AuthContext.AuthMethods) {
 			return deny(ReasonPreviousSkipNotEligible)
 		}
-		if hasAMRToken(in.AuthContext.AuthMethods, oidc.AuthMethodRecoveryCode.String()) {
+		if hasAMRToken(in.AuthContext.AuthMethods, signinmethods.IDRecoveryCode) {
 			return deny(ReasonRecoveryCodeNotEligible)
 		}
 		switch in.SecondFactorProof {
@@ -682,7 +697,7 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.ACRLevel != record.ACRLevel2Optional {
 			return deny(ReasonSessionNotOptional)
 		}
-		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
+		if !ceremony.IsCanonicalRememberedBrowserMethods(in.Session.AuthMethods) {
 			return deny(ReasonSessionNotMarkedRememberedBrowser)
 		}
 		if adopted {
@@ -692,7 +707,7 @@ func Evaluate(in EvaluationInput) Decision {
 				(in.AuthContext.AuthenticatedAt != nil &&
 					(in.AuthContext.AuthenticatedAt.IsZero() || !sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AuthenticatedAt))) ||
 				in.AuthContext.ACRLevel != record.ACRLevel2Optional ||
-				!isRememberedBrowserSessionMethods(in.AuthContext.AuthMethods) ||
+				!ceremony.IsCanonicalRememberedBrowserMethods(in.AuthContext.AuthMethods) ||
 				in.AuthContext.AuthMethods != in.Session.AuthMethods {
 				return deny(ReasonAdoptedSessionStale)
 			}
@@ -752,7 +767,7 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.ACRLevel != record.ACRLevel2Optional {
 			return deny(ReasonSessionNotOptional)
 		}
-		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
+		if !ceremony.IsCanonicalRememberedBrowserMethods(in.Session.AuthMethods) {
 			return deny(ReasonSessionNotMarkedRememberedBrowser)
 		}
 		if !in.AuthContext.RememberBrowserSpent ||
@@ -784,7 +799,7 @@ func checkAttemptPasswordProof(in EvaluationInput) Reason {
 	if in.AuthContext.UserID == 0 || in.AuthContext.UserID != in.User.ID {
 		return ReasonUserMismatch
 	}
-	if !in.AuthContext.Level1AuthCompleted {
+	if !in.AuthContext.Level1AuthCompleted || !hasAMRToken(in.AuthContext.AuthMethods, signinmethods.IDPassword) {
 		return ReasonPasswordNotVerifiedInAttempt
 	}
 	if in.AuthContext.Level1AuthStateGeneration == nil ||
@@ -834,11 +849,4 @@ func checkEntryOwnership(entry EntryEvidence, userID int64) Reason {
 
 func hasAMRToken(authMethods string, target string) bool {
 	return slices.Contains(strings.Fields(authMethods), target)
-}
-
-// isRememberedBrowserSessionMethods reports whether a session's stored auth_methods is the exact
-// canonical pair "pwd remembered_browser" in that order with one space (#1168 decision 8, #1172
-// decision 6). Repeated, reversed, mixed, or malformed values earn no credit.
-func isRememberedBrowserSessionMethods(authMethods string) bool {
-	return authMethods == oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser
 }

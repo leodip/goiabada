@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -416,4 +417,61 @@ func TestStepUpOwed_RememberedBrowserSession(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+
+	t.Run("StepUpOwedWithRegistry checks registry level-2 holding while still rejecting marked sessions", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDPassword,
+					FactorKinds: signinmethods.FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "webauthn",
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.EmailVerified },
+					Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		// User holds the synthetic level-2 method (EmailVerified=true) even without OTPEnabled.
+		heldMandatory := &record.UserSession{
+			ACRLevel:         mandatory,
+			AuthMethods:      "pwd webauthn",
+			Level2Generation: 2,
+			User:             record.User{OTPEnabled: false, EmailVerified: true, Level2Generation: 2},
+		}
+		got, err := StepUpOwedWithRegistry(reg, mandatory, heldMandatory, false)
+		require.NoError(t, err)
+		assert.Equal(t, StepUpNone, got)
+
+		// Without holding the synthetic level-2 method, mandatory still owes setup.
+		missingMandatory := *heldMandatory
+		missingMandatory.User.EmailVerified = false
+		got, err = StepUpOwedWithRegistry(reg, mandatory, &missingMandatory, false)
+		require.NoError(t, err)
+		assert.Equal(t, StepUpLevel2MethodMissing, got)
+
+		// Even when holding the synthetic method, a marked session earns no credit at mandatory.
+		markedMandatory := *heldMandatory
+		markedMandatory.AuthMethods = CanonicalRememberedBrowserMethods
+		got, err = StepUpOwedWithRegistry(reg, mandatory, &markedMandatory, true)
+		require.NoError(t, err)
+		assert.Equal(t, StepUpRememberedBrowser, got)
+	})
 }

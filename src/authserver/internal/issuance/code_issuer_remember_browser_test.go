@@ -336,6 +336,10 @@ func TestIssueAuthCodeTx_MarkedOptionalCodeRefusals(t *testing.T) {
 			"remembered_browser pwd",
 			"pwd remembered_browser remembered_browser",
 			"pwd otp remembered_browser",
+			"pwd  remembered_browser",
+			"pwd\tremembered_browser",
+			" pwd remembered_browser",
+			"pwd remembered_browser ",
 			"remembered_browser",
 		} {
 			t.Run(methods, func(t *testing.T) {

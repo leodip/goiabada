@@ -1287,6 +1287,17 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			},
 			want: Decision{Allowed: false, Reason: ReasonPreviousSkipNotEligible, LifetimeDays: 0},
 		},
+		{
+			name: "Offer denied when fresh level-1 proof is not password",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.Restart()
+				in.AuthContext.RecordLevel1Verified("passkey", in.User, fixedNow.Add(-5*time.Minute))
+				in.AuthContext.AuthState = ceremony.AuthStateLevel2OTP
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
 
 		// Create proof and opt-in checks.
 		{
@@ -1360,6 +1371,17 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
 		},
 		{
+			name: "Create denied when fresh level-1 proof is not password",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.AuthContext.Restart()
+				in.AuthContext.RecordLevel1Verified("passkey", in.User, fixedNow.Add(-5*time.Minute))
+				in.AuthContext.AuthState = ceremony.AuthStateLevel2OTP
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
 			name: "Create denied when SecondFactorVerifiedAt is before PasswordVerifiedAt",
 			build: func() EvaluationInput {
 				in := baseCreateInput()
@@ -1413,6 +1435,17 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseNewSkipInput()
 				in.AuthContext.Level1AuthCompleted = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when fresh level-1 proof is not password",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.AuthContext.Restart()
+				in.AuthContext.RecordLevel1Verified("passkey", in.User, fixedNow.Add(-2*time.Minute))
+				in.AuthContext.AuthState = ceremony.AuthStateRequiresLevel2
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
@@ -2003,6 +2036,51 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
 		},
 		{
+			name: "IssueBoundSkip denied for double-spaced live session methods",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "pwd  remembered_browser"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied for tab-delimited live session methods",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "pwd\tremembered_browser"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied for reversed live session methods",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "remembered_browser pwd"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when destination client disallows remembered browser",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Client.AllowRememberedBrowser = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDisallowed, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when method acceptance is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Methods = MethodAcceptance{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
 			name: "IssueBoundSkip denied when bind permission was not spent",
 			build: func() EvaluationInput {
 				in := baseIssueBoundSkipInput()
@@ -2168,6 +2246,116 @@ func TestTrustedInputs_DefaultAndCompose(t *testing.T) {
 		noTOTP.Methods.ClientAcceptsTOTP = false
 		assert.False(t, base.Compose(noTOTP).Methods.AllowsPasswordAndTOTP())
 		assert.False(t, noTOTP.Compose(base).Methods.AllowsPasswordAndTOTP())
+	})
+
+	t.Run("MethodAcceptanceFromRegistry aligns defaults with registry without broadening TOTP eligibility", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, MethodAcceptance{}, MethodAcceptanceFromRegistry(nil))
+		assert.False(t, MethodAcceptanceFromRegistry(nil).AllowsPasswordAndTOTP())
+		assert.Equal(t, DefaultMethodAcceptance(), MethodAcceptanceFromRegistry(signinmethods.Default()))
+		assert.True(t, MethodAcceptanceFromRegistry(signinmethods.Default()).AllowsPasswordAndTOTP())
+
+		pwdMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          signinmethods.IDPassword,
+				FactorKinds: signinmethods.FactorKnowledge,
+				AMRValues:   []string{"pwd"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+				Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+			},
+		}
+		otpMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          signinmethods.IDOTP,
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"otp"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:               signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+			},
+		}
+		smsMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          "sms_otp",
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"sms"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil },
+				Step:               signinmethods.Step{State: "level2_sms", Path: "/auth/sms"},
+			},
+		}
+		passkeyMethod := signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:                    "passkey",
+				FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+				StandaloneMultiFactor: true,
+				AMRValues:             []string{"hwk"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil },
+				Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		}
+
+		// Another level-2 method without TOTP must not satisfy TOTP acceptance.
+		noTOTPReg, err := signinmethods.NewRegistry(pwdMethod, smsMethod)
+		require.NoError(t, err)
+		noTOTPAcc := MethodAcceptanceFromRegistry(noTOTPReg)
+		assert.True(t, noTOTPAcc.DeploymentAcceptsPassword)
+		assert.True(t, noTOTPAcc.ClientAcceptsPassword)
+		assert.False(t, noTOTPAcc.DeploymentAcceptsTOTP)
+		assert.False(t, noTOTPAcc.ClientAcceptsTOTP)
+		assert.False(t, noTOTPAcc.AllowsPasswordAndTOTP())
+
+		// Verify FreezeMaxDays refuses with ReasonMethodsNotAccepted when registry omits TOTP.
+		settings := baseSettings()
+		client := baseClient()
+		req := baseAuthorizedRequest(client)
+		req.RememberBrowserMaxDays = 0
+		assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+			FreezeMaxDays(AuthorizationCeilingInput{
+				CookieSecure: true,
+				Settings:     settings,
+				Client:       client,
+				Request:      req,
+				Methods:      noTOTPAcc,
+			}))
+
+		// Registered TOTP omitted from the default level-2 policy must not be accepted.
+		otpExcludedReg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{"sms_otp"}},
+			pwdMethod, otpMethod, smsMethod,
+		)
+		require.NoError(t, err)
+		assert.False(t, MethodAcceptanceFromRegistry(otpExcludedReg).AllowsPasswordAndTOTP())
+
+		// Another level-1 method without password must not satisfy password acceptance.
+		noPwdReg, err := signinmethods.NewRegistry(passkeyMethod, otpMethod)
+		require.NoError(t, err)
+		noPwdAcc := MethodAcceptanceFromRegistry(noPwdReg)
+		assert.False(t, noPwdAcc.DeploymentAcceptsPassword)
+		assert.False(t, noPwdAcc.ClientAcceptsPassword)
+		assert.True(t, noPwdAcc.DeploymentAcceptsTOTP)
+		assert.True(t, noPwdAcc.ClientAcceptsTOTP)
+		assert.False(t, noPwdAcc.AllowsPasswordAndTOTP())
+
+		// Additional methods alongside password + TOTP preserve password + TOTP acceptance.
+		withExtraReg, err := signinmethods.NewRegistry(pwdMethod, otpMethod, smsMethod)
+		require.NoError(t, err)
+		assert.True(t, MethodAcceptanceFromRegistry(withExtraReg).AllowsPasswordAndTOTP())
 	})
 }
 

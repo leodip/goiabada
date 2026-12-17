@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
-	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 )
 
 // =============================================================================
@@ -854,6 +854,20 @@ func TestWillRaisePrivilege(t *testing.T) {
 			acrLevel:    record.ACRLevel2Optional,
 			expected:    false,
 		},
+		{
+			name:        "Malformed mixed marked session stepping up to genuine OTP at equal optional ACR raises privilege",
+			userSession: &record.UserSession{AuthMethods: "pwd otp remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			authMethods: "pwd otp",
+			acrLevel:    record.ACRLevel2Optional,
+			expected:    true,
+		},
+		{
+			name:        "Malformed incoming skip marker variations do not raise privilege",
+			userSession: &record.UserSession{AuthMethods: "pwd", ACRLevel: record.ACRLevel2Optional},
+			authMethods: "remembered_browser  pwd\tremembered_browser",
+			acrLevel:    record.ACRLevel2Optional,
+			expected:    false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -862,6 +876,65 @@ func TestWillRaisePrivilege(t *testing.T) {
 				WillRaisePrivilege(tt.userSession, tt.authMethods, tt.acrLevel))
 		})
 	}
+
+	t.Run("WillRaisePrivilegeWithRegistry recognizes synthetic level-2 and standalone MFA proofs", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDPassword,
+					FactorKinds: signinmethods.FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "webauthn",
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil },
+					Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:                    "passkey",
+					FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+					StandaloneMultiFactor: true,
+					AMRValues:             []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil },
+					Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		// Malformed marked sessions that already mention a factor still count as a privilege raise
+		// when a registry-recognized level-2 or standalone MFA proof replaces the skip marker.
+		assert.True(t, WillRaisePrivilegeWithRegistry(reg,
+			&record.UserSession{AuthMethods: "pwd webauthn remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			"pwd webauthn", record.ACRLevel2Optional))
+		assert.True(t, WillRaisePrivilegeWithRegistry(reg,
+			&record.UserSession{AuthMethods: "passkey remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			"passkey", record.ACRLevel2Optional))
+		// Unregistered token already present beside remembered_browser is not recognized as level-2 proof.
+		assert.False(t, WillRaisePrivilegeWithRegistry(reg,
+			&record.UserSession{AuthMethods: "pwd unknown remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			"pwd unknown", record.ACRLevel2Optional))
+	})
 }
 
 // The two halves of "a bump only adds methods" (#537): raisesAuthMethods decides whether the

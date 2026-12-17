@@ -66,6 +66,8 @@ type Manager struct {
 	// now is the clock the manager stamps sessions with and judges validity against, a field so
 	// a test can fix it, as sessionbackend's is (#872).
 	now func() time.Time
+	// registry recognizes level-2 proof methods during session merges; nil uses signinmethods.Default().
+	registry *signinmethods.Registry
 }
 
 // currentTime reads the manager's clock in UTC, falling back to time.Now().UTC() when a struct
@@ -82,7 +84,25 @@ func NewManager(database userSessionManagerDatabase) *Manager {
 	return &Manager{
 		database: database,
 		now:      func() time.Time { return time.Now().UTC() },
+		registry: signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry used for session merge factor recognition;
+// nil uses signinmethods.Default().
+func (u *Manager) WithRegistry(registry *signinmethods.Registry) *Manager {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	u.registry = registry
+	return u
+}
+
+func (u *Manager) registryOrDefault() *signinmethods.Registry {
+	if u != nil && u.registry != nil {
+		return u.registry
+	}
+	return signinmethods.Default()
 }
 
 // WithNow configures the clock the manager stamps sessions with and samples after lock waits;
@@ -474,7 +494,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 				return errs.WithStack(ErrRememberedBrowserSkipDeclined)
 			}
 			userSession.ACRLevel = record.ACRLevel2Optional
-			userSession.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
+			userSession.AuthMethods = ceremony.CanonicalRememberedBrowserMethods
 			userSession.AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.RememberedBrowserManagementID = attemptSkip.SessionManagementID()
@@ -780,7 +800,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 	if skipActive && !replace {
 		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.WithStack(ErrRememberedBrowserSkipDeclined)
 	}
-	replacesSkippedProof := !replace && namesRealSecondFactor(authMethods)
+	replacesSkippedProof := !replace && u.registryOrDefault().ProofCompletesLevel2(authMethods)
 	mayClearAssociation := authentication.UserID > 0 && (replace || replacesSkippedProof)
 
 	var bumped *record.UserSession
@@ -975,7 +995,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			// the reused session, associating the exact management ID atomically below (#1172
 			// decisions 5 and 7).
 			userSession.ACRLevel = record.ACRLevel2Optional
-			userSession.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
+			userSession.AuthMethods = ceremony.CanonicalRememberedBrowserMethods
 			userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.KeepSignedIn = authentication.KeepSignedIn
@@ -989,13 +1009,12 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.KeepSignedIn = authentication.KeepSignedIn
 		default:
-			// Handle step-up authentication: when a genuine second factor (otp or recovery_code)
-			// binds over a remembered-browser marked session, replace the skip marker rather than
-			// retaining false history; otherwise merge new methods without dropping real factors
-			// or injecting remembered_browser onto an unmarked/lowered session (#537, #1172
-			// decision 7).
-			if replacesSkippedProof && hasRememberedBrowserMarker(userSession.AuthMethods) {
-				userSession.AuthMethods = mergeAuthMethods(stripRememberedBrowserMarker(userSession.AuthMethods), authMethods)
+			// Handle step-up authentication: when a registry-recognized level-2 proof binds over a
+			// remembered-browser marked session, replace the skip marker rather than retaining false
+			// history; otherwise merge new methods without dropping real factors or injecting
+			// remembered_browser onto an unmarked or lowered session (#537, #1172 decision 7, #1109).
+			if replacesSkippedProof && ceremony.HasRememberedBrowserMethod(userSession.AuthMethods) {
+				userSession.AuthMethods = mergeAuthMethods(ceremony.StripRememberedBrowserMethod(userSession.AuthMethods), authMethods)
 			} else if raisesAuthMethods(userSession.AuthMethods, authMethods) {
 				userSession.AuthMethods = mergeAuthMethods(userSession.AuthMethods, authMethods)
 			}
@@ -1264,10 +1283,24 @@ func sameInstant(a, b time.Time) bool {
 // It is built from the same two predicates BumpUserSession applies, so the decider and
 // the writer cannot drift apart.
 func WillRaisePrivilege(userSession *record.UserSession, authMethods string, acrLevel record.ACRLevel) bool {
+	return WillRaisePrivilegeWithRegistry(signinmethods.Default(), userSession, authMethods, acrLevel)
+}
+
+// WillRaisePrivilegeWithRegistry evaluates WillRaisePrivilege using registry to recognize level-2
+// proof methods that replace a remembered-browser skip marker (#1109). A nil registry uses
+// signinmethods.Default().
+func WillRaisePrivilegeWithRegistry(registry *signinmethods.Registry, userSession *record.UserSession,
+	authMethods string, acrLevel record.ACRLevel) bool {
 	if userSession == nil {
 		return false
 	}
-	return raisesAuthMethods(userSession.AuthMethods, authMethods) ||
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	replacesSkip := ceremony.HasRememberedBrowserMethod(userSession.AuthMethods) &&
+		registry.ProofCompletesLevel2(authMethods)
+	return replacesSkip ||
+		raisesAuthMethods(userSession.AuthMethods, authMethods) ||
 		(acrLevel != "" && shouldUpgradeACRLevel(userSession.ACRLevel, acrLevel))
 }
 
@@ -1309,33 +1342,6 @@ func mergeAuthMethods(current, incoming string) string {
 		}
 	}
 	return strings.Join(merged, " ")
-}
-
-// namesRealSecondFactor reports whether authMethods names a genuine second factor (otp or
-// recovery_code), which replaces any remembered_browser skip marker on a stepped-up session (#1172
-// decision 7).
-func namesRealSecondFactor(authMethods string) bool {
-	for _, method := range strings.Fields(authMethods) {
-		if method == oidc.AuthMethodOTP.String() || method == oidc.AuthMethodRecoveryCode.String() {
-			return true
-		}
-	}
-	return false
-}
-
-func hasRememberedBrowserMarker(authMethods string) bool {
-	return slices.Contains(strings.Fields(authMethods), oidc.AMRRememberedBrowser)
-}
-
-func stripRememberedBrowserMarker(authMethods string) string {
-	fields := strings.Fields(authMethods)
-	kept := make([]string, 0, len(fields))
-	for _, method := range fields {
-		if method != oidc.AMRRememberedBrowser {
-			kept = append(kept, method)
-		}
-	}
-	return strings.Join(kept, " ")
 }
 
 // shouldUpgradeACRLevel determines if the session's ACR level should be upgraded.

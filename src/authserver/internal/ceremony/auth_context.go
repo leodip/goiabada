@@ -435,22 +435,29 @@ func HasRememberedBrowserMethod(authMethods string) bool {
 	return slices.Contains(strings.Fields(authMethods), oidc.AMRRememberedBrowser)
 }
 
-// ClearRememberedBrowserMethod removes every occurrence of oidc.AMRRememberedBrowser from
-// AuthMethods while preserving the order of the remaining space-separated methods (#1172 decision
-// 7). Called when genuine OTP or recovery proof replaces a skipped second factor, or when an
-// optional level 2 ceremony skips OTP because the user no longer has an authenticator.
-func (ac *AuthContext) ClearRememberedBrowserMethod() {
-	if ac.AuthMethods == "" {
-		return
+// StripRememberedBrowserMethod returns authMethods with every occurrence of
+// oidc.AMRRememberedBrowser removed while preserving the order of the remaining space-separated
+// methods (#1172 decision 7, #1109).
+func StripRememberedBrowserMethod(authMethods string) string {
+	if authMethods == "" {
+		return ""
 	}
-	fields := strings.Fields(ac.AuthMethods)
+	fields := strings.Fields(authMethods)
 	kept := make([]string, 0, len(fields))
 	for _, method := range fields {
 		if method != oidc.AMRRememberedBrowser {
 			kept = append(kept, method)
 		}
 	}
-	ac.AuthMethods = strings.Join(kept, " ")
+	return strings.Join(kept, " ")
+}
+
+// ClearRememberedBrowserMethod removes every occurrence of oidc.AMRRememberedBrowser from
+// AuthMethods while preserving the order of the remaining space-separated methods (#1172 decision
+// 7). Called when genuine OTP or recovery proof replaces a skipped second factor, or when an
+// optional level 2 ceremony skips OTP because the user no longer has an authenticator.
+func (ac *AuthContext) ClearRememberedBrowserMethod() {
+	ac.AuthMethods = StripRememberedBrowserMethod(ac.AuthMethods)
 }
 
 // ClaimsLevel2 reports whether AuthMethods names a registered level-2 proof method (including its

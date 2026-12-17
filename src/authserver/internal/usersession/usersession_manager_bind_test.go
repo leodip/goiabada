@@ -901,4 +901,134 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 		database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 		database.AssertExpectations(t)
 	})
+
+	t.Run("synthetic registry level-2 and standalone MFA proofs replace remembered_browser marker and clear association", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDPassword,
+					FactorKinds: signinmethods.FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "webauthn",
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil },
+					Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:                    "passkey",
+					FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+					StandaloneMultiFactor: true,
+					AMRValues:             []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level1,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil },
+					Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		for _, tc := range []struct {
+			name        string
+			authMethods string
+			wantMethods string
+		}{
+			{"registered level-2 method", "pwd webauthn", "pwd webauthn"},
+			{"standalone multi-factor method", "passkey", "pwd passkey"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				manager := NewManager(database).WithNow(func() time.Time { return fixedNow }).WithRegistry(reg)
+				session := markedSession()
+
+				var order []string
+				datamocks.ExpectRunInTransaction(database, txSentinel)
+				database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).
+					Return(&record.User{ID: 123, Enabled: true, Level2Generation: gen}, nil).
+					Run(func(mock.Arguments) { order = append(order, "user_lock") }).Once()
+				database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).
+					Return(true, nil).
+					Run(func(mock.Arguments) { order = append(order, "session_lock") }).Once()
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).
+					Return(session, nil).Once()
+				database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
+				database.On("UpdateUserSession", mock.Anything, txSentinel, mock.MatchedBy(func(s *record.UserSession) bool {
+					return s.ACRLevel == record.ACRLevel2Optional &&
+						s.AuthMethods == tc.wantMethods &&
+						s.AuthTime.Equal(factorAt) &&
+						s.Level1AuthTime.Equal(pwdAt) &&
+						s.KeepSignedIn
+				})).Return(nil).Run(func(mock.Arguments) { order = append(order, "update_session") }).Once()
+				database.On("ClearUserSessionRememberedBrowserManagementID", mock.Anything, txSentinel, int64(9), int64(123)).
+					Return(true, nil).Run(func(mock.Arguments) { order = append(order, "clear_assoc") }).Once()
+				database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
+
+				result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
+					UserID:          123,
+					AuthMethods:     tc.authMethods,
+					ACRLevel:        record.ACRLevel2Optional,
+					AuthTime:        &factorAt,
+					AdoptedAuthTime: &pwdAt,
+				}, false, nil, "198.51.100.14")
+
+				require.NoError(t, err)
+				require.NotNil(t, result)
+				assert.Equal(t, []string{"user_lock", "session_lock", "update_session", "clear_assoc"}, order)
+				assert.Equal(t, tc.wantMethods, result.AuthMethods)
+				assert.False(t, result.RememberedBrowserManagementID.Valid)
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("non-replacing bind with unregistered token does not strip marker or clear association", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		manager := NewManager(database).WithNow(func() time.Time { return fixedNow })
+		session := markedSession()
+
+		datamocks.ExpectRunInTransaction(database, txSentinel)
+		database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
+		database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
+		database.On("UpdateUserSession", mock.Anything, txSentinel, mock.MatchedBy(func(s *record.UserSession) bool {
+			return s.AuthMethods == "pwd remembered_browser custom_unknown" &&
+				s.RememberedBrowserManagementID.Valid &&
+				s.RememberedBrowserManagementID.String == mgmtID
+		})).Return(nil).Once()
+		database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
+
+		result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
+			UserID:          123,
+			AuthMethods:     "pwd custom_unknown",
+			ACRLevel:        record.ACRLevel2Optional,
+			AdoptedAuthTime: &pwdAt,
+		}, false, nil, "198.51.100.15")
+
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, "pwd remembered_browser custom_unknown", result.AuthMethods)
+		assert.True(t, result.RememberedBrowserManagementID.Valid)
+		database.AssertNotCalled(t, "GetUserByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "ClearUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
 }

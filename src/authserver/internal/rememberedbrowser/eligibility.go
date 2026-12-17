@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -101,7 +102,7 @@ func IsUserEligible(user *record.User) bool {
 	if !user.Enabled {
 		return false
 	}
-	if !user.OTPEnabled || len(user.OTPSecretEncrypted) == 0 {
+	if !signinmethods.Default().IsHeld(signinmethods.IDOTP, user) || len(user.OTPSecretEncrypted) == 0 {
 		return false
 	}
 	if user.OTPAuthenticatorDisabled() {

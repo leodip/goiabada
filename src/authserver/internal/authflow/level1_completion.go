@@ -203,7 +203,7 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 		stepUp = ceremony.StepUpNone
 	} else {
 		var stepUpErr error
-		stepUp, stepUpErr = ceremony.StepUpOwed(targetACRLevel, reusableSession, rememberedBrowserReuseAllowed)
+		stepUp, stepUpErr = ceremony.StepUpOwedWithRegistry(o.registryOrDefault(), targetACRLevel, reusableSession, rememberedBrowserReuseAllowed)
 		if stepUpErr != nil {
 			return Level1CompletionResult{}, stepUpErr
 		}
