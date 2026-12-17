@@ -550,6 +550,23 @@ rows or capped deadlines:
 - A client-level `allow_remembered_browser` change on `HandleClientUpdatePut` (under
   `AcquireManagePermissionRow` then `AcquireClientRow`) affects only that client's eligibility.
 
+## Deployment sign-in methods
+
+Migration `000114` adds non-null unbounded text columns `sign_in_methods_level_1` and
+`sign_in_methods_level_2` on `settings` across SQLite (`TEXT`), MySQL (`longtext` with expression
+default), PostgreSQL (`TEXT`) and SQL Server (`NVARCHAR(MAX)` with the case- and accent-sensitive
+UTF-8 collation and named default constraints), backfilling existing rows and seeding fresh
+installations with `["pwd"]` and `["otp"]` (#1110 decision 2). Its `.down.sql` drops only those two
+columns. Both columns carry raw JSON text on `record.Settings` and are persisted through whole-row
+`CreateSettings`, `CreateInitialSettings` and `UpdateSettings` without `dont-update`, so unrelated
+settings-section saves under `AcquireSettingsRow` preserve both columns byte for byte and reads
+never rewrite stored text. All consumers parse stored values through `signinmethods.Registry.ParsePolicy`
+/ `ResolvePolicy`, which retains the first legal occurrence in order, treats malformed, `null`,
+wrongly shaped or non-string-bearing data as an empty affected list, logs bounded Warn attributes
+(`level` and closed `reason`) without raw values, keeps configured-but-unavailable choices visible
+while excluding them from `Usable`, and reports `invalid_stored_methods` and `no_usable_method`
+diagnostics.
+
 ## Stored secrets and the re-encryption sweep
 
 Every stored secret is ciphertext under the data key: the columns in `commondb`'s

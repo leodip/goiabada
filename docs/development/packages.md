@@ -340,6 +340,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   Compose and Kubernetes grace periods and comment numbers from them, so neither deployment can fall
   short of either server's stop budget. A standard-library leaf, for `adminpassword/`'s reason, held
   there by `depguard` in `.golangci.yml` (list `shutdownbudget`) (#1092)
+- `signinmethodadvice/` - The shared pure rule over sign-in method registration metadata that
+  computes informational `Hints` (password-only enrollment note) and `Warnings`
+  (`restricted_level1` for other restricted level-1 choices and `shared_factor_kind` at level 2 in
+  canonical `knowledge`/`possession`/`inherence` order) via `Evaluate`, plus confirmation-diff
+  comparison (`NewWarnings`, `RequiresConfirmation`) by code, level and shared kinds (#1110
+  decisions 5, 6 and 9). Shared by the auth server's policy responses and the admin console's
+  preview and conditional confirmation flow so the two cannot disagree. Imports only the standard
+  library
 - `sourceroot/` - The one declaration of the four module directories, `ModuleDirs`, and the ascent
   that finds the source root from them, `FindSourceRoot`, which the tree-wide guards (through
   `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It
@@ -555,16 +563,25 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   stores it under a one-time handle (only its digest is kept), `Consume` takes it once for its
   endpoint. The POST touches nothing of the browser's own session, because a cross-site POST
   arrives without the Lax cookie (#246, #437, #948)
-- `internal/signinmethods/` - The ordered sign-in method registry, fixed defaults, shared sign-in
-  lookup and authenticator account label source (#1109):
+- `internal/signinmethods/` - The ordered sign-in method registry, fixed defaults, deployment
+  policy parser and validator, shared sign-in lookup and authenticator account label source (#1109,
+  #1110):
   separates protocol properties (`Protocol`: stable ID, factor kinds, standalone multi-factor and
   phishing-resistance flags, ordered AMR values) from ceremony flow wiring (`Flow`: allowed levels,
   enrollment requirement, holding predicate, deployment/account needs, fallback linkage and step
   routing). Registers `pwd` (level 1, knowledge, password hash present), `otp` (level 2,
   possession, OTP enabled even during lockout) and `recovery_code` (possession fallback inheriting
   `otp`'s enrollment and placement, never independently selectable) with fixed defaults (`pwd` at
-  level 1, `otp` at level 2). Drives level 1 and level 2 method selection (`SelectLevel1`,
-  `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`, `HoldsAnyRegisteredAtLevel` for
+  level 1, `otp` at level 2). Provides the single deployment policy parser (`ParsePolicy`,
+  `ResolvePolicy`, producing `Configured` vs `Usable` lists, bounded Warn logs, `InvalidLevels` and
+  `Diagnostics`), canonical JSON encoding (`EncodeLevelMethods`, `EncodePolicy`), ordered policy
+  validation (`ValidatePolicy`, enforcing nonemptiness, exact IDs, no reserved/fallback/wrong-level/
+  unavailable/duplicate entries and a universal mandatory level-2 setup route shared with
+  `SelectLevel2WithPolicy` via `HasUniversalLevel2SetupRoute`, including shared ordinary steps and
+  rejecting incomplete setup steps), registration projection (`MethodDescriptors`) and shared
+  metadata advice delegation (`AdviceForPolicy` through `core/signinmethodadvice`). Drives level 1
+  and level 2 method selection (`SelectLevel1`, `SelectLevel2`, applying account needs on known
+  users), holding checks (`IsHeld`, `HoldsAnyAtLevel`, `HoldsAnyRegisteredAtLevel` for
   policy-independent level-2 checks on password grants), whitespace-delimited level-2 proof
   recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
   (`MethodCompletesLevel2`, `ProofCompletesLevel2`), literal-space mandatory issuance checks
@@ -578,7 +595,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   and the password grant, leaving address-specific registration, recovery, verification and mail
   delivery outside) and `AccountLabel` (the saved-email label source shared by `/auth/otp` and
   `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/errs`,
-  `internal/oidc` and `internal/record`
+  `core/signinmethodadvice`, `internal/oidc` and `internal/record`
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
   decisions 6–8, #1172 decision 11, #1173 decision 1): `TrustedInputs` and `SignInPolicy` supply
   the single source of trusted transport, method-acceptance and forced-step-up inputs (failing

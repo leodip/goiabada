@@ -57,6 +57,13 @@ type Settings struct {
 	RememberBrowserEnabled      bool   `db:"remember_browser_enabled"`
 	RememberBrowserLifetimeDays int    `db:"remember_browser_lifetime_days"`
 	AdminVerification           string `db:"admin_verification"`
+	// SignInMethodsLevel1 and SignInMethodsLevel2 store the deployment's ordered primary sign-in
+	// method identifiers for each level as JSON arrays of strings (#1110 decision 2). Fresh
+	// deployments seed ["pwd"] and ["otp"], and migration 000114 backfills existing rows to the
+	// same defaults. Stored as raw text so unrelated settings writes preserve both byte for byte
+	// and reads never rewrite stored values.
+	SignInMethodsLevel1 string `db:"sign_in_methods_level_1"`
+	SignInMethodsLevel2 string `db:"sign_in_methods_level_2"`
 	// AccountDeletionEnabled is whether users may delete their own account from their account
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.

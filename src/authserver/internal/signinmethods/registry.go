@@ -145,6 +145,28 @@ func (m Method) setupStep() Step {
 	return m.Flow.Step
 }
 
+// level2SetupStep is the single mandatory level-2 enrollment eligibility decision shared by
+// deployment policy validation and mandatory level-2 selection (#1110 decision 3). Passing
+// user == nil requires the method to have no account prerequisites (emailAddress or verifiedPhone),
+// guaranteeing a universal enrollment route for newcomers. An incomplete SetupStep never falls
+// back to Step and yields no route; a zero SetupStep shares the complete ordinary Step.
+func (m Method) level2SetupStep(settings *record.Settings, user *record.User, checkSettings bool) (Step, bool) {
+	if !m.IsSelectable() || !m.AllowsLevel(Level2) || !m.Flow.RequiresEnrollment {
+		return Step{}, false
+	}
+	if checkSettings && !m.Flow.Needs.DeploymentNeedsMet(settings) {
+		return Step{}, false
+	}
+	if !m.Flow.Needs.AccountNeedsMet(user) {
+		return Step{}, false
+	}
+	step := m.setupStep()
+	if !step.isComplete() {
+		return Step{}, false
+	}
+	return step, true
+}
+
 func cloneMethod(m Method) Method {
 	m.Protocol.AMRValues = slices.Clone(m.Protocol.AMRValues)
 	return m
@@ -534,7 +556,7 @@ func (r *Registry) SelectLevel2WithPolicy(policy LevelPolicy, target record.ACRL
 		if !ok || !m.IsSelectable() || !m.AllowsLevel(Level2) {
 			continue
 		}
-		if r.isHeld(m, user) {
+		if r.isHeld(m, user) && m.Flow.Needs.AccountNeedsMet(user) {
 			return Level2Selection{
 				Outcome: Level2Verify,
 				Method:  cloneMethod(m),
@@ -549,11 +571,11 @@ func (r *Registry) SelectLevel2WithPolicy(policy LevelPolicy, target record.ACRL
 
 	for _, id := range policy.Level2 {
 		m, ok := r.lookup(id)
-		if !ok || !m.IsSelectable() || !m.AllowsLevel(Level2) || !m.Flow.RequiresEnrollment {
+		if !ok {
 			continue
 		}
-		step := m.setupStep()
-		if !step.isComplete() {
+		step, ok := m.level2SetupStep(nil, user, false)
+		if !ok {
 			continue
 		}
 		return Level2Selection{

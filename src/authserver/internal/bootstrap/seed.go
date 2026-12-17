@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/adminpassword"
 	"github.com/leodip/goiabada/core/builtin"
@@ -422,6 +423,11 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		return err
 	}
 
+	signInMethodsLevel1, signInMethodsLevel2, err := signinmethods.EncodePolicy(signinmethods.Default().DefaultPolicy())
+	if err != nil {
+		return err
+	}
+
 	// Last, and at the id IsEmpty reads, so the database reads as seeded exactly when the
 	// transaction holding this row commits (#424 decision 14).
 	return r.db.CreateInitialSettings(ctx, tx, &record.Settings{
@@ -455,6 +461,10 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		RememberBrowserEnabled:      true,
 		RememberBrowserLifetimeDays: 30,
 		AdminVerification:           record.AdminTrust,
+		// Sign-in methods policy: password at level 1 and authenticator app at level 2;
+		// migration 000114 backfills existing deployments to the same defaults (#1110 decision 2).
+		SignInMethodsLevel1: signInMethodsLevel1,
+		SignInMethodsLevel2: signInMethodsLevel2,
 		// Users may delete their own account; migration 000083 gives an existing installation the
 		// same (#783 decision 5).
 		AccountDeletionEnabled:                  true,

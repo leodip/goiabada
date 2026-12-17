@@ -89,4 +89,43 @@ func TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup(t *testing.T) {
 	assert.Equal(t, signinmethods.IDOTP, sel.Method.ID())
 	assert.Equal(t, ceremony.AuthState("level2_otp_setup"), state)
 	assert.Equal(t, "/auth/otp/setup", path)
+
+	// Shared ordinary step (zero SetupStep) and account-need filtering in mandatory setup.
+	regShared, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          "sms_setup",
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"sms"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return false },
+				Needs:              signinmethods.Needs{VerifiedPhone: true},
+				Step:               signinmethods.Step{State: "level2_sms", Path: "/auth/sms"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          "shared_step_l2",
+				FactorKinds: signinmethods.FactorPossession,
+				AMRValues:   []string{"otp"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return false },
+				Step:               signinmethods.Step{State: "level2_shared", Path: "/auth/shared"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	sel, state, path, err = decideLevel2Arm(regShared, record.ACRLevel2Mandatory, &record.User{})
+	require.NoError(t, err)
+	assert.Equal(t, signinmethods.Level2Setup, sel.Outcome)
+	assert.Equal(t, "shared_step_l2", sel.Method.ID())
+	assert.Equal(t, ceremony.AuthState("level2_shared"), state)
+	assert.Equal(t, "/auth/shared", path)
 }

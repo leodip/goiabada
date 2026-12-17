@@ -314,6 +314,28 @@ func TestDefaultRegistry_SelectLevel1AndLevel2(t *testing.T) {
 			assert.Equal(t, tc.wantStep, got.Step)
 		})
 	}
+
+	t.Run("parsed default settings preserve selection and universal setup route", func(t *testing.T) {
+		defaultSettings := &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}
+		parsed := reg.ParsePolicy(defaultSettings)
+		require.True(t, parsed.IsUsable())
+		assert.True(t, reg.HasUniversalLevel2SetupRoute(IDOTP, defaultSettings))
+
+		gotL1, selErr := reg.SelectLevel1WithPolicy(parsed.Usable)
+		require.NoError(t, selErr)
+		assert.Equal(t, IDPassword, gotL1.Method.ID())
+
+		gotL2, selErr := reg.SelectLevel2WithPolicy(parsed.Usable, record.ACRLevel2Mandatory, unenrolled)
+		require.NoError(t, selErr)
+		assert.Equal(t, Level2Setup, gotL2.Outcome)
+		assert.Equal(t, IDOTP, gotL2.Method.ID())
+
+		_, emptyL1Err := reg.SelectLevel1WithPolicy(LevelPolicy{})
+		require.Error(t, emptyL1Err)
+	})
 }
 
 // Carried over from ceremony.TestClaimsOTP: stale-claim recognition splits on any whitespace and
@@ -527,6 +549,58 @@ func TestSyntheticRegistry_StandaloneMultiFactorAndPlacement(t *testing.T) {
 	// Mandatory setup fails when no accepted level-2 primary supports enrollment.
 	_, err = reg.SelectLevel2WithPolicy(LevelPolicy{Level2: []string{"email_code"}}, record.ACRLevel2Mandatory, userNoEmailNoOTP)
 	require.Error(t, err)
+
+	// Verify account needs are applied when the account is known: a user holding a method whose
+	// verified-phone or email-address need is unmet cannot verify or set up with that method.
+	regAccountNeeds, err := NewRegistry(
+		Method{
+			Protocol: Protocol{ID: "sms_l2", FactorKinds: FactorPossession, AMRValues: []string{"sms"}},
+			Flow: Flow{
+				AllowedLevels:      Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.Username == "has-sms" },
+				Needs:              Needs{VerifiedPhone: true},
+				Step:               Step{State: "level2_sms", Path: "/auth/sms"},
+			},
+		},
+		Method{
+			Protocol: Protocol{ID: "shared_l2", FactorKinds: FactorPossession, AMRValues: []string{"shared"}},
+			Flow: Flow{
+				AllowedLevels:      Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return false },
+				Step:               Step{State: "level2_shared", Path: "/auth/shared"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	// Holds sms_l2 flag but lacks verified phone: skips sms_l2 on verify and falls through to
+	// shared_l2's ordinary Step for mandatory setup.
+	unverifiedSMSUser := &record.User{Username: "has-sms", PhoneNumber: "+15551234567", PhoneNumberVerified: false}
+	sel, err = regAccountNeeds.SelectLevel2(record.ACRLevel2Optional, unverifiedSMSUser)
+	require.NoError(t, err)
+	assert.Equal(t, Level2Skip, sel.Outcome)
+
+	sel, err = regAccountNeeds.SelectLevel2(record.ACRLevel2Mandatory, unverifiedSMSUser)
+	require.NoError(t, err)
+	assert.Equal(t, Level2Setup, sel.Outcome)
+	assert.Equal(t, "shared_l2", sel.Method.ID())
+	assert.Equal(t, Step{State: "level2_shared", Path: "/auth/shared"}, sel.Step)
+
+	// Verified phone satisfies account need: selects sms_l2 for verification and setup.
+	verifiedSMSUser := &record.User{Username: "has-sms", PhoneNumber: "+15551234567", PhoneNumberVerified: true}
+	sel, err = regAccountNeeds.SelectLevel2(record.ACRLevel2Optional, verifiedSMSUser)
+	require.NoError(t, err)
+	assert.Equal(t, Level2Verify, sel.Outcome)
+	assert.Equal(t, "sms_l2", sel.Method.ID())
+
+	newcomerWithVerifiedPhone := &record.User{PhoneNumber: "+15551234567", PhoneNumberVerified: true}
+	sel, err = regAccountNeeds.SelectLevel2(record.ACRLevel2Mandatory, newcomerWithVerifiedPhone)
+	require.NoError(t, err)
+	assert.Equal(t, Level2Setup, sel.Outcome)
+	assert.Equal(t, "sms_l2", sel.Method.ID())
+	assert.Equal(t, Step{State: "level2_sms", Path: "/auth/sms"}, sel.Step)
 }
 
 func TestNewRegistry_ValidationErrors(t *testing.T) {

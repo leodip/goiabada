@@ -104,8 +104,8 @@ func parityAllowlist() []parityRule {
 				"so a width there would be documentation the engine ignores. The other three " +
 				"enforce theirs, which is why this is recorded as a difference rather than " +
 				"folded onto unbounded: SQLite really does store a value SQL Server would refuse.",
-			Count:  149,
-			Digest: "293a08fb0c57b5b9",
+			Count:  151,
+			Digest: "82ba94c0760469be",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.SQLite) &&
 					d.Says[data.SQLite] == "string(no declared length)" &&
@@ -268,6 +268,34 @@ func parityAllowlist() []parityRule {
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisDefault && oddOneOut(d, data.MySQL) &&
 					d.Table == "brands" && d.Object == "custom_css" &&
+					strings.Contains(d.Says[data.MySQL], "_utf8mb4")
+			},
+		},
+		{
+			Name: "mysql: settings.sign_in_methods_level_1 records its default with a charset introducer",
+			Why: "The rule above, for the fourth LONGTEXT column with a default: 000114 writes " +
+				"the default level-1 list as the expression ('[\"pwd\"]') for the same reason, and " +
+				"the catalog reads _utf8mb4'[\"pwd\"]' where the other three read '[\"pwd\"]'. Kept " +
+				"apart so the counts move independently.",
+			Count:  1,
+			Digest: "6b3ab10031395879",
+			Excuses: func(d parityDivergence) bool {
+				return d.Axis == parityAxisDefault && oddOneOut(d, data.MySQL) &&
+					d.Table == "settings" && d.Object == "sign_in_methods_level_1" &&
+					strings.Contains(d.Says[data.MySQL], "_utf8mb4")
+			},
+		},
+		{
+			Name: "mysql: settings.sign_in_methods_level_2 records its default with a charset introducer",
+			Why: "The rule above, for the fifth LONGTEXT column with a default: 000114 writes " +
+				"the default level-2 list as the expression ('[\"otp\"]') for the same reason, and " +
+				"the catalog reads _utf8mb4'[\"otp\"]' where the other three read '[\"otp\"]'. Kept " +
+				"apart so the counts move independently.",
+			Count:  1,
+			Digest: "36cfac2614fe2ad9",
+			Excuses: func(d parityDivergence) bool {
+				return d.Axis == parityAxisDefault && oddOneOut(d, data.MySQL) &&
+					d.Table == "settings" && d.Object == "sign_in_methods_level_2" &&
 					strings.Contains(d.Says[data.MySQL], "_utf8mb4")
 			},
 		},
