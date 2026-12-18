@@ -61,7 +61,7 @@ func listedStatus(t *testing.T, accessToken, email, lang string) string {
 	t.Helper()
 	status, body, _ := emailTemplateCall(t, accessToken, http.MethodGet, emailTemplatesPath, nil)
 	require.Equal(t, http.StatusOK, status, "list: %v", body)
-	require.Len(t, body["emailTemplates"], 19)
+	require.Len(t, body["emailTemplates"], 20)
 	for _, e := range body["emailTemplates"].([]any) {
 		if e.(map[string]any)["id"] != email {
 			continue

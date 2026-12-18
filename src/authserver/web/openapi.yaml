@@ -4918,7 +4918,7 @@ paths:
       tags: [Email Templates]
       summary: List email templates
       description: |
-        The 19 emails, each with the status of each built-in language: `default` with no edit,
+        The built-in emails, each with the status of each built-in language: `default` with no edit,
         `edited` when its edit is sent, and `invalid` when its edit breaks a rule of the running
         release, so the email is sent with the built-in text of that language.
 

@@ -14,7 +14,7 @@ const (
 
 // EmailTemplate is an administrator's edit of one email in one language (#818 decision 7).
 // EmailTemplate is the email's identifier, such as password_reset_link, and Language one of the
-// built-in language tags; there is at most one row for the two. Holding them to the 19 emails
+// built-in language tags; there is at most one row for the two. Holding them to the built-in emails
 // and the built-in languages is the caller's: the data layer stores what it is given.
 //
 // The row holds only what differs from the built-in text: each of Subject, ButtonLabel and Body is

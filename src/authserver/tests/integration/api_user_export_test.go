@@ -119,7 +119,7 @@ func newExportedUser(t *testing.T) (*record.User, exportSecrets) {
 	user := &record.User{
 		Enabled:                        true,
 		Subject:                        fake.UUID(),
-		Username:                       "export" + strings.ToLower(fake.LetterN(8)),
+		Username:                       "Export" + strings.ToLower(fake.LetterN(8)),
 		GivenName:                      "Ana",
 		MiddleName:                     "Maria",
 		FamilyName:                     "Silva",
@@ -168,7 +168,8 @@ func expectedExport(user *record.User, issuer string) string {
 	return fmt.Sprintf(`{
 		"formatVersion": 1,
 		"issuer": %q,
-		"identifiers": {"id": %d, "subject": %q, "email": %q, "emailDigest": %q},
+		"identifiers": {"id": %d, "subject": %q, "email": %q, "emailDigest": %q,
+			"username": %q, "usernameDigest": %q},
 		"user": {
 			"id": %d, "createdAt": %s, "updatedAt": %s, "enabled": true, "subject": %q,
 			"username": %q, "givenName": "Ana", "middleName": "Maria", "familyName": "Silva",
@@ -192,7 +193,8 @@ func expectedExport(user *record.User, issuer string) string {
 		"legalDocumentAcceptances": [],
 		"profilePicture": null
 	}`, issuer,
-		user.ID, user.Subject, user.Email, hashutil.HashString(user.Email),
+		user.ID, user.Subject, user.Email, sha256Hex(user.Email),
+		user.Username, sha256Hex(strings.ToLower(user.Username)),
 		user.ID, jsonTime(user.CreatedAt), jsonTime(user.UpdatedAt), user.Subject,
 		user.Username, user.Email, jsonTime(user.BirthDate))
 }

@@ -49,6 +49,7 @@ func TestItalian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "Verifica email - codice 482915", "Il codice scade tra 5 minuti."},
 		{emailtemplate.NewUserSetup, "Acme Portal - crea una password per il tuo nuovo account", "Per creare la tua password, apri questo link:"},
 		{emailtemplate.TestEmail, "Acme Portal - email di prova", "Questa è un'email di prova inviata da Acme Portal."},
+		{emailtemplate.UsernameChanged, "Il tuo nome utente è cambiato", "Se non hai cambiato il nome utente del tuo account"},
 		{emailtemplate.EmailAddressChanged, "Il tuo indirizzo email è stato cambiato", "qualcun altro potrebbe conoscere la tua password."},
 		{emailtemplate.PasswordChanged, "La tua password è stata cambiata", "Altrimenti, qualcun altro potrebbe usare il tuo account."},
 		{emailtemplate.PasswordChangedByAdministrator, "Un amministratore ha cambiato la tua password", "Se non te lo aspettavi, contatta il tuo amministratore."},

@@ -494,7 +494,7 @@ func TestRecoveryCodeUsed_OneWordingForEveryCount(t *testing.T) {
 }
 
 // Every one of the 20 emails is sent from its built-in definition, by the identifiers of decision 6.
-func TestBuiltIns_AreTheNineteenEmails(t *testing.T) {
+func TestBuiltIns_EmailIdentifiers(t *testing.T) {
 	var ids []string
 	for _, email := range BuiltIns() {
 		ids = append(ids, email.ID)

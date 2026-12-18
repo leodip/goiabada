@@ -49,6 +49,7 @@ func TestGerman_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "E-Mail-Bestätigung – Code 482915", "Der Code läuft nach 5 Minuten ab."},
 		{emailtemplate.NewUserSetup, "Acme Portal – Passwort für Ihr neues Konto festlegen", "öffnen Sie diesen Link, um Ihr Passwort festzulegen:"},
 		{emailtemplate.TestEmail, "Acme Portal – Test-E-Mail", "Dies ist eine Test-E-Mail von Acme Portal."},
+		{emailtemplate.UsernameChanged, "Ihr Anmeldename wurde geändert", "wenden Sie sich sofort an Ihre Administration."},
 		{emailtemplate.EmailAddressChanged, "Ihre E-Mail-Adresse wurde geändert", "Andernfalls kennt möglicherweise jemand Ihr Passwort."},
 		{emailtemplate.PasswordChanged, "Ihr Passwort wurde geändert", "Andernfalls verwendet möglicherweise jemand anderes Ihr Konto."},
 		{emailtemplate.PasswordChangedByAdministrator, "Ihr Passwort wurde von der Administration geändert", "Falls Sie damit nicht gerechnet haben, wenden Sie sich an Ihre Administration."},
