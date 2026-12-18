@@ -468,11 +468,17 @@ func serveAndDrain(ctx context.Context, listeners []listener) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownbudget.AdminConsoleListenerDrain)
 	defer cancel()
 
+	// Start all drains together so a slow request on one listener cannot delay closing the others.
+	// Otherwise later listeners can accept new requests with little of the shared deadline left.
+	var draining sync.WaitGroup
 	for _, l := range listeners {
-		if err := l.server.Shutdown(shutdownCtx); err != nil {
-			slog.ErrorContext(ctx, "unable to shut down a listener", "address", l.server.Addr, "error", err)
-		}
+		draining.Go(func() {
+			if shutdownErr := l.server.Shutdown(shutdownCtx); shutdownErr != nil {
+				slog.ErrorContext(ctx, "unable to shut down a listener", "address", l.server.Addr, "error", shutdownErr)
+			}
+		})
 	}
+	draining.Wait()
 	slog.InfoContext(ctx, "listeners drained")
 
 	// Every serve call has returned once its server is shut down, so this is short. It is what lets
@@ -525,7 +531,7 @@ const (
 	// writeTimeout must outlast the body read plus the slowest handler, because a handler that runs
 	// past it leaves the client with no response at all, not an error. net/http starts it when the
 	// header block has been read. One console page chains several auth server calls, each deadlined
-	// at 10s (apiclient's generalAPITimeout), but for the three that make the auth server send
+	// at 10s (apiclient's generalAPITimeout), except for calls that make the auth server send
 	// mail, deadlined at 50s (apiclient's mailSendingAPITimeout) so a slow relay's failure comes
 	// back as its message. A user's export, which can take minutes to reach the browser, lifts its
 	// own write deadline to five minutes (#781 decision 5). It is never shorter than readTimeout,

@@ -275,11 +275,11 @@ spec:
       # none of which either server reads.
       enableServiceLinks: false
       # The most Kubernetes waits after deleting the pod before it kills the container: the
-      # 5s preStop pause, plus up to 50s for the auth server to stop cleanly (15s to drain
+      # 5s preStop pause, plus up to 95s for the auth server to stop cleanly (60s to drain
       # requests, 15s for work handed off after responses, 20s for the cleanup worker),
       # plus 10s of headroom.
       # Set lower, it cuts the cleanup worker short first.
-      terminationGracePeriodSeconds: 65
+      terminationGracePeriodSeconds: 110
       # Spread the pods over nodes, so losing or draining one takes as few as it can. Inert at
       # one replica; with more, a pod is still scheduled when the nodes cannot be balanced.
       topologySpreadConstraints:
@@ -517,12 +517,12 @@ spec:
       # none of which either server reads.
       enableServiceLinks: false
       # The most Kubernetes waits after deleting the pod before it kills the container: the
-      # 5s preStop pause, plus up to 50s for the auth server to stop cleanly (15s to drain
+      # 5s preStop pause, plus up to 95s for the auth server to stop cleanly (60s to drain
       # requests, 15s for work handed off after responses, 20s for the cleanup worker),
       # plus 10s of headroom.
-      # The auth server's value: this server stops within its 15s drain, and a grace period
+      # The auth server's value: this server stops within its 60s drain, and a grace period
       # is a ceiling, not a wait.
-      terminationGracePeriodSeconds: 65
+      terminationGracePeriodSeconds: 110
       # Spread the pods over nodes, so losing or draining one takes as few as it can. Inert at
       # one replica; with more, a pod is still scheduled when the nodes cannot be balanced.
       topologySpreadConstraints:

@@ -602,7 +602,7 @@ func TestKubernetesManifest_AdmitsRoutingNamespaceAndConsolePeersWhenAsked(t *te
 
 // Each container is held for five seconds before it is signalled, through Kubernetes' own sleep
 // action, so the gateway learns the pod is going before the server closes its listener; and each
-// pod's grace period is 65 seconds, the auth server's 50-second stop with 10 seconds of headroom
+// pod's grace period is 110 seconds, the auth server's 95-second stop with 10 seconds of headroom
 // plus that pause, which counts against it (#390 decisions 2 and 4).
 func TestKubernetesManifest_GivesEachContainerTimeToStop(t *testing.T) {
 	deployments := kubernetesDocuments(t, kubernetesConfig())["Deployment"]
@@ -613,8 +613,8 @@ func TestKubernetesManifest_GivesEachContainerTimeToStop(t *testing.T) {
 				t.Fatalf("no Deployment named %s", name)
 			}
 			podSpec := at[map[string]any](t, deployment, "spec", "template", "spec")
-			if got := at[int](t, podSpec, "terminationGracePeriodSeconds"); got != 65 {
-				t.Errorf("terminationGracePeriodSeconds is %d, want 65", got)
+			if got := at[int](t, podSpec, "terminationGracePeriodSeconds"); got != 110 {
+				t.Errorf("terminationGracePeriodSeconds is %d, want 110", got)
 			}
 			container := only[map[string]any](t, at[[]any](t, podSpec, "containers"), name+"'s containers")
 			preStop := at[map[string]any](t, container, "lifecycle", "preStop")

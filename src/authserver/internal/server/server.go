@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/web"
@@ -519,13 +520,20 @@ func serveAndDrain(ctx context.Context, listeners []listener, shutdownTimeout ti
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 
-	drained = true
+	// Start all drains together so a slow request on one listener cannot delay closing the others.
+	// Otherwise later listeners can accept new requests with little of the shared deadline left.
+	var drainFailed atomic.Bool
+	var draining sync.WaitGroup
 	for _, l := range listeners {
-		if shutdownErr := l.server.Shutdown(shutdownCtx); shutdownErr != nil {
-			drained = false
-			slog.ErrorContext(ctx, "unable to shut down a listener", "address", l.server.Addr, "error", shutdownErr)
-		}
+		draining.Go(func() {
+			if shutdownErr := l.server.Shutdown(shutdownCtx); shutdownErr != nil {
+				drainFailed.Store(true)
+				slog.ErrorContext(ctx, "unable to shut down a listener", "address", l.server.Addr, "error", shutdownErr)
+			}
+		})
 	}
+	draining.Wait()
+	drained = !drainFailed.Load()
 	slog.InfoContext(ctx, "listeners drained")
 
 	// Every serve call has returned once its server is shut down, so this is short. It is what lets

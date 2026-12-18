@@ -63,12 +63,15 @@ You need a Linux server, a database (a MySQL, PostgreSQL or SQL Server you run, 
    ExecStart=/opt/goiabada/goiabada-authserver
    Restart=on-failure
    RestartSec=5s
+   TimeoutStopSec=105s
 
    [Install]
    WantedBy=multi-user.target
    ```
 
    `/etc/systemd/system/goiabada-adminconsole.service` is the same, with its own description, `ExecStart=/opt/goiabada/goiabada-adminconsole`, and `After=goiabada-authserver.service` added to its `[Unit]`.
+
+   The 105-second stop timeout gives the auth server up to 95 seconds to finish requests and background work, with 10 seconds to spare. Both services exit as soon as their work is done.
 
 5. **Start both:**
 
