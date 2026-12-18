@@ -123,11 +123,12 @@ func TestPromptLogin_WithSession_ForcesReAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Len(t, userSessions, 1)
-	originalSessionAuthTime := userSessions[0].AuthTime
-
-	// Wait to ensure new auth_time will be different
-	time.Sleep(200 * time.Millisecond)
+	require.Len(t, userSessions, 1)
+	userSession1 := userSessions[0]
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	userSession1.AuthTime = userSession1.AuthTime.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
+	originalSessionAuthTime := userSession1.AuthTime
 
 	requestState := fake.LetterN(8)
 	requestNonce := fake.LetterN(8)

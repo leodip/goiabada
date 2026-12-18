@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // =============================================================================
@@ -731,11 +732,11 @@ func TestPromptNone_SessionBumped_Success(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Len(t, userSessions, 1)
-	originalLastAccessed := userSessions[0].LastAccessed
-
-	// Wait a bit to ensure different timestamp
-	time.Sleep(100 * time.Millisecond)
+	require.Len(t, userSessions, 1)
+	userSession1 := userSessions[0]
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
+	originalLastAccessed := userSession1.LastAccessed
 
 	requestState := fake.LetterN(8)
 	requestNonce := fake.LetterN(8)

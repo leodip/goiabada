@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAuthorize_ExistingACRLevel1Session_ACRLevel1Request(t *testing.T) {
@@ -24,7 +25,8 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel1Request(t *testing.T) {
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -106,7 +108,8 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel2OptionalRequest_OTPDisabled
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -195,7 +198,8 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel2OptionalRequest_OTPEnabled(
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -289,7 +293,8 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel2MandatoryRequest_OTPDisable
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -388,7 +393,8 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel2MandatoryRequest_OTPEnabled
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -476,7 +482,8 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel1Request(t *testing.
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -559,7 +566,8 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2OptionalRequest_OTP
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -654,7 +662,8 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2OptionalRequest_OTP
 	// that owes a re-prompt, not about how it came to owe one (#242).
 	advanceOTPConfigGeneration(t, user.ID)
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -760,7 +769,8 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2MandatoryRequest_OT
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -867,7 +877,8 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2MandatoryRequest_OT
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -965,7 +976,8 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel1Request(t *testing
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -1056,7 +1068,8 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel2OptionalRequest_OT
 	assert.Equal(t, record.ACRLevel2Optional, userSession1.ACRLevel)
 	assert.Equal(t, oidc.AuthMethodPassword.String(), userSession1.AuthMethods)
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -1160,7 +1173,8 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel2OptionalRequest_OT
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -1267,7 +1281,8 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel2MandatoryRequest_O
 	// that owes a re-prompt, not about how it came to owe one (#242).
 	advanceOTPConfigGeneration(t, user.ID)
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
@@ -1369,7 +1384,8 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel2MandatoryRequest_O
 	}
 	userSession1 := userSessions[0]
 
-	time.Sleep(200 * time.Millisecond)
+	userSession1.LastAccessed = userSession1.LastAccessed.Add(-time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &userSession1))
 
 	requestCodeChallenge := randomCodeChallenge()
 	requestState := fake.LetterN(8)
