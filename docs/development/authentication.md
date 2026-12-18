@@ -1202,26 +1202,27 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   proof). Verified client-credentials grants bypass the personal check so automation can repair
   corrupt or unusable stored policies while still validating against locked settings.
 
-### Sign-in Account Lookup and Authenticator Account Labels (`signinmethods/identity.go`, #1109)
-- **Shared normalization and email-backed resolver**: `signinmethods.NormalizeSignInIdentifier`
-  (trim surrounding whitespace and fold to lowercase) is the single normalization rule shared by
-  both password sign-in paths (`HandleAuthPwdPost`, `RequirePasswordChallenge`,
-  `authflow.PasswordSubmission`, `protocolvalidation.TokenValidator`, `HandleTokenPost` and
-  `respondPassword`), rate-limit account keying (`ratelimit.AccountKey`) and rate-limit refusal
-  digests (`LimitPwd` and `LimitROPC`). Both `authflow.PasswordSubmission` and
-  `protocolvalidation.TokenValidator` resolve accounts through
-  `signinmethods.NewEmailAccountResolver`, which normalizes the identifier and resolves by email
-  alone (`GetUserByEmail`). In the password grant, raw missing-username validation
-  (`len(input.Username) == 0`) stays ahead of normalization so whitespace-only usernames remain a
-  charged wrong guess (`WrongCredentialsError` / `invalid_grant`). Address-specific flows
-  (self-registration, forgot-password recovery, email verification and mail delivery) stay outside
-  this resolver; usernames belong to #674.
-- **Shared authenticator account label**: `signinmethods.AccountLabel(user)` supplies the account
-  label at both enrollment sites (`authflow.OTPPrompt` for `/auth/otp` and
-  `apihandlers.HandleAccountOTPEnrollmentGet` for `GET /api/v1/account/otp/enrollment`), returning
-  the saved email address today. `otp.KeyGenerator.GenerateKeyURL(accountLabel, appName)` and the
-  `OTPSecretGenerator` / `otpKeyGenerator` ports take a generalized `accountLabel` while keeping
-  the existing length limit (254 characters), Key URI Format escaping, URL bytes and QR rendering.
+### Sign-in names and authenticator labels (#674)
+
+`core/identity` defines the policy shared by setup and both servers. Email is the default.
+An ASCII username starts with a letter and has 2–24 letters, digits or underscores. Check
+the spelling before folding it. For this subset of [RFC 8265 §3.3](https://www.rfc-editor.org/rfc/rfc8265.html#section-3.3),
+the case-mapped comparison key is the lowercase spelling. Preserve the original for display.
+`signinmethods.Resolve` uses a single namespace. Mixed mode chooses email for input containing
+`@` and username otherwise. The password grant checks for a missing raw `username` before
+normalization. Whitespace alone still counts as a wrong guess.
+
+Both password paths call `AccountResolver.ResolvePassword`. They reserve by normalized input
+and, in mixed mode, also by permanent subject before verifying a real password. Reaching the
+subject limit alone follows the unknown-account path, including a dummy comparison. Only the
+visible typed limit can reveal a 429 for that name. This prevents a cross-name response from
+linking a username to a mailbox. Recovery checks the shared delivery limit after the response
+and before issuing a code, preserving a previous link when the limit is full.
+
+`signinmethods.AccountLabel(settings, user)` chooses the preferred sign-in name for both OTP
+enrollment paths, with the other name and then subject as display fallbacks. Username changes
+keep the subject. Relying parties key on issuer and subject ([OIDC Core §5.7](https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability)).
+Without an address both email claims are absent, including with the email scope.
 
 ### AMR (Authentication Methods Reference)
 Three methods tracked (`oidc/auth_method.go`, registered in `signinmethods/registry.go`): `pwd`
@@ -2298,21 +2299,21 @@ authenticated, the signing-in user or a token's subject (OTP, account password, 
 email change, email verification and its resend, data download), since no stranger can spend them (#542), and those counted by an email anyone can
 type (wrong passwords per account, 100 an hour shared by the sign-in form and the password grant,
 and reset mails and registration notices per address), since only Goiabada can count them (#503).
-Each auth server instance caps `forgot_pwd_email` and `register_email` at 100,000 distinct email
-addresses per 5-minute window (#950 decisions 3 to 5); past the cap, an address not yet counted in
+Each auth server instance caps `forgot_pwd_email` and `register_email` at 100,000 distinct sign-in
+names per 5-minute window (#950 decisions 3 to 5); past the cap, an address not yet counted in
 the current window gets the usual 429 and `Retry-After` and counts nothing, while an already-counted
 address keeps its own budget. A refusal at the cap counts in `goiabada_rate_limit_refusals_total`,
 logs `rate limit reached` with `reason: limiter_full`, writes `rate_limit_exceeded` with `limiter`
-and `reason: limiter_full` (and no `email_digest` or `ip`) at most once per limiter per window per
+and `reason: limiter_full` (and no `identifier_digest` or `ip`) at most once per limiter per window per
 instance, and remembers nothing per refused address. No other tier is capped.
 The switch governs only the tiers that read the client's address, those counted by an IP address and
-`pwd_account_net`, the 10 wrong passwords per 15 minutes for one email from one client block; with
+`pwd_account_net`, the 10 wrong passwords per 15 minutes for one sign-in name from one client block; with
 it off the password check reserves the account-wide tier alone. The price is #89's lockout: 100
 wrong passwords block an account's password sign-in for up to an hour, its remedy blocking the
 attacker at the proxy or CDN (#503), or the optional Turnstile challenge (#642). While the challenge
 is on, `RequirePasswordChallenge`, `RequireForgotPasswordChallenge` and `RequireRegistrationChallenge`
 run ahead of their forms' limiters, after the forms' own availability refusals, so a submission
-without a verified token spends no tier, those counted by an email and by a client block alike, and
+without a verified token spends no tier, those counted by a sign-in name and by a client block alike, and
 no password is compared; the limiter itself is unchanged. The password grant shares `pwd_account`
 and carries no challenge, so the lockout stays closed only while no public client has the grant
 enabled (#642 decision 8). `internal/turnstile` refuses on Cloudflare's verdict or a missing token
@@ -2404,7 +2405,7 @@ have plain names, which section 2.2.2 allows.
     changes check the target under the administrators' lock when verification is due.
     Issuing an email verification code counts as an email change because it clears
     the verified flag and discards any pending address.
-    Changes to the caller's own email, password or OTP belong to Account.
+    Changes to the caller's own email, sign-in username, password or OTP belong to Account.
     The console reads the deployment policy through `POST /api/v1/sessions/verification-policy`
     with its own client token and the browser-sessions scope. The anonymous public settings
     response omits it. The console caches both reads together for entry checks and advance

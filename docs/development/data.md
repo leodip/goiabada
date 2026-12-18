@@ -551,6 +551,26 @@ rows or capped deadlines:
 - A client-level `allow_remembered_browser` change on `HandleClientUpdatePut` (under
   `AcquireManagePermissionRow` then `AcquireClientRow`) affects only that client's eligibility.
 
+## Sign-in names and email collection
+
+Migration 000116 stores absent names as SQL NULL and uniquely indexes the lowercase
+`username_key`. SQL Server filters both unique indexes to non-NULL keys. All writers of
+`username` must write its key in the same statement. Read absent names into empty strings
+at the record boundary and preserve NULL-aware comparisons in pending email writes.
+
+Before crossing 000116, `datafactory.MigrationPreflight` checks every nonempty username
+for shape, case collisions and disagreement with the engine's lowercase result on the
+locked migration connection. A downgrade requires email sign-in, required collection
+and addresses on every account, including disabled ones. Both checks precede dirty markers.
+
+Identifier changes and enablement take the administrators' lock when applicable, then
+the existing user for update and settings for share. Creation and pending registrations
+check the current settings before inserting. A policy switch locks the actor when present,
+takes settings exclusively, checks current counts and then locks the console client if
+needed. Expire lapsed addresses before opening that transaction. Never clear a live address
+to make a switch succeed. Recheck required names on enablement, since disabled accounts
+can lack a name. The permanent subject stays intact.
+
 ## Deployment sign-in methods
 
 Migration `000114` adds non-null unbounded text columns `sign_in_methods_level_1` and

@@ -155,7 +155,7 @@ Something you protect, usually an API, and the permissions that go with it. Goia
 
 ### Resource Owner Password Credentials (ROPC)
 
-A deprecated flow, also called the password grant, in which a client sends a user's email and password to the token endpoint for tokens. It's off by default. See [ROPC](/legacy-flows/ropc/).
+A deprecated flow, also called the password grant, in which a client sends a user's sign-in name and password to the token endpoint for tokens. It's off by default. See [ROPC](/legacy-flows/ropc/).
 
 ### Role
 
@@ -180,6 +180,10 @@ A user creating their own account from the sign-in page's **Create an account** 
 ### Session
 
 What lets a user sign in once and use several clients. After the user signs in, the auth server keeps a session for their browser, so the next client they use doesn't ask for the password again. A session ends when it has been idle too long, when it reaches its maximum lifetime, or when it's ended: by the user or an administrator, by signing out, or by a change to the user's credentials. See [Sessions](/concepts/sessions/) and [Ending sessions](/concepts/ending-sessions/).
+
+### Sign-in name
+
+The email address or username a user enters with their password. A site can accept either or both. See [Sign-in names](/concepts/users-and-groups/#sign-in-names).
 
 ### Sign-out redirect URI
 

@@ -1,6 +1,6 @@
 ---
 title: Resource Owner Password Credentials (ROPC)
-description: The deprecated password grant, where an app sends a user's email and password to the token endpoint. When to turn it on, how it works, and what to use instead.
+description: The deprecated password grant, where an app sends a user's sign-in name and password to the token endpoint. When to turn it on, how it works, and what to use instead.
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
@@ -14,7 +14,7 @@ The Resource Owner Password Credentials (ROPC) flow, or password grant, is depre
 - [The client credentials flow](/guides/protect-an-api/#let-a-service-call-your-api), for a service that acts for itself rather than for a user.
 </Aside>
 
-In the password grant, your app asks the user for their email and password, and sends them to the token endpoint, which answers with tokens. The user never sees the auth server's sign-in page, so your app sees their password, and nothing but a password can be checked.
+In the password grant, your app asks the user for their sign-in name and password, and sends them to the token endpoint, which answers with tokens. The user never sees the auth server's sign-in page, so your app sees their password, and nothing but a password can be checked.
 
 ## When to turn it on
 
@@ -28,7 +28,7 @@ Turn it on only for an app of your own that signs users in this way and that you
 
 2. On **OAuth2 flows**, under **Legacy flows (deprecated in OAuth 2.1)**, set **Resource Owner Password Credentials (ROPC)** to **Enabled**, and click **Save**.
 
-3. Send the user's email and password to the token endpoint, with your client's credentials. A [public client](/concepts/clients/#public-and-confidential-clients) leaves `client_secret` out:
+3. Send the user's sign-in name and password to the token endpoint, with your client's credentials. A [public client](/concepts/clients/#public-and-confidential-clients) leaves `client_secret` out:
 
    ```bash
    curl -X POST https://auth.example.com/auth/token \
@@ -70,7 +70,7 @@ Turn it on only for an app of your own that signs users in this way and that you
 | Parameter | Required | |
 |---|---|---|
 | `grant_type` | Yes | `password` |
-| `username` | Yes | The user's email address. Spaces around it are trimmed, and case doesn't matter. |
+| `username` | Yes | A [sign-in name](/concepts/users-and-groups/#sign-in-names) the deployment accepts. Spaces around it are trimmed, and case doesn't matter. |
 | `password` | Yes | The user's password |
 | `scope` | No | The [scopes](/concepts/scopes/) to ask for, separated by single spaces. `openid` when left out. |
 | `client_id` | Yes | The client's identifier |
@@ -87,7 +87,7 @@ The scope can hold the OpenID Connect scopes, such as `openid`, `profile` and `e
 - **No `sid`.** The tokens belong to no session, so signing out of the browser doesn't touch them. [Disconnecting](/concepts/ending-sessions/#disconnect-a-client) your app from the user revokes them, but your app can get new ones straight away with the user's password: nothing asks for consent.
 - **`auth_time` is when the password was checked,** and stays that across every refresh.
 
-Each grant leaves a `token_issued_ropc_response` entry in the [audit log](/concepts/audit-log/). Each `invalid_grant` below leaves a `ropc_auth_failed` entry, which records the address only as `email_digest`.
+Each grant leaves a `token_issued_ropc_response` entry in the [audit log](/concepts/audit-log/). Each `invalid_grant` below leaves a `ropc_auth_failed` entry, which records the normalized sign-in name as `identifier_digest`.
 
 ## Who can't use it
 
@@ -113,7 +113,7 @@ Errors are JSON, as for every grant, with `error` and `error_description`:
 | `unauthorized_client` | 400 | The flow is off for the client, or the client's default ACR level is `urn:goiabada:level2_mandatory` while its authorization code flow is on |
 | `invalid_request` | 400 | `username`, `password` or `client_id` is missing, a public client sent a `client_secret`, or the secret came both in the `Authorization` header and in the body |
 | `invalid_client` | 401 | The client secret is missing or wrong, or the client doesn't exist or is disabled. The answer carries `WWW-Authenticate: Basic realm="goiabada"`. |
-| `invalid_grant` | 400 | The email or password is wrong, the user is disabled, the user has two-factor authentication, or the user hasn't accepted a legal document the app requires. A [credential change](/concepts/ending-sessions/#credential-changes), a change to two-factor authentication or account deletion during the request can also cause this error. |
+| `invalid_grant` | 400 | The sign-in name or password is wrong, the user is disabled, the user has two-factor authentication, or the user hasn't accepted a legal document the app requires. A [credential change](/concepts/ending-sessions/#credential-changes), a change to two-factor authentication or account deletion during the request can also cause this error. |
 | `invalid_scope` | 400 | A scope is malformed, doesn't exist, is `offline_access` alone, the user doesn't hold it, or it's an administrative scope the client may not request |
 
 A user with two-factor authentication who sends the right password is told why:

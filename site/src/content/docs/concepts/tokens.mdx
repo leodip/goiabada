@@ -130,6 +130,8 @@ Access tokens follow [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), the JWT
 
 ## The ID token
 
+Use `iss` and `sub` together as the key for an account. A username can be reassigned immediately. Both `email` and `email_verified` can be absent even with the [email scope](/concepts/scopes/).
+
 | Claim | |
 |---|---|
 | `iss` | The issuer |

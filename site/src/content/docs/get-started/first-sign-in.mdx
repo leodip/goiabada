@@ -9,7 +9,7 @@ This page walks you through your first sign-in to the admin console, and the thr
 
 <Steps>
 
-1. Find the first administrator's email and password. The wizard's last message names the email, and the password is here:
+1. Find the first administrator's sign-in name and password. The wizard's last message gives the sign-in name, and the password is here:
 
    | Deployment | Where the password is |
    |---|---|
@@ -21,13 +21,13 @@ This page walks you through your first sign-in to the admin console, and the thr
    kubectl get secret goiabada-secrets -n goiabada -o jsonpath='{.data.admin-password}' | base64 -d
    ```
 
-   Didn't use the wizard? They're the `GOIABADA_ADMIN_EMAIL` and `GOIABADA_ADMIN_PASSWORD` you set.
+   Didn't use the wizard? Use `GOIABADA_ADMIN_EMAIL` or `GOIABADA_ADMIN_USERNAME` according to the [sign-in setting](/concepts/users-and-groups/#sign-in-names), with `GOIABADA_ADMIN_PASSWORD`.
 
 2. Open the admin console: `http://localhost:9091` after the [Quickstart](/get-started/quickstart/), or the admin console URL you gave the wizard.
 
 3. Click **Administration**. The admin console sends you to the auth server's sign-in page.
 
-4. Enter the email and password, and click **Sign in**. You're back in the admin console, on the list of clients.
+4. Enter the sign-in name and password, and click **Sign in**. You're back in the admin console, on the list of clients.
 
 </Steps>
 
@@ -43,7 +43,7 @@ Once you set up an authenticator, the admin console asks for a code on new sign-
 
 ### Decide who can register
 
-A new installation lets nobody register. Only you create users until you turn on **User registration** under **Admin**, **General**. Registering then needs email set up, since a new installation also asks people to verify their address.
+A new installation lets nobody register. Only you create users until you turn on **User registration** under **Admin**, **General**. If you require email verification, set up email before opening registration.
 
 Accounts people create can manage their own account, including their profile, sessions and applications, but can't administer Goiabada. See [Self-registration](/concepts/self-registration/).
 
@@ -59,7 +59,7 @@ To open the **Admin** pages, a user needs any of the sixteen administrative perm
 
 The admin console's client starts at **Level 2** with **Allow remembering a browser** on. To require a code for everyone who signs in to the console, see [Require a code for administrators](/guides/require-two-factor-authentication/#require-a-code-for-administrators).
 
-The auth server reads `GOIABADA_ADMIN_EMAIL` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. Changing them later does nothing, so change your password under **Account**, **Change password**. Changed them and can't sign in? See [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/).
+The auth server seeds the account from `GOIABADA_ADMIN_EMAIL`, `GOIABADA_ADMIN_USERNAME` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. Changing them later does nothing, so change your password under **Account**, **Change password**. Changed them and can't sign in? See [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/).
 
 The admin console's home page also links to the auth server's discovery document, at `/.well-known/openid-configuration` on the auth server, such as `http://localhost:9090/.well-known/openid-configuration`. It lists the auth server's endpoints, scopes and claims, and every OpenID Connect library can configure itself from it.
 

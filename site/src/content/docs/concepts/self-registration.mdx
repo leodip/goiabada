@@ -11,7 +11,7 @@ Self-registration is a user creating their own account, from the **Create an acc
 
 ## Turn on self-registration
 
-Email verification is on in a new installation, so a new account's address is proven before the account exists: the person who registers gets a link by email, and chooses their password only after following it. That needs email, so set it up first.
+For the default email sign-in, follow the steps below. To let people join without an address, choose [username sign-in with optional or no email, or mixed sign-in](/concepts/users-and-groups/#sign-in-names), and leave **Require email verification** off when enabling registration. If registration is already open, turn off mandatory verification before making email optional.
 
 <Steps>
 
@@ -30,7 +30,7 @@ The sign-in page now shows a **Create an account** link. If it doesn't, email is
 | Setting | Default |
 |---|---|
 | **User registration** | Off |
-| **Require email verification** | On |
+| **Require email verification** | On when the initial setup requires an email address |
 
 While **User registration** is off, the sign-in page shows no **Create an account** link and the registration pages lead to a not-found page. Turning it on opens registration when email is set up or email verification is off.
 
@@ -40,9 +40,15 @@ Email verification needs email. While it's on and email isn't set up, nobody can
 
 ## Without email verification
 
-The registration form asks for an email address and a password, twice. The password must meet the **Password policy** on **Admin**, **General**, which the form shows under the field: see [Password policy](/concepts/password-policy/). When the form is sent, the account is created at once, with its address not verified, and the page says "Account created", unless the person came from a client's sign-in page: see [Registering from a client's sign-in page](#registering-from-a-clients-sign-in-page). When email is set up, the user also gets a "Welcome!" email.
+People choose a password and repeat it. The [password policy](/concepts/password-policy/) applies. What else they enter depends on how they sign in.
 
-An address that already has an account is refused with "Apologies, but this email address is already registered."
+- **Email** asks for the address.
+- **Username** asks for the username and, only if required, the email address.
+- **Email or username** accepts either in one field. People can add the other later in **Account**.
+
+The account is ready immediately. Any address starts unverified. If the person started from an app, [registration can continue that sign-in](#registering-from-a-clients-sign-in-page).
+
+A taken username or email address is refused, so someone can learn whether a name is in use.
 
 This form appears only while email verification is off. It works with or without email set up.
 
@@ -56,7 +62,7 @@ While **Require email verification** is off, anyone can also register an address
 
 The registration form asks for the email address alone, and every well-formed address gets the same "Check your email" page, whether or not it has an account. What happens next travels by email:
 
-- **A new address** gets an "Activate your account" email with a link, valid for 5 minutes. Following it opens a "Choose your password" form, which can be sent for 5 minutes more. Sending it creates the account, with its address verified.
+- **A new address** gets an "Activate your account" email with a link, valid for 5 minutes. Following it opens a "Choose your password" form, which can be sent for 5 minutes more. If the site requires a username, they choose it on that form too. Sending it creates the account with a verified address.
 - **An address with an account** gets a "You already have an account" email instead, pointing at the forgot-password page, when the account is enabled and its address verified, the same rule [password recovery](/concepts/password-recovery/) uses. Any other account gets nothing.
 - **An address with a registration still pending** gets nothing. Its link is still the one that works. Once both 5-minute windows have passed, registering again sends a new link.
 

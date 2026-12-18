@@ -610,12 +610,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `Level2Generation` and that any fresh level-2 method remains accepted and held), and the
   registry-derived session-lowering target (`Level2RemovalLoweringTarget`, requiring a single
   selectable level-1 method for the atomic lowering statement). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
-  by both password paths, `ratelimit.AccountKey`, and sign-in `email_digest` records),
-  `NewEmailAccountResolver` / `AccountResolver` (the shared email-backed lookup for `/auth/pwd`
-  and the password grant, leaving address-specific registration, recovery, verification and mail
-  delivery outside) and `AccountLabel` (the saved-email label source shared by `/auth/otp` and
-  `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/builtin`,
-  `core/errs`, `core/signinmethodadvice`, `internal/audit`, `internal/oidc` and `internal/record`
+  by both password paths, `ratelimit.AccountKey`, and sign-in `identifier_digest` records),
+  `NewAccountResolver` / `AccountResolver` (email and username lookup and shared reservation
+  before password comparison), `Resolve` (also used by password recovery) and `AccountLabel`
+  (the display name shared by both OTP enrollment paths).
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
   decisions 6–8, #1172 decision 11, #1173 decision 1, #1110 decisions 1 and 10): `TrustedInputs`
   and `SignInPolicy` supply the single source of trusted transport, method-acceptance and
@@ -724,7 +722,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `LogOwnerForgotten`, `LogSignInOptInOutcome`, `LogSignInSkipOutcome`)
 - `internal/record/` - The persistence records (Client, User, Permission, Group, Role, etc.), one struct
   per table: no cryptography, no claim construction, and nothing imported in production files but
-  the standard library, `core/builtin` and `core/errs`, held there by `depguard` in `.golangci.yml`
+  the standard library, `core/builtin`, `core/identity` and `core/errs`, held there by `depguard` in `.golangci.yml`
   (list `record`) (#359, #387, #442)
 - `internal/data/` - The composition-only `Database` interface, `commondb/`, the four engine
   adapters, and the generated `Database` mock that every narrow port is tested through (#354, #359,

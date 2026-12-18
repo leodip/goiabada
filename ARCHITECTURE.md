@@ -256,6 +256,8 @@ Notes on rows that are not self-evident:
   check, the setup wizard's host-name checks (URL hosts and the database host) and the shared email
   rule, so they cannot disagree on what a valid label is (#713 decision 7). `depguard` in
   `.golangci.yml` (list `dnslabel`) holds it to `core/errs` and the standard library.
+- `core/identity` holds the username syntax, sign-in and email collection vocabulary and
+  display preference shared by setup and both servers. It depends only on the standard library.
 - `core/emailaddress` is kernel for `core/adminpassword`'s reason: it holds the shared email address
   format rule (`CheckFormat`), built on `core/dnslabel` with the application's local-part checks and
   a final label of two or more ASCII letters, and beside it the 254-character bound (`MaxLength`,
