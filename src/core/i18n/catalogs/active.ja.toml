@@ -1498,7 +1498,7 @@
 "adminconsole.admin_users.new.page_title" = "新規ユーザー"
 "adminconsole.admin_users.new.lead" = "メールアドレスでアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
 "adminconsole.admin_users.new.lead_username_email_required" = "ユーザー名とメールアドレスでアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
-"adminconsole.admin_users.new.lead_username_email_optional" = "ユーザー名と任意のメールアドレスでアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
+"adminconsole.admin_users.new.lead_username_email_optional" = "ユーザー名でアカウントを作成します（メールアドレスは任意です）。プロフィールの残りの項目は、作成後に入力できます。"
 "adminconsole.admin_users.new.lead_username_only" = "ユーザー名でアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
 "adminconsole.admin_users.new.lead_email_or_username" = "メールアドレス、ユーザー名、またはその両方でアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
 "adminconsole.admin_users.new.field.email" = "メールアドレス"
