@@ -1189,5 +1189,104 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 		assert.True(t, optInRes.Issued.IsZero())
 		db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		db.AssertNotCalled(t, "DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+		for _, tc := range []struct {
+			name    string
+			level1  string
+			wantErr error
+		}{
+			{"fresh level 1 proof disallowed when level 1 switched to passkey", `["passkey"]`, signinmethods.ErrFreshProofDisallowed},
+			{"unusable policy when level 1 is empty", `[]`, signinmethods.ErrUnusablePolicy},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				policySettings := baseSettings()
+				policySettings.SignInMethodsLevel1 = tc.level1
+				policySettings.SignInMethodsLevel2 = `["otp"]`
+
+				t.Run("StartNewUserSessionWithOptIn", func(t *testing.T) {
+					t.Parallel()
+					db := datamocks.NewDatabase(t)
+					tx := new(sql.Tx)
+					db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), signingUser.ID).Return(signingUser, nil).Once()
+					datamocks.ExpectRunInTransaction(db, tx)
+					db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+					db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(policySettings, nil).Once()
+					if errors.Is(tc.wantErr, signinmethods.ErrFreshProofDisallowed) {
+						db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+					}
+
+					mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+					otpGen := signingUser.Level2Generation
+					gotSess, removed, gotOptIn, gotErr := mgr.StartNewUserSessionWithOptIn(
+						context.Background(), client.ID,
+						Authentication{
+							UserID:            signingUser.ID,
+							AuthMethods:       "pwd otp",
+							ACRLevel:          record.ACRLevel2Optional,
+							AuthTime:          &otpAt,
+							Level1AuthTime:    &pwdAt,
+							FreshLevel1Method: signinmethods.IDPassword,
+							Level2Evidence:    signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
+						},
+						signingUser.AuthStateGeneration, &otpGen,
+						Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
+						&RememberedBrowserOptIn{
+							SettingsID: 1,
+							Policy:     enabledOptInPolicy(),
+							Request:    *req,
+							OptIn:      optInEvidence,
+						},
+					)
+					require.ErrorIs(t, gotErr, tc.wantErr)
+					assert.Nil(t, gotSess)
+					assert.Nil(t, removed)
+					assert.False(t, gotOptIn.Created)
+					db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+					db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+					db.AssertNotCalled(t, "DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				})
+
+				t.Run("BindUserSessionWithOptIn", func(t *testing.T) {
+					t.Parallel()
+					db := datamocks.NewDatabase(t)
+					tx := new(sql.Tx)
+					datamocks.ExpectRunInTransaction(db, tx)
+					db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+					db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(policySettings, nil).Once()
+					if errors.Is(tc.wantErr, signinmethods.ErrFreshProofDisallowed) {
+						db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+					}
+
+					mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+					otpGen := signingUser.Level2Generation
+					bound, gotOptIn, gotErr := mgr.BindUserSessionWithOptIn(
+						context.Background(), "sess-optin-policy", client.ID,
+						Authentication{
+							UserID:            signingUser.ID,
+							AuthMethods:       "pwd otp",
+							ACRLevel:          record.ACRLevel2Optional,
+							AuthTime:          &otpAt,
+							Level1AuthTime:    &pwdAt,
+							FreshLevel1Method: signinmethods.IDPassword,
+							Level2Evidence:    signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
+						},
+						true, &otpGen, "127.0.0.1",
+						&RememberedBrowserOptIn{
+							SettingsID: 1,
+							Policy:     enabledOptInPolicy(),
+							Request:    *req,
+							OptIn:      optInEvidence,
+						},
+					)
+					require.ErrorIs(t, gotErr, tc.wantErr)
+					assert.Nil(t, bound)
+					assert.False(t, gotOptIn.Created)
+					db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+					db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+					db.AssertNotCalled(t, "DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				})
+			})
+		}
 	})
 }

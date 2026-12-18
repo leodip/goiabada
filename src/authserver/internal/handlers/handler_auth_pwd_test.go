@@ -11,12 +11,15 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
@@ -1837,5 +1840,177 @@ func TestHandleAuthPwdPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		assert.Equal(t, http.StatusTooManyRequests, post(handler, "wrong"),
 			"attempt %d should trip the failure budget", tightBudget+1)
 		database.AssertNumberOfCalls(t, "GetUserByEmail", tightBudget)
+	})
+}
+
+type stubChallengeVerifier struct {
+	outcome turnstile.Outcome
+}
+
+func (s stubChallengeVerifier) Check(context.Context, *record.Settings, turnstile.Form, string) turnstile.Outcome {
+	return s.outcome
+}
+
+func TestHandleAuthPwd_RestartsToLevel1WhenPasswordDisallowed(t *testing.T) {
+	pwd, ok := signinmethods.Default().Method(signinmethods.IDPassword)
+	require.True(t, ok)
+	otp, ok := signinmethods.Default().Method(signinmethods.IDOTP)
+	require.True(t, ok)
+	passkey := signinmethods.Method{
+		Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+		Flow: signinmethods.Flow{
+			AllowedLevels:      signinmethods.Level1,
+			RequiresEnrollment: true,
+			Held:               func(u *record.User) bool { return u != nil },
+			Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+		},
+	}
+	reg, err := signinmethods.NewRegistryWithDefaults(
+		signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
+		pwd, otp, passkey,
+	)
+	require.NoError(t, err)
+
+	passkeySettings := func(turnstileOn bool) *record.Settings {
+		return &record.Settings{
+			SignInMethodsLevel1: `["passkey"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			TurnstileEnabled:    turnstileOn,
+		}
+	}
+
+	newCeremony := func() *ceremony.AuthContext {
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		ac.AuthState = ceremony.AuthStateLevel1Password
+		return ac
+	}
+
+	const wantLocation = testBaseURL + "/auth/level1?ceremony=" + testCeremonyID
+
+	t.Run("GET /auth/pwd restarts to /auth/level1 without rendering", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		ac := newCeremony()
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(ac, nil).Once()
+		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(saved *ceremony.AuthContext) bool {
+			return saved.AuthState == ceremony.AuthStateRequiresLevel1
+		})).Return(nil).Once()
+
+		boundary := testCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger)
+		prompt := authflow.NewPasswordPrompt(database).WithRegistry(reg)
+		handler := HandleAuthPwdGet(boundary, pageRenderer, prompt)
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), passkeySettings(false)))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Equal(t, wantLocation, rr.Header().Get("Location"))
+		database.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertNotCalled(t, "InternalServerError", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("POST /auth/pwd empty-input refusal restarts to /auth/level1 without rendering", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		ac := newCeremony()
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(ac, nil).Once()
+		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(saved *ceremony.AuthContext) bool {
+			return saved.AuthState == ceremony.AuthStateRequiresLevel1
+		})).Return(nil).Once()
+
+		boundary := testCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger)
+		prompt := authflow.NewPasswordPrompt(database).WithRegistry(reg)
+		submission := authflow.NewPasswordSubmission(database, database, auditLogger).WithRegistry(reg)
+		handler := HandleAuthPwdPost(boundary, pageRenderer, ceremonyStore, noCredentialFailures{}, prompt, submission)
+
+		form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {""}, "password": {"secret"}}
+		req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), passkeySettings(false)))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, wantLocation, rr.Header().Get("Location"))
+		database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertNotCalled(t, "InternalServerError", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("POST /auth/pwd PasswordRestarted restarts to /auth/level1 without rendering or lookup", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		ac := newCeremony()
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(ac, nil).Once()
+		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(saved *ceremony.AuthContext) bool {
+			return saved.AuthState == ceremony.AuthStateRequiresLevel1
+		})).Return(nil).Once()
+
+		boundary := testCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger)
+		prompt := authflow.NewPasswordPrompt(database).WithRegistry(reg)
+		submission := authflow.NewPasswordSubmission(database, database, auditLogger).WithRegistry(reg)
+		handler := HandleAuthPwdPost(boundary, pageRenderer, ceremonyStore, noCredentialFailures{}, prompt, submission)
+
+		form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {"user@example.com"}, "password": {"secret"}}
+		req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), passkeySettings(false)))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, wantLocation, rr.Header().Get("Location"))
+		database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertNotCalled(t, "InternalServerError", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("Turnstile-refused POST /auth/pwd restarts to /auth/level1 without rendering", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		ac := newCeremony()
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(ac, nil).Once()
+		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(saved *ceremony.AuthContext) bool {
+			return saved.AuthState == ceremony.AuthStateRequiresLevel1
+		})).Return(nil).Once()
+
+		boundary := testCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger)
+		prompt := authflow.NewPasswordPrompt(database).WithRegistry(reg)
+		nextCalled := false
+		middleware := RequirePasswordChallenge(boundary, pageRenderer, prompt, stubChallengeVerifier{outcome: turnstile.Refused})
+		handler := middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			nextCalled = true
+		}))
+
+		form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {"user@example.com"}, "password": {"secret"}}
+		req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), passkeySettings(true)))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.False(t, nextCalled)
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, wantLocation, rr.Header().Get("Location"))
+		pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertNotCalled(t, "InternalServerError", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

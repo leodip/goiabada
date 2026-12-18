@@ -700,5 +700,86 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 			db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
 			db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
+
+		for _, tc := range []struct {
+			name    string
+			level1  string
+			wantErr error
+		}{
+			{"level 1 switched to passkey returns ErrFreshProofDisallowed", `["passkey"]`, signinmethods.ErrFreshProofDisallowed},
+			{"level 1 empty returns ErrUnusablePolicy", `[]`, signinmethods.ErrUnusablePolicy},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				policySettings := *settings
+				policySettings.SignInMethodsLevel1 = tc.level1
+				policySettings.SignInMethodsLevel2 = `["otp"]`
+
+				t.Run("StartNewUserSessionWithSkip", func(t *testing.T) {
+					t.Parallel()
+					db := datamocks.NewDatabase(t)
+					tx := &sql.Tx{}
+					db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+					datamocks.ExpectRunInTransaction(db, tx)
+					db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+					db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&policySettings, nil).Once()
+					db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+
+					mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+					otpGen := user.Level2Generation
+					sess, removed, skipRes, err := mgr.StartNewUserSessionWithSkip(
+						context.Background(), client.ID,
+						Authentication{
+							UserID:            user.ID,
+							AuthMethods:       oidc.AuthMethodPassword.String(),
+							ACRLevel:          record.ACRLevel2Optional,
+							AuthTime:          &pwdAt,
+							Level1AuthTime:    &pwdAt,
+							FreshLevel1Method: signinmethods.IDPassword,
+						},
+						user.AuthStateGeneration, &otpGen,
+						Device{Identifier: "dev-1"}, "198.51.100.8", nil, settings,
+						makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
+					)
+					require.ErrorIs(t, err, tc.wantErr)
+					assert.Nil(t, sess)
+					assert.Nil(t, removed)
+					assert.False(t, skipRes.Confirmed)
+					db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+					db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				})
+
+				t.Run("BindUserSessionWithSkip", func(t *testing.T) {
+					t.Parallel()
+					db := datamocks.NewDatabase(t)
+					tx := &sql.Tx{}
+					datamocks.ExpectRunInTransaction(db, tx)
+					db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+					db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&policySettings, nil).Once()
+					db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+
+					mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+					otpGen := user.Level2Generation
+					bound, skipRes, err := mgr.BindUserSessionWithSkip(
+						context.Background(), "sess-66", client.ID,
+						Authentication{
+							UserID:            user.ID,
+							AuthMethods:       oidc.AuthMethodPassword.String(),
+							ACRLevel:          record.ACRLevel2Optional,
+							AuthTime:          &pwdAt,
+							Level1AuthTime:    &pwdAt,
+							FreshLevel1Method: signinmethods.IDPassword,
+						},
+						true, &otpGen, "198.51.100.9",
+						makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
+					)
+					require.ErrorIs(t, err, tc.wantErr)
+					assert.Nil(t, bound)
+					assert.False(t, skipRes.Confirmed)
+					db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+					db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				})
+			})
+		}
 	})
 }

@@ -3,6 +3,7 @@ package authflow
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -140,8 +141,10 @@ func (b *activePolicyBrowserStub) ReadRememberedBrowserCookie() (rememberedbrows
 }
 
 type activePolicySilentSessionsStub struct {
-	valid  bool
-	bumped int
+	valid       bool
+	bumped      int
+	reuseCalled int
+	reuseErr    error
 }
 
 func (s *activePolicySilentSessionsStub) HasValidUserSession(*record.UserSession, int, int, *int64) bool {
@@ -154,16 +157,37 @@ func (s *activePolicySilentSessionsStub) BumpUserSession(context.Context, string
 }
 
 func (s *activePolicySilentSessionsStub) BindUserSessionWithReuse(context.Context, string, int64, usersession.Authentication, string, *usersession.RememberedBrowserReuse) (*record.UserSession, error) {
+	s.reuseCalled++
+	if s.reuseErr != nil {
+		return nil, s.reuseErr
+	}
 	return &record.UserSession{ID: 1}, nil
 }
 
 type activePolicyCodeIssuerStub struct {
 	called int
+	err    error
 }
 
 func (s *activePolicyCodeIssuerStub) IssueAuthCodeTx(context.Context, *issuance.CreateCodeInput) (*record.Code, error) {
 	s.called++
+	if s.err != nil {
+		return nil, s.err
+	}
 	return &record.Code{ID: 1, Code: "code-1"}, nil
+}
+
+type activePolicyBindErrSessionsStub struct {
+	spyCompletionSessions
+	bindErr error
+}
+
+func (s *activePolicyBindErrSessionsStub) BindUserSession(context.Context, string, int64, usersession.Authentication, bool, *int64, string) (*record.UserSession, error) {
+	s.bindCalled = true
+	if s.bindErr != nil {
+		return nil, s.bindErr
+	}
+	return s.boundSession, nil
 }
 
 type activePolicyImplicitIssuerStub struct {
@@ -588,6 +612,82 @@ func TestActivePolicy_StepProofInterruptionsAcrossCeremonySteps(t *testing.T) {
 		assert.False(t, sessions.bindCalled, "must not bind a session with a disallowed fresh proof")
 	})
 
+	t.Run("Completion restarts without creating or binding a session when fresh level-1-only proof is disallowed", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		client := &record.Client{ID: 1, ClientIdentifier: "app", DefaultACRLevel: record.ACRLevel1}
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
+		db.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+		db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+
+		req := ceremony.Request{CeremonyID: "c-comp-l1", ClientID: "app"}
+		req.SetTargetACRLevel(record.ACRLevel1)
+		ac := ceremony.NewAuthContext(req)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdTime)
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+
+		sessions := &spyCompletionSessions{}
+		browser := &spyCompletionBrowser{}
+		rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
+		op := NewCompletion(db, sessions, &fakeAuditLogger{}, passThroughScopes{}, nil, nil, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now })
+
+		res, err := op.Run(context.Background(), browser, passkeyOnlySettings, ac, "", "127.0.0.1")
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+		assert.Empty(t, ac.FreshLevel1Method)
+		assert.False(t, sessions.startCalled, "must not start a session with a disallowed fresh level-1 proof")
+		assert.False(t, sessions.bindCalled, "must not bind a session with a disallowed fresh level-1 proof")
+	})
+
+	t.Run("Completion restarts on locked ErrFreshProofDisallowed from session bind", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		client := &record.Client{ID: 1, ClientIdentifier: "app", DefaultACRLevel: record.ACRLevel1}
+		existing := &record.UserSession{
+			ID:                  11,
+			SessionIdentifier:   "sid-bind-11",
+			UserID:              user.ID,
+			AuthTime:            now.Add(-10 * time.Minute),
+			Level1AuthTime:      now.Add(-10 * time.Minute),
+			AuthMethods:         "pwd",
+			ACRLevel:            record.ACRLevel1,
+			AuthStateGeneration: user.AuthStateGeneration,
+		}
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, existing.SessionIdentifier).Return(existing, nil).Once()
+		db.On("UserSessionLoadUser", mock.Anything, mock.Anything, existing).Return(nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+		db.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
+		db.On("GetUserPermissionScopes", mock.Anything, mock.Anything, user.ID).Return([]string{}, nil).Once()
+
+		req := ceremony.Request{CeremonyID: "c-comp-locked", ClientID: "app"}
+		req.SetTargetACRLevel(record.ACRLevel1)
+		ac := ceremony.NewAuthContext(req)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdTime)
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+
+		allowedSettings := &record.Settings{
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
+		}
+		sessions := &activePolicyBindErrSessionsStub{
+			spyCompletionSessions: spyCompletionSessions{valid: true},
+			bindErr:               signinmethods.ErrFreshProofDisallowed,
+		}
+		rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
+		op := NewCompletion(db, sessions, &fakeAuditLogger{}, passThroughScopes{}, nil, nil, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now })
+
+		res, err := op.Run(context.Background(), &spyCompletionBrowser{}, allowedSettings, ac, existing.SessionIdentifier, "127.0.0.1")
+		require.NoError(t, err)
+		assert.True(t, sessions.bindCalled)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+		assert.Empty(t, ac.FreshLevel1Method)
+	})
+
 	t.Run("Completion refuses unusable policy without touching session or user", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c-comp-u", ClientID: "app"})
@@ -724,6 +824,168 @@ func TestActivePolicy_StepProofInterruptionsAcrossCeremonySteps(t *testing.T) {
 		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
 		assert.Nil(t, ac.RememberBrowserBoundSkip)
 		db.AssertNotCalled(t, "CreateCode", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("Issuance handles locked ErrUnusablePolicy and ErrFreshProofDisallowed from code issuer", func(t *testing.T) {
+		allowedSettings := &record.Settings{
+			ID:                              1,
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
+		}
+		rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
+
+		for _, tc := range []struct {
+			name      string
+			issuerErr error
+			silent    bool
+		}{
+			{"locked ErrUnusablePolicy prompt=none", signinmethods.ErrUnusablePolicy, true},
+			{"locked ErrUnusablePolicy interactive", signinmethods.ErrUnusablePolicy, false},
+			{"locked ErrFreshProofDisallowed prompt=none", signinmethods.ErrFreshProofDisallowed, true},
+			{"locked ErrFreshProofDisallowed interactive", signinmethods.ErrFreshProofDisallowed, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				client := &record.Client{
+					ID: 1, ClientIdentifier: "app", Enabled: true, AuthorizationCodeEnabled: true,
+					RedirectURIs: []record.RedirectURI{{URI: "https://app.example/cb"}},
+				}
+				sess := &record.UserSession{ID: 1, SessionIdentifier: "sid-1", UserID: user.ID, AuthTime: pwdTime}
+				db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+				db.On("ClientLoadRedirectURIs", mock.Anything, mock.Anything, client).Return(nil).Once()
+				db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "sid-1").Return(sess, nil).Once()
+				db.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
+
+				req := ceremony.Request{
+					CeremonyID: "c-locked-issue", ClientID: "app", RedirectURI: "https://app.example/cb",
+					ResponseType: "code",
+				}
+				if tc.silent {
+					req.Prompt = "none"
+				}
+				ac := ceremony.NewAuthContext(req)
+				ac.SetScope("openid")
+				ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdTime)
+				ac.ACRLevel = record.ACRLevel1
+				ac.AuthState = ceremony.AuthStateReadyToIssueCode
+
+				codes := &activePolicyCodeIssuerStub{err: tc.issuerErr}
+				op := NewIssuance(db, codes, &activePolicyImplicitIssuerStub{}, fakeSessionValidity{valid: true},
+					passThroughScopes{}, &fakeAuditLogger{}, activePolicyTokenMetricsStub{}, rbPolicy).
+					WithRegistry(reg).WithNow(func() time.Time { return now })
+
+				res, err := op.Run(context.Background(), &activePolicyBrowserStub{}, allowedSettings, ac, "sid-1")
+				assert.Equal(t, 1, codes.called)
+				switch {
+				case errors.Is(tc.issuerErr, signinmethods.ErrUnusablePolicy) && tc.silent:
+					require.NoError(t, err)
+					require.NotNil(t, res.ClientError)
+					assert.Equal(t, "server_error", res.ClientError.Code)
+					assert.Equal(t, "Internal server error", res.ClientError.Description)
+				case errors.Is(tc.issuerErr, signinmethods.ErrUnusablePolicy) && !tc.silent:
+					require.ErrorIs(t, err, signinmethods.ErrUnusablePolicy)
+				case errors.Is(tc.issuerErr, signinmethods.ErrFreshProofDisallowed) && tc.silent:
+					require.NoError(t, err)
+					require.NotNil(t, res.ClientError)
+					assert.Equal(t, oidc.ErrorLoginRequired, res.ClientError.Code)
+				default:
+					require.NoError(t, err)
+					assert.Equal(t, "/auth/level1", res.NextStep)
+					assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+					assert.Empty(t, ac.FreshLevel1Method)
+				}
+			})
+		}
+	})
+
+	t.Run("SilentAuthentication redirects server_error on ErrUnusablePolicy from BindUserSessionWithReuse", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		secret := rememberedbrowser.MintSecret()
+		const mgmtID = "0123456789abcdef0123456789abcdef"
+
+		rbSettings := &record.Settings{
+			ID:                              1,
+			RememberBrowserEnabled:          true,
+			RememberBrowserLifetimeDays:     30,
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
+		}
+		client := &record.Client{
+			ID:                       10,
+			ClientIdentifier:         "app",
+			Enabled:                  true,
+			AuthorizationCodeEnabled: true,
+			ConsentRequired:          false,
+			DefaultACRLevel:          record.ACRLevel2Optional,
+			AllowRememberedBrowser:   true,
+		}
+		rbUser := &record.User{
+			ID:                  7,
+			Subject:             "sub-7",
+			Enabled:             true,
+			PasswordHash:        "hash",
+			OTPEnabled:          true,
+			OTPSecretEncrypted:  []byte("enc-secret"),
+			EmailVerified:       true,
+			AuthStateGeneration: 1,
+			Level2Generation:    2,
+		}
+		sess := &record.UserSession{
+			ID:                            92,
+			SessionIdentifier:             "sid-silent-rb",
+			UserID:                        rbUser.ID,
+			User:                          *rbUser,
+			Started:                       pwdTime,
+			LastAccessed:                  now.Add(-time.Minute),
+			AuthTime:                      pwdTime,
+			Level1AuthTime:                pwdTime,
+			ACRLevel:                      record.ACRLevel2Optional,
+			AuthMethods:                   ceremony.CanonicalRememberedBrowserMethods,
+			AuthStateGeneration:           rbUser.AuthStateGeneration,
+			Level2Generation:              rbUser.Level2Generation,
+			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
+		}
+		entry := &record.RememberedBrowser{
+			ID:                  45,
+			UserID:              rbUser.ID,
+			ManagementID:        mgmtID,
+			CreatedAt:           now.Add(-2 * time.Hour),
+			ExpiresAt:           now.Add(20 * 24 * time.Hour),
+			AuthStateGeneration: rbUser.AuthStateGeneration,
+			Level2Generation:    rbUser.Level2Generation,
+		}
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sess.SessionIdentifier).Return(sess, nil).Once()
+		db.On("UserSessionLoadUser", mock.Anything, mock.Anything, sess).Return(nil).Once()
+		db.On("GetRememberedBrowserBySecretHash", mock.Anything, mock.Anything, secret.Digest()).Return(entry, nil).Once()
+
+		req := ceremony.Request{
+			CeremonyID:             "c-silent-rb-unusable",
+			ClientID:               client.ClientIdentifier,
+			ResponseType:           "code",
+			Prompt:                 "none",
+			RememberBrowserMaxDays: 30,
+		}
+		req.SetTargetACRLevel(record.ACRLevel2Optional)
+		ac := ceremony.NewAuthContext(req)
+		ac.SetScope("openid")
+
+		sessions := &activePolicySilentSessionsStub{valid: true, reuseErr: signinmethods.ErrUnusablePolicy}
+		browser := &activePolicyRememberBrowserStub{secret: secret, hasCookie: true}
+		rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
+		op := NewSilentAuthentication(db, sessions, passThroughScopes{}, &fakeAuditLogger{}, noLegalDocuments{}, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now })
+
+		res, err := op.Run(context.Background(), browser, rbSettings, ac, client, sess.SessionIdentifier, "127.0.0.1")
+		require.NoError(t, err)
+		require.NotNil(t, res.Refusal)
+		assert.Equal(t, "server_error", res.Refusal.Code)
+		assert.Equal(t, "Internal server error", res.Refusal.Description)
+		assert.Equal(t, 1, sessions.reuseCalled)
+		assert.Empty(t, browser.saves)
 	})
 }
 

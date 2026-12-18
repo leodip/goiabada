@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -412,6 +413,53 @@ func TestIssueAuthCodeTx_MarkedOptionalCodeRefusals(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, minted, 2)
 		assert.Equal(t, minted[1], code.Code)
+	})
+
+	t.Run("locked settings policy change returns ErrFreshProofDisallowed or ErrUnusablePolicy with zero writes", func(t *testing.T) {
+		pwd, ok := signinmethods.Default().Method(signinmethods.IDPassword)
+		require.True(t, ok)
+		otp, ok := signinmethods.Default().Method(signinmethods.IDOTP)
+		require.True(t, ok)
+		passkey := signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil },
+				Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		}
+		reg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
+			pwd, otp, passkey,
+		)
+		require.NoError(t, err)
+
+		for _, tc := range []struct {
+			name    string
+			level1  string
+			wantErr error
+		}{
+			{"level 1 switched to passkey returns ErrFreshProofDisallowed", `["passkey"]`, signinmethods.ErrFreshProofDisallowed},
+			{"level 1 empty returns ErrUnusablePolicy", `[]`, signinmethods.ErrUnusablePolicy},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				input, user, settings, client, _, _ := markedOptionalCodeFixture(now)
+				settings.SignInMethodsLevel1 = tc.level1
+				input.RememberedBrowser.FreshLevel1Method = signinmethods.IDPassword
+
+				mockDB := datamocks.NewDatabase(t)
+				datamocks.ExpectRunInTransaction(mockDB, issueTx)
+				mockDB.On("GetUserByIDForUpdate", mock.Anything, issueTx, user.ID).Return(user, nil).Once()
+				mockDB.On("GetSettingsByIDForShare", mock.Anything, issueTx, settings.ID).Return(settings, nil).Once()
+				mockDB.On("GetClientByIDForPolicyShare", mock.Anything, issueTx, client.ID).Return(client, nil).Once()
+
+				code, gotErr := NewCodeIssuer(mockDB).WithRegistry(reg).WithNow(func() time.Time { return now }).IssueAuthCodeTx(context.Background(), input)
+				require.ErrorIs(t, gotErr, tc.wantErr)
+				assert.Nil(t, code)
+				mockDB.AssertNotCalled(t, "CreateCode", mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
 	})
 
 	t.Run("database fault propagates rather than becoming refusal", func(t *testing.T) {

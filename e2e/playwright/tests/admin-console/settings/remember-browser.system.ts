@@ -1,6 +1,6 @@
 // Settings - Remembered browsers. Runs alone, and every test puts the settings back.
 import { expect, test } from "../../../lib/fixtures";
-import { clientUrl, expectFieldRefusal, grantUserPermission, signOutOfConsole } from "../../../lib/admin-console";
+import { clientUrl, expectFieldRefusal, expectGroupRefusal, grantUserPermission, signOutOfConsole } from "../../../lib/admin-console";
 import { submitPassword } from "../../../lib/browser-sign-in";
 import { turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
@@ -21,6 +21,15 @@ test("sidebar navigation, validation, review cancellation, and shortening confir
     await settingsNav.nth(1).click();
     await expect(page).toHaveURL(`${env.adminUrl}/admin/settings/sign-in-methods`);
     await expect(page.getByRole("heading", { level: 1, name: "Sign-in methods" })).toBeVisible();
+    await page.waitForLoadState();
+
+    // Unchecking the only level 1 method is refused with focus on the level 1 checkbox, and re-checking saves.
+    await page.locator("#level1-pwd").uncheck();
+    await page.locator("#btnSave").click();
+    await expectGroupRefusal(page, "level1-error", "level1-pwd", "Choose at least one sign-in method for level 1.");
+    await page.locator("#level1-pwd").check();
+    await page.locator("#btnSave").click();
+    await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
 
     await settingsNav.nth(2).click();
     await expect(page).toHaveURL(`${env.adminUrl}${rememberBrowserPath}`);

@@ -559,19 +559,6 @@ func TestHandleSignInMethodsPost_APIRefusalFollowsErrorFieldAndPreservesSubmitte
 			wantFocusL1:    true,
 		},
 		{
-			name: "console client unavailable pointer at /level1 focuses level 1",
-			apiErr: &apiclient.APIError{
-				Code:       "handler.settings_sign_in_methods.admin_console_client_unavailable",
-				Message:    "Built-in admin console client is unavailable.",
-				Field:      "/level1",
-				StatusCode: http.StatusBadRequest,
-			},
-			submittedL1:    []string{"pwd"},
-			submittedL2:    []string{"otp"},
-			wantErrorField: "level1",
-			wantFocusL1:    true,
-		},
-		{
 			name: "level2 item pointer /level2/0 focuses first available level 2 control",
 			apiErr: &apiclient.APIError{
 				Code:       "handler.settings_sign_in_methods.admin_verification_requires_otp",
@@ -728,6 +715,65 @@ func TestHandleSignInMethodsPost_NewWarningCreatesDraftAndRendersConfirmation(t 
 	assert.Equal(t, confirmView.DraftID, drafts[0].ID)
 	assert.Equal(t, "admin-sub-1", drafts[0].Subject)
 	assert.Equal(t, fixedNow.Add(signInMethodsDraftTTL).Unix(), drafts[0].ExpiresAt)
+
+	t.Run("invalid selections alongside warning-triggering choices skip draft creation and call PUT directly", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			level1 []string
+			level2 []string
+		}{
+			{
+				name:   "empty level 1",
+				level1: nil,
+				level2: []string{"otp", "pin_l2"},
+			},
+			{
+				name:   "duplicate method",
+				level1: []string{"pwd"},
+				level2: []string{"otp", "pin_l2", "otp"},
+			},
+			{
+				name:   "fallback recovery_code",
+				level1: []string{"pwd"},
+				level2: []string{"otp", "pin_l2", "recovery_code"},
+			},
+			{
+				name:   "unavailable sms_code",
+				level1: []string{"pwd", "sms_code"},
+				level2: []string{"otp", "pin_l2"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				caseStore := newSettingsTestStore()
+				caseAPI := &fakeSignInMethodsAPI{
+					current: fx,
+					putErr: &apiclient.APIError{
+						Code:       "handler.settings_sign_in_methods.invalid",
+						Message:    "Invalid selection.",
+						Field:      "/level2",
+						StatusCode: http.StatusBadRequest,
+					},
+				}
+				caseHelper := handlersmocks.NewHTTPHelper(t)
+				caseHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+					"/admin_settings_sign_in_methods.html", mock.Anything).Return(nil).Once()
+
+				form := url.Values{"level2": tc.level2}
+				if len(tc.level1) > 0 {
+					form["level1"] = tc.level1
+				}
+				caseReq := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+					jwtWithSubject("admin-sub-1"),
+					handlertest.WithForm(form),
+				)
+				caseRec := httptest.NewRecorder()
+				handleSignInMethodsPost(caseHelper, caseStore, caseAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow }).ServeHTTP(caseRec, caseReq)
+
+				require.Len(t, caseAPI.putCalls, 1, "invalid proposal must bypass draft confirmation and reach PUT directly")
+				assert.Empty(t, readSignInMethodsDrafts(t, caseStore, caseRec.Result().Cookies()))
+			})
+		}
+	})
 }
 
 func TestHandleSignInMethodsConfirmPost_ConfirmEditReplayExpiryTamperingAndDrift(t *testing.T) {
@@ -851,11 +897,12 @@ func TestHandleSignInMethodsConfirmPost_ConfirmEditReplayExpiryTamperingAndDrift
 
 	t.Run("expired, query-only, tampered and different-subject drafts never write", func(t *testing.T) {
 		for _, tc := range []struct {
-			name   string
-			target string
-			sub    string
-			at     time.Time
-			mutate func(v url.Values, draftID string)
+			name            string
+			target          string
+			sub             string
+			at              time.Time
+			mutate          func(v url.Values, draftID string)
+			keepLiveDraftID bool
 		}{
 			{
 				name:   "expired after 30 minutes",
@@ -885,6 +932,35 @@ func TestHandleSignInMethodsConfirmPost_ConfirmEditReplayExpiryTamperingAndDrift
 				at:     fixedNow.Add(time.Minute),
 				mutate: func(url.Values, string) {},
 			},
+			{
+				name:   "unknown intent cancel",
+				target: signInMethodsConfirmPath,
+				sub:    "admin-sub-1",
+				at:     fixedNow.Add(time.Minute),
+				mutate: func(v url.Values, _ string) { v.Set("intent", "cancel") },
+			},
+			{
+				name:   "duplicate intent edit and confirm",
+				target: signInMethodsConfirmPath,
+				sub:    "admin-sub-1",
+				at:     fixedNow.Add(time.Minute),
+				mutate: func(v url.Values, _ string) { v["intent"] = []string{"edit", "confirm"} },
+			},
+			{
+				name:   "malformed JSON in proposedLevel1",
+				target: signInMethodsConfirmPath,
+				sub:    "admin-sub-1",
+				at:     fixedNow.Add(time.Minute),
+				mutate: func(v url.Values, _ string) { v.Set("proposedLevel1", "not-json") },
+			},
+			{
+				name:            "unknown draft id leaves live draft intact",
+				target:          signInMethodsConfirmPath,
+				sub:             "admin-sub-1",
+				at:              fixedNow.Add(time.Minute),
+				mutate:          func(v url.Values, _ string) { v.Set("draft", "unknown-draft-id") },
+				keepLiveDraftID: true,
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				store := newSettingsTestStore()
@@ -912,6 +988,11 @@ func TestHandleSignInMethodsConfirmPost_ConfirmEditReplayExpiryTamperingAndDrift
 				assert.Equal(t, http.StatusFound, rec.Code)
 				assert.Empty(t, apiClient.putCalls)
 				assert.True(t, readSignInMethodsFlash(t, store, rec.Result().Cookies(), "draftExpired"))
+				if tc.keepLiveDraftID {
+					remaining := readSignInMethodsDrafts(t, store, rec.Result().Cookies())
+					require.Len(t, remaining, 1)
+					assert.Equal(t, draftID, remaining[0].ID)
+				}
 			})
 		}
 	})
@@ -1171,60 +1252,253 @@ func TestHandleSignInMethodsConfirmPost_ConfirmEditReplayExpiryTamperingAndDrift
 		require.Len(t, view.Level2.Methods, 2)
 		assert.Equal(t, []string{"otp", "pin_l2"}, []string{view.Level2.Methods[0].ID, view.Level2.Methods[1].ID})
 	})
+
+	t.Run("confirm PUT 400 at /level2 re-renders editor with proposed selection, error and level 2 focus", func(t *testing.T) {
+		store := newSettingsTestStore()
+		cookies, draftID := seedDraft(t, store, "admin-sub-1", fixedNow)
+		apiClient := &fakeSignInMethodsAPI{
+			current: baseFixture(),
+			putErr: &apiclient.APIError{
+				Code:       "handler.settings_sign_in_methods.admin_verification_requires_otp",
+				Message:    "Authenticator app required for level 2.",
+				Field:      "/level2",
+				StatusCode: http.StatusBadRequest,
+			},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var rendered map[string]interface{}
+		httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		req := handlertest.Request(http.MethodPost, signInMethodsConfirmPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithForm(url.Values{
+				"draft":               {draftID},
+				"intent":              {"confirm"},
+				"expectedSavedLevel1": {`["pwd"]`},
+				"expectedSavedLevel2": {`["otp"]`},
+				"proposedLevel1":      {`["pwd"]`},
+				"proposedLevel2":      {`["otp","pin_l2"]`},
+			}),
+		)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		handleSignInMethodsConfirmPost(httpHelper, store, apiClient, nil, nil, consoleBaseURL, func() time.Time { return fixedNow.Add(time.Minute) }).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.Len(t, apiClient.putCalls, 1)
+		require.NotNil(t, rendered)
+		assert.Equal(t, "Authenticator app required for level 2.", rendered["error"])
+		assert.Equal(t, "level2", rendered["errorField"])
+		view := rendered["view"].(SettingsSignInMethodsView)
+		require.Len(t, view.Level1.SelectedMethods, 1)
+		assert.Equal(t, "pwd", view.Level1.SelectedMethods[0].ID)
+		require.Len(t, view.Level2.SelectedMethods, 2)
+		assert.Equal(t, []string{"otp", "pin_l2"}, []string{view.Level2.SelectedMethods[0].ID, view.Level2.SelectedMethods[1].ID})
+		require.NotEmpty(t, view.Level2.Methods)
+		assert.True(t, view.Level2.Methods[0].Focus)
+	})
+
+	t.Run("drift when proposed email_otp becomes unavailable returns to fresh form with drift_changed and zero drafts or PUTs", func(t *testing.T) {
+		store := newSettingsTestStore()
+		initialAPI := &fakeSignInMethodsAPI{current: baseFixture()}
+		initialHelper := handlersmocks.NewHTTPHelper(t)
+		var initialRendered map[string]interface{}
+		initialHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods_confirm.html", mock.Anything).
+			Run(func(args mock.Arguments) { initialRendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		seedRec := httptest.NewRecorder()
+		handleSignInMethodsPost(initialHelper, store, initialAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow }).ServeHTTP(
+			seedRec,
+			handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+				jwtWithSubject("admin-sub-1"),
+				handlertest.WithForm(url.Values{
+					"level1": {"pwd", "email_otp"},
+					"level2": {"otp", "pin_l2"},
+				}),
+			),
+		)
+		require.NotNil(t, initialRendered)
+		draftID := initialRendered["confirm"].(SignInMethodsConfirmView).DraftID
+
+		drifted := baseFixture()
+		for i := range drifted.Methods {
+			if drifted.Methods[i].ID == "email_otp" {
+				drifted.Methods[i].Available = false
+				drifted.Methods[i].MissingNeeds = []string{signinmethodadvice.NeedEmailDelivery}
+			}
+		}
+		confirmAPI := &fakeSignInMethodsAPI{current: drifted}
+		confirmHelper := handlersmocks.NewHTTPHelper(t)
+		var rendered map[string]interface{}
+		confirmHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		req := handlertest.Request(http.MethodPost, signInMethodsConfirmPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithForm(url.Values{
+				"draft":               {draftID},
+				"intent":              {"confirm"},
+				"expectedSavedLevel1": {`["pwd"]`},
+				"expectedSavedLevel2": {`["otp"]`},
+				"proposedLevel1":      {`["pwd","email_otp"]`},
+				"proposedLevel2":      {`["otp","pin_l2"]`},
+			}),
+		)
+		for _, c := range seedRec.Result().Cookies() {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		handleSignInMethodsConfirmPost(confirmHelper, store, confirmAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow.Add(time.Minute) }).ServeHTTP(rec, req)
+
+		assert.Empty(t, confirmAPI.putCalls)
+		assert.Empty(t, readSignInMethodsDrafts(t, store, rec.Result().Cookies()), "unavailable proposed method must not create a new draft")
+		require.NotNil(t, rendered)
+		assert.Equal(t, "Sign-in method settings changed while you were reviewing them, so nothing was saved. Review the current settings below before saving again.", rendered["error"])
+		assert.Equal(t, signInMethodsSettingsPath, rendered["formAction"])
+	})
 }
 
 func TestHandleSignInMethods_StepUpClearsDraftsAndReturnsToCanonicalGET(t *testing.T) {
-	store := newSettingsTestStore()
 	fixedNow := time.Date(2026, 12, 17, 14, 0, 0, 0, time.UTC)
 
-	// Seed a pending draft in the session.
-	fx := multiMethodSignInFixture()
-	fx.Level1 = []string{"pwd"}
-	fx.Level2 = []string{"otp"}
-	fx.Hints = []api.SignInMethodAdviceResponse{{Code: signinmethodadvice.CodeRestrictedLevel1, Level: 1, Kinds: []string{}}}
-	fx.Warnings = []api.SignInMethodAdviceResponse{}
-	seedAPI := &fakeSignInMethodsAPI{current: fx}
-	seedHelper := handlersmocks.NewHTTPHelper(t)
-	seedHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
-		"/admin_settings_sign_in_methods_confirm.html", mock.Anything).Return(nil).Once()
-	seedRec := httptest.NewRecorder()
-	handleSignInMethodsPost(seedHelper, store, seedAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow }).ServeHTTP(
-		seedRec,
-		handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+	seedPendingDraft := func(t *testing.T, store sessionstore.Store, cookies []*http.Cookie) ([]*http.Cookie, string) {
+		t.Helper()
+		fx := multiMethodSignInFixture()
+		fx.Level1 = []string{"pwd"}
+		fx.Level2 = []string{"otp"}
+		fx.Hints = []api.SignInMethodAdviceResponse{{Code: signinmethodadvice.CodeRestrictedLevel1, Level: 1, Kinds: []string{}}}
+		fx.Warnings = []api.SignInMethodAdviceResponse{}
+		seedAPI := &fakeSignInMethodsAPI{current: fx}
+		seedHelper := handlersmocks.NewHTTPHelper(t)
+		var rendered map[string]interface{}
+		seedHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods_confirm.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+		req := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
 			jwtWithSubject("admin-sub-1"),
-			handlertest.WithForm(url.Values{"level1": {"pwd"}, "level2": {"otp", "pin_l2"}})),
-	)
-	cookies := seedRec.Result().Cookies()
-	require.Len(t, readSignInMethodsDrafts(t, store, cookies), 1)
-
-	// Now hit step-up on a direct save POST.
-	stepUpAPI := &fakeSignInMethodsAPI{
-		current: defaultSignInMethodsFixture(),
-		putErr: &apiclient.APIError{
-			Code:       "INSUFFICIENT_USER_AUTHENTICATION",
-			Message:    "Step up",
-			StatusCode: http.StatusUnauthorized,
-		},
+			handlertest.WithForm(url.Values{"level1": {"pwd"}, "level2": {"otp", "pin_l2"}}))
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		seedRec := httptest.NewRecorder()
+		handleSignInMethodsPost(seedHelper, store, seedAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow }).ServeHTTP(seedRec, req)
+		return seedRec.Result().Cookies(), rendered["confirm"].(SignInMethodsConfirmView).DraftID
 	}
-	preparer := &recordingStepUpPreparer{}
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html",
-		"/verify.html", mock.Anything).Return(nil).Once()
 
-	req := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
-		jwtWithSubject("admin-sub-1"),
-		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
-		handlertest.WithForm(url.Values{"level1": {"pwd"}, "level2": {"otp"}}),
-	)
-	for _, c := range cookies {
-		req.AddCookie(c)
+	stepUpErr := &apiclient.APIError{
+		Code:       "INSUFFICIENT_USER_AUTHENTICATION",
+		Message:    "Step up",
+		StatusCode: http.StatusUnauthorized,
 	}
-	rec := httptest.NewRecorder()
-	HandleSignInMethodsPost(httpHelper, store, stepUpAPI, nil, preparer, consoleBaseURL).ServeHTTP(rec, req)
 
-	assert.True(t, preparer.called)
-	assert.Equal(t, consoleBaseURL+signInMethodsSettingsPath+"?signed_in_again=1", preparer.back)
-	assert.Empty(t, readSignInMethodsDrafts(t, store, rec.Result().Cookies()), "step-up must discard pending drafts")
+	t.Run("step-up on direct save PUT", func(t *testing.T) {
+		store := newSettingsTestStore()
+		cookies, _ := seedPendingDraft(t, store, nil)
+		require.Len(t, readSignInMethodsDrafts(t, store, cookies), 1)
+
+		stepUpAPI := &fakeSignInMethodsAPI{
+			current: defaultSignInMethodsFixture(),
+			putErr:  stepUpErr,
+		}
+		preparer := &recordingStepUpPreparer{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html",
+			"/verify.html", mock.Anything).Return(nil).Once()
+
+		req := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithForm(url.Values{"level1": {"pwd"}, "level2": {"otp"}}),
+		)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		HandleSignInMethodsPost(httpHelper, store, stepUpAPI, nil, preparer, consoleBaseURL).ServeHTTP(rec, req)
+
+		assert.True(t, preparer.called)
+		assert.Equal(t, consoleBaseURL+signInMethodsSettingsPath+"?signed_in_again=1", preparer.back)
+		assert.Empty(t, readSignInMethodsDrafts(t, store, rec.Result().Cookies()), "step-up must discard pending drafts")
+	})
+
+	t.Run("step-up on POST preliminary GetSettingsSignInMethods", func(t *testing.T) {
+		store := newSettingsTestStore()
+		cookies, _ := seedPendingDraft(t, store, nil)
+		require.Len(t, readSignInMethodsDrafts(t, store, cookies), 1)
+
+		stepUpAPI := &fakeSignInMethodsAPI{
+			current: defaultSignInMethodsFixture(),
+			getErr:  stepUpErr,
+		}
+		preparer := &recordingStepUpPreparer{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html",
+			"/verify.html", mock.Anything).Return(nil).Once()
+
+		req := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithForm(url.Values{"level1": {"pwd"}, "level2": {"otp"}}),
+		)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		HandleSignInMethodsPost(httpHelper, store, stepUpAPI, nil, preparer, consoleBaseURL).ServeHTTP(rec, req)
+
+		assert.Empty(t, stepUpAPI.putCalls)
+		assert.True(t, preparer.called)
+		assert.Equal(t, consoleBaseURL+signInMethodsSettingsPath+"?signed_in_again=1", preparer.back)
+		assert.Empty(t, readSignInMethodsDrafts(t, store, rec.Result().Cookies()), "step-up on preliminary GET must discard pending drafts")
+	})
+
+	t.Run("step-up on confirm POST preliminary GetSettingsSignInMethods", func(t *testing.T) {
+		store := newSettingsTestStore()
+		cookies, draftID := seedPendingDraft(t, store, nil)
+		// Seed a second sibling draft to prove step-up clears all pending drafts, not just the consumed one.
+		cookies, _ = seedPendingDraft(t, store, cookies)
+		require.Len(t, readSignInMethodsDrafts(t, store, cookies), 2)
+
+		stepUpAPI := &fakeSignInMethodsAPI{
+			current: defaultSignInMethodsFixture(),
+			getErr:  stepUpErr,
+		}
+		preparer := &recordingStepUpPreparer{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html",
+			"/verify.html", mock.Anything).Return(nil).Once()
+
+		req := handlertest.Request(http.MethodPost, signInMethodsConfirmPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithForm(url.Values{
+				"draft":               {draftID},
+				"intent":              {"confirm"},
+				"expectedSavedLevel1": {`["pwd"]`},
+				"expectedSavedLevel2": {`["otp"]`},
+				"proposedLevel1":      {`["pwd"]`},
+				"proposedLevel2":      {`["otp","pin_l2"]`},
+			}),
+		)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		handleSignInMethodsConfirmPost(httpHelper, store, stepUpAPI, nil, preparer, consoleBaseURL, func() time.Time { return fixedNow.Add(time.Minute) }).ServeHTTP(rec, req)
+
+		assert.Empty(t, stepUpAPI.putCalls)
+		assert.True(t, preparer.called)
+		assert.Equal(t, consoleBaseURL+signInMethodsSettingsPath+"?signed_in_again=1", preparer.back)
+		assert.Empty(t, readSignInMethodsDrafts(t, store, rec.Result().Cookies()), "step-up on confirm GET must discard all pending drafts")
+	})
 
 	_ = errs.New // keep import check clean if needed
 }

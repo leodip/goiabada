@@ -1513,6 +1513,7 @@ test("the settings pages and the audit log", async ({ page }) => {
         }
       },
     },
+    at(page, "sign-in methods", settings("sign-in-methods")),
     at(page, "branding, the brands", settings("branding")),
     withBrandPreview(page, at(page, "branding, a new brand", newBrandUrl)),
     {
