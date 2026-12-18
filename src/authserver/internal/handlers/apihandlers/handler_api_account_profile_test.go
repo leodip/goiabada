@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -140,6 +141,41 @@ func TestHandleAccountProfileGet_PendingEmail(t *testing.T) {
 			var body api.GetUserResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, tc.want, body.User.PendingEmail)
+		})
+	}
+}
+
+func TestHandleAccountProfilePut_SignInUsernameChangeRefused(t *testing.T) {
+	for _, mode := range []string{"username", "email_or_username"} {
+		t.Run(mode, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			stored := &record.User{ID: profileTestUserID, Subject: profileTestSubject, Username: "Ana23", Email: "ana@example.org"}
+			locked := *stored
+
+			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), profileTestSubject).Return(stored, nil).Twice()
+			database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "Ana24").Return(nil, nil).Once()
+			tx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(database, tx)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx, stored.ID).Return(&locked, nil).Once()
+			database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).
+				Return(&record.Settings{SignInIdentifier: mode, EmailCollection: "optional"}, nil).Once()
+
+			bodyBytes, err := json.Marshal(api.UpdateUserProfileRequest{Username: "Ana24"})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/account/profile", bytes.NewReader(bodyBytes))
+			req = setTokenContextWithClaims(req, map[string]any{"sub": profileTestSubject})
+
+			rr := httptest.NewRecorder()
+			HandleAccountProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var resp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, i18n.ErrCodeUsernameChangeRequiresPassword, resp.ErrorCode)
+			assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+			database.AssertNotCalled(t, "SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }

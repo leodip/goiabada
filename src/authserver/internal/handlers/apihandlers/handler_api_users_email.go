@@ -16,9 +16,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
-	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/identity"
 )
 
@@ -91,7 +91,7 @@ func HandleUserEmailPut(
 
 		if req.Remove {
 			if email != "" || req.EmailVerified {
-				writeIdentifierPolicyError(w, r)
+				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRemoveEmailConflicts, nil))
 				return
 			}
 		} else {
@@ -142,11 +142,18 @@ func HandleUserEmailPut(
 			if req.Remove {
 				// An already disabled account may retain just its permanent
 				// subject while the site prepares for no email collection.
-				if p.Collection != identity.Optional || (locked.Username == "" && (locked.Enabled || p.Mode != identity.Username)) {
-					return usercreation.ErrIdentifierPolicy
+				switch {
+				case p.Collection == identity.None:
+					return i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)
+				case p.Collection == identity.Required:
+					return i18n.NewLocalizedError(i18n.ErrCodeEmailRequiredToRemove, nil)
+				case p.Collection != identity.Optional:
+					return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
+				case locked.Username == "" && (locked.Enabled || p.Mode != identity.Username):
+					return i18n.NewLocalizedError(i18n.ErrCodeEmailRemovalRequiresUsername, nil)
 				}
 			} else if p.Collection == identity.None {
-				return usercreation.ErrIdentifierPolicy
+				return i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)
 			}
 			prior = locked
 			updated := *locked
@@ -154,8 +161,9 @@ func HandleUserEmailPut(
 			user = &updated
 			return database.SetUserEmail(r.Context(), tx, user)
 		})
-		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
-			writeIdentifierPolicyError(w, r)
+		var localizedErr *i18n.LocalizedError
+		if errors.As(err, &localizedErr) {
+			writeValidationError(w, r, localizedErr)
 			return
 		}
 		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {

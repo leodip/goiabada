@@ -253,6 +253,17 @@ func (uc *Creator) insertUser(ctx context.Context, tx *sql.Tx, user *record.User
 
 var ErrIdentifierPolicy = errors.New("account does not meet current identifier requirements")
 
+// IdentifierPolicyError wraps ErrIdentifierPolicy with the committed policy that
+// refused the account identifiers, so callers can report the specific missing or
+// disallowed identifier while preserving errors.Is(err, ErrIdentifierPolicy).
+type IdentifierPolicyError struct {
+	Policy identity.Policy
+}
+
+func (e *IdentifierPolicyError) Error() string { return ErrIdentifierPolicy.Error() }
+
+func (e *IdentifierPolicyError) Unwrap() error { return ErrIdentifierPolicy }
+
 // Hold the current settings through insertion. A switch waiting for this
 // writer will see the new row when it counts incompatible accounts.
 func (uc *Creator) checkPolicy(ctx context.Context, tx *sql.Tx, input *Input) error {
@@ -263,8 +274,9 @@ func (uc *Creator) checkPolicy(ctx context.Context, tx *sql.Tx, input *Input) er
 	if s == nil {
 		return errs.New("missing settings during account creation")
 	}
-	if !s.Identity().Accepts(input.Email, input.Username) || (input.Username != "" && !identity.ValidUsername(input.Username)) {
-		return ErrIdentifierPolicy
+	p := s.Identity()
+	if !p.Accepts(input.Email, input.Username) || (input.Username != "" && !identity.ValidUsername(input.Username)) {
+		return &IdentifierPolicyError{Policy: p}
 	}
 	// Activation has already proved control of the address. Neither a working
 	// mail server nor a new verification requirement is needed to use a link

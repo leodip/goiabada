@@ -79,7 +79,7 @@ func HandleUserEmailVerificationCodePost(
 			return
 		}
 		if user.Email == "" {
-			writeIdentifierPolicyError(w, r)
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeEmailNotSet, nil))
 			return
 		}
 		holdsManage := callerHoldsManage(r)

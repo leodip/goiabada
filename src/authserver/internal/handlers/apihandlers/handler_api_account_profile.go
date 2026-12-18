@@ -14,8 +14,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/identity"
 )
 
@@ -142,7 +142,7 @@ func HandleAccountProfilePut(
 		// password change or an OTP change made since (#471).
 		err = withLockedIdentifiers(r.Context(), database, user.ID, func(tx *sql.Tx, locked *record.User, s *record.Settings) error {
 			if s.Identity().Mode != identity.Email && locked.Username != input.Username {
-				return usercreation.ErrIdentifierPolicy
+				return i18n.NewLocalizedError(i18n.ErrCodeUsernameChangeRequiresPassword, nil)
 			}
 			return database.SetUserProfile(r.Context(), tx, user, input.PageLanguage != nil)
 		})
@@ -150,8 +150,9 @@ func HandleAccountProfilePut(
 			writeUsernameTaken(w, r)
 			return
 		}
-		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
-			writeIdentifierPolicyError(w, r)
+		var localizedErr *i18n.LocalizedError
+		if errors.As(err, &localizedErr) {
+			writeValidationError(w, r, localizedErr)
 			return
 		}
 		if err != nil {

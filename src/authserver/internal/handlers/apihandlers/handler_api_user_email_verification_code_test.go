@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -116,6 +117,23 @@ func TestHandleUserEmailVerificationCodePost_TheAddressMovedUnderTheRequestAnswe
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertExpectations(t)
+}
+
+func TestHandleUserEmailVerificationCodePost_NoEmailAddressReturnsEmailNotSet(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), codeGenUserID).
+		Return(&record.User{ID: codeGenUserID, Subject: "sub-73", Username: "NoMailUser", Enabled: true}, nil).Once()
+
+	rr := httptest.NewRecorder()
+	HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, codeGenRequest())
+
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	var resp api.ErrorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, i18n.ErrCodeEmailNotSet, resp.ErrorCode)
+	assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestHandleUserEmailVerificationCodePost_AWriteFailureAnswers500(t *testing.T) {

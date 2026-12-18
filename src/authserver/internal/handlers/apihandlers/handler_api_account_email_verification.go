@@ -95,7 +95,7 @@ func HandleAccountEmailVerificationSendPost(
 
 		pendingEmail := user.ActivePendingEmail(now)
 		if pendingEmail == "" && user.Email == "" {
-			writeIdentifierPolicyError(w, r)
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeEmailNotSet, nil))
 			return
 		}
 
@@ -266,7 +266,7 @@ func HandleAccountEmailVerificationPost(
 		now := time.Now().UTC()
 		pendingEmail := user.ActivePendingEmail(now)
 		if pendingEmail == "" && user.Email == "" {
-			writeIdentifierPolicyError(w, r)
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeEmailNotSet, nil))
 			return
 		}
 		if pendingEmail == "" && user.EmailVerified {

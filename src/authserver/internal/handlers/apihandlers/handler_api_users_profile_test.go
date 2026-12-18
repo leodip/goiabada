@@ -161,3 +161,37 @@ func TestHandleUserProfilePut_ProtectsSignInNameUnderLock(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleUserProfilePut_ClearingUsernamePolicyRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		mode     string
+		email    string
+		wantCode string
+	}{
+		{"username mode requires username", "username", "ana@example.com", i18n.ErrCodeUsernameRequired},
+		{"mixed mode without email refuses removing only identifier", "email_or_username", "", i18n.ErrCodeUsernameRequiredWithoutEmail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			tx := &sql.Tx{}
+			original := record.User{ID: profileTestUserID, Subject: "sub-42", Email: tc.email, Username: "NoMailUser"}
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), original.ID).Return(&original, nil).Once()
+			expectUserWriteTx(database, tx, &original)
+			settings := &record.Settings{ID: 1, SignInIdentifier: tc.mode, EmailCollection: "optional"}
+			database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(settings, nil).Once()
+
+			r := adminProfilePutRequest(t, "")
+			r = r.WithContext(reqctx.WithSettings(r.Context(), settings))
+			rr := httptest.NewRecorder()
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), handlersmocks.NewAuditLogger(t), &recordingAccountNotifier{}).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var resp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, tc.wantCode, resp.ErrorCode)
+			assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+			database.AssertNotCalled(t, "SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}

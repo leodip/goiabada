@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -188,6 +190,102 @@ func TestHandleUserEmailPut_DisabledAccountKeepsSubject(t *testing.T) {
 			rr := httptest.NewRecorder()
 			HandleUserEmailPut(db, accountvalidation.NewEmailValidator(db), logger, &recordingAccountNotifier{}).ServeHTTP(rr, req)
 			require.Equal(t, want, rr.Code, rr.Body.String())
+			if want == http.StatusBadRequest {
+				var resp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+				assert.Equal(t, i18n.ErrCodeEmailRemovalRequiresUsername, resp.ErrorCode)
+			}
+		})
+	}
+}
+
+func TestHandleUserEmailPut_IdentifierPolicyRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		body       string
+		mode       string
+		collection string
+		user       record.User
+		preTx      bool
+		wantCode   string
+	}{
+		{
+			name:     "remove with email address",
+			body:     `{"remove":true,"email":"ana@example.org"}`,
+			user:     record.User{ID: 42, Subject: emailTestSubject, Email: "ana@example.org", Username: "Ana23", Enabled: true},
+			preTx:    true,
+			wantCode: i18n.ErrCodeRemoveEmailConflicts,
+		},
+		{
+			name:     "remove with emailVerified true",
+			body:     `{"remove":true,"emailVerified":true}`,
+			user:     record.User{ID: 42, Subject: emailTestSubject, Email: "ana@example.org", Username: "Ana23", Enabled: true},
+			preTx:    true,
+			wantCode: i18n.ErrCodeRemoveEmailConflicts,
+		},
+		{
+			name:       "remove when email required",
+			body:       `{"remove":true}`,
+			mode:       "username",
+			collection: "required",
+			user:       record.User{ID: 42, Subject: emailTestSubject, Email: "ana@example.org", Username: "Ana23", Enabled: true},
+			wantCode:   i18n.ErrCodeEmailRequiredToRemove,
+		},
+		{
+			name:       "remove when email collection disabled",
+			body:       `{"remove":true}`,
+			mode:       "username",
+			collection: "none",
+			user:       record.User{ID: 42, Subject: emailTestSubject, Username: "Ana23", Enabled: true},
+			wantCode:   i18n.ErrCodeEmailCollectionDisabled,
+		},
+		{
+			name:       "set email when email collection disabled",
+			body:       `{"email":"ana@example.org","emailVerified":true}`,
+			mode:       "username",
+			collection: "none",
+			user:       record.User{ID: 42, Subject: emailTestSubject, Username: "Ana23", Enabled: true},
+			wantCode:   i18n.ErrCodeEmailCollectionDisabled,
+		},
+		{
+			name:       "remove without username on enabled user",
+			body:       `{"remove":true}`,
+			mode:       "email_or_username",
+			collection: "optional",
+			user:       record.User{ID: 42, Subject: emailTestSubject, Email: "ana@example.org", Enabled: true},
+			wantCode:   i18n.ErrCodeEmailRemovalRequiresUsername,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			logger := handlersmocks.NewAuditLogger(t)
+			u := tc.user
+			db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), u.ID).Return(&u, nil).Once()
+			if !tc.preTx {
+				if !strings.Contains(tc.body, `"remove":true`) {
+					db.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), u.Subject).Return(&u, nil).Once()
+					db.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), "ana@example.org").Return(nil, nil).Once()
+				}
+				tx := &sql.Tx{}
+				datamocks.ExpectRunInTransaction(db, tx)
+				db.On("GetUserByIDForUpdate", mock.Anything, tx, u.ID).Return(&u, nil).Once()
+				db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).
+					Return(&record.Settings{SignInIdentifier: tc.mode, EmailCollection: tc.collection}, nil).Once()
+			}
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/42/email", bytes.NewBufferString(tc.body))
+			req.SetPathValue("id", "42")
+			req = setTokenContextWithClaims(req, map[string]any{"scope": "authserver:manage", "sub": adminSubject})
+
+			rr := httptest.NewRecorder()
+			HandleUserEmailPut(db, accountvalidation.NewEmailValidator(db), logger, &recordingAccountNotifier{}).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var resp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, tc.wantCode, resp.ErrorCode)
+			assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+			db.AssertNotCalled(t, "SetUserEmail", mock.Anything, mock.Anything, mock.Anything)
+			logger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }

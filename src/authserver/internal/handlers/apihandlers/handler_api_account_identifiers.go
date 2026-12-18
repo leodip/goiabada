@@ -15,7 +15,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -137,8 +136,17 @@ func HandleAccountIdentifierChange(db identifierWriter, logger AuditLogger, fail
 			prior = accountnotice.To(current)
 			saved = *current
 			if removeEmail {
-				if p.Collection != identity.Optional || !p.Accepts("", current.Username) {
-					return usercreation.ErrIdentifierPolicy
+				switch {
+				case p.Collection == identity.None:
+					return i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)
+				case p.Collection == identity.Required:
+					return i18n.NewLocalizedError(i18n.ErrCodeEmailRequiredToRemove, nil)
+				case p.Collection != identity.Optional:
+					return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
+				case current.Username == "":
+					return i18n.NewLocalizedError(i18n.ErrCodeEmailRemovalRequiresUsername, nil)
+				case !p.Accepts("", current.Username):
+					return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
 				}
 				changed = current.Email != "" || current.PendingEmail.Valid
 				if !changed {
@@ -147,8 +155,22 @@ func HandleAccountIdentifierChange(db identifierWriter, logger AuditLogger, fail
 				setAddress(&saved, "", false)
 				return db.SetUserEmail(ctx, tx, &saved)
 			}
-			if p.Mode == identity.Email || !p.Accepts(current.Email, username) {
-				return usercreation.ErrIdentifierPolicy
+			if p.Mode == identity.Email {
+				return i18n.NewLocalizedError(i18n.ErrCodeUsernameSignInDisabled, nil)
+			}
+			if !p.Accepts(current.Email, username) {
+				switch {
+				case username == "" && p.Mode == identity.Username:
+					return i18n.NewLocalizedError(i18n.ErrCodeUsernameRequired, nil)
+				case username == "" && current.Email == "":
+					return i18n.NewLocalizedError(i18n.ErrCodeUsernameRequiredWithoutEmail, nil)
+				case p.Collection == identity.None && current.Email != "":
+					return i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)
+				case p.Collection == identity.Required && current.Email == "":
+					return i18n.NewLocalizedError(i18n.ErrCodeUserEmailRequired, nil)
+				default:
+					return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
+				}
 			}
 			changed = current.Username != username
 			if !changed {
@@ -157,12 +179,13 @@ func HandleAccountIdentifierChange(db identifierWriter, logger AuditLogger, fail
 			saved.Username = username
 			return db.SetUserProfile(ctx, tx, &saved, false)
 		})
+		var localizedErr *i18n.LocalizedError
 		switch {
 		case errors.Is(err, data.ErrUniqueViolation):
 			writeUsernameTaken(w, r)
 			return
-		case errors.Is(err, usercreation.ErrIdentifierPolicy):
-			writeIdentifierPolicyError(w, r)
+		case errors.As(err, &localizedErr):
+			writeValidationError(w, r, localizedErr)
 			return
 		case errors.Is(err, errAccountGone), errors.Is(err, errStaleIdentifier):
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountChangedSinceLoaded, nil), "CONCURRENT_UPDATE", http.StatusConflict)
