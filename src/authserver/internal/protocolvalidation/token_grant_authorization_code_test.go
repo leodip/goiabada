@@ -1685,7 +1685,10 @@ func TestValidateTokenRequest_AuthorizationCode_SessionOwnership(t *testing.T) {
 // client, and a non-nil loadErr makes the load itself fail, which is a distinct outcome and not a
 // third flavour of "not registered".
 func TestValidateTokenRequest_AuthorizationCode_RedirectURIStillRegistered(t *testing.T) {
-	const grantUserID = int64(1)
+	const (
+		grantClientID = int64(3)
+		grantUserID   = int64(7)
+	)
 
 	// codeChallenge empty means the code was minted without PKCE, which is every case but the
 	// last; the last needs a stored challenge so that a wrong verifier is a genuine PKCE
@@ -1707,7 +1710,7 @@ func TestValidateTokenRequest_AuthorizationCode_RedirectURIStillRegistered(t *te
 		require.NoError(t, err)
 
 		client := &record.Client{
-			ID:                       1,
+			ID:                       grantClientID,
 			ClientIdentifier:         "client1",
 			Enabled:                  true,
 			AuthorizationCodeEnabled: true,
@@ -1719,8 +1722,9 @@ func TestValidateTokenRequest_AuthorizationCode_RedirectURIStillRegistered(t *te
 			CodeHash:          "hash_of_valid_code",
 			RedirectURI:       codeRedirectURI,
 			SessionIdentifier: "",
+			ClientID:          client.ID,
 			UserID:            grantUserID,
-			Client:            record.Client{ClientIdentifier: "client1"},
+			Client:            record.Client{ID: client.ID, ClientIdentifier: "client1"},
 			User:              record.User{ID: grantUserID, Enabled: true},
 			CodeChallenge:     sql.NullString{String: codeChallenge, Valid: codeChallenge != ""},
 			CreatedAt: sql.NullTime{
@@ -1782,8 +1786,11 @@ func TestValidateTokenRequest_AuthorizationCode_RedirectURIStillRegistered(t *te
 
 		assert.Nil(t, result)
 		var customErr *oauth.ErrorDetail
-		ok := errors.As(err, &customErr)
-		require.True(t, ok)
+		require.ErrorAs(t, err, &customErr)
+		var refusal *TokenRefusalError
+		require.ErrorAs(t, err, &refusal)
+		assert.Equal(t, grantClientID, refusal.ClientID)
+		assert.Equal(t, grantUserID, refusal.UserID)
 		// Matched the way HandleTokenPost matches it, by value against the sentinel, because
 		// that equality is what ties the audit row to the wire message (#241 decision 10).
 		require.ErrorIs(t, err, ErrCodeRedirectURIDeregistered)
@@ -1805,7 +1812,11 @@ func TestValidateTokenRequest_AuthorizationCode_RedirectURIStillRegistered(t *te
 		assert.Nil(t, result)
 		// errors.Is alone: matching the sentinel already establishes the value is an
 		// *ErrorDetail carrying exactly its details, which is what ErrorDetail.Is compares.
-		assert.ErrorIs(t, err, ErrCodeRedirectURIDeregistered)
+		require.ErrorIs(t, err, ErrCodeRedirectURIDeregistered)
+		var refusal *TokenRefusalError
+		require.ErrorAs(t, err, &refusal)
+		assert.Equal(t, grantClientID, refusal.ClientID)
+		assert.Equal(t, grantUserID, refusal.UserID)
 	})
 
 	t.Run("a loopback code still matches its registered portless URI", func(t *testing.T) {

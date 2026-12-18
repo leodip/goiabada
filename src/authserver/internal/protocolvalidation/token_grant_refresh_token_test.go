@@ -1576,6 +1576,10 @@ type storedGrant struct {
 	// offline makes an authorization code grant an Offline refresh token (typ="Offline" with
 	// offline_access_max_lifetime), as issued when the grant holds offline_access.
 	offline bool
+	// clientID and userID override the default 1/1 fixture IDs so tests asserting refusal
+	// attribution can prove ClientID and UserID are not swapped (#1239).
+	clientID int64
+	userID   int64
 }
 
 // newStoredGrantRefresh wires a validator over strict mocks for one refresh of g, and hands back the
@@ -1597,6 +1601,15 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 		UserSessionMaxLifetimeInSeconds: 86400,
 	}
 
+	clientID := g.clientID
+	if clientID == 0 {
+		clientID = 1
+	}
+	userID := g.userID
+	if userID == 0 {
+		userID = 1
+	}
+
 	clientIdentifier := g.clientIdentifier
 	if clientIdentifier == "" {
 		clientIdentifier = "client1"
@@ -1607,7 +1620,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 		RefreshToken: "stored_grant_refresh_token",
 		Scope:        requestedScope,
 	}
-	user := record.User{ID: 1, Subject: "user123", Enabled: true}
+	user := record.User{ID: userID, Subject: "user123", Enabled: true}
 
 	var client *record.Client
 	var refreshTokenJWT *oauth.JWTToken
@@ -1615,7 +1628,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 	if g.ropc {
 		// Always Offline, because ROPC creates no browser session, and presented by a public
 		// client, so no secret.
-		client = &record.Client{ID: 1, ClientIdentifier: clientIdentifier, Enabled: true, IsPublic: true}
+		client = &record.Client{ID: clientID, ClientIdentifier: clientIdentifier, Enabled: true, IsPublic: true}
 		refreshTokenJWT = &oauth.JWTToken{Claims: jwt.MapClaims{
 			"jti":                         "stored_grant_jti",
 			"typ":                         "Offline",
@@ -1625,8 +1638,8 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 		refreshToken = &record.RefreshToken{
 			RefreshTokenJTI: "stored_grant_jti",
 			CodeID:          sql.NullInt64{Valid: false},
-			UserID:          sql.NullInt64{Int64: 1, Valid: true},
-			ClientID:        sql.NullInt64{Int64: 1, Valid: true},
+			UserID:          sql.NullInt64{Int64: userID, Valid: true},
+			ClientID:        sql.NullInt64{Int64: clientID, Valid: true},
 			AuthenticatedAt: sql.NullTime{Time: time.Now().UTC().Add(-time.Hour), Valid: true},
 			Scope:           g.scope,
 			User:            user,
@@ -1641,7 +1654,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 		clientSecretEncrypted, err := testDataCipher.Encrypt("client_secret")
 		require.NoError(t, err)
 		client = &record.Client{
-			ID:                       1,
+			ID:                       clientID,
 			ClientIdentifier:         clientIdentifier,
 			Enabled:                  true,
 			AuthorizationCodeEnabled: true,
@@ -1659,7 +1672,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 			refreshToken = &record.RefreshToken{
 				RefreshTokenJTI: "stored_grant_jti",
 				CodeID:          sql.NullInt64{Int64: 1, Valid: true},
-				Code:            record.Code{ClientID: 1, UserID: 1, Scope: g.scope, User: user},
+				Code:            record.Code{ClientID: clientID, UserID: userID, Scope: g.scope, User: user},
 				Revoked:         g.revoked,
 			}
 			mockDB.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
@@ -1674,12 +1687,12 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 				RefreshTokenJTI:   "stored_grant_jti",
 				SessionIdentifier: "test_session",
 				CodeID:            sql.NullInt64{Int64: 1, Valid: true},
-				Code:              record.Code{ClientID: 1, UserID: 1, Scope: g.scope, User: user},
+				Code:              record.Code{ClientID: clientID, UserID: userID, Scope: g.scope, User: user},
 				Revoked:           g.revoked,
 			}
 			userSession := &record.UserSession{
 				SessionIdentifier: "test_session",
-				UserID:            1,
+				UserID:            userID,
 				Started:           time.Now().UTC().Add(-30 * time.Minute),
 				LastAccessed:      time.Now().UTC().Add(-5 * time.Minute),
 			}
@@ -1705,10 +1718,10 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 		mockDB.On("GetUserBySubject", mock.Anything, mock.Anything, "user123").Return(&user, nil).Once()
 		switch {
 		case g.consentScope != "":
-			mockDB.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).
-				Return(&record.UserConsent{UserID: 1, ClientID: 1, Scope: g.consentScope}, nil).Once()
+			mockDB.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, userID, clientID).
+				Return(&record.UserConsent{UserID: userID, ClientID: clientID, Scope: g.consentScope}, nil).Once()
 		case g.readsConsent || g.consentRequired || (!g.ropc && g.offline):
-			mockDB.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(1)).
+			mockDB.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, userID, clientID).
 				Return(nil, nil).Once()
 		}
 	}
@@ -1864,7 +1877,10 @@ func TestValidateTokenRequest_RefreshToken_RequestedScopeBeyondTheGrant(t *testi
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, tc.grant, tc.requestedScope, false)
+			g := tc.grant
+			g.clientID = 3
+			g.userID = 7
+			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, g, tc.requestedScope, false)
 
 			result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
 
@@ -1873,8 +1889,8 @@ func TestValidateTokenRequest_RefreshToken_RequestedScopeBeyondTheGrant(t *testi
 			require.ErrorAs(t, err, &customErr)
 			var refusal *TokenRefusalError
 			require.ErrorAs(t, err, &refusal)
-			assert.Equal(t, int64(1), refusal.ClientID)
-			assert.Equal(t, int64(1), refusal.UserID)
+			assert.Equal(t, int64(3), refusal.ClientID)
+			assert.Equal(t, int64(7), refusal.UserID)
 			assert.Equal(t, "invalid_scope", customErr.Code())
 			assert.Equal(t,
 				fmt.Sprintf("Scope '%v' is not recognized. The original access token does not grant the '%v' permission.",
@@ -2891,7 +2907,10 @@ func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			reachesUser := tc.wantCode == "" && !tc.grant.revoked
-			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, tc.grant, tc.requestedScope, reachesUser)
+			g := tc.grant
+			g.clientID = 3
+			g.userID = 7
+			validator, mockPermissionChecker, settings, input := newStoredGrantRefresh(t, g, tc.requestedScope, reachesUser)
 
 			result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
 
@@ -2910,6 +2929,12 @@ func TestValidateTokenRequest_RefreshToken_OfflineAccessAlone(t *testing.T) {
 			assert.Equal(t, tc.wantCode, customErr.Code())
 			assert.Equal(t, tc.wantDesc, customErr.Description())
 			assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
+			if tc.wantCode == "invalid_scope" {
+				var refusal *TokenRefusalError
+				require.ErrorAs(t, err, &refusal)
+				assert.Equal(t, int64(3), refusal.ClientID)
+				assert.Equal(t, int64(7), refusal.UserID)
+			}
 			require.NotErrorIs(t, err, ErrMalformedScope,
 				"a scope denial of offline_access alone must not match ErrMalformedScope")
 			mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
