@@ -1112,8 +1112,11 @@ func (w *wizard) metricsFromFlags() error {
 }
 
 func (w *wizard) askAdmin() error {
-	mode, collection := w.flags.SignInIdentifier, w.flags.EmailCollection
-	username, adminEmail := strings.TrimSpace(w.flags.AdminUsername), strings.TrimSpace(w.flags.AdminEmail)
+	var mode, collection, username, adminEmail string
+	if !w.interactive {
+		mode, collection = w.flags.SignInIdentifier, w.flags.EmailCollection
+		username, adminEmail = strings.TrimSpace(w.flags.AdminUsername), strings.TrimSpace(w.flags.AdminEmail)
+	}
 	var err error
 	if w.interactive {
 		mode, err = w.choiceOffering("Sign in with (email, username, email_or_username)", []string{identity.Email, identity.Username, identity.Mixed}, identity.Email)

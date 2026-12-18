@@ -2389,3 +2389,64 @@ func TestWizard_NonDefaultSignInIdentifierWrittenToOutputs(t *testing.T) {
 		}
 	})
 }
+
+// Without --type or --answers, interactive mode asks every question and ignores non-interactive
+// admin flags so passed values cannot abort another mode or leak into branches that do not prompt
+// for them.
+func TestWizard_InteractiveAskAdminIgnoresNonInteractiveFlags(t *testing.T) {
+	t.Run("email mode ignores email-collection and admin-username flags", func(t *testing.T) {
+		d, e := deployments[deploymentLocal], testEngine("sqlite")
+		flags := &CLIFlags{
+			SignInIdentifier: "username",
+			EmailCollection:  "none",
+			AdminUsername:    "LeakedUser",
+			AdminEmail:       "leaked@example.org",
+		}
+		w, in, out, _ := testWizard(t, flags, interactiveScript(d, e))
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		in.assertConsumed()
+		if w.config.SignInIdentifier != "" || w.config.EmailCollection != "" || w.config.AdminUsername != "" {
+			t.Errorf("got identifier=%q collection=%q username=%q, want empty defaults for email mode",
+				w.config.SignInIdentifier, w.config.EmailCollection, w.config.AdminUsername)
+		}
+		if w.config.AdminEmail != "admin@example.com" {
+			t.Errorf("admin email = %q, want admin@example.com", w.config.AdminEmail)
+		}
+	})
+
+	t.Run("username none mode ignores admin-email flag", func(t *testing.T) {
+		d, e := deployments[deploymentLocal], testEngine("sqlite")
+		var steps []scriptedStep
+		for _, step := range interactiveScript(d, e) {
+			switch {
+			case strings.HasPrefix(step.prompt, "Sign in with"):
+				steps = append(steps,
+					scriptedStep{prompt: step.prompt, answer: "username"},
+					scriptedStep{prompt: "Account email (required, optional, none) [optional]: ", answer: "none"},
+					scriptedStep{prompt: "Admin username [admin]: ", answer: "Ana23"},
+				)
+			case strings.HasPrefix(step.prompt, "Admin email ["):
+				continue
+			default:
+				steps = append(steps, step)
+			}
+		}
+		flags := &CLIFlags{
+			AdminEmail: "leaked@example.org",
+		}
+		w, in, out, _ := testWizard(t, flags, steps)
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		in.assertConsumed()
+		if w.config.SignInIdentifier != "username" || w.config.EmailCollection != "none" || w.config.AdminUsername != "Ana23" {
+			t.Errorf("got identifier=%q collection=%q username=%q, want username/none/Ana23",
+				w.config.SignInIdentifier, w.config.EmailCollection, w.config.AdminUsername)
+		}
+		if w.config.AdminEmail != "" {
+			t.Errorf("admin email = %q, want empty in username+none mode", w.config.AdminEmail)
+		}
+	})
+}
