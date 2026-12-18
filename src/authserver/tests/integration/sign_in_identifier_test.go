@@ -85,8 +85,15 @@ func TestSignInIdentifierDisabledAccount(t *testing.T) {
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, want, resp.StatusCode, readBody(t, resp))
 	}
-	put("email", api.UpdateUserEmailRequest{Remove: true}, 200)
-	put("enabled", api.UpdateUserEnabledRequest{Enabled: true}, 400)
+	// Neither ordering of these two administrative actions may leave Ana
+	// enabled without a username, even if the email has already gone.
+	path := fmt.Sprintf("/api/v1/admin/users/%d/", user.ID)
+	results := sendSettingsSavesAtOnce(t, token, []settingsSectionPut{
+		{"remove contact address", path + "email", api.UpdateUserEmailRequest{Remove: true}},
+		{"enable account", path + "enabled", api.UpdateUserEnabledRequest{Enabled: true}},
+	})
+	require.Equal(t, http.StatusOK, results[0].status, string(results[0].body))
+	require.Equal(t, http.StatusBadRequest, results[1].status, string(results[1].body))
 	stored, err := database.GetUserByID(ctx, nil, user.ID)
 	require.NoError(t, err)
 	require.False(t, stored.Enabled)

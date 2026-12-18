@@ -9,7 +9,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/leodip/goiabada/core/identity"
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -17,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // userCreatorDatabase is what user creation needs: the shared administrators' lock, the user row,
@@ -69,7 +69,7 @@ type Result struct {
 }
 
 // AuditDetails returns the created_user audit event payload for this committed creation: user_id,
-// email_digest, and the direct default roles and group memberships granted inside the creation
+// digests for the identifiers supplied, and the direct default roles and group memberships granted inside the creation
 // transaction (always non-nil slices so empty defaults serialize as [] rather than null). Callers
 // with an acting administrator add logged_in_user (#1122 decision 6).
 func (r *Result) AuditDetails() map[string]interface{} {
@@ -88,8 +88,7 @@ func (r *Result) AuditDetails() map[string]interface{} {
 		}
 	}
 	details := map[string]interface{}{
-		"user_id": r.User.ID,
-
+		"user_id":        r.User.ID,
 		"default_roles":  roles,
 		"default_groups": groups,
 	}
@@ -122,8 +121,8 @@ func (uc *Creator) CreateUser(ctx context.Context, input *Input) (*Result, error
 		if _, lockErr := uc.database.AcquireManagePermissionRowForShare(ctx, tx); lockErr != nil {
 			return lockErr
 		}
-		if err := uc.checkPolicy(ctx, tx, input); err != nil {
-			return err
+		if policyErr := uc.checkPolicy(ctx, tx, input); policyErr != nil {
+			return policyErr
 		}
 		attemptDefaults, insertErr := uc.insertUser(ctx, tx, user)
 		if insertErr != nil {
@@ -184,14 +183,15 @@ func (uc *Creator) CreateUserInTransaction(ctx context.Context, tx *sql.Tx, inpu
 func (uc *Creator) newUser(ctx context.Context, tx *sql.Tx, input *Input) (*record.User, error) {
 
 	user := &record.User{
-		Subject:  uuid.New(),
-		Enabled:  true,
-		Email:    input.Email,
-		Username: input.Username, EmailVerified: input.Email != "" && input.EmailVerified,
-		GivenName:    input.GivenName,
-		MiddleName:   input.MiddleName,
-		FamilyName:   input.FamilyName,
-		PasswordHash: input.PasswordHash,
+		Subject:       uuid.New(),
+		Enabled:       true,
+		Email:         input.Email,
+		Username:      input.Username,
+		EmailVerified: input.Email != "" && input.EmailVerified,
+		GivenName:     input.GivenName,
+		MiddleName:    input.MiddleName,
+		FamilyName:    input.FamilyName,
+		PasswordHash:  input.PasswordHash,
 
 		ForgotPasswordCodeEncrypted: input.ForgotPasswordCodeEncrypted,
 		ForgotPasswordCodeHash:      input.ForgotPasswordCodeHash,

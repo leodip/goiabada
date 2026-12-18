@@ -1,10 +1,6 @@
 package apihandlers
 
 import (
-	"github.com/leodip/goiabada/authserver/internal/accountnotice"
-	"github.com/leodip/goiabada/authserver/internal/usercreation"
-	"github.com/leodip/goiabada/core/identity"
-
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,13 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // usersEmailDatabase is what the administrator's user email endpoint needs: the user row, and
@@ -120,21 +119,21 @@ func HandleUserEmailPut(
 					return errs.Wrap(lockErr, "unable to take the administrators' lock")
 				}
 			}
-			locked, err := database.GetUserByIDForUpdate(r.Context(), tx, userID)
-			if err != nil {
-				return err
+			locked, lockErr := database.GetUserByIDForUpdate(r.Context(), tx, userID)
+			if lockErr != nil {
+				return lockErr
 			}
 			if locked == nil {
 				return errAccountGone
 			}
 			if !holdsManage || verifyTarget {
-				if err := checkUserTargetCeilingTx(r.Context(), database, tx, userID); err != nil {
-					return err
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, userID); ceilingErr != nil {
+					return ceilingErr
 				}
 			}
-			settings, err := database.GetSettingsByIDForShare(r.Context(), tx, 1)
-			if err != nil {
-				return err
+			settings, readErr := database.GetSettingsByIDForShare(r.Context(), tx, 1)
+			if readErr != nil {
+				return readErr
 			}
 			if settings == nil {
 				return errs.New("missing identifier settings")

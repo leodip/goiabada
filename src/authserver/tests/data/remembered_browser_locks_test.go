@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
@@ -80,13 +81,25 @@ func runSharedSettingsLockChecks(t *testing.T, db data.Database, other data.Data
 		ctx := context.Background()
 		settings := createTestSettingsOn(t, db)
 
+		user := &record.User{Enabled: true, Subject: fake.UUID(), Email: fake.Email()}
+		t.Cleanup(func() {
+			if user.ID != 0 {
+				_ = db.DeleteUser(context.Background(), nil, user.ID)
+			}
+		})
 		holder, err := db.BeginTransaction(ctx)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
 
 		_, err = db.GetSettingsByIDForShare(ctx, holder, settings.ID)
 		require.NoError(t, err)
+		// An email-only signup still in progress must count against a switch to
+		// username sign-in, including on MySQL under repeatable read.
+		before, err := db.CountIdentifiers(ctx, holder)
+		require.NoError(t, err)
+		require.NoError(t, db.CreateUser(ctx, holder, user))
 
+		var after *record.IdentifierCounts
 		writer := goBlocked(t, "AcquireSettingsRow waiting behind shared reader", holder, func(reached func()) error {
 			tx, txErr := other.BeginTransaction(ctx)
 			if txErr != nil {
@@ -98,6 +111,11 @@ func runSharedSettingsLockChecks(t *testing.T, db data.Database, other data.Data
 			if acqErr := other.AcquireSettingsRow(ctx, tx, settings.ID); acqErr != nil {
 				return acqErr
 			}
+			var countErr error
+			after, countErr = other.CountIdentifiers(ctx, tx)
+			if countErr != nil {
+				return countErr
+			}
 			return other.CommitTransaction(ctx, tx)
 		})
 		writer.requireBlocked(t)
@@ -105,6 +123,7 @@ func runSharedSettingsLockChecks(t *testing.T, db data.Database, other data.Data
 
 		require.NoError(t, db.CommitTransaction(ctx, holder))
 		require.NoError(t, writer.await(t))
+		require.Equal(t, before.MissingUsername+1, after.MissingUsername)
 	})
 
 	t.Run("exclusive settings writer blocks shared reader until commit and reader sees committed change", func(t *testing.T) {

@@ -329,11 +329,11 @@ func HandleAccountEmailVerificationPost(
 					if !current.CanResetByEmail() {
 						return errStaleIdentifier
 					}
-					var err error
-					confirmed, updatedAt, err = database.TryConfirmPendingEmailChange(r.Context(), tx, user.ID,
+					var writeErr error
+					confirmed, updatedAt, writeErr = database.TryConfirmPendingEmailChange(r.Context(), tx, user.ID,
 						user.Email, user.EmailVerified, pendingEmail, codeEncrypted)
 
-					return err
+					return writeErr
 				})
 				if errors.Is(err, errStaleIdentifier) {
 					writeIdentifierPolicyError(w, r)

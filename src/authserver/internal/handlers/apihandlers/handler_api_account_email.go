@@ -143,12 +143,12 @@ func HandleAccountEmailPut(
 			if !current.CanResetByEmail() {
 				return errStaleIdentifier
 			}
-			var err error
-			stored, updatedAt, err = database.TryStorePendingEmailChange(r.Context(), tx, user.ID,
+			var writeErr error
+			stored, updatedAt, writeErr = database.TryStorePendingEmailChange(r.Context(), tx, user.ID,
 				user.Email, user.EmailVerified, user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted,
 				email, encrypted, issuedAt)
 
-			return err
+			return writeErr
 		})
 		if errors.Is(err, errStaleIdentifier) {
 			writeIdentifierPolicyError(w, r)

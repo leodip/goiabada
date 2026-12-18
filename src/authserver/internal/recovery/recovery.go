@@ -301,7 +301,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 		if current == nil {
 			return refused("the user holding %s was deleted while the command ran", label)
 		}
-		if (email != "" && current.Email != email) || (username != "" && strings.ToLower(current.Username) != strings.ToLower(username)) {
+		if (email != "" && current.Email != email) || (username != "" && !strings.EqualFold(current.Username, username)) {
 			return refused("the account identifier changed while the command ran")
 		}
 		if !current.Enabled {

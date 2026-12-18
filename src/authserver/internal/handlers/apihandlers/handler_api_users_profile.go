@@ -1,12 +1,6 @@
 package apihandlers
 
 import (
-	"github.com/leodip/goiabada/authserver/internal/accountnotice"
-	"github.com/leodip/goiabada/authserver/internal/data"
-	"github.com/leodip/goiabada/authserver/internal/middleware"
-	"github.com/leodip/goiabada/authserver/internal/usercreation"
-	"github.com/leodip/goiabada/core/identity"
-
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -16,13 +10,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // usersProfileDatabase is what the administrator's user profile and address endpoints need: the
@@ -148,14 +147,14 @@ func HandleUserProfilePut(
 				return errAccountGone
 			}
 			if !holdsManage {
-				if err := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); err != nil {
-					return err
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
 				}
 			}
 			if locked.Username != input.Username {
-				current, err := database.GetSettingsByIDForShare(r.Context(), tx, 1)
-				if err != nil {
-					return err
+				current, readErr := database.GetSettingsByIDForShare(r.Context(), tx, 1)
+				if readErr != nil {
+					return readErr
 				}
 				if current == nil {
 					return errs.New("missing identifier settings")
@@ -168,8 +167,8 @@ func HandleUserProfilePut(
 					}
 					verifyTarget = holdsManage && middleware.AdminVerificationDue(r, time.Now())
 					if verifyTarget {
-						if err := checkUserTargetCeilingTx(r.Context(), database, tx, locked.ID); err != nil {
-							return err
+						if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, locked.ID); ceilingErr != nil {
+							return ceilingErr
 						}
 					}
 					if input.Username == "" && (p.Mode == identity.Username || locked.Email == "") {

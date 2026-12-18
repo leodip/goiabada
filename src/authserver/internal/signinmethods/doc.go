@@ -9,5 +9,5 @@
 // committed updated_sign_in_methods_settings audit events, level 1 and level 2 method selection,
 // holding checks, level-2 proof recognition, level-2 evidence validation and locked rechecks,
 // level-2 removal session-lowering targets, mandatory-level issuance checks, sign-in identifier
-// normalization and email-backed account resolution, and authenticator enrollment account labels.
+// normalization and account resolution by sign-in name, and authenticator enrollment account labels.
 package signinmethods

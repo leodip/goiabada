@@ -131,7 +131,7 @@ func refuseSelfCredentialChange(w http.ResponseWriter, r *http.Request, userID i
 	if !ok || actor != userID {
 		return false
 	}
-	writeJSONError(w, "Use the Account API to change your own email, password or two-factor authentication.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
+	writeJSONError(w, "Use the Account API to change your own email, sign-in username, password or two-factor authentication.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
 	return true
 }
 
@@ -587,9 +587,9 @@ func HandleUserCreatePost(
 			}
 
 			// Check for duplicate email
-			existingUser, err := database.GetUserByEmail(r.Context(), nil, req.Email)
-			if err != nil {
-				writeInternalServerError(w, r, err)
+			existingUser, lookupErr := database.GetUserByEmail(r.Context(), nil, req.Email)
+			if lookupErr != nil {
+				writeInternalServerError(w, r, lookupErr)
 				return
 			}
 			if existingUser != nil {

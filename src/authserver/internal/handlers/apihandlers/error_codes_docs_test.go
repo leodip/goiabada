@@ -50,17 +50,20 @@ var apiErrorCodes = map[string]string{
 
 	// Conditions an integrator can act on, distinguishable from a plain rejected value. #279 kept
 	// these codes live for that reason, and they are documented in openapi.yaml.
-	"EMAIL_ALREADY_EXISTS": "409 on createUser: the address is taken, so the caller picks another.",
-	"EMAIL_TOO_LONG":       "400: the address exceeds the column, so the caller shortens it.",
-	"VALUE_TOO_LONG":       "400: an attribute value exceeds the column.",
-	"FILE_TOO_LARGE":       "400 on an upload: the caller re-encodes smaller.",
-	"NO_FILE":              "400 on an upload: the multipart part is missing.",
-	"CONCURRENT_UPDATE":    "409 on a list save, group settings update, resource settings update, main client settings update, role update, the account's email change and code send, the administrator's email verification code generation, and an OTP enable or disable: the stored record, list or account changed after it was loaded, or another save added the same value at the same moment, so nothing was written and the caller reads it again and retries (#428, #404, #471, #1151, #1202).",
-	"SMTP_NOT_ENABLED":     "400 on the test email and the email verification code's send and check: SMTP is off, so the caller turns it on first.",
-	"SEND_FAILED":          "400 on the test email: it could not be sent, and error_description says what to check.",
-	"LAST_ADMINISTRATOR":   "409 on the writes that can remove a holder of authserver:manage: the change would leave no enabled user holding it, so the caller grants it to another user first (#402, #1116).",
-	"ROLE_HOLDERS_CHANGED": "409 on saving a role's permissions or deleting a role: the role's direct holder counts changed after they were loaded, so nothing was written and the body carries the current userCount, groupCount and clientCount (#1116 decision 17).",
-	"ROLE_REACH_CHANGED":   "409 on saving a role's permissions when adding an administrative permission: who the role reaches changed after the reach fingerprint was loaded, so nothing was written (#1116 decision 18).",
+	"EMAIL_ALREADY_EXISTS":    "409 on createUser: the address is taken, so the caller picks another.",
+	"USERNAME_REQUIRED":       "400 when the account needs a username to sign in.",
+	"USERNAME_INVALID":        "400 when the username has an invalid length or character.",
+	"USERNAME_ALREADY_EXISTS": "409 when another account holds the name regardless of case.",
+	"EMAIL_TOO_LONG":          "400: the address exceeds the column, so the caller shortens it.",
+	"VALUE_TOO_LONG":          "400: an attribute value exceeds the column.",
+	"FILE_TOO_LARGE":          "400 on an upload: the caller re-encodes smaller.",
+	"NO_FILE":                 "400 on an upload: the multipart part is missing.",
+	"CONCURRENT_UPDATE":       "409 on a list save, group settings update, resource settings update, main client settings update, role update, the account's email change and code send, the administrator's email verification code generation, and an OTP enable or disable: the stored record, list or account changed after it was loaded, or another save added the same value at the same moment, so nothing was written and the caller reads it again and retries (#428, #404, #471, #1151, #1202).",
+	"SMTP_NOT_ENABLED":        "400 on the test email and the email verification code's send and check: SMTP is off, so the caller turns it on first.",
+	"SEND_FAILED":             "400 on the test email: it could not be sent, and error_description says what to check.",
+	"LAST_ADMINISTRATOR":      "409 on the writes that can remove a holder of authserver:manage: the change would leave no enabled user holding it, so the caller grants it to another user first (#402, #1116).",
+	"ROLE_HOLDERS_CHANGED":    "409 on saving a role's permissions or deleting a role: the role's direct holder counts changed after they were loaded, so nothing was written and the body carries the current userCount, groupCount and clientCount (#1116 decision 17).",
+	"ROLE_REACH_CHANGED":      "409 on saving a role's permissions when adding an administrative permission: who the role reaches changed after the reach fingerprint was loaded, so nothing was written (#1116 decision 18).",
 
 	// Authentication and authorization. A caller distinguishes "send a token", "the token is not
 	// good enough" and "the session is gone", and retries differently for each.
@@ -79,7 +82,7 @@ var apiErrorCodes = map[string]string{
 	"INSUFFICIENT_USER_AUTHENTICATION": "401 from RequireRecentAuthentication or RequireNoRememberedBrowser, RFC 9470 section 3's step-up refusal: the token's sign-in is too old, below the route's level, marked remembered_browser in amr, or carries malformed amr, so the caller obtains a new grant with the challenge's acr_values and max_age (#782, #1171).",
 	"FORBIDDEN":                        "403: the caller may not act on this resource.",
 	"MANAGE_SCOPE_REQUIRED":            "403 from the administrative policy: the request acts on an administrator or an administrative permission, which only authserver:manage may do, so no granular scope will ever be enough (#402).",
-	"SELF_CHANGE_REQUIRES_ACCOUNT":     "403 when an administrator tries to change their own email, password or OTP through Users.",
+	"SELF_CHANGE_REQUIRES_ACCOUNT":     "403 when an administrator tries to change their own email, sign-in username, password or OTP through Users.",
 
 	// Key rotation, kept by decision 7 where every other 500-adjacent code went: a caller acts on
 	// each, and openapi.yaml documents them.

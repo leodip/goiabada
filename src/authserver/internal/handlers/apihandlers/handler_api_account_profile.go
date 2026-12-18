@@ -1,14 +1,10 @@
 package apihandlers
 
 import (
-	"errors"
-	"github.com/leodip/goiabada/authserver/internal/data"
-	"github.com/leodip/goiabada/authserver/internal/usercreation"
-	"github.com/leodip/goiabada/core/identity"
-
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -16,8 +12,11 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // accountProfileDatabase is what the account profile endpoints need: the caller's own user row,
@@ -99,8 +98,8 @@ func HandleAccountProfilePut(
 			Subject:             user.Subject,
 		}
 
-		if err := profileValidator.ValidateProfile(r.Context(), input); err != nil {
-			writeValidationError(w, r, err)
+		if validationErr := profileValidator.ValidateProfile(r.Context(), input); validationErr != nil {
+			writeValidationError(w, r, validationErr)
 			return
 		}
 
@@ -122,7 +121,7 @@ func HandleAccountProfilePut(
 
 		if len(input.DateOfBirth) > 0 {
 			layout := "2006-01-02"
-			if parsed, err := time.Parse(layout, input.DateOfBirth); err == nil {
+			if parsed, parseErr := time.Parse(layout, input.DateOfBirth); parseErr == nil {
 				user.BirthDate = sql.NullTime{Time: parsed, Valid: true}
 			}
 		} else {

@@ -44,7 +44,11 @@ func HandleSettingsSignInIdentifierGet() http.HandlerFunc {
 
 func validateIdentifierSwitch(p identity.Policy, counts *record.IdentifierCounts) error {
 	if p.Collection == identity.None && counts.Emails+counts.Pending+counts.Registrations > 0 {
-		return refusalAt(i18n.NewLocalizedError(i18n.ErrCodeEmailsRemain, map[string]any{"accounts": counts.Emails, "pending": counts.Pending, "registrations": counts.Registrations}), "emailCollection")
+		return refusalAt(i18n.NewLocalizedError(i18n.ErrCodeEmailsRemain, map[string]any{
+			"accounts":      counts.Emails,
+			"pending":       counts.Pending,
+			"registrations": counts.Registrations,
+		}), "emailCollection")
 	}
 	if n := counts.Missing(p); n > 0 {
 		return refusalAt(i18n.NewLocalizedError(i18n.ErrCodeIdentifiersMissing, map[string]any{"count": n}), "signInIdentifier")
@@ -118,8 +122,8 @@ func HandleSettingsSignInIdentifierPut(db identifierSettingsDatabase, logger Aud
 			if err != nil {
 				return err
 			}
-			if err := validateIdentifierSwitch(p, counts); err != nil {
-				return err
+			if policyErr := validateIdentifierSwitch(p, counts); policyErr != nil {
+				return policyErr
 			}
 			s.SignInIdentifier, s.EmailCollection = p.Mode, p.Collection
 			if actorID == 0 {
@@ -146,7 +150,13 @@ func HandleSettingsSignInIdentifierPut(db identifierSettingsDatabase, logger Aud
 			return
 		}
 		if old != p {
-			logger.Log(ctx, audit.EventUpdatedSignInIdentifier, map[string]any{"logged_in_user": callerSubject(r), "sign_in_identifier": p.Mode, "email_collection": p.Collection, "previous_sign_in_identifier": old.Mode, "previous_email_collection": old.Collection})
+			logger.Log(ctx, audit.EventUpdatedSignInIdentifier, map[string]any{
+				"logged_in_user":              callerSubject(r),
+				"sign_in_identifier":          p.Mode,
+				"email_collection":            p.Collection,
+				"previous_sign_in_identifier": old.Mode,
+				"previous_email_collection":   old.Collection,
+			})
 		}
 		writeJSON(w, r, http.StatusOK, identifierResponse(saved))
 	}

@@ -4,14 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/leodip/goiabada/authserver/internal/afterresponse"
-	"github.com/leodip/goiabada/core/inputvalidation"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
@@ -30,6 +29,7 @@ import (
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/identity"
+	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/securerandom"
 )
@@ -527,8 +527,7 @@ func HandleRegisterPost(
 			return
 		}
 
-		// A registering account has no username yet: the words are the address typed and the app
-		// name (#550 decision 6).
+		// Check the password against every identifier supplied at signup.
 		err := passwordValidator.ValidatePassword(settings.PasswordPolicy, password,
 			accountvalidation.AccountWords{Email: email, Username: username, AppName: settings.AppName})
 		if err != nil {
@@ -808,25 +807,26 @@ func issueActivationLink(
 	var issued bool
 	err = database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		issued = false
-		current, err := database.GetSettingsByIDForShare(ctx, tx, 1)
-		if err != nil {
-			return err
+		current, readErr := database.GetSettingsByIDForShare(ctx, tx, 1)
+		if readErr != nil {
+			return readErr
 		}
 		if current == nil || !current.IsSelfRegistrationAvailable() || !current.SelfRegistrationRequiresEmailVerification {
 			return nil
 		}
 		if dead == nil {
 			preRegistration.ID = 0
-			if err := database.CreatePreRegistration(ctx, tx, preRegistration); err != nil {
-				return err
+			if createErr := database.CreatePreRegistration(ctx, tx, preRegistration); createErr != nil {
+				return createErr
 			}
 			issued = true
 			return nil
 		}
 		preRegistration.ID = dead.ID
-		issued, err = database.TryReplacePreRegistrationCode(ctx, tx, dead.ID, dead.VerificationCodeHash,
+		var replaceErr error
+		issued, replaceErr = database.TryReplacePreRegistrationCode(ctx, tx, dead.ID, dead.VerificationCodeHash,
 			preRegistration.VerificationCodeEncrypted, preRegistration.VerificationCodeHash, preRegistration.VerificationCodeIssuedAt.Time)
-		return err
+		return replaceErr
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to store the pending registration", "error", err)

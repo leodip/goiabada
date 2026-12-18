@@ -62,12 +62,13 @@ type Jobs interface {
 type Notice string
 
 const (
+	// UsernameChanged reports a change without disclosing either sign-in name.
+	UsernameChanged Notice = "username_changed"
 	// EmailAddressChanged tells the address an account had that it was changed. It names neither
 	// the new address, which whoever reads the old mailbox has no business learning, nor carries a
 	// link. It keeps ClassAccountNotice, a budget of its own: once an attacker changes the address,
 	// every later notice goes to their own unverified address, so this one is the victim's only
 	// warning (#394 review, #724 decision 4).
-	UsernameChanged     Notice = "username_changed"
 	EmailAddressChanged Notice = "email_address_changed"
 	// PasswordChanged tells a user their password was changed on the Account pages (#724).
 	PasswordChanged Notice = "password_changed"
