@@ -1129,6 +1129,7 @@ func architectureDocWith(ownership ...string) string {
 // TestArchitecture_TheGuardPassesATreeItsTablesDescribe is the clean direction, and it is what keeps
 // every case below from passing for the wrong reason.
 func TestArchitecture_TheGuardPassesATreeItsTablesDescribe(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), withShippedMains(map[string]string{
 		"core/api/api.go": pkg("api"),
 	}))
@@ -1142,6 +1143,7 @@ func TestArchitecture_TheGuardPassesATreeItsTablesDescribe(t *testing.T) {
 // rule that makes the document a burn-down list rather than a wish: a new top-level core package
 // fails the tier until the table says where it belongs.
 func TestArchitecture_TheGuardFailsOnAPackageTheTableDoesNotName(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), withShippedMains(map[string]string{
 		"core/api/api.go":      pkg("api"),
 		"core/newcomer/new.go": pkg("newcomer"),
@@ -1158,6 +1160,7 @@ func TestArchitecture_TheGuardFailsOnAPackageTheTableDoesNotName(t *testing.T) {
 // TestArchitecture_TheGuardFailsOnAForbiddenModuleEdge is the rule with no exceptions, and the one
 // a reader is likeliest to meet: core depends on neither process.
 func TestArchitecture_TheGuardFailsOnAForbiddenModuleEdge(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), withShippedMains(map[string]string{
 		"core/api/api.go": pkg("api", "example.test/authserver/internal/handlers"),
 	}))
@@ -1174,6 +1177,7 @@ func TestArchitecture_TheGuardFailsOnAForbiddenModuleEdge(t *testing.T) {
 // as an edge the tables do not allow, which is what forces the issue removing an edge to remove its
 // row with it (#332).
 func TestArchitecture_TheGuardFailsOnAStaleExceptionRow(t *testing.T) {
+	t.Parallel()
 	doc := architectureDocWith("| `core/api` | kernel | — |", "| `core/models` | authserver | #359 |")
 	doc = strings.Replace(doc,
 		"### Temporary exceptions\n\n| from | to | issue |\n|---|---|---|\n",
@@ -1194,6 +1198,7 @@ func TestArchitecture_TheGuardFailsOnAStaleExceptionRow(t *testing.T) {
 // TestArchitecture_TheGuardFailsOnTestCodeInAShippedBinary is rule 7 through core's unit tier:
 // a shipped main reaching testify through a first-party helper.
 func TestArchitecture_TheGuardFailsOnTestCodeInAShippedBinary(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |", "| `core/guard` | kernel | — |"), withShippedMains(map[string]string{
 		"core/api/api.go":             pkg("api"),
 		adminconsoleMain + "/main.go": pkg("main", "example.test/core/guard"),
@@ -1213,6 +1218,7 @@ func TestArchitecture_TheGuardFailsOnTestCodeInAShippedBinary(t *testing.T) {
 // testing. The source graph never reads that module, so only the go command's listing can show the
 // edge (#331, review R1-2).
 func TestArchitecture_TheGuardFailsOnTestCodeBehindAThirdPartyModule(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), withShippedMains(map[string]string{
 		"core/api/api.go": pkg("api"),
 		"authserver/go.mod": "module example.test/authserver\n\ngo 1.21\n\n" +
@@ -1258,6 +1264,7 @@ func TestArchitecture_TheGuardReadsADependencyAtTheReleaseArchitectureLevels(t *
 // nothing: a dependency the go command cannot load lists no imports, so it must be a finding rather
 // than a package that silently imports nothing.
 func TestArchitecture_TheGuardReportsAPackageTheGoCommandCannotLoad(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), withShippedMains(map[string]string{
 		"core/api/api.go":           pkg("api"),
 		authserverMain + "/main.go": pkg("main", "example.net/missing"),
@@ -1275,6 +1282,7 @@ func TestArchitecture_TheGuardReportsAPackageTheGoCommandCannotLoad(t *testing.T
 // rename of all three, or a source root resolved somewhere else, would otherwise read as a clean
 // tree.
 func TestArchitecture_TheGuardIsFatalWithNoShippedMain(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), map[string]string{
 		"core/api/api.go":                   pkg("api"),
 		"authserver/cmd/schemadump/main.go": pkg("main"),
@@ -1289,6 +1297,7 @@ func TestArchitecture_TheGuardIsFatalWithNoShippedMain(t *testing.T) {
 // TestArchitecture_TheGuardFailsWithOneShippedMainMissing is the same failure one binary at a time:
 // a renamed main would leave rule 7 walking two binaries of three with nothing going red.
 func TestArchitecture_TheGuardFailsWithOneShippedMainMissing(t *testing.T) {
+	t.Parallel()
 	files := withShippedMains(map[string]string{
 		"core/api/api.go": pkg("api"),
 	})
@@ -1307,6 +1316,7 @@ func TestArchitecture_TheGuardFailsWithOneShippedMainMissing(t *testing.T) {
 // It reads its rules from a file rather than from code, so the document being renamed or moved is
 // the way it stops having any rules at all.
 func TestArchitecture_TheGuardIsFatalWithNoArchitectureDoc(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), map[string]string{
 		"core/api/api.go": pkg("api"),
 	})
@@ -1322,6 +1332,7 @@ func TestArchitecture_TheGuardIsFatalWithNoArchitectureDoc(t *testing.T) {
 // package satisfies every rule below it, so a root that resolved somewhere with no Go in it would
 // otherwise read as a tree in perfect order.
 func TestArchitecture_TheGuardIsFatalOnAnEmptyGraph(t *testing.T) {
+	t.Parallel()
 	// The four go.mod files and nothing else: the graph builder reads them to resolve import paths,
 	// so a tree without them fails earlier and for a different reason. What is being pinned here is
 	// the tree that resolves and holds no package.
@@ -1338,6 +1349,7 @@ func TestArchitecture_TheGuardIsFatalOnAnEmptyGraph(t *testing.T) {
 // module at all, so one missing is reported as the read that failed rather than as a tree holding
 // no packages.
 func TestArchitecture_TheGuardIsFatalWithAModuleMissing(t *testing.T) {
+	t.Parallel()
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |"), map[string]string{
 		"core/api/api.go": pkg("api"),
 	})

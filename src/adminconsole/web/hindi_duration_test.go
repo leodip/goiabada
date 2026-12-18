@@ -19,6 +19,7 @@ import (
 // brackets in the token hint, and as what is waited for in the verification wait, where "1 घंटा
 // तक" would read wrong (#670 decision 7).
 func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "hi-IN")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

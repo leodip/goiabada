@@ -256,7 +256,9 @@ func setupLaneStubEnv(t *testing.T, repoDir string) (binDir, homeDir, dockerStat
 }
 
 func TestE2ELane_OverlappingOldAndNewLaunchesKeepMatchingImages(t *testing.T) {
+	t.Parallel()
 	t.Run("new builds then old builds before new runs", func(t *testing.T) {
+		t.Parallel()
 		repoDir, e2eDir, made := copyLaneTree(t)
 		binDir, homeDir, dockerState := setupLaneStubEnv(t, repoDir)
 
@@ -289,6 +291,7 @@ func TestE2ELane_OverlappingOldAndNewLaunchesKeepMatchingImages(t *testing.T) {
 	})
 
 	t.Run("old builds then new builds before old runs", func(t *testing.T) {
+		t.Parallel()
 		repoDir, e2eDir, made := copyLaneTree(t)
 		binDir, homeDir, dockerState := setupLaneStubEnv(t, repoDir)
 
@@ -341,6 +344,7 @@ func TestE2ELane_OverlappingOldAndNewLaunchesKeepMatchingImages(t *testing.T) {
 }
 
 func TestE2ELane_MismatchedContainerRecreatedKeepingVolume(t *testing.T) {
+	t.Parallel()
 	repoDir, e2eDir, made := copyLaneTree(t)
 	binDir, homeDir, dockerState := setupLaneStubEnv(t, repoDir)
 
@@ -427,6 +431,7 @@ esac
 `
 
 func TestE2ELane_TrustRespectsChromiumNSSStore(t *testing.T) {
+	t.Parallel()
 	repoDir, e2eDir, _ := copyLaneTree(t)
 	readmeBytes, err := os.ReadFile(filepath.Join(filepath.Dir(SourceRoot(t)), "e2e", "README.md"))
 	require.NoError(t, err)
@@ -464,6 +469,7 @@ func TestE2ELane_TrustRespectsChromiumNSSStore(t *testing.T) {
 		{name: "XDG setup then legacy store created before undo", seedXDG: true, addLegacyAfterInit: true, wantLegacyExists: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			home := filepath.Join(t.TempDir(), "home")
 			xdg := filepath.Join(home, "xdg data")
 			bin := filepath.Join(t.TempDir(), "bin")
@@ -561,6 +567,7 @@ func TestE2ELane_TrustRespectsChromiumNSSStore(t *testing.T) {
 }
 
 func TestE2EDeploy_ShowQuotesKnownHostsPath(t *testing.T) {
+	t.Parallel()
 	repoRoot := filepath.Dir(SourceRoot(t))
 	deploySrc, err := os.ReadFile(filepath.Join(repoRoot, "e2e", "deploy.sh"))
 	require.NoError(t, err)
@@ -645,6 +652,7 @@ func TestE2EDeploy_ShowQuotesKnownHostsPath(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			lane := "E2E_LANE=1\nE2E_VPS_HOST=127.0.2.1\nE2E_VPS_USER=root\nE2E_SSH_PORT=2222\nE2E_SSH_KNOWN_HOSTS=" + tc.path + "\n"
 			argv := runShow(t, lane)
 			cfg := parseSSHConfig(t, argv)
@@ -656,6 +664,7 @@ func TestE2EDeploy_ShowQuotesKnownHostsPath(t *testing.T) {
 	}
 
 	t.Run("VPS without lane settings", func(t *testing.T) {
+		t.Parallel()
 		argv := runShow(t, "")
 		assert.Equal(t, []string{
 			"ssh",

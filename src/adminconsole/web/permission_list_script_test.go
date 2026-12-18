@@ -533,6 +533,7 @@ func runPermissionListJS(t *testing.T, payload map[string]any) []byte {
 }
 
 func TestPermissionListJS_SendsScopesAndFollowsRedirectURL(t *testing.T) {
+	t.Parallel()
 	stdout := runPermissionListJS(t, map[string]any{"mode": "draft"})
 
 	var got struct {
@@ -555,6 +556,7 @@ func TestPermissionListJS_SendsScopesAndFollowsRedirectURL(t *testing.T) {
 }
 
 func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
+	t.Parallel()
 	ptCtx := i18n.WithPageLanguage(context.Background(), "pt-BR")
 	const ptLabel = "O que esta permissão permite"
 	require.Equal(t, ptLabel, i18n.T(ptCtx, "adminconsole.admin_common.builtin_permission_help.label"))

@@ -243,6 +243,7 @@ func envFileValue(t *testing.T, content, name string) string {
 }
 
 func TestRun_SingleStep_SeedsAndContinues(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	cfg := singleStepConfig()
 
@@ -289,6 +290,7 @@ func TestRun_TwoStep_PublishesTheFileAndExits(t *testing.T) {
 // Both configured: the secret selects single-step, as it did in main, and no file is generated for
 // credentials the operator already has.
 func TestRun_BothModesConfigured_SingleStepWins(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	cfg := twoStepConfig(t)
 	cfg.OAuthClientSecret = "the-configured-client-secret-abcdefghijklmnopqrstuvwxyz0123456789"
@@ -302,6 +304,7 @@ func TestRun_BothModesConfigured_SingleStepWins(t *testing.T) {
 }
 
 func TestRun_NeitherModeConfigured_LeavesTheDatabaseEmpty(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	before := db.counts(t)
 
@@ -315,7 +318,9 @@ func TestRun_NeitherModeConfigured_LeavesTheDatabaseEmpty(t *testing.T) {
 // The seed's bound on both sides, through a real database: 72 bytes seeds and verifies, 73 leaves
 // the database empty, so the next start with the variable fixed seeds it (#409).
 func TestRun_AdminPasswordAtAndPastTheBound(t *testing.T) {
+	t.Parallel()
 	t.Run("72 bytes seeds", func(t *testing.T) {
+		t.Parallel()
 		db := newSeedDB(t)
 		cfg := singleStepConfig()
 		cfg.AdminPassword = strings.Repeat("a", passwordhash.MaxPasswordBytes)
@@ -328,6 +333,7 @@ func TestRun_AdminPasswordAtAndPastTheBound(t *testing.T) {
 	})
 
 	t.Run("73 bytes leaves the database empty", func(t *testing.T) {
+		t.Parallel()
 		db := newSeedDB(t)
 		cfg := singleStepConfig()
 		cfg.AdminPassword = strings.Repeat("a", passwordhash.MaxPasswordBytes+1)
@@ -422,11 +428,13 @@ func TestRun_RefusesAnUnusableAdminPasswordInBothModes(t *testing.T) {
 // 15 characters is the floor, counted in characters: 15 two-byte characters seed, as 15 ASCII ones
 // do, though 14 of either do not (above).
 func TestRun_AdminPasswordOfFifteenCharactersSeeds(t *testing.T) {
+	t.Parallel()
 	for name, password := range map[string]string{
 		"15 ASCII characters":              "tqvmzrkwplxhbnd",
 		"15 two-byte characters, 30 bytes": strings.Repeat("é", 15),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			db := newSeedDB(t)
 			cfg := singleStepConfig()
 			cfg.AdminPassword = password
@@ -444,6 +452,7 @@ func TestRun_AdminPasswordOfFifteenCharactersSeeds(t *testing.T) {
 // Goiabada when none is, and the configured admin email, or admin@example.com when none is (#550
 // decision 7).
 func TestRun_RefusesTheAppNameAndAdminEmailItSeeds(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		appName  string
@@ -457,6 +466,7 @@ func TestRun_RefusesTheAppNameAndAdminEmailItSeeds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			db := newSeedDB(t)
 			cfg := singleStepConfig()
 			cfg.AppName, cfg.AdminEmail, cfg.AdminPassword = tc.appName, tc.email, tc.password
@@ -499,6 +509,7 @@ func adminAddressOfLength(n int) string {
 // GOIABADA_ADMIN_EMAIL may be up to 254 characters, the longest address an account holds, counted
 // after the seed trims it, and must satisfy the shared email rule (#632 decision 4, #713 decision 5).
 func TestRun_AdminEmailOfUpTo254CharactersSeeds(t *testing.T) {
+	t.Parallel()
 	address254 := adminAddressOfLength(254)
 	require.Len(t, address254, 254)
 	cases := []struct {
@@ -511,6 +522,7 @@ func TestRun_AdminEmailOfUpTo254CharactersSeeds(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			db := newSeedDB(t)
 			cfg := singleStepConfig()
 			cfg.AdminEmail = c.email
@@ -533,6 +545,7 @@ func TestRun_AdminEmailOfUpTo254CharactersSeeds(t *testing.T) {
 // variable fixed, seeds it. Without it such an address failed the first start with a database
 // error on MySQL, PostgreSQL and SQL Server, and seeded on SQLite (#632 decision 4).
 func TestRun_RefusesAnAdminEmailPast254CharactersInBothModes(t *testing.T) {
+	t.Parallel()
 	modes := []struct {
 		name    string
 		config  func(t *testing.T) Config
@@ -543,6 +556,7 @@ func TestRun_RefusesAnAdminEmailPast254CharactersInBothModes(t *testing.T) {
 	}
 	for _, mode := range modes {
 		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
 			db := newSeedDB(t)
 			cfg := mode.config(t)
 			cfg.AdminEmail = adminAddressOfLength(255)
@@ -580,6 +594,7 @@ func TestRun_RefusesAnAdminEmailPast254CharactersInBothModes(t *testing.T) {
 // staged, naming the variable without quoting its value, which the startup log would then record
 // (#779). Without it a list of two addresses seeded, and every email to the administrator failed.
 func TestRun_RefusesAnAdminEmailThatIsNotASingleAddressInBothModes(t *testing.T) {
+	t.Parallel()
 	modes := []struct {
 		name    string
 		config  func(t *testing.T) Config
@@ -601,6 +616,7 @@ func TestRun_RefusesAnAdminEmailThatIsNotASingleAddressInBothModes(t *testing.T)
 	for _, mode := range modes {
 		for _, value := range values {
 			t.Run(mode.name+", "+value.name, func(t *testing.T) {
+				t.Parallel()
 				db := newSeedDB(t)
 				cfg := mode.config(t)
 				cfg.AdminEmail = value.email
@@ -639,6 +655,7 @@ func TestRun_RefusesAnAdminEmailThatIsNotASingleAddressInBothModes(t *testing.T)
 // malformed domain labels) before any write and before the bootstrap file is staged, naming the
 // variable without quoting its value (#713 decision 5).
 func TestRun_RefusesAnAdminEmailTheSharedRuleRefusesInBothModes(t *testing.T) {
+	t.Parallel()
 	modes := []struct {
 		name    string
 		config  func(t *testing.T) Config
@@ -666,6 +683,7 @@ func TestRun_RefusesAnAdminEmailTheSharedRuleRefusesInBothModes(t *testing.T) {
 	for _, mode := range modes {
 		for _, value := range values {
 			t.Run(mode.name+", "+value.name, func(t *testing.T) {
+				t.Parallel()
 				db := newSeedDB(t)
 				cfg := mode.config(t)
 				cfg.AdminEmail = value.email
@@ -706,6 +724,7 @@ func TestRun_RefusesAnAdminEmailTheSharedRuleRefusesInBothModes(t *testing.T) {
 // it. Without it a seeded name over 32 characters made every authenticator enrolment fail with a 500
 // (#646 decision 3).
 func TestRun_RefusesAnAppNameTheSettingsWouldRefuseInBothModes(t *testing.T) {
+	t.Parallel()
 	names := []struct {
 		name    string
 		appName string
@@ -727,6 +746,7 @@ func TestRun_RefusesAnAppNameTheSettingsWouldRefuseInBothModes(t *testing.T) {
 	for _, mode := range modes {
 		for _, n := range names {
 			t.Run(mode.name+", "+n.name, func(t *testing.T) {
+				t.Parallel()
 				db := newSeedDB(t)
 				cfg := mode.config(t)
 				cfg.AppName = n.appName
@@ -764,6 +784,7 @@ func TestRun_RefusesAnAppNameTheSettingsWouldRefuseInBothModes(t *testing.T) {
 // characters counted in characters, and Goiabada for one that is empty once trimmed, as for an
 // empty one (#646 decision 3).
 func TestRun_SeedsTheAppNameTrimmed(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		appName string
@@ -778,6 +799,7 @@ func TestRun_SeedsTheAppNameTrimmed(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			db := newSeedDB(t)
 			cfg := singleStepConfig()
 			cfg.AppName = c.appName
@@ -907,6 +929,7 @@ func (f *faultDB) CreateInitialSettings(ctx context.Context, tx *sql.Tx, setting
 // Every write goes through the port's fourteen creates, and there are forty of them: the count the
 // failure table below is written against.
 func TestRun_MakesFortyWrites(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	faults := &faultDB{runDatabase: db}
 
@@ -921,6 +944,7 @@ func TestRun_MakesFortyWrites(t *testing.T) {
 // fault gone, seeds cleanly. Before #424 the first write was committed on its own and the next
 // start failed on it forever.
 func TestRun_AFailureAnywhereLeavesNothingAndTheNextStartSeeds(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		fault faultDB
@@ -935,6 +959,7 @@ func TestRun_AFailureAnywhereLeavesNothingAndTheNextStartSeeds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			db := newSeedDB(t)
 			cfg := twoStepConfig(t)
 			before := db.counts(t)
@@ -972,6 +997,7 @@ func TestRun_AFailureAnywhereLeavesNothingAndTheNextStartSeeds(t *testing.T) {
 // The file appears under its name only after the commit: inside the transaction, at every write,
 // the target does not exist and the one file beside it is the staged copy, already owner-only.
 func TestRun_BootstrapFileIsPublishedOnlyAfterTheCommit(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	cfg := twoStepConfig(t)
 	dir := filepath.Dir(cfg.BootstrapEnvOutFile)
@@ -999,6 +1025,7 @@ func TestRun_BootstrapFileIsPublishedOnlyAfterTheCommit(t *testing.T) {
 // A directory that cannot be created is refused before any row is written, so fixing the volume
 // and restarting seeds cleanly (#424 decision 4).
 func TestRun_UncreatableBootstrapDirectory_RefusedBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	cfg := twoStepConfig(t)
 	blocker := filepath.Join(t.TempDir(), "not-a-directory")
@@ -1021,6 +1048,7 @@ func TestRun_UncreatableBootstrapDirectory_RefusedBeforeAnyWrite(t *testing.T) {
 // credentials the committed rows were written with, and the error names it so the operator can
 // move it by hand (#424 decision 4).
 func TestRun_RenameFailsAfterTheCommit_KeepsAndNamesTheStagedFile(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	cfg := twoStepConfig(t)
 	r := testRunner(db, cfg)
@@ -1136,6 +1164,7 @@ func TestRun_DefaultAdminEmailWarningCarriesNoAttribute(t *testing.T) {
 // stopping it would only leave the next start to seed again, and one arriving before it begins
 // keeps it from beginning.
 func TestRun_AStopDuringTheSeedLetsItFinish(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	cfg := singleStepConfig()
 	ctx, stop := context.WithCancel(context.Background())
@@ -1151,6 +1180,7 @@ func TestRun_AStopDuringTheSeedLetsItFinish(t *testing.T) {
 }
 
 func TestRun_AStopBeforeTheSeedLeavesTheDatabaseEmpty(t *testing.T) {
+	t.Parallel()
 	db := newSeedDB(t)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
@@ -1222,7 +1252,9 @@ func TestRun_ASeedThatLosesTheRaceCarriesOn(t *testing.T) {
 // A unique violation is a lost race only when the database now reads as seeded. On one that still
 // reads as empty it is a fault, refused with the seed's own error, as is a re-check that fails.
 func TestRun_AUniqueViolationOnADatabaseStillEmptyIsRefused(t *testing.T) {
+	t.Parallel()
 	t.Run("database still empty", func(t *testing.T) {
+		t.Parallel()
 		db := newSeedDB(t)
 		faults := &faultDB{runDatabase: db, failAt: 1,
 			failWith: errs.Wrap(data.ErrUniqueViolation, "a unique key nobody else holds")}
@@ -1238,6 +1270,7 @@ func TestRun_AUniqueViolationOnADatabaseStillEmptyIsRefused(t *testing.T) {
 	})
 
 	t.Run("re-check fails", func(t *testing.T) {
+		t.Parallel()
 		db := newSeedDB(t)
 		recheckFails := &failSecondIsEmpty{runDatabase: db, err: errs.New("connection lost during re-check")}
 		faults := &faultDB{runDatabase: recheckFails, failAt: 1,
@@ -1287,6 +1320,7 @@ func (s *seedAfterTheEmptinessCheck) IsEmpty(ctx context.Context) (bool, error) 
 }
 
 func TestRun_UsernameSeedHasNoSyntheticMailbox(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newSeedDB(t)
 	cfg := singleStepConfig()
@@ -1306,4 +1340,130 @@ func TestRun_UsernameSeedHasNoSyntheticMailbox(t *testing.T) {
 	assert.Equal(t, "username", settings.SignInIdentifier)
 	assert.Equal(t, "none", settings.EmailCollection)
 	assert.False(t, settings.SelfRegistrationRequiresEmailVerification)
+}
+
+func TestRun_RefusesInvalidIdentityPolicyOrAdminIdentifier(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name             string
+		signInIdentifier string
+		emailCollection  string
+		adminEmail       string
+		adminUsername    string
+		wantErr          string
+	}{
+		{
+			name:             "incompatible email mode with none email collection",
+			signInIdentifier: "email",
+			emailCollection:  "none",
+			adminEmail:       "admin@example.com",
+			wantErr:          "incompatible GOIABADA_SIGN_IN_IDENTIFIER and GOIABADA_EMAIL_COLLECTION",
+		},
+		{
+			name:             "incompatible email mode with optional email collection",
+			signInIdentifier: "email",
+			emailCollection:  "optional",
+			adminEmail:       "admin@example.com",
+			wantErr:          "incompatible GOIABADA_SIGN_IN_IDENTIFIER and GOIABADA_EMAIL_COLLECTION",
+		},
+		{
+			name:             "incompatible mixed mode with none email collection",
+			signInIdentifier: "email_or_username",
+			emailCollection:  "none",
+			adminUsername:    "admin1",
+			wantErr:          "incompatible GOIABADA_SIGN_IN_IDENTIFIER and GOIABADA_EMAIL_COLLECTION",
+		},
+		{
+			name:             "incompatible mixed mode with required email collection",
+			signInIdentifier: "email_or_username",
+			emailCollection:  "required",
+			adminEmail:       "admin@example.com",
+			wantErr:          "incompatible GOIABADA_SIGN_IN_IDENTIFIER and GOIABADA_EMAIL_COLLECTION",
+		},
+		{
+			name:             "unknown sign-in identifier mode",
+			signInIdentifier: "phone",
+			emailCollection:  "required",
+			adminEmail:       "admin@example.com",
+			wantErr:          "incompatible GOIABADA_SIGN_IN_IDENTIFIER and GOIABADA_EMAIL_COLLECTION",
+		},
+		{
+			name:             "admin username starting with a digit",
+			signInIdentifier: "username",
+			emailCollection:  "none",
+			adminUsername:    "1admin",
+			wantErr:          "invalid GOIABADA_ADMIN_USERNAME",
+		},
+		{
+			name:             "admin username shorter than two characters",
+			signInIdentifier: "username",
+			emailCollection:  "none",
+			adminUsername:    "a",
+			wantErr:          "invalid GOIABADA_ADMIN_USERNAME",
+		},
+		{
+			name:             "admin username with disallowed hyphen",
+			signInIdentifier: "username",
+			emailCollection:  "none",
+			adminUsername:    "admin-user",
+			wantErr:          "invalid GOIABADA_ADMIN_USERNAME",
+		},
+		{
+			name:             "admin username longer than 24 characters",
+			signInIdentifier: "username",
+			emailCollection:  "none",
+			adminUsername:    strings.Repeat("a", 25),
+			wantErr:          "invalid GOIABADA_ADMIN_USERNAME",
+		},
+		{
+			name:             "admin email supplied when email collection is none",
+			signInIdentifier: "username",
+			emailCollection:  "none",
+			adminEmail:       "admin@example.com",
+			adminUsername:    "admin1",
+			wantErr:          "GOIABADA_ADMIN_USERNAME and GOIABADA_ADMIN_EMAIL do not meet the initial sign-in and email requirements",
+		},
+		{
+			name:             "username mode without admin username",
+			signInIdentifier: "username",
+			emailCollection:  "none",
+			wantErr:          "GOIABADA_ADMIN_USERNAME and GOIABADA_ADMIN_EMAIL do not meet the initial sign-in and email requirements",
+		},
+		{
+			name:             "username mode with required email collection missing admin email",
+			signInIdentifier: "username",
+			emailCollection:  "required",
+			adminUsername:    "admin1",
+			wantErr:          "GOIABADA_ADMIN_USERNAME and GOIABADA_ADMIN_EMAIL do not meet the initial sign-in and email requirements",
+		},
+		{
+			name:             "mixed mode with neither admin email nor admin username",
+			signInIdentifier: "email_or_username",
+			emailCollection:  "optional",
+			wantErr:          "GOIABADA_ADMIN_USERNAME and GOIABADA_ADMIN_EMAIL do not meet the initial sign-in and email requirements",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := newSeedDB(t)
+			cfg := singleStepConfig()
+			cfg.SignInIdentifier = tc.signInIdentifier
+			cfg.EmailCollection = tc.emailCollection
+			cfg.AdminEmail = tc.adminEmail
+			cfg.AdminUsername = tc.adminUsername
+			faults := &faultDB{runDatabase: db}
+
+			outcome, err := testRunner(faults, cfg).run(context.Background())
+
+			require.Error(t, err)
+			assert.Equal(t, Refused, outcome)
+			assert.Contains(t, err.Error(), tc.wantErr)
+			assert.Zero(t, faults.writes, "no write was attempted")
+			isEmpty, err := db.IsEmpty(context.Background())
+			require.NoError(t, err)
+			assert.True(t, isEmpty, "the next start sees an empty database")
+		})
+	}
 }

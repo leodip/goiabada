@@ -14,6 +14,7 @@ import (
 )
 
 func TestIndonesian_DurationHintsAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "id-ID")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

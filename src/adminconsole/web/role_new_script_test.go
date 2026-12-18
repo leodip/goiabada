@@ -169,6 +169,7 @@ type roleNewSnap struct {
 }
 
 func TestRoleNewJS_SuggestionsSwitchingClearingAndRestoringEdits(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH to run page-script tests")
 	utils, err := fs.ReadFile(StaticFS(), "utils.js")

@@ -215,6 +215,7 @@ process.stdin.on("end", function () {
 // multiline descriptions, and removes operator rows cleanly with focus moving to the next
 // removable row or Save (#1126 decision 21).
 func TestResourcePermissionsJS_AuthServerInlineEditAndRemove(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH to run static script tests")
 
@@ -736,6 +737,7 @@ process.stdin.on("end", function () {
 `
 
 func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH to run static script tests")
 

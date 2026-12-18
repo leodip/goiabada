@@ -214,6 +214,7 @@ func firstCells(t *testing.T, row string) string {
 }
 
 func TestPageScripts_TheRowsTheyAddMarkTheirValuesByDirection(t *testing.T) {
+	t.Parallel()
 	cases := []rowsCase{
 		{Name: "client-uri-list.js", forms: map[string]map[string]string{"uriListForm": {"removeLabel": "Remove", "added": "Added"}},
 			Steps: `const f = document.getElementById("uriListForm");
@@ -328,6 +329,7 @@ snap(rows);`},
 // The user search draws a found user's email and subject left to right, and isolates the full
 // name, which can be in any script, apart from the username beside it.
 func TestUserSearchJS_TheRowsItDrawsMarkTheirValuesByDirection(t *testing.T) {
+	t.Parallel()
 	cases := []rowsCase{{Name: "user-search.js",
 		forms: map[string]map[string]string{"userSearchForm": {"searchUrl": "/admin/groups/3/members/search", "maxRows": "15",
 			"memberKey": "AddedToGroup", "memberLabel": "Member", "addUrl": "/admin/groups/3/members/add/{userId}",
@@ -365,6 +367,7 @@ snap(document.querySelector("[data-results-rows]"));`}}
 // directly and longer descriptions expand in place with the whole description's direction (#1202
 // decision 8).
 func TestRoleHolderSearchJS_TheRowsItDrawsMarkTheirValuesByDirection(t *testing.T) {
+	t.Parallel()
 	cases := []rowsCase{{Name: "role-holder-search.js",
 		forms: map[string]map[string]string{"holderSearchForm": {
 			"searchUrl": "/admin/roles/4/groups/search", "maxRows": "10",
@@ -408,6 +411,7 @@ snap(document.querySelector("[data-results-rows]"));`}}
 // identifier and description, convert line breaks to spaces before shortening and are isolated as
 // the template's resource options are, whole, by T's rule: right to left only.
 func TestPageScripts_TheDescriptionsAndOptionsTheyShowAreIsolated(t *testing.T) {
+	t.Parallel()
 	permissions := []map[string]any{{"Permissions": []map[string]any{
 		{"id": 9, "permissionIdentifier": "read-orders", "description": "قراءة\r\nالطلبات\rاليومية"},
 		{"id": 10, "permissionIdentifier": "write-orders", "description": ""},
@@ -502,6 +506,7 @@ snap(f.querySelector("[data-resource-description]"));`},
 // grant picker omits that permission rather than offering to re-add it on a broken row; other
 // clients omit the attribute and keep the choice (#1033 decisions 5 and 11).
 func TestPermissionListJS_OmitsLockedScopeFromPicker(t *testing.T) {
+	t.Parallel()
 	authserverPerms := []map[string]any{{"Permissions": []map[string]any{
 		{"id": 4, "permissionIdentifier": "manage", "description": ""},
 		{"id": 5, "permissionIdentifier": "browser-sessions", "description": ""},

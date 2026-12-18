@@ -448,6 +448,7 @@ func optionTags(opts []footerLangOption) []string {
 // picker to its first entry, announces nothing, and hides the picker and Add once the last hidden
 // language is added (before anything is typed into it). Each link operates independently.
 func TestBrandFooterLanguagesJS_AddShowsRowMovesFocusAndHidesPickerWhenFull(t *testing.T) {
+	t.Parallel()
 	fourteen := map[string]string{
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
 		"fr": "Confidentialité", "hi": "गोपनीयता", "id": "Privasi", "it": "Privacy",
@@ -503,6 +504,7 @@ func TestBrandFooterLanguagesJS_AddShowsRowMovesFocusAndHidesPickerWhenFull(t *t
 // Add with no language chosen moves focus to the picker, marks it invalid, describes it with its
 // inline error message, and shows "Choose a language to add." until a language is chosen.
 func TestBrandFooterLanguagesJS_AddWithNothingChosenRefusesAtPickerUntilChosen(t *testing.T) {
+	t.Parallel()
 	looks := runBrandFooterLanguages(t, footerLangPage{
 		Links: []footerLinkInit{{}},
 	},
@@ -546,6 +548,7 @@ func TestBrandFooterLanguagesJS_AddWithNothingChosenRefusesAtPickerUntilChosen(t
 // back if it was hidden), moves focus to the next shown language's Remove, else the previous, else
 // the picker, and announces the removal in the status region.
 func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresInputAndAnnounces(t *testing.T) {
+	t.Parallel()
 	allFifteen := map[string]string{
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
 		"fr": "Confidentialité", "hi": "गोपनीयता", "id": "Privasi", "it": "Privacy",
@@ -636,6 +639,7 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 // Adding a language before a prior removal's queued announcement task runs cancels that task so Add
 // still announces nothing, and does not affect another link's pending announcement.
 func TestBrandFooterLanguagesJS_AddCancelsPendingRemovalAnnouncement(t *testing.T) {
+	t.Parallel()
 	looks := runBrandFooterLanguages(t, footerLangPage{
 		Links: []footerLinkInit{
 			{Values: map[string]string{"en": "Privacy"}},
@@ -659,6 +663,7 @@ func TestBrandFooterLanguagesJS_AddCancelsPendingRemovalAnnouncement(t *testing.
 // message element and error id from aria-describedby while keeping the shared hint, and adding it
 // again shows a clean row.
 func TestBrandFooterLanguagesJS_RemoveOnRefusedRowClearsRefusalAndKeepsHint(t *testing.T) {
+	t.Parallel()
 	looks := runBrandFooterLanguages(t, footerLangPage{
 		Links: []footerLinkInit{
 			{RefusedTag: "de", RefusedMessage: "Label cannot hold < or >."},
@@ -727,6 +732,7 @@ func TestBrandFooterLanguagesJS_RemoveOnRefusedRowClearsRefusalAndKeepsHint(t *t
 // hidden and in the picker; a row already on view (even if empty) stays on view; and restoring the
 // last hidden row hides the picker and clears any picker refusal.
 func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) {
+	t.Parallel()
 	fourteen := map[string]string{
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
 		"fr": "Confidentialité", "hi": "गोपनीयता", "id": "Privasi", "it": "Privacy",
@@ -783,6 +789,7 @@ func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) 
 // The script writes no translated text and no language name of its own: every word in the picker,
 // its refusal and the status region comes from the template.
 func TestBrandFooterLanguagesJS_WritesNoTextOfItsOwn(t *testing.T) {
+	t.Parallel()
 	sentinelLangs := []footerLangSpec{
 		{Tag: "en", Label: "SENTINEL-EN"},
 		{Tag: "de", Label: "SENTINEL-DE"},

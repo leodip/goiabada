@@ -90,10 +90,12 @@ type verificationWaitCase struct {
 var builtInLanguages = []string{"en", "ar", "pt-BR", "es", "fr", "it", "de", "id", "pl", "ru", "sw", "hi", "ja", "ko", "zh-Hans"}
 
 func TestBuiltInLanguages_AreTheBuiltInCatalogs(t *testing.T) {
+	t.Parallel()
 	assert.ElementsMatch(t, i18n.CatalogTags(), builtInLanguages)
 }
 
 func TestEmailVerificationJS_TheWaitIsTheScriptStringFilled(t *testing.T) {
+	t.Parallel()
 	// The wait each built-in language's page says for 4 minutes and 20 seconds.
 	want := map[string]string{
 		"en":      "Wait 4 minutes, 20 seconds before asking for another code.",
@@ -152,6 +154,7 @@ func TestEmailVerificationJS_TheWaitIsTheScriptStringFilled(t *testing.T) {
 // The token tab's hint for a 0, with the global setting at an hour and a half, in each built-in
 // language's page as the page hands over its strings.
 func TestUtilsJS_TheTokenHintIsTheScriptStringFilled(t *testing.T) {
+	t.Parallel()
 	want := map[string]string{
 		"en":      "Uses the global setting (1 hour, 30 minutes)",
 		"ar":      "يستخدم الإعداد العام (" + jsFSI + "ساعة و30 دقيقة" + jsPDI + ")",

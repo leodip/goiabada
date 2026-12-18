@@ -191,6 +191,7 @@ func runCompositionEnters(t *testing.T, handler, script, field string, enters []
 // (#662 decision 8). In the multiline description textarea, Enter is left to the browser for a
 // newline and none of the three Enters triggers validation or prevents the default (#1197).
 func TestResourcePermissionsJS_EnterInAConversionAddsNothing(t *testing.T) {
+	t.Parallel()
 	identifierAnswers := runCompositionEnters(t, "permissions", "pages/resource-permissions.js", "permissionIdentifier", threeEnters)
 	assert.Equal(t, enterAnswers, identifierAnswers, "an Enter with isComposing, one with keyCode 229 and an "+
 		"ordinary one, in permissionIdentifier")
@@ -203,6 +204,7 @@ func TestResourcePermissionsJS_EnterInAConversionAddsNothing(t *testing.T) {
 // A client's URI list adds the entry on an ordinary Enter in its field, and not on the Enter that
 // accepts a conversion (#662 decision 8).
 func TestClientURIListJS_EnterInAConversionAddsNothing(t *testing.T) {
+	t.Parallel()
 	answers := runCompositionEnters(t, "uris", "pages/client-uri-list.js", "", threeEnters)
 	assert.Equal(t, enterAnswers, answers, "an Enter with isComposing, one with keyCode 229 and an ordinary one")
 }
@@ -210,6 +212,7 @@ func TestClientURIListJS_EnterInAConversionAddsNothing(t *testing.T) {
 // A searchable select chooses its first match on an ordinary Enter in its open list, and chooses
 // nothing on the Enter that accepts a conversion, which leaves the list open (#662 decision 8).
 func TestUtilsJS_SearchableEnterInAConversionChoosesNothing(t *testing.T) {
+	t.Parallel()
 	answers := runCompositionEnters(t, "searchable", "", "", threeEnters)
 	assert.Equal(t, enterAnswers, answers, "an Enter with isComposing, one with keyCode 229 and an ordinary one")
 }

@@ -17,6 +17,7 @@ import (
 // page asking for sw-KE, with unit-first browser durations ("dakika 1", "saa 1 na dakika 30") and
 // verification wait framed as a length of time ("muda wa ...") (#1182 decisions 3 and 4).
 func TestSwahili_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "sw-KE")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

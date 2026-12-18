@@ -104,6 +104,7 @@ process.stdin.on("end", function () {
 `
 
 func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 	script, err := fs.ReadFile(StaticFS(), "pages/account-email-verification.js")
@@ -136,6 +137,7 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 	}
 
 	t.Run("matching destination shows sent notice without navigating", func(t *testing.T) {
+		t.Parallel()
 		out := run(t, map[string]any{
 			"buttonTarget": "pending@example.com",
 			"buttonSent":   "A verification code was sent to pending@example.com.",
@@ -154,6 +156,7 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 	})
 
 	t.Run("stale tab with a different returned destination navigates via GET instead of reloading", func(t *testing.T) {
+		t.Parallel()
 		out := run(t, map[string]any{
 			"buttonTarget": "stale-pending@example.com",
 			"buttonSent":   "A verification code was sent to stale-pending@example.com.",
@@ -185,6 +188,7 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 	})
 
 	t.Run("already verified in another tab navigates via GET instead of reloading", func(t *testing.T) {
+		t.Parallel()
 		out := run(t, map[string]any{
 			"buttonTarget": "stale@example.com",
 			"buttonSent":   "A verification code was sent to stale@example.com.",
@@ -199,6 +203,7 @@ func TestAccountEmailVerificationJS_ReconcilesStaleDestinationOnSend(t *testing.
 	})
 
 	t.Run("post-navigation stored destination is ignored if the page target changed again", func(t *testing.T) {
+		t.Parallel()
 		out := run(t, map[string]any{
 			"buttonTarget":   "third@example.org",
 			"buttonSent":     "A verification code was sent to third@example.org.",

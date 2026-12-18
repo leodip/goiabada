@@ -119,6 +119,7 @@ func isolateCases() []isolateCase {
 // U+2069 POP DIRECTIONAL ISOLATE, dialogMarkupFormat after escaping it; an empty string and a number
 // as they are. In a left-to-right page the output is what it was. Node not on PATH is fatal.
 func TestUtilsJS_SentencesIsolateTheirValues(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("node is not on PATH: this test runs utils.js under Node, which the dev container and the " +
@@ -275,6 +276,7 @@ func runDialogCases(t *testing.T, scripts []string) []dialogOutcome {
 // and showModalDialog writes a builder's result through innerHTML while routing a plain string or a
 // forged { html } object through textContent.
 func TestUtilsJS_DialogEscapesValuesAndGuardsItsHTMLSink(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		script    string
@@ -335,6 +337,7 @@ func TestUtilsJS_DialogEscapesValuesAndGuardsItsHTMLSink(t *testing.T) {
 // confirmation leaves the dialog open; and a subsequent call without callbacks runs neither
 // previous callback.
 func TestUtilsJS_DialogAnswerOrder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		script     string

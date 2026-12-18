@@ -27,6 +27,7 @@ import (
 // that were listed here write their data as text; an entry left behind after its site is fixed
 // fails this test.
 func TestServedPages_HandNoDataToAnHTMLParser(t *testing.T) {
+	t.Parallel()
 	guard.AssertNoHTMLSinks(t, htmlSinkAllowances, templateFS, withoutVendored{staticFS})
 }
 

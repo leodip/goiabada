@@ -66,12 +66,14 @@ func vendoredReport(static fstest.MapFS, versions []byte) guard.Report {
 // checked by the console or by another test, passes. A digest outside the vendored section is
 // none of the check's business.
 func TestVendoredLibraries_AdmitsAPinnedTree(t *testing.T) {
+	t.Parallel()
 	report := vendoredReport(fixtureStatic(nil), fixtureVersions(""))
 
 	assert.False(t, report.Failed(), "%s", report.Text())
 }
 
 func TestVendoredLibraries_RefusesEachMismatch(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		static   fstest.MapFS
@@ -139,6 +141,7 @@ func TestVendoredLibraries_RefusesEachMismatch(t *testing.T) {
 
 // A walk that reached nothing, or a versions.yaml with nothing to read, is fatal rather than clean.
 func TestVendoredLibraries_IsFatalOverNothing(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		static   fstest.MapFS

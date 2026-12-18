@@ -182,6 +182,7 @@ func runRoleHolderSearch(t *testing.T, query string, maxRows int, answer map[str
 }
 
 func TestRoleHolderSearchJS_MarksHoldersAndTruncatesAtMaxRows(t *testing.T) {
+	t.Parallel()
 	t.Run("draws Holds role tag for holders and Give role button for non-holders", func(t *testing.T) {
 		got := runRoleHolderSearch(t, "ops", 10, map[string]any{
 			"Holders": []map[string]any{
@@ -418,6 +419,7 @@ process.stdin.on("end", function () {
 `
 
 func TestRoleHolderSearchJS_ClearsSupersededRowsOnQueryChangeAndFailedSearch(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node is not on PATH")
 	script, err := fs.ReadFile(StaticFS(), "pages/role-holder-search.js")

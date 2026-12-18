@@ -206,6 +206,7 @@ func searchableCases() []searchableCase {
 // The searchable lists' matching rules, run in the served utils.js under Node. Node not on PATH is
 // fatal, as it is to TestUtilsJS_Durations.
 func TestUtilsJS_SearchableListsMatch(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("node is not on PATH: this test runs utils.js under Node, which the dev container and the " +

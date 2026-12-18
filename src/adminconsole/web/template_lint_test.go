@@ -14,6 +14,7 @@ import (
 // core/guard.AssertWellFormedTemplates (#617, #645, #936). Every template under template/ is read
 // branch by branch.
 func TestTemplates_AreWellFormed(t *testing.T) {
+	t.Parallel()
 	guard.AssertWellFormedTemplates(t, templateFS, "template")
 }
 
@@ -22,6 +23,7 @@ func TestTemplates_AreWellFormed(t *testing.T) {
 // right-to-left language: a side with no logical form inside the browser floor is written as a rule
 // for each direction (#936).
 func TestMainCSS_NamesNoPhysicalSide(t *testing.T) {
+	t.Parallel()
 	css, err := staticFS.ReadFile("static/main.css")
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +41,7 @@ func TestMainCSS_NamesNoPhysicalSide(t *testing.T) {
 // variable (#816 decisions 6 and 7). The admin pages are outside the contract, since custom CSS
 // never reaches them, and so is the page for unreadable settings, drawn with no brand at all.
 func TestTemplates_KeepTheStylingContract(t *testing.T) {
+	t.Parallel()
 	css, err := staticFS.ReadFile("static/main.css")
 	if err != nil {
 		t.Fatal(err)

@@ -41,6 +41,7 @@ func assertBothSamplesFooter(t *testing.T, look previewLook, want previewFooter,
 // separators the auth server stores it without, and the URL under "Support page". A form with no link
 // and no contact draws no footer at all.
 func TestBrandPreviewJS_TheSampleDrawsTheFooterAsItIsTyped(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto"},
 		load(), lookAt(),
 		typeIn("footerLinks-0-label", "  Privacy  "), lookAt(),
@@ -89,6 +90,7 @@ func TestBrandPreviewJS_TheSampleDrawsTheFooterAsItIsTyped(t *testing.T) {
 
 // Each contact value is drawn alone, with "Need help?" before it.
 func TestBrandPreviewJS_TheSampleDrawsEachContactValueAlone(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		field, value string
 		want         previewFooter
@@ -98,6 +100,7 @@ func TestBrandPreviewJS_TheSampleDrawsEachContactValueAlone(t *testing.T) {
 		{"supportUrl", "https://help.example.test/a?b=c", previewFooter{LinksHidden: true, Links: []previewFooterLink{}, NeedHelp: "Need help?", URL: shownText("Support page")}},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
+			t.Parallel()
 			looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto"},
 				load(), typeIn(tc.field, tc.value), lookAt())
 			assertBothSamplesFooter(t, looks[0], tc.want, tc.field)
@@ -110,6 +113,7 @@ func TestBrandPreviewJS_TheSampleDrawsEachContactValueAlone(t *testing.T) {
 // pages pick a label by (#814 decisions 9 and 12): a blank language label is none, and a language that
 // is not built in takes the fallback.
 func TestBrandPreviewJS_TheSampleDrawsEachLabelInThePagesLanguage(t *testing.T) {
+	t.Parallel()
 	footer := map[string]string{
 		"footerLinks-0-label": "Privacy", "footerLinks-0-labels-de": "Datenschutz", "footerLinks-0-labels-pt-BR": "Privacidade",
 		"footerLinks-1-label": "Terms", "footerLinks-1-labels-de": "   ", "footerLinks-1-labels-en": "Terms of use",
@@ -126,6 +130,7 @@ func TestBrandPreviewJS_TheSampleDrawsEachLabelInThePagesLanguage(t *testing.T) 
 		{"nl", []previewFooterLink{sampleLink("Privacy"), sampleLink("Terms")}},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
+			t.Parallel()
 			looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto", lang: tc.lang, footer: footer},
 				load(), lookAt())
 			assertBothSamplesFooter(t, looks[0], previewFooter{Links: tc.want, ContactHidden: true, NeedHelp: "Need help?"}, "on load, in "+tc.lang)
@@ -144,6 +149,7 @@ func TestBrandPreviewJS_TheSampleDrawsEachLabelInThePagesLanguage(t *testing.T) 
 // A value holding markup characters is drawn as text: the label and the address as typed, and no
 // element made from them.
 func TestBrandPreviewJS_TheSampleDrawsTheFootersValuesAsText(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto"},
 		load(), typeIn("footerLinks-0-label", `<b>Bold</b> & "co"`), typeIn("supportEmail", `<i>x</i>@example.test`), lookAt())
 	assertBothSamplesFooter(t, looks[0], previewFooter{Links: []previewFooterLink{sampleLink(`<b>Bold</b> & "co"`)},
@@ -153,6 +159,7 @@ func TestBrandPreviewJS_TheSampleDrawsTheFootersValuesAsText(t *testing.T) {
 // The footer is on the panel while the brand has a background image, whatever its fit, and on the
 // sample's background color without one (#814 decision 6).
 func TestBrandPreviewJS_TheSamplesFooterIsOnThePanelOverABackground(t *testing.T) {
+	t.Parallel()
 	footer := map[string]string{"footerLinks-0-label": "Privacy", "supportEmail": "help@example.test"}
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto", backgroundFit: "cover", footer: footer},
 		load(), lookAt(),
@@ -174,6 +181,7 @@ func TestBrandPreviewJS_TheSamplesFooterIsOnThePanelOverABackground(t *testing.T
 
 // A brand's stored footer is drawn on load, and the fields a browser restores, as on Back, on pageshow.
 func TestBrandPreviewJS_PageshowDrawsTheRestoredFooter(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto",
 		footer: map[string]string{"footerLinks-0-label": "Privacy", "footerLinks-0-url": "https://example.test/privacy"}},
 		lookAt(), load(), lookAt(),

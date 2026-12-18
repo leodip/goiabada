@@ -34,6 +34,7 @@ var signOutNavigation = regexp.MustCompile(`location(\.href)?\s*=\s*["']/auth/lo
 var submitSignOutBody = regexp.MustCompile(`(?s)function\s+submitSignOut\s*\(\s*\)\s*\{(.*?)\n\}`)
 
 func TestUtilsJS_SubmitSignOutPostsTheSignOutForm(t *testing.T) {
+	t.Parallel()
 	m := submitSignOutBody.FindStringSubmatch(utilsJS(t))
 	require.NotNil(t, m, "utils.js declares no function submitSignOut()")
 	body := m[1]
@@ -47,6 +48,7 @@ func TestUtilsJS_SubmitSignOutPostsTheSignOutForm(t *testing.T) {
 }
 
 func TestTemplates_TheSessionsPagesPostTheSignOutRatherThanNavigateToIt(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"static/pages/user-sessions.js",
 	} {
@@ -90,6 +92,7 @@ func TestTemplates_TheSessionsPagesPostTheSignOutRatherThanNavigateToIt(t *testi
 
 // The pattern above has to recognise the shape it refuses, or the walk proves nothing.
 func TestTemplates_SignOutNavigationRecognisesTheShapesItRefuses(t *testing.T) {
+	t.Parallel()
 	for _, refused := range []string{
 		`window.location.href = "/auth/logout";`,
 		`window.location = '/auth/logout';`,

@@ -18,6 +18,7 @@ import (
 // 5 секунд, 11 секунд, 21 секунда, 22 секунды, 25 секунд), with no conjunction between the units,
 // and the one sentence that embeds a duration puts it after a colon (#666 decision 5).
 func TestRussian_DurationHintsAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ru-RU")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

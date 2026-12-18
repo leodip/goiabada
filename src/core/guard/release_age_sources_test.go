@@ -40,23 +40,27 @@ func unix(t *testing.T, at string) string {
 const goCandidates = "v5.12.0 2026-11-02T10:00:00Z\nv5.11.2 2026-10-30T09:00:00Z\nv5.11.1 2026-10-20T09:00:00Z\n"
 
 func TestSettledGoVersion_TheNewestOldEnoughCandidateWins(t *testing.T) {
+	t.Parallel()
 	out := versionManager(t, `settled_go_version "$1" v5.11.0 <<< "$2"`, "2026-11-01T00:00:00Z", goCandidates)
 	assert.Equal(t, "v5.11.2", out)
 }
 
 func TestSettledGoVersion_ACandidateExactlyAtTheCutoffCounts(t *testing.T) {
+	t.Parallel()
 	out := versionManager(t, `settled_go_version "$1" v5.11.0 <<< "$2"`, "2026-10-30T09:00:00Z", goCandidates)
 	assert.Equal(t, "v5.11.2", out)
 }
 
 // With no candidate old enough the module stays where it was before go get -u.
 func TestSettledGoVersion_NothingOldEnoughKeepsTheFallback(t *testing.T) {
+	t.Parallel()
 	out := versionManager(t, `settled_go_version "$1" v5.11.0 <<< "$2"`, "2026-10-01T00:00:00Z", goCandidates)
 	assert.Equal(t, "v5.11.0", out)
 }
 
 // A candidate whose time the proxy did not give cannot be shown old enough.
 func TestSettledGoVersion_ACandidateWithoutATimeIsPassedOver(t *testing.T) {
+	t.Parallel()
 	out := versionManager(t, `settled_go_version "$1" v5.11.0 <<< "$2"`, "2026-11-10T00:00:00Z",
 		"v5.12.0\nv5.11.2 2026-10-30T09:00:00Z\n")
 	assert.Equal(t, "v5.11.2", out)
@@ -82,6 +86,7 @@ const (
 // the listing failed unseen, nothing was held back, and core took a release at any age, which the
 // modules that build against core then selected too.
 func TestHoldYoungGoModules_AModuleThatCannotBeListedFails(t *testing.T) {
+	t.Parallel()
 	dir := goModule(t, isCore+"\nrequire github.com/leodip/goiabada/core v0.0.0\n")
 	out := versionManager(t, `cd "$1" && GOPROXY=off GOFLAGS=-mod=readonly hold_young_go_modules /dev/null "$2"; echo "status=$?"`,
 		dir, "2026-11-01T00:00:00Z")
@@ -90,6 +95,7 @@ func TestHoldYoungGoModules_AModuleThatCannotBeListedFails(t *testing.T) {
 
 // With nothing upgraded there is nothing to hold back, and that is a success.
 func TestHoldYoungGoModules_AModuleWithNoRequirementsHoldsNothing(t *testing.T) {
+	t.Parallel()
 	dir := goModule(t, isCore)
 	out := versionManager(t, `cd "$1" && GOPROXY=off GOFLAGS=-mod=readonly hold_young_go_modules /dev/null "$2"; echo "status=$?"`,
 		dir, "2026-11-01T00:00:00Z")
@@ -97,6 +103,7 @@ func TestHoldYoungGoModules_AModuleWithNoRequirementsHoldsNothing(t *testing.T) 
 }
 
 func TestKeepCoreRequirement_AModuleThatReplacesCoreRequiresItAgain(t *testing.T) {
+	t.Parallel()
 	dir := goModule(t, usesCore)
 	versionManager(t, `cd "$1" && keep_core_requirement`, dir)
 	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -105,6 +112,7 @@ func TestKeepCoreRequirement_AModuleThatReplacesCoreRequiresItAgain(t *testing.T
 }
 
 func TestKeepCoreRequirement_CoreIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	dir := goModule(t, isCore)
 	versionManager(t, `cd "$1" && keep_core_requirement`, dir)
 	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -132,31 +140,37 @@ func nodeSettledLTS(t *testing.T, now string) string {
 
 // index.json dates a release by its day, so 26.13.0 counts from 2026-10-28T00:00:00Z.
 func TestNodeSettledLTS_AnLTSReleaseThreeDaysOldIsSuggested(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "26.13.0", nodeSettledLTS(t, "2026-10-31T00:00:00Z"))
 }
 
 func TestNodeSettledLTS_AYoungerOneIsPassedOver(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "26.12.1", nodeSettledLTS(t, "2026-10-30T23:59:59Z"))
 }
 
 // A Current release is no LTS, however new its number, and an older LTS line counts by its number,
 // not by being listed later.
 func TestNodeSettledLTS_ACurrentReleaseIsIgnored(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "26.13.0", nodeSettledLTS(t, "2026-11-10T00:00:00Z"))
 }
 
 func TestGoproxyInfoFields(t *testing.T) {
+	t.Parallel()
 	out := versionManager(t, `goproxy_info_fields <<< "$1"`,
 		`{"Version":"v0.8.2","Time":"2026-10-12T13:34:44Z","Origin":{"VCS":"git"}}`)
 	assert.Equal(t, "0.8.2 2026-10-12T13:34:44Z", out)
 }
 
 func TestTakeNowFlag_DropsTheAgeToZero(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "3", versionManager(t, `take_now_flag; echo "$RELEASE_MIN_AGE_DAYS"`))
 	assert.Equal(t, "0", versionManager(t, `take_now_flag --now; echo "$RELEASE_MIN_AGE_DAYS"`))
 }
 
 func TestTakeNowFlag_RefusesAnythingElse(t *testing.T) {
+	t.Parallel()
 	script := filepath.Join(SourceRoot(t), "authserver", "version-manager.sh")
 	out, err := exec.Command("bash", "-c", `. "$1" || exit 1; take_now_flag --later`, "bash", script).CombinedOutput()
 	assert.Error(t, err, "take_now_flag accepted --later:\n%s", out)
@@ -164,6 +178,7 @@ func TestTakeNowFlag_RefusesAnythingElse(t *testing.T) {
 
 // A release whose publication time is unknown cannot be shown old enough, so check holds it back.
 func TestReleasedTooRecently(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "young", versionManager(t, `released_too_recently "$(utc_timestamp $(( $(date -u +%s) - 3600 )))" && echo young || echo old`))
 	assert.Equal(t, "old", versionManager(t, `released_too_recently "$(utc_timestamp $(( $(date -u +%s) - 4 * 86400 )))" && echo young || echo old`))
 	assert.Equal(t, "young", versionManager(t, `released_too_recently "" && echo young || echo old`))

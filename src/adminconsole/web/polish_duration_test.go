@@ -18,6 +18,7 @@ import (
 // sekund, 22 sekundy), and the one sentence that embeds a duration puts it after a colon (#665
 // decision 3).
 func TestPolish_DurationHintsAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "pl-PL")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

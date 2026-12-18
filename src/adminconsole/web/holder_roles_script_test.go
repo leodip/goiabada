@@ -201,6 +201,7 @@ process.stdin.on("end", function () {
 `
 
 func TestHolderRolesJS_AddsRemovesAndSavesWithLoadedSetAndIdentifiers(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 
@@ -451,6 +452,7 @@ process.stdin.on("end", function () {
 `
 
 func TestHolderRolesJS_RemovesConfirmedDeletedRoleFromExpectedOnRetry(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 
@@ -500,6 +502,7 @@ func TestHolderRolesJS_RemovesConfirmedDeletedRoleFromExpectedOnRetry(t *testing
 	}
 
 	t.Run("previously assigned role deleted meanwhile is dropped from expectedRoleIds while unrelated assignments remain", func(t *testing.T) {
+		t.Parallel()
 		got := runScenario(t,
 			[]map[string]any{
 				{"id": 4, "identifier": "billing-viewer"},
@@ -529,6 +532,7 @@ func TestHolderRolesJS_RemovesConfirmedDeletedRoleFromExpectedOnRetry(t *testing
 	})
 
 	t.Run("newly chosen role deleted meanwhile keeps original expectedRoleIds on retry", func(t *testing.T) {
+		t.Parallel()
 		got := runScenario(t,
 			[]map[string]any{
 				{"id": 4, "identifier": "billing-viewer"},

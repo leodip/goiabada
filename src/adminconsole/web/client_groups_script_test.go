@@ -349,6 +349,7 @@ process.stdin.on("end", function () {
 `
 
 func TestClientGroupsJS_PreviewBeforeAddGuardsBlockedGroupsAndSendsExpectedSet(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err)
 	utils, err := fs.ReadFile(StaticFS(), "utils.js")

@@ -31,6 +31,7 @@ func customPreview(appearance string) previewPage {
 // Custom draws each sample in its mode's fields, in lower case, as a built-in theme is drawn, and
 // the Appearance cards' swatches in them too.
 func TestBrandPreviewJS_CustomIsDrawnInTheColorsSectionsFields(t *testing.T) {
+	t.Parallel()
 	page := customPreview("auto")
 	page.palette.Light["canvas"] = "#ABCDEF"
 	looks := runBrandPreview(t, page, load(), lookAt())
@@ -46,6 +47,7 @@ func TestBrandPreviewJS_CustomIsDrawnInTheColorsSectionsFields(t *testing.T) {
 
 // Picking Custom draws the palette being edited, and picking a built-in theme again draws that.
 func TestBrandPreviewJS_PickingCustomDrawsThePaletteBeingEdited(t *testing.T) {
+	t.Parallel()
 	page := customPreview("auto")
 	page.theme = "plum"
 	looks := runBrandPreview(t, page, load(), lookAt(), pick("theme", "custom"), lookAt(), pick("theme", "plum"), lookAt())
@@ -59,6 +61,7 @@ func TestBrandPreviewJS_PickingCustomDrawsThePaletteBeingEdited(t *testing.T) {
 // An entered color is drawn at once as it is typed, or picked in its well, with no pause and no
 // request: the script has no network to send one on.
 func TestBrandPreviewJS_AColorTypedIsDrawnAtOnce(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, customPreview("auto"), load(),
 		typeIn("palette-light-brand", "#123456"), lookAt(),
 		typeIn("palette-light-brand-well", "#654321"), restoreValue("palette-light-brand", "#654321"), typeIn("palette-light-brand", "#654321"), lookAt())
@@ -71,6 +74,7 @@ func TestBrandPreviewJS_AColorTypedIsDrawnAtOnce(t *testing.T) {
 // A value that is not # and six hexadecimal digits is never set on a sample: the sample keeps the
 // color it was drawn in, and one drawn first with such a value sets nothing for its token.
 func TestBrandPreviewJS_AValueThatIsNoColorIsNeverSet(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, customPreview("auto"), load(),
 		typeIn("palette-light-brand", "#12"), lookAt(),
 		typeIn("palette-light-brand", "red;background:url(x)"), lookAt(),
@@ -90,6 +94,7 @@ func TestBrandPreviewJS_AValueThatIsNoColorIsNeverSet(t *testing.T) {
 // The worked-out colors brand-palette.js writes in the 19 other fields, with no event of their own,
 // are drawn once it tells the page with an input event on the section.
 func TestBrandPreviewJS_TheWorkedOutColorsAreDrawnWhenThePageIsTold(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, customPreview("auto"), load(),
 		restoreValue("palette-light-focus", "#abcdef"), restoreValue("palette-dark-subtle", "#0a0b0c"), lookAt(),
 		previewStep{Do: "input", Name: "brand-palette"}, lookAt())
@@ -104,6 +109,7 @@ func TestBrandPreviewJS_TheWorkedOutColorsAreDrawnWhenThePageIsTold(t *testing.T
 // sample, and a field of the other column, shown while it holds a value that is not a color, changes
 // nothing.
 func TestBrandPreviewJS_ThePreviewFollowsTheEditedFieldsMode(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, customPreview("auto"), load(), lookAt(),
 		typeIn("palette-dark-ink", "#eeeeee"), lookAt(),
 		typeIn("palette-light-ink-well", "#111111"), lookAt(),
@@ -132,6 +138,7 @@ func TestBrandPreviewJS_ThePreviewFollowsTheEditedFieldsMode(t *testing.T) {
 // The Custom card's swatch shows the palette being edited, as it is typed, whichever theme is picked;
 // the built-in theme cards keep their own.
 func TestBrandPreviewJS_TheCustomCardsSwatchShowsThePaletteBeingEdited(t *testing.T) {
+	t.Parallel()
 	page := customPreview("auto")
 	page.theme = "plum"
 	looks := runBrandPreview(t, page, load(), typeIn("palette-dark-brand", "#ff00aa"), lookAt())

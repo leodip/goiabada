@@ -224,6 +224,7 @@ const emailPreviewURL = "/admin/settings/email/templates/welcome/fr/preview"
 // trimmed as a save sends them, and with no brand chosen, the default brand. Its answer fills the
 // subject and the plain-text part, and loads the frame with the same text through the hidden form.
 func TestEmailTemplatePreviewJS_PreviewsTheTextAsTheEditorOpens(t *testing.T) {
+	t.Parallel()
 	label := " Sign in "
 	looks := runEmailPreview(t, editorText{Subject: " Welcome! ", ButtonLabel: &label, Body: "Hello,\n\n{{button}}"}, false,
 		lookAtEmailPreview,
@@ -243,6 +244,7 @@ func TestEmailTemplatePreviewJS_PreviewsTheTextAsTheEditorOpens(t *testing.T) {
 // refuses is said where the preview is, and the last good preview stays: its subject, its
 // plain-text part and its frame.
 func TestEmailTemplatePreviewJS_ARefusalKeepsTheLastGoodPreview(t *testing.T) {
+	t.Parallel()
 	looks := runEmailPreview(t, editorText{Subject: "Welcome!", Body: "Hello"}, false,
 		answerEmailPreviewRequest(0, map[string]any{"subject": "Welcome!", "text": "Hello"}),
 		lookAtEmailPreview,
@@ -273,6 +275,7 @@ func TestEmailTemplatePreviewJS_ARefusalKeepsTheLastGoodPreview(t *testing.T) {
 // An answer to a request the editor has asked again since is dropped, so a slow answer never
 // overwrites a newer text's preview.
 func TestEmailTemplatePreviewJS_AnOlderAnswerIsDropped(t *testing.T) {
+	t.Parallel()
 	looks := runEmailPreview(t, editorText{Subject: "Welcome!", Body: "Hello"}, false,
 		typeInEmailPreviewForm("body", "Hi"),
 		answerEmailPreviewRequest(0, map[string]any{"subject": "Welcome!", "text": "Hello"}),
@@ -287,6 +290,7 @@ func TestEmailTemplatePreviewJS_AnOlderAnswerIsDropped(t *testing.T) {
 // chosen for the preview, without leaving the page; its button waits while the send runs, and the
 // answer's sentence is said beside it.
 func TestEmailTemplatePreviewJS_SendTestSendsTheTextInTheForm(t *testing.T) {
+	t.Parallel()
 	looks := runEmailPreview(t, editorText{Subject: "Welcome!", Body: "Hello"}, false,
 		chooseEmailPreviewBrand("4"),
 		typeInEmailPreviewForm("testAddress", " jane@example.com "),
@@ -309,6 +313,7 @@ func TestEmailTemplatePreviewJS_SendTestSendsTheTextInTheForm(t *testing.T) {
 
 // With SMTP off the button is disabled, and a submission, by Enter in the address, sends nothing.
 func TestEmailTemplatePreviewJS_SMTPOffSendsNothing(t *testing.T) {
+	t.Parallel()
 	looks := runEmailPreview(t, editorText{Subject: "Welcome!", Body: "Hello"}, true,
 		lookAtEmailPreview,
 		emailPreviewStep{Do: "send"},
@@ -323,6 +328,7 @@ func TestEmailTemplatePreviewJS_SMTPOffSendsNothing(t *testing.T) {
 // A read-only viewer has no subject/body form inputs or Send test email form, so the preview reads
 // the stored text from emailTemplateSaved and still previews in the chosen brand (#1127 slice 9).
 func TestEmailTemplatePreviewJS_ReadOnlyPreviewsFromSavedBlock(t *testing.T) {
+	t.Parallel()
 	label := "Sign in"
 	looks := runEmailPreviewWithMode(t, editorText{Subject: "Welcome!", ButtonLabel: &label, Body: "Hello"}, false, true,
 		lookAtEmailPreview,

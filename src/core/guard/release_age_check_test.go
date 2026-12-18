@@ -88,37 +88,44 @@ func trivyRelease(tag string, draft, prerelease bool, published string) string {
 }
 
 func TestReleaseAgeCheck_TheNewestReleaseYoungerThanThreeDaysIsPassedOver(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "0.76.0", settledRelease(t, "2026-10-23T14:43:27Z", trivyReleasesFixture),
 		"a day before the fixture was taken, v0.76.1 had been public for two days and v0.76.0 for nine")
 }
 
 func TestReleaseAgeCheck_TheNewestReleaseThreeDaysOldIsSuggested(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "0.76.1", settledRelease(t, trivyReleasesCaptured, trivyReleasesFixture),
 		"v0.76.1 was public for three days when the fixture was taken")
 }
 
 // At least 3 days: a release becomes the suggestion the second its third day ends.
 func TestReleaseAgeCheck_AReleaseExactlyThreeDaysOldIsSuggested(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "0.76.1", settledRelease(t, "2026-10-24T11:18:34Z", trivyReleasesFixture))
 }
 
 func TestReleaseAgeCheck_ASecondShortOfThreeDaysIsNotEnough(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "0.76.0", settledRelease(t, "2026-10-24T11:18:33Z", trivyReleasesFixture))
 }
 
 // v0.71.1 was tagged 2026-06-10 and published 2026-06-15: on 2026-06-17 its tag is seven days old
 // and the release under two, so it is not suggested and v0.71.0 is.
 func TestReleaseAgeCheck_ThePublicationTimeCountsNotTheTagDate(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "0.71.0", settledRelease(t, "2026-06-17T00:00:00Z", trivyReleasesFixture))
 }
 
 func TestReleaseAgeCheck_APrereleaseIsIgnored(t *testing.T) {
+	t.Parallel()
 	file := trivyReleasesWith(t, trivyRelease("v0.77.0", false, true, `"2026-09-01T11:00:00Z"`))
 	assert.Equal(t, "0.76.1", settledRelease(t, trivyReleasesCaptured, file), "the prerelease v0.77.0 was suggested")
 }
 
 // GitHub writes no publication time on a draft, but a draft is refused by its own flag.
 func TestReleaseAgeCheck_ADraftIsIgnored(t *testing.T) {
+	t.Parallel()
 	file := trivyReleasesWith(t, trivyRelease("v0.77.0", true, false, `"2026-09-01T11:00:00Z"`))
 	assert.Equal(t, "0.76.1", settledRelease(t, trivyReleasesCaptured, file), "the draft v0.77.0 was suggested")
 	file = trivyReleasesWith(t, trivyRelease("v0.77.0", true, false, `null`))
@@ -129,12 +136,14 @@ func TestReleaseAgeCheck_ADraftIsIgnored(t *testing.T) {
 // GitHub's indentation; the new release's body names another tag and an older publication time in
 // escaped quotes, which are text and not fields.
 func TestReleaseAgeCheck_AnOldEnoughReleaseAheadOfTheOthersIsSuggested(t *testing.T) {
+	t.Parallel()
 	file := trivyReleasesWith(t, trivyRelease("v0.77.0", false, false, `"2026-09-01T11:00:00Z"`))
 	assert.Equal(t, "0.77.0", settledRelease(t, trivyReleasesCaptured, file))
 }
 
 // A tag that is not vX.Y.Z is no release version, whatever its flags say.
 func TestReleaseAgeCheck_ATagThatIsNoVersionIsIgnored(t *testing.T) {
+	t.Parallel()
 	file := trivyReleasesWith(t, trivyRelease("v0.77.0-rc.1", false, false, `"2026-09-01T11:00:00Z"`))
 	assert.Equal(t, "0.76.1", settledRelease(t, trivyReleasesCaptured, file), "v0.77.0-rc.1 was suggested")
 }
@@ -142,6 +151,7 @@ func TestReleaseAgeCheck_ATagThatIsNoVersionIsIgnored(t *testing.T) {
 // On 2026-04-20 the oldest release in the answer, v0.70.0, had been public for two days and
 // seventeen hours, and the answer holds nothing older, so check has nothing to suggest.
 func TestReleaseAgeCheck_NothingOldEnoughSuggestsNothing(t *testing.T) {
+	t.Parallel()
 	assert.Empty(t, settledRelease(t, "2026-04-20T00:00:00Z", trivyReleasesFixture))
 }
 
@@ -149,6 +159,7 @@ func TestReleaseAgeCheck_NothingOldEnoughSuggestsNothing(t *testing.T) {
 // whose fields come in another order cannot be read that way, so it suggests nothing rather than
 // pairing one release's tag with another's publication time.
 func TestReleaseAgeCheck_FieldsInAnotherOrderSuggestNothing(t *testing.T) {
+	t.Parallel()
 	var releases []map[string]any
 	content, err := os.ReadFile(trivyReleasesFixture)
 	require.NoError(t, err)
@@ -162,6 +173,7 @@ func TestReleaseAgeCheck_FieldsInAnotherOrderSuggestNothing(t *testing.T) {
 
 // Grype's check is the same selection over its own repository's answer.
 func TestReleaseAgeCheck_GrypesNewestReleaseIsSuggestedOnlyOnceThreeDaysOld(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "0.120.1", settledRelease(t, "2026-10-22T20:32:55Z", grypeReleasesFixture))
 	assert.Equal(t, "0.121.0", settledRelease(t, "2026-10-22T20:32:56Z", grypeReleasesFixture))
 	assert.Equal(t, "0.121.0", settledRelease(t, grypeReleasesCaptured, grypeReleasesFixture),

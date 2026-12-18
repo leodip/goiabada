@@ -65,40 +65,48 @@ func runNpmSettledRelease(t *testing.T, now, view string) (string, error) {
 
 // At least 3 days: a release becomes the suggestion the second its third day ends.
 func TestNpmReleaseAgeCheck_AReleaseExactlyThreeDaysOldIsSuggested(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1.65.0", npmSettledRelease(t, "2026-11-02T12:00:00Z", npmView))
 }
 
 func TestNpmReleaseAgeCheck_ASecondShortOfThreeDaysIsNotEnough(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1.64.1", npmSettledRelease(t, "2026-11-02T11:59:59Z", npmView))
 }
 
 // The prerelease is old enough on 2026-10-25, and 1.65.0 is not yet published.
 func TestNpmReleaseAgeCheck_APrereleaseIsIgnored(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1.64.1", npmSettledRelease(t, "2026-10-25T00:00:00Z", npmView))
 }
 
 func TestNpmReleaseAgeCheck_AnUnpublishedVersionIsIgnored(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1.65.0", npmSettledRelease(t, "2026-12-01T00:00:00Z", npmView),
 		"1.66.0 was unpublished, though the time map keeps its date")
 }
 
 // Versions compare by number, so 1.10.0 is newer than 1.9.0 though it sorts before it as text.
 func TestNpmReleaseAgeCheck_VersionsCompareByNumber(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1.10.0", npmSettledRelease(t, "2026-09-10T00:00:00Z", npmView))
 }
 
 // npm prints a lone version as a string rather than a list.
 func TestNpmReleaseAgeCheck_APackageWithOneVersion(t *testing.T) {
+	t.Parallel()
 	view := `{"time": {"0.1.0": "2026-01-01T00:00:00.000Z"}, "versions": "0.1.0"}`
 	assert.Equal(t, "0.1.0", npmSettledRelease(t, "2026-02-01T00:00:00Z", view))
 }
 
 func TestNpmReleaseAgeCheck_NothingOldEnoughSuggestsNothing(t *testing.T) {
+	t.Parallel()
 	assert.Empty(t, npmSettledRelease(t, "2026-08-02T00:00:00Z", npmView))
 }
 
 // An answer that is not npm's JSON, such as an error page, fails rather than suggesting nothing.
 func TestNpmReleaseAgeCheck_AnAnswerThatIsNotJSONFails(t *testing.T) {
+	t.Parallel()
 	out, err := runNpmSettledRelease(t, "2026-11-02T12:00:00Z", "<html>Service Unavailable</html>")
 	assert.Error(t, err, "the selection accepted an answer that is not JSON:\n%s", out)
 }
@@ -107,6 +115,7 @@ func TestNpmReleaseAgeCheck_AnAnswerThatIsNotJSONFails(t *testing.T) {
 // 1.0.0, the same minor below it, where npm-check-updates hands the target the current range parsed,
 // its major as a string.
 func TestNpmCompatibleTarget_KeepsTheMajorAndUnderOneTheMinor(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	script := filepath.Join(SourceRoot(t), "authserver", "version-manager.sh")
 	cmd := exec.Command("bash", "-c",

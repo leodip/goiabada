@@ -717,6 +717,7 @@ func sharedWholeNumberCases(t *testing.T) []durationCase {
 //
 // A Node upgrade whose CLDR data words a duration differently fails here, at the version bump.
 func TestUtilsJS_Durations(t *testing.T) {
+	t.Parallel()
 	globalBounds := durationbounds.All().SettingsTokens.TokenExpirationInSeconds
 	clientBounds := durationbounds.All().ClientTokens.TokenExpirationInSeconds
 	for _, f := range wholeNumberDurationFixtures {
@@ -972,6 +973,7 @@ process.stdin.on("end", function () {
 // On a duration field that arrived without a server refusal, ordinary edits and pageshow restores
 // update the live readout without setting aria-invalid.
 func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 
@@ -1805,6 +1807,7 @@ process.stdin.on("end", function () {
 `
 
 func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 

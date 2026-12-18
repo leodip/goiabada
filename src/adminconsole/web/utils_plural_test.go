@@ -165,6 +165,7 @@ var scriptPluralCounts = []int{0, 1, 2, 3, 4, 5, 11, 12, 14, 21, 22, 25, 100, 10
 // rather than computed with Intl here. A page without a catalog tag, or with one Intl refuses or has
 // no rules for, reads English's, never the browser's own default language.
 func TestUtilsJS_PluralCategoryFollowsThePagesCatalogTag(t *testing.T) {
+	t.Parallel()
 	category := func(lang *string, want ...string) pluralCase {
 		return pluralCase{Kind: "category", CatalogLang: lang, Counts: scriptPluralCounts, want: want}
 	}
@@ -198,6 +199,7 @@ func TestUtilsJS_PluralCategoryFollowsThePagesCatalogTag(t *testing.T) {
 // category they hold no key for, with the count in its {{count}}; the strings hold only the forms
 // the page's own catalog has, so the other form is never another language's.
 func TestUtilsJS_TCountChoosesTheFormTheStringsHold(t *testing.T) {
+	t.Parallel()
 	strings := map[string]map[string]string{
 		"pl": {"pairs.one": "{{count}} para", "pairs.few": "{{count}} pary", "pairs.other": "{{count}} pary (other)"},
 		"en": {"pairs.one": "{{count}} pair", "pairs.other": "{{count}} pairs"},
@@ -228,6 +230,7 @@ func comboboxStrings(lang string) map[string]string {
 // gives zero there, and the plural in the other built-in languages: in Polish, many for zero and 5,
 // and few for 2 to 4 and again for 22.
 func TestUtilsJS_SearchableStatusCountsTheMatches(t *testing.T) {
+	t.Parallel()
 	options := []string{"Choose a zone", "Europe/Lisbon", "Europe/Paris", "America/Sao_Paulo"}
 	// Twenty-two areas, five of them isles, which no other query matches: "area" matches 22 options
 	// and "isle" 5.
@@ -271,6 +274,7 @@ func TestUtilsJS_SearchableStatusCountsTheMatches(t *testing.T) {
 // where Russian's forms turn: many for zero, 5, 11 and 25, one for 1 and 21, and few for 2 and 22
 // (#666).
 func TestUtilsJS_SearchableStatusCountsTheMatchesInRussian(t *testing.T) {
+	t.Parallel()
 	// Twenty-five zones. Each threshold's token marks the first that many of them, so the query for
 	// a token matches exactly that many, and "zone" matches all 25.
 	thresholds := []struct {

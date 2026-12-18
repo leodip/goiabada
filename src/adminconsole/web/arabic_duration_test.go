@@ -22,6 +22,7 @@ import (
 // duration in U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, never in a
 // left-to-right isolate, so its words keep their order (#667 decisions 6, 8 and 17).
 func TestArabic_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ar-EG")
 	require.Equal(t, "ar", i18n.CatalogTag(ctx))
 	messages, err := json.Marshal(map[string]string{
@@ -80,6 +81,7 @@ func TestArabic_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 // their words with no digit ("نتيجة واحدة", "نتيجتان"), 3 few, 11 many and 100 other, each of the
 // others with its digit (#667 decision 7).
 func TestUtilsJS_SearchableStatusCountsTheMatchesInArabic(t *testing.T) {
+	t.Parallel()
 	// A hundred zones. Each threshold's token marks the first that many of them, so the query for a
 	// token matches exactly that many, and "zone" matches all 100.
 	thresholds := []struct {

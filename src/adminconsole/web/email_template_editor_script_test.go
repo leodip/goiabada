@@ -269,6 +269,7 @@ func strOf(s string) *string { return &s }
 // selected and leaving the cursor after it. One the subject does not take, the link or the button,
 // goes into the body whichever field was focused, and the button goes on a line of its own.
 func TestEmailTemplateEditorJS_APlaceholderButtonInsertsAtTheCursor(t *testing.T) {
+	t.Parallel()
 	looks := runEditor(t, welcomeText(),
 		caretInEditor("body", 6), insertPlaceholder("app_name"), lookAtEditor,
 		caretInEditor("subject", 7), insertPlaceholder("app_name"), lookAtEditor,
@@ -298,6 +299,7 @@ func TestEmailTemplateEditorJS_APlaceholderButtonInsertsAtTheCursor(t *testing.T
 // The button inserted in the middle of a line breaks the line on both sides of it, and inserted
 // where a line already ends or starts adds no blank line.
 func TestEmailTemplateEditorJS_TheButtonIsAloneOnItsLine(t *testing.T) {
+	t.Parallel()
 	looks := runEditor(t, welcomeText(),
 		caretInEditor("body", 3), insertPlaceholder("button"), lookAtEditor,
 	)
@@ -312,6 +314,7 @@ func TestEmailTemplateEditorJS_TheButtonIsAloneOnItsLine(t *testing.T) {
 // without asking; a Reset whose question is still open does not, and showing the page again from
 // the cache, as on Back, arms the question again.
 func TestEmailTemplateEditorJS_LeavingWithUnsavedChangesAsksFirst(t *testing.T) {
+	t.Parallel()
 	looks := runEditor(t, welcomeText(),
 		lookAtEditor,
 		typeInEditor("subject", "Welcome aboard!"), lookAtEditor,
@@ -337,6 +340,7 @@ func TestEmailTemplateEditorJS_LeavingWithUnsavedChangesAsksFirst(t *testing.T) 
 
 // The body is compared as the form sends it: a line break typed as CRLF is the saved LF.
 func TestEmailTemplateEditorJS_LineBreaksAreNotAChange(t *testing.T) {
+	t.Parallel()
 	looks := runEditor(t, welcomeText(), typeInEditor("body", "Hello,\r\n\r\n{{button}}\r\n\r\nThanks"), lookAtEditor)
 	assert.False(t, looks[0].LeavingAsks)
 }
@@ -344,6 +348,7 @@ func TestEmailTemplateEditorJS_LineBreaksAreNotAChange(t *testing.T) {
 // Choosing another language with unsaved changes asks first in the page's dialog, and goes only on
 // Discard; with nothing changed it goes at once.
 func TestEmailTemplateEditorJS_ChoosingALanguageWithUnsavedChangesAsksFirst(t *testing.T) {
+	t.Parallel()
 	looks := runEditor(t, welcomeText(),
 		chooseEditorLanguage("de"), lookAtEditor,
 		typeInEditor("body", "Hi"), chooseEditorLanguage("fr"), lookAtEditor,
@@ -368,6 +373,7 @@ func TestEmailTemplateEditorJS_ChoosingALanguageWithUnsavedChangesAsksFirst(t *t
 
 // An email with no button has no label field, and its changes are the subject's and the body's.
 func TestEmailTemplateEditorJS_AnEmailWithoutAButton(t *testing.T) {
+	t.Parallel()
 	saved := editorText{Subject: "Bye", Body: "Hello {{name}}"}
 	looks := runEditor(t, saved, lookAtEditor, typeInEditor("body", "Bye {{name}}"), lookAtEditor)
 	assert.False(t, looks[0].LeavingAsks)

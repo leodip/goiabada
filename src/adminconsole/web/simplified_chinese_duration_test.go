@@ -19,6 +19,7 @@ import (
 // that embed a duration meet it with no space, as a number meets Chinese: the wait puts it after 等待
 // and the global setting's hint inside full-width parentheses (#663 decision 4).
 func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "zh-CN")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

@@ -641,6 +641,7 @@ var bothCards = []string{"blueberry", "plum"}
 // its color-scheme set on it and on no other element, so the editor around it keeps the console's
 // own brand. Only the light one shows, the switch starting on Light.
 func TestBrandPreviewJS_DrawsEachModesSampleInTheChosenTheme(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto"},
 		lookAt(), load(), lookAt())
 
@@ -662,6 +663,7 @@ func TestBrandPreviewJS_DrawsEachModesSampleInTheChosenTheme(t *testing.T) {
 
 // Picking another theme draws both samples in it at once.
 func TestBrandPreviewJS_FollowsTheThemePicked(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "blueberry", appearance: "auto"},
 		load(), lookAt(), pick("theme", "plum"), lookAt(), pick("theme", "blueberry"), lookAt())
 
@@ -682,6 +684,7 @@ func TestBrandPreviewJS_FollowsTheThemePicked(t *testing.T) {
 
 // The Light/Dark switch shows one sample at a time, each still in its own mode's palette.
 func TestBrandPreviewJS_TheSwitchShowsOneModeAtATime(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "blueberry", appearance: "auto"},
 		load(), pick("brandPreviewMode", "dark"), lookAt(), pick("theme", "plum"), lookAt(),
 		pick("brandPreviewMode", "light"), lookAt())
@@ -703,6 +706,7 @@ func TestBrandPreviewJS_TheSwitchShowsOneModeAtATime(t *testing.T) {
 // previewed in the first listed theme, as its Appearance cards are drawn: whether no theme card is
 // checked, or a checked card's theme has no palette.
 func TestBrandPreviewJS_AThemeTheListLacksIsDrawnInTheFirst(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "", appearance: "light"},
 		load(), lookAt())
 	assertSampleDrawn(t, looks[0].Samples["light"], previewBlueberry.Light, "light")
@@ -720,8 +724,10 @@ func TestBrandPreviewJS_AThemeTheListLacksIsDrawnInTheFirst(t *testing.T) {
 // A browser restoring the form, as on Back, fires no input: the theme and the mode it restores are
 // drawn on pageshow, whether the page came from the back-forward cache or was loaded again.
 func TestBrandPreviewJS_PageshowDrawsTheRestoredForm(t *testing.T) {
+	t.Parallel()
 	for _, persisted := range []bool{true, false} {
 		t.Run(fmt.Sprintf("persisted=%v", persisted), func(t *testing.T) {
+			t.Parallel()
 			looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "blueberry", appearance: "auto"},
 				load(), restore("theme", "plum"), restore("brandPreviewMode", "dark"), lookAt(),
 				previewStep{Do: "pageshow", Persisted: persisted}, lookAt())
@@ -767,6 +773,7 @@ func shownNotes(look previewLook) []string {
 // sentence beside the preview says which applies. A form drawn with no appearance it knows, as a
 // refused one can be, is previewed as Automatic, the appearance a new brand starts with.
 func TestBrandPreviewJS_TheAppearanceDecidesTheModesShown(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		appearance   string
 		wantMode     string
@@ -779,6 +786,7 @@ func TestBrandPreviewJS_TheAppearanceDecidesTheModesShown(t *testing.T) {
 		{appearance: "", wantMode: "light", switchHidden: false, wantNotes: []string{"auto"}},
 	} {
 		t.Run("drawn as "+tc.appearance, func(t *testing.T) {
+			t.Parallel()
 			looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: tc.appearance},
 				load(), lookAt())
 			assert.Equal(t, tc.wantMode, shownMode(looks[0]))
@@ -793,6 +801,7 @@ func TestBrandPreviewJS_TheAppearanceDecidesTheModesShown(t *testing.T) {
 // Changing the appearance changes the preview at once. Light and Dark show their one sample
 // whatever the switch is on; back on Automatic the switch shows again, where it was left.
 func TestBrandPreviewJS_PickingAnAppearanceChangesThePreview(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "blueberry", appearance: "auto"},
 		load(), pick("appearance", "dark"), lookAt(), pick("appearance", "light"), lookAt(),
 		pick("appearance", "auto"), lookAt(), pick("brandPreviewMode", "dark"), lookAt(),
@@ -846,6 +855,7 @@ func assertAppearanceSwatches(t *testing.T, look previewLook, theme previewTheme
 // theme picked, and in the first listed theme for a theme the list lacks (#811 decision 4). Each
 // theme card's own swatch shows its fixed theme, as the server drew it.
 func TestBrandPreviewJS_TheAppearanceSwatchesFollowTheTheme(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: []string{"blueberry", "plum", "dragonfruit"}, theme: "plum", appearance: "dark"},
 		lookAt(), load(), lookAt(), pick("theme", "blueberry"), lookAt(), pick("theme", "plum"), lookAt(),
 		pick("theme", "dragonfruit"), lookAt())
@@ -872,8 +882,10 @@ func TestBrandPreviewJS_TheAppearanceSwatchesFollowTheTheme(t *testing.T) {
 // A browser restoring the form, as on Back, fires no input: the appearance and theme it restores
 // decide the sample, the switch, the sentence and the Appearance swatches on pageshow.
 func TestBrandPreviewJS_PageshowDrawsTheRestoredAppearance(t *testing.T) {
+	t.Parallel()
 	for _, persisted := range []bool{true, false} {
 		t.Run(fmt.Sprintf("persisted=%v", persisted), func(t *testing.T) {
+			t.Parallel()
 			looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "blueberry", appearance: "light"},
 				load(), restore("appearance", "auto"), restore("theme", "plum"), restore("brandPreviewMode", "dark"), lookAt(),
 				previewStep{Do: "pageshow", Persisted: persisted}, lookAt(),
@@ -918,6 +930,7 @@ func assertSampleDrawnWithKit(t *testing.T, sample previewSample, palette map[st
 // list, on both samples and on no other element. Rounded and System UI are today's look, the console's
 // own, so picking them back takes the tokens off again.
 func TestBrandPreviewJS_TheSampleTakesTheCornersAndTheFamilyPicked(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto", corners: "rounded", font: "system-ui"},
 		load(), lookAt(),
 		pick("corners", "square"), lookAt(),
@@ -950,6 +963,7 @@ func TestBrandPreviewJS_TheSampleTakesTheCornersAndTheFamilyPicked(t *testing.T)
 // A brand's page is drawn with its stored corners and family, which the sample takes on load; the
 // uploaded font is drawn with the list the page hands for it.
 func TestBrandPreviewJS_TheSampleTakesTheStoredCornersAndFamilyOnLoad(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "blueberry", appearance: "dark", corners: "pill", font: "uploaded"},
 		lookAt(), load(), lookAt())
 
@@ -963,6 +977,7 @@ func TestBrandPreviewJS_TheSampleTakesTheStoredCornersAndFamilyOnLoad(t *testing
 // again can, draws the sample as today: rounded, in System UI. A family named like a property every
 // object has is no family either.
 func TestBrandPreviewJS_ACornerShapeOrFamilyWithNothingHandedDrawsTodaysLook(t *testing.T) {
+	t.Parallel()
 	for _, page := range []previewPage{
 		{corners: "", font: "comic"},
 		{corners: "", font: "constructor"},
@@ -970,6 +985,7 @@ func TestBrandPreviewJS_ACornerShapeOrFamilyWithNothingHandedDrawsTodaysLook(t *
 		{corners: "", font: ""},
 	} {
 		t.Run(page.font, func(t *testing.T) {
+			t.Parallel()
 			page.themeCards, page.theme, page.appearance = bothCards, "plum", "light"
 			looks := runBrandPreview(t, page, load(), lookAt())
 			assertSampleDrawn(t, looks[0].Samples["light"], previewPlum.Light, "light")
@@ -989,6 +1005,7 @@ func TestBrandPreviewJS_ACornerShapeOrFamilyWithNothingHandedDrawsTodaysLook(t *
 // A browser restoring the form, as on Back, fires no input: the corners and the family it restores are
 // drawn on pageshow.
 func TestBrandPreviewJS_PageshowDrawsTheRestoredCornersAndFamily(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto", corners: "rounded", font: "system-ui"},
 		load(), restore("corners", "square"), restore("font", "humanist"), lookAt(),
 		previewStep{Do: "pageshow", Persisted: true}, lookAt())
@@ -1024,6 +1041,7 @@ func logoOf(t *testing.T, sample previewSample) string {
 // the light sample the logo, and the dark one the dark logo, or the logo while there is none. A file
 // uploaded is drawn at once, a stored one on load, and a removed one is taken off.
 func TestBrandPreviewJS_TheSampleDrawsTheLogoOfEachMode(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto",
 		slots: map[string]previewSlot{"logo": {ID: "21", URL: testLogoURL}}},
 		lookAt(), load(), lookAt(),
@@ -1053,6 +1071,7 @@ func TestBrandPreviewJS_TheSampleDrawsTheLogoOfEachMode(t *testing.T) {
 // The switch hides the app name beside a logo, and has no effect without one, so the name never
 // disappears with nothing in its place (#813 decision 5).
 func TestBrandPreviewJS_TheSwitchHidesTheNameOnlyBesideALogo(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "auto", hideAppName: true},
 		load(), lookAt(),
 		upload("logo", "21", testLogoURL), lookAt(),
@@ -1072,6 +1091,7 @@ func TestBrandPreviewJS_TheSwitchHidesTheNameOnlyBesideALogo(t *testing.T) {
 // holds as the page hands each fit's layout (#813 decision 6), and follows the fit as it is picked. A
 // fit's empty value is no property. Removing the image takes it off again.
 func TestBrandPreviewJS_TheSampleDrawsTheBackgroundAtItsFit(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "light", backgroundFit: "cover"},
 		load(), lookAt(),
 		upload("background", "24", testBackgroundURL), lookAt(),
@@ -1101,6 +1121,7 @@ func TestBrandPreviewJS_TheSampleDrawsTheBackgroundAtItsFit(t *testing.T) {
 // A fit the page hands nothing for, as a refused form drawn again can hold, lays the image out as
 // cover, as the auth server draws it.
 func TestBrandPreviewJS_ABackgroundAtAFitWithNothingHandedIsCover(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "light", backgroundFit: "stretch",
 		slots: map[string]previewSlot{"background": {ID: "24", URL: testBackgroundURL}}},
 		load(), lookAt())
@@ -1116,6 +1137,7 @@ func TestBrandPreviewJS_ABackgroundAtAFitWithNothingHandedIsCover(t *testing.T) 
 // one stylesheet the page adopts once. Nothing is declared while another family is chosen or no
 // regular file is there, and a face no longer used is taken out of the page.
 func TestBrandPreviewJS_TheSampleDeclaresTheUploadedFont(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "light", font: "uploaded"},
 		load(), lookAt(),
 		upload("regularFont", "25", testRegularURL), lookAt(),
@@ -1160,6 +1182,7 @@ func TestBrandPreviewJS_TheSampleDeclaresTheUploadedFont(t *testing.T) {
 // A browser restoring the form, as on Back, fills the slots' fields and fires nothing: what they hold
 // is drawn on pageshow.
 func TestBrandPreviewJS_PageshowDrawsTheRestoredFiles(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "dark", font: "uploaded", backgroundFit: "tile"},
 		load(),
 		previewStep{Do: "restoreSlot", Name: "logo", Value: "21", URL: testLogoURL},
@@ -1177,6 +1200,7 @@ func TestBrandPreviewJS_PageshowDrawsTheRestoredFiles(t *testing.T) {
 
 // A slot whose id field is empty holds nothing, whatever its URL field holds.
 func TestBrandPreviewJS_ASlotWithoutAnIDHoldsNothing(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: "light", font: "uploaded",
 		slots: map[string]previewSlot{"logo": {URL: testLogoURL}, "background": {URL: testBackgroundURL}, "regularFont": {URL: testRegularURL}}},
 		load(), lookAt())

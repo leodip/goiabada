@@ -75,6 +75,7 @@ process.stdin.on("end", function () {
 `
 
 func TestUtilsJS_RowDescription(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err)
 	utils, err := fs.ReadFile(StaticFS(), "utils.js")
@@ -206,6 +207,7 @@ func TestUtilsJS_RowDescription(t *testing.T) {
 }
 
 func TestUtilsJS_RowDescription_UsesNativeDirMatchesWhenAvailable(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err)
 	utils, err := fs.ReadFile(StaticFS(), "utils.js")

@@ -19,6 +19,7 @@ import (
 // as the browser writes it, so the catalog, the emails' {{expiry}} and the durations agree (#664
 // decision 5).
 func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ko-KR")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

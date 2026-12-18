@@ -514,6 +514,7 @@ func fieldsOf(look paletteLook, mode string) map[string]string {
 // The Colors section shows while Custom is picked; picking a built-in theme hides it and keeps what
 // it holds (decision 7).
 func TestBrandPaletteJS_TheSectionFollowsTheCustomCard(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.theme = "plum"
 	looks := runBrandPalette(t, page, load(), lookAt(),
@@ -531,6 +532,7 @@ func TestBrandPaletteJS_TheSectionFollowsTheCustomCard(t *testing.T) {
 // built-in theme picked before it; after that, and for a brand with a palette, they keep what they
 // hold (decision 7).
 func TestBrandPaletteJS_TheFirstPickOfCustomTakesTheThemePickedBefore(t *testing.T) {
+	t.Parallel()
 	fresh := palettePage{theme: "blueberry", appearance: "auto", mode: "basic", fresh: true,
 		light: previewBlueberry.Light, dark: previewBlueberry.Dark}
 	looks := runBrandPalette(t, fresh, load(),
@@ -552,6 +554,7 @@ func TestBrandPaletteJS_TheFirstPickOfCustomTakesTheThemePickedBefore(t *testing
 // Advanced shows every row and each token's name; going back to Basic hides the other 19 again and
 // says they are worked out at the save (decision 7).
 func TestBrandPaletteJS_AdvancedShowsEveryRowAndBasicSaysTheOthersAreWorkedOut(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(), lookAt(),
 		pick("paletteMode", "advanced"), lookAt(),
 		pick("paletteMode", "basic"), lookAt())
@@ -574,6 +577,7 @@ func TestBrandPaletteJS_AdvancedShowsEveryRowAndBasicSaysTheOthersAreWorkedOut(t
 // The columns follow the appearance: Light hides the Dark column and says its colors are kept and not
 // used, and the reverse; Automatic shows both (decision 8).
 func TestBrandPaletteJS_TheColumnsFollowTheAppearance(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(), lookAt(),
 		pick("appearance", "light"), lookAt(),
 		pick("appearance", "dark"), lookAt(),
@@ -595,6 +599,7 @@ func TestBrandPaletteJS_TheColumnsFollowTheAppearance(t *testing.T) {
 // stays shown while it holds one, with the line saying its colors must be valid, and once every field
 // in it is a color it hides again at the next appearance change (decision 8's exception).
 func TestBrandPaletteJS_AColumnHoldingAValueThatIsNoColorStaysUntilItIsOne(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(),
 		typeIn("palette-dark-brand", "#12"), lookAt(),
 		pick("appearance", "light"), lookAt(),
@@ -619,6 +624,7 @@ func TestBrandPaletteJS_AColumnHoldingAValueThatIsNoColorStaysUntilItIsOne(t *te
 // A value that is not a color in a row Basic hides does not keep its column on screen, since it is
 // not sent; going to Advanced, where it is, brings the column back.
 func TestBrandPaletteJS_ARowBasicHidesDoesNotKeepItsColumn(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(),
 		pick("paletteMode", "advanced"), typeIn("palette-dark-focus", "blue"),
 		pick("paletteMode", "basic"), pick("appearance", "light"), lookAt(),
@@ -634,6 +640,7 @@ func TestBrandPaletteJS_ARowBasicHidesDoesNotKeepItsColumn(t *testing.T) {
 // field, clearing its mark. The wells show once the script runs. An edit means the fields no longer
 // hold untouched theme colors.
 func TestBrandPaletteJS_TheWellAndTheFieldAreKeptInStep(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.fresh = true
 	looks := runBrandPalette(t, page, lookAt(), load(), lookAt(),
@@ -653,6 +660,7 @@ func TestBrandPaletteJS_TheWellAndTheFieldAreKeptInStep(t *testing.T) {
 // Copy colors from replaces every field of both modes with the theme's colors, clears every mark,
 // asks nothing and says it was done (decision 7). It shows once the script runs.
 func TestBrandPaletteJS_CopyColorsFromReplacesEveryField(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), lookAt(), load(), lookAt(),
 		typeIn("palette-dark-ink", "nope"), pick("paletteMode", "advanced"),
 		choose("paletteCopyFrom", "plum"), click("paletteCopy"), lookAt())
@@ -670,6 +678,7 @@ func TestBrandPaletteJS_CopyColorsFromReplacesEveryField(t *testing.T) {
 // four: in Advanced, after the check of an edit of the four could not be reached, it asks as an
 // advanced palette, and the copied colors stay.
 func TestBrandPaletteJS_CopyColorsFromInAdvancedLeavesNothingToWorkOut(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(),
 		typeIn("palette-light-canvas", "#101010"), pick("paletteMode", "advanced"), waitFor(0), failRequest(0),
 		choose("paletteCopyFrom", "plum"), click("paletteCopy"), waitFor(0), answer(1, 200, workedOut()), lookAt())
@@ -687,6 +696,7 @@ func TestBrandPaletteJS_CopyColorsFromInAdvancedLeavesNothingToWorkOut(t *testin
 // A browser restoring the form fires no event, so pageshow draws it again: the section, the rows and
 // the columns for what the form holds, and each field's mark.
 func TestBrandPaletteJS_PageshowDrawsTheRestoredForm(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.theme = "plum"
 	looks := runBrandPalette(t, page, load(),
@@ -790,6 +800,7 @@ var listedNone = paletteWarnings{Hidden: true, CountRole: "status", Items: []pal
 // palette as typed, with the mode and the appearance, to the console's route in the page's language,
 // marked as a script's request.
 func TestBrandPaletteJS_AsksAfterAPauseInEditing(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(),
 		typeIn("palette-light-canvas", "#FBF7F0"), waitFor(200),
 		typeIn("palette-light-ink", " #1d1a16"), waitFor(299), lookAt(),
@@ -808,6 +819,7 @@ func TestBrandPaletteJS_AsksAfterAPauseInEditing(t *testing.T) {
 // pairs are listed under their count line, the region's announced part, each beside a swatch of the
 // pair, the foreground drawn on the background.
 func TestBrandPaletteJS_DrawsTheAnswer(t *testing.T) {
+	t.Parallel()
 	answered := workedOut()
 	answered.Light["canvas"] = "#fbf7f0"
 	looks := runBrandPalette(t, customPage(), load(),
@@ -832,6 +844,7 @@ func TestBrandPaletteJS_DrawsTheAnswer(t *testing.T) {
 // A palette with no failing pair says so, and a saved brand's list drawn by the page gives way to the
 // answer.
 func TestBrandPaletteJS_AnAnswerWithNoFailingPairReplacesTheSavedList(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.warnings = &paletteSaved{CountLine: "1 pair is below its minimum.",
 		Items: []paletteAnswerItem{{Mode: "light", Foreground: "#e1e006", Background: "#e1e010", Text: "Light: Muted text on Soft brand background, 3.91:1. Minimum 4.5:1."}}}
@@ -849,6 +862,7 @@ func TestBrandPaletteJS_AnAnswerWithNoFailingPairReplacesTheSavedList(t *testing
 // dropped, and so is one arriving after an edit that has not been sent yet, whose own request follows
 // the pause.
 func TestBrandPaletteJS_DropsAStaleAnswer(t *testing.T) {
+	t.Parallel()
 	older := workedOut()
 	older.Light = previewPalette("b1e0")
 	older.CountLine = "Older."
@@ -879,6 +893,7 @@ func TestBrandPaletteJS_DropsAStaleAnswer(t *testing.T) {
 // brand is saved, listing nothing; the fields, which the sample is drawn from, keep the entered
 // colors, and the page stays where it is, the form unsaved.
 func TestBrandPaletteJS_SaysWhenTheColorsCouldNotBeChecked(t *testing.T) {
+	t.Parallel()
 	for name, settle := range map[string]previewStep{
 		"the network failed": failRequest(0),
 		"the sign-in ended": answer(0, 403, map[string]string{"error": "session_ended",
@@ -892,6 +907,7 @@ func TestBrandPaletteJS_SaysWhenTheColorsCouldNotBeChecked(t *testing.T) {
 		"an answer with no colors": answer(0, 200, map[string]string{"countLine": "Every pair meets its minimum."}),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			page := customPage()
 			page.warnings = &paletteSaved{CountLine: "1 pair is below its minimum.",
 				Items: []paletteAnswerItem{{Mode: "light", Foreground: "#e1e006", Background: "#e1e010", Text: "Light: Muted text on Soft brand background, 3.91:1. Minimum 4.5:1."}}}
@@ -912,6 +928,7 @@ func TestBrandPaletteJS_SaysWhenTheColorsCouldNotBeChecked(t *testing.T) {
 // is no longer the palette's, until every color sent is one again. In Basic only the four rows are
 // sent, so a value in one of the other 19 stops nothing.
 func TestBrandPaletteJS_AValueThatIsNoColorIsNotSent(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.warnings = &paletteSaved{CountLine: "Every pair meets its minimum.", Items: []paletteAnswerItem{}}
 	looks := runBrandPalette(t, page, load(),
@@ -933,6 +950,7 @@ func TestBrandPaletteJS_AValueThatIsNoColorIsNotSent(t *testing.T) {
 // An advanced palette sends all 23 colors of each mode, and its answer, which works nothing out,
 // leaves every field as typed: only the list is drawn.
 func TestBrandPaletteJS_AnAdvancedPaletteSendsAll23AndKeepsThem(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.mode, page.storedMode = "advanced", "advanced"
 	looks := runBrandPalette(t, page, load(),
@@ -958,6 +976,7 @@ func TestBrandPaletteJS_AnAdvancedPaletteSendsAll23AndKeepsThem(t *testing.T) {
 // Advanced asks as an advanced palette. An edit of one of the 19 before that answer keeps what was
 // typed, dropping the answer.
 func TestBrandPaletteJS_GoingToAdvancedFillsTheWorkedOutValues(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(),
 		typeIn("palette-light-canvas", "#101010"), pick("paletteMode", "advanced"), waitFor(0), lookAt(),
 		answer(0, 200, workedOut()), lookAt(),
@@ -987,6 +1006,7 @@ func TestBrandPaletteJS_GoingToAdvancedFillsTheWorkedOutValues(t *testing.T) {
 // Custom picked, and Copy colors from. Advanced, once a basic palette's answer filled the 19, asks as
 // an advanced palette.
 func TestBrandPaletteJS_AChoiceAsksAtOnce(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(),
 		pick("appearance", "light"), waitFor(0), lookAt(), answer(0, 200, workedOut()),
 		pick("paletteMode", "advanced"), waitFor(0), lookAt(),
@@ -1008,6 +1028,7 @@ func TestBrandPaletteJS_AChoiceAsksAtOnce(t *testing.T) {
 // A built-in theme asks nothing, whatever changes (#811 decision 3), and picking one drops the answer
 // to a request sent while Custom was picked.
 func TestBrandPaletteJS_ABuiltInThemeAsksNothing(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.theme = "plum"
 	looks := runBrandPalette(t, page, load(),
@@ -1043,6 +1064,7 @@ func savedPage() palettePage {
 // A saved brand's form, as its page draws it, is the one its list describes: neither the load nor a
 // pageshow restoring nothing asks, so a saved basic palette's stored worked-out colors stay as stored.
 func TestBrandPaletteJS_ASavedBrandsListIsKeptWhileTheFormIsTheOneItDescribes(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, savedPage(), load(), waitFor(1000), previewStep{Do: "pageshow"}, waitFor(1000), lookAt())
 
 	assert.Empty(t, looks[0].Requests)
@@ -1055,6 +1077,7 @@ func TestBrandPaletteJS_ASavedBrandsListIsKeptWhileTheFormIsTheOneItDescribes(t 
 // reached before the save, and its save works them out again from the four, so the four are sent as a
 // basic palette and the answer fills the other 19: the list is the one the save answers.
 func TestBrandPaletteJS_ARefusedFormIsCheckedOnLoad(t *testing.T) {
+	t.Parallel()
 	page := customPage()
 	page.light["ink"] = "#777777"
 	page.light["ink-muted"] = "#605e5a"
@@ -1088,6 +1111,7 @@ func TestBrandPaletteJS_ARefusedFormIsCheckedOnLoad(t *testing.T) {
 // A refused basic form after an edit of its four colors the check could not answer: the save works
 // the other 19 out from the four as edited, and so does the check on load, whatever the stale 19 hold.
 func TestBrandPaletteJS_ARefusedFormAfterAnUncheckedEditIsWorkedOut(t *testing.T) {
+	t.Parallel()
 	saved := savedPage()
 	looks := runBrandPalette(t, saved, load(), typeIn("palette-light-ink", "#777777"), waitFor(1000),
 		failRequest(0), lookAt())
@@ -1112,6 +1136,7 @@ func TestBrandPaletteJS_ARefusedFormAfterAnUncheckedEditIsWorkedOut(t *testing.T
 // script runs or before pageshow, leaves the saved list describing another form: it is asked at once
 // for the appearance restored, and the answer replaces it.
 func TestBrandPaletteJS_ARestoredAppearanceIsChecked(t *testing.T) {
+	t.Parallel()
 	passing := workedOut()
 	passing.CountLine = "Every pair meets its minimum."
 	passing.Warnings = []paletteAnswerItem{}
@@ -1120,6 +1145,7 @@ func TestBrandPaletteJS_ARestoredAppearanceIsChecked(t *testing.T) {
 		"before pageshow":        {load(), waitFor(1000), restore("appearance", "dark"), {Do: "pageshow"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			run := slices.Concat(steps, []previewStep{waitFor(0), lookAt(), answer(0, 200, passing), lookAt()})
 			looks := runBrandPalette(t, savedPage(), run...)
 
@@ -1135,12 +1161,14 @@ func TestBrandPaletteJS_ARestoredAppearanceIsChecked(t *testing.T) {
 // script runs or before pageshow, leaves the other 19 worked out from others, so the restored form is
 // sent as a basic palette and its answer fills them.
 func TestBrandPaletteJS_RestoredBasicColorsAreWorkedOutAgain(t *testing.T) {
+	t.Parallel()
 	for name, steps := range map[string][]previewStep{
 		"before the script runs": {restoreValue("palette-light-canvas", "#101010"), load()},
 		"before pageshow": {load(), waitFor(1000), restoreValue("palette-light-canvas", "#101010"),
 			{Do: "pageshow"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			run := slices.Concat(steps, []previewStep{waitFor(0), answer(0, 200, workedOut()), lookAt()})
 			looks := runBrandPalette(t, savedPage(), run...)
 
@@ -1165,6 +1193,7 @@ func TestBrandPaletteJS_RestoredBasicColorsAreWorkedOutAgain(t *testing.T) {
 // asks for the restored one; an answer drawn makes its form the one the list describes, so a pageshow
 // restoring nothing after it asks nothing.
 func TestBrandPaletteJS_APageshowDropsTheAnswerForTheFormBeforeIt(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPalette(t, customPage(), load(), waitFor(0),
 		restore("appearance", "light"), previewStep{Do: "pageshow"}, answer(0, 200, workedOut()), lookAt(),
 		waitFor(0), answer(1, 200, workedOut()), previewStep{Do: "pageshow"}, waitFor(1000), lookAt())
@@ -1180,6 +1209,7 @@ func TestBrandPaletteJS_APageshowDropsTheAnswerForTheFormBeforeIt(t *testing.T) 
 // edits the refused field (typing, picking a well, or copying a theme), the live check takes over
 // with its own sentence while the value is not a color and none once it is (#845 decision 6).
 func TestBrandPaletteJS_ARefusedColorShowsTheServerMessageUntilEdited(t *testing.T) {
+	t.Parallel()
 	const (
 		serverSay = "The dark brand color must be # and six hexadecimal digits, such as #2456c4."
 		liveSay   = "Enter # and six hexadecimal digits, such as #2456c4."

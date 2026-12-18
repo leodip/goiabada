@@ -19,6 +19,7 @@ import (
 // meet it with no space, as a Japanese word or a full-width mark meets a Japanese word: the wait
 // puts it before 後に and the global setting's hint inside full-width parentheses (#662 decision 6).
 func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
+	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ja-JP")
 	messages, err := json.Marshal(map[string]string{
 		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),

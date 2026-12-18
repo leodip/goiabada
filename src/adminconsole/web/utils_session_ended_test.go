@@ -48,6 +48,7 @@ process.stdin.on("end", function () {
 // /auth/session-ended carrying the current page's path and query (within the 512-byte bound) so
 // the next sign-in from the home page returns to the page the script was on.
 func TestUtilsJS_GoToSessionEndedCarriesCurrentPagePath(t *testing.T) {
+	t.Parallel()
 	utilsBytes, err := os.ReadFile(filepath.Join("static", "utils.js"))
 	require.NoError(t, err)
 

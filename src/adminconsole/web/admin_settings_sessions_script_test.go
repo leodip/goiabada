@@ -218,6 +218,7 @@ process.stdin.on("end", function () {
 `
 
 func TestAdminSettingsSessionsJS_ModesInactiveAndEqualLimits(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 

@@ -372,6 +372,7 @@ var passwordToggleSeen = map[string]any{
 // the field's caret; puts the field back to dots when its form is sent and when the browser brings
 // the page back; and works on the client secret, Generate included, Save waiting while it runs.
 func TestUtilsJS_PasswordToggles(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("node is not on PATH: this test runs utils.js under Node, which the dev container and the " +

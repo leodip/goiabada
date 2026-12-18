@@ -35,6 +35,7 @@ process.stdin.on("end", function () {
 // server accepts as it is: lowercase letters, digits and hyphens, a letter or digit first and
 // last, at most 64 characters. Each expected value is written out by hand.
 func TestLegalDocumentNewJS_SuggestsTheShortName(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ title, want string }{
 		{"Terms of use", "terms-of-use"},
 		{"  Política de Privacidade  ", "politica-de-privacidade"},

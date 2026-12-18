@@ -63,6 +63,7 @@ func sha256Hex(b []byte) string {
 var thirdPartyAsset = regexp.MustCompile(`(?i)<(script|link)\b[^>]*\b(src|href)\s*=\s*["']?\s*(https?:)?//`)
 
 func TestTemplates_LoadNoScriptOrStylesheetFromAnotherOrigin(t *testing.T) {
+	t.Parallel()
 	checked := 0
 	err := fs.WalkDir(templateFS, "template", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".html") {
@@ -94,6 +95,7 @@ var catalogClass = regexp.MustCompile(`class=\\?['"]([^'"\\]+)`)
 // stylesheet: input.css lists the catalogs' classes inline, and this fails when a catalog adds one
 // it leaves out (#542).
 func TestMainCSS_HoldsEveryClassTheCatalogsWrite(t *testing.T) {
+	t.Parallel()
 	css, err := staticFS.ReadFile("static/main.css")
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +145,7 @@ var pinsCheckedElsewhere = map[string]string{
 // writes each digest, so a pin moved without them, a file edited by hand, a file left behind when a
 // library is dropped, or a digest left behind with it, fails here (#542, #645).
 func TestVendoredLibraries_AreTheFilesVersionsYAMLPins(t *testing.T) {
+	t.Parallel()
 	content, err := os.ReadFile(versionsYAML)
 	if err != nil {
 		t.Fatalf("reading %s: %v", versionsYAML, err)
@@ -238,6 +241,7 @@ func findVendoredFaults(static fs.FS, versions []byte, libraries, elsewhere map[
 // one is the auth server's, byte for byte, so the two servers draw the same components; the auth
 // server's web tests hold its palettes to WCAG AA contrast (#617).
 func TestUICSS_IsTheAuthServersCopy(t *testing.T) {
+	t.Parallel()
 	ours, err := os.ReadFile("tailwindcss/ui.css")
 	if err != nil {
 		t.Fatal(err)

@@ -350,6 +350,7 @@ func runRememberedBrowsersScript(t *testing.T, payload map[string]any) remembere
 }
 
 func TestRememberedBrowsersScript(t *testing.T) {
+	t.Parallel()
 	const (
 		id1 = "0123456789abcdef0123456789abcdef"
 		id2 = "fedcba9876543210fedcba9876543210"

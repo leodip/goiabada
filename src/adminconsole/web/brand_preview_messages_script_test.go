@@ -35,6 +35,7 @@ func assertView(t *testing.T, look previewLook, mode, view, msg string) {
 // the sign-in view back, its footer with it; the mode and the theme picked meanwhile keep the view,
 // each sample still drawn in its own mode of the theme.
 func TestBrandPreviewJS_TheViewSwitchShowsTheMessagesView(t *testing.T) {
+	t.Parallel()
 	page := previewPage{themeCards: bothCards, theme: "blueberry", appearance: "auto",
 		footer: map[string]string{"supportEmail": "help@example.com"}}
 	looks := runBrandPreview(t, page,
@@ -71,8 +72,10 @@ func TestBrandPreviewJS_TheViewSwitchShowsTheMessagesView(t *testing.T) {
 // and the view it is on shows in the one sample the appearance decides; it is not the mode switch,
 // so picking a view under Automatic leaves the mode where it is.
 func TestBrandPreviewJS_TheViewSwitchIsThereUnderEveryAppearance(t *testing.T) {
+	t.Parallel()
 	for _, appearance := range []string{"auto", "light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
+			t.Parallel()
 			looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "plum", appearance: appearance},
 				load(), pick("brandPreviewView", "messages"), lookAt(),
 				pick("appearance", "dark"), lookAt(), pick("appearance", "light"), lookAt())
@@ -94,9 +97,11 @@ func TestBrandPreviewJS_TheViewSwitchIsThereUnderEveryAppearance(t *testing.T) {
 // On Custom, each status color typed is drawn at once in the sample of its mode, which the
 // Messages view keeps showing: the switch follows the edited field's mode and not the view.
 func TestBrandPreviewJS_TheMessagesViewFollowsEachStatusColor(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"light", "dark"} {
 		for i, token := range statusTokens {
 			t.Run(mode+"/"+token, func(t *testing.T) {
+				t.Parallel()
 				value := fmt.Sprintf("#5a7%s%02d", map[string]string{"light": "1", "dark": "2"}[mode], i)
 				looks := runBrandPreview(t, customPreview("auto"),
 					load(), pick("brandPreviewView", "messages"),
@@ -113,6 +118,7 @@ func TestBrandPreviewJS_TheMessagesViewFollowsEachStatusColor(t *testing.T) {
 // A browser restoring the form, as on Back, fires no input: the view it restores the switch to is
 // shown on pageshow.
 func TestBrandPreviewJS_PageshowShowsTheRestoredView(t *testing.T) {
+	t.Parallel()
 	looks := runBrandPreview(t, previewPage{themeCards: bothCards, theme: "blueberry", appearance: "auto"},
 		load(), restore("brandPreviewView", "messages"), lookAt(),
 		previewStep{Do: "pageshow", Persisted: true}, lookAt())

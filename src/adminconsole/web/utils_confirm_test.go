@@ -61,6 +61,7 @@ process.stdin.on("end", function () {
 // surrounding whitespace, while any edited value is trimmed before comparison against the stored
 // value (#713).
 func TestUtilsJS_ChangesToConfirmMatchesServerComparison(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node is not on PATH: this test runs static/utils.js under Node")
 

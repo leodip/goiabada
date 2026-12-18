@@ -480,6 +480,7 @@ func runFormGuard(t *testing.T) formGuardResult {
 // touched, marking one form ready lets only that form pass, and both setUpSaveConfirmations and
 // each of the eight page scripts hand their held form over once loaded.
 func TestFormGuardJS_HoldsFormsUntilTakenOver(t *testing.T) {
+	t.Parallel()
 	got := runFormGuard(t)
 
 	assert.Equal(t, formGuardSubmitResult{

@@ -239,6 +239,7 @@ func runClientURIList(t *testing.T, cases []uriListCase) []uriListAnswer {
 // removing another row, or removing a marked row and re-adding the exact same URI before saving
 // all preserve the server's problems, while adding a fixed URI carries none (#712).
 func TestClientURIListJS_KeepsRowProblemsWhileEditing(t *testing.T) {
+	t.Parallel()
 	const (
 		reservedURI = "https://app.example.com/cb?state=1"
 		reservedMsg = "Redirect URI must not use the reserved query parameter state: https://app.example.com/cb?state=1"

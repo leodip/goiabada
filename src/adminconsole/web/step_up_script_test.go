@@ -590,6 +590,7 @@ process.stdin.on("end", async function () {
 `
 
 func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 
