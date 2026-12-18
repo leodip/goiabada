@@ -25,10 +25,13 @@ import (
 // checking that the two agreed: a field added on one side and forgotten on the other decoded to its
 // zero value in the console, silently. One declaration in the package both modules already share is
 // what ends that.
+// SignInIdentifier and EmailCollection are already visible on the public forms.
 type PublicSettingsResponse struct {
-	AppName     string `json:"appName"`
-	SMTPEnabled bool   `json:"smtpEnabled"`
-	Issuer      string `json:"issuer"`
+	SignInIdentifier string `json:"signInIdentifier"`
+	EmailCollection  string `json:"emailCollection"`
+	AppName          string `json:"appName"`
+	SMTPEnabled      bool   `json:"smtpEnabled"`
+	Issuer           string `json:"issuer"`
 
 	// Brand is the brand of the admin console's own client, or the default brand when that client
 	// has none of its own, which the console draws every page in, as the auth server draws that
@@ -396,4 +399,10 @@ type SettingsSigningKeyResponse struct {
 // for the admin settings keys endpoint.
 type GetSettingsKeysResponse struct {
 	Keys []SettingsSigningKeyResponse `json:"keys"`
+}
+
+// SettingsSignInIdentifier is the complete GET and PUT contract.
+type SettingsSignInIdentifier struct {
+	SignInIdentifier string `json:"signInIdentifier"`
+	EmailCollection  string `json:"emailCollection"`
 }

@@ -3492,3 +3492,7 @@
 "js.combobox.results.other" = "{{count}} मिलान"
 "js.row_description.show_more" = "और दिखाएं"
 "js.row_description.show_less" = "कम दिखाएं"
+"handler.identifier.invalid" = "साइन इन और ईमेल के लिए संगत विकल्प चुनें।"
+"handler.identifier.signup_needs_email" = "पंजीकरण पर ईमेल सत्यापित करने के लिए ईमेल अनिवार्य करें।"
+"handler.identifier.missing" = "पहले सक्रिय खातों ({{.count}}) के अधूरे साइन इन विवरण भरें।"
+"handler.identifier.emails_remain" = "पहले खातों ({{.accounts}}), लंबित बदलावों ({{.pending}}) और पंजीकरणों ({{.registrations}}) से ईमेल पते हटाएँ।"

@@ -3478,3 +3478,7 @@
 "js.combobox.results.other" = "matokeo {{count}}"
 "js.row_description.show_more" = "Onyesha zaidi"
 "js.row_description.show_less" = "Onyesha kidogo"
+"handler.identifier.invalid" = "Chagua mipangilio inayolingana ya kuingia na barua pepe."
+"handler.identifier.signup_needs_email" = "Ili kuthibitisha barua pepe wakati wa usajili, ihitajike."
+"handler.identifier.missing" = "Kamilisha kwanza taarifa za kuingia zinazokosekana kwenye akaunti hai ({{.count}})."
+"handler.identifier.emails_remain" = "Ondoa kwanza anwani za barua pepe kwenye akaunti ({{.accounts}}), mabadiliko yanayosubiri ({{.pending}}) na usajili ({{.registrations}})."

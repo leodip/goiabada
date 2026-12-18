@@ -3430,3 +3430,7 @@
 "js.combobox.results.other" = "{{count}} 件の一致"
 "js.row_description.show_more" = "もっと表示"
 "js.row_description.show_less" = "一部を表示"
+"handler.identifier.invalid" = "サインインとメールの設定を組み合わせられるものにしてください。"
+"handler.identifier.signup_needs_email" = "登録時にメールを確認するには、メールアドレスを必須にしてください。"
+"handler.identifier.missing" = "先に有効なアカウント {{.count}} 件の不足しているサインイン情報を入力してください。"
+"handler.identifier.emails_remain" = "先にアカウント（{{.accounts}} 件）、保留中の変更（{{.pending}} 件）、登録（{{.registrations}} 件）からメールアドレスを削除してください。"

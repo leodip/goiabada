@@ -20,8 +20,8 @@ func TestMigration116_Identifiers(t *testing.T) {
 		return h.Migrator.MigrateWithPreflight(ctx, version, datafactory.MigrationPreflight(h.DB))
 	}
 	require.NoError(t, migrate(115))
-	ana := seedUser(t, h, userSeed{Username: "Ana23"})
-	seedUser(t, h, userSeed{Username: "ana23"})
+	ana := seedUser(t, h, userSeed{Enabled: true, Username: "Ana23"})
+	seedUser(t, h, userSeed{Enabled: true, Username: "ana23"})
 	seedUserConsent(t, h, ana, seedClient(t, h, "app"), "openid")
 	require.ErrorContains(t, migrate(116), "colliding usernames")
 	mustExec(t, h.SQL, "UPDATE users SET username = '' WHERE username = 'ana23'")
@@ -40,6 +40,9 @@ func TestMigration116_Identifiers(t *testing.T) {
 	found, err := h.DB.GetUserByID(ctx, nil, second.ID)
 	require.NoError(t, err)
 	require.Empty(t, found.Email)
+	counts, err := h.DB.CountIdentifiers(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, &record.IdentifierCounts{MissingEmail: 1, MissingUsername: 1, Emails: 1}, counts)
 	require.ErrorContains(t, migrate(115), "before downgrading")
 	require.NoError(t, h.DB.DeleteUser(ctx, nil, second.ID))
 	user.Email = "ana@example.org"

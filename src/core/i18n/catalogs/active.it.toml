@@ -3446,3 +3446,7 @@
 "js.combobox.results.other" = "{{count}} risultati"
 "js.row_description.show_more" = "Mostra di più"
 "js.row_description.show_less" = "Mostra meno"
+"handler.identifier.invalid" = "Scegli impostazioni di accesso ed email compatibili."
+"handler.identifier.signup_needs_email" = "Per verificare l’email alla registrazione, rendila obbligatoria."
+"handler.identifier.missing" = "Aggiorna prima gli account attivi con dati di accesso mancanti ({{.count}})."
+"handler.identifier.emails_remain" = "Rimuovi prima gli indirizzi email da account ({{.accounts}}), modifiche in sospeso ({{.pending}}) e registrazioni ({{.registrations}})."

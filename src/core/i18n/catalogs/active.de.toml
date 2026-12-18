@@ -3442,3 +3442,7 @@
 "js.combobox.results.other" = "{{count}} Treffer"
 "js.row_description.show_more" = "Mehr anzeigen"
 "js.row_description.show_less" = "Weniger anzeigen"
+"handler.identifier.invalid" = "Wählen Sie passende Einstellungen für Anmeldung und E-Mail."
+"handler.identifier.signup_needs_email" = "Die E-Mail-Bestätigung bei der Registrierung setzt eine E-Mail-Adresse voraus."
+"handler.identifier.missing" = "Aktualisieren Sie zuerst die aktiven Konten mit fehlenden Anmeldedaten ({{.count}})."
+"handler.identifier.emails_remain" = "Entfernen Sie zuerst die E-Mail-Adressen aus Konten ({{.accounts}}), ausstehenden Änderungen ({{.pending}}) und Registrierungen ({{.registrations}})."

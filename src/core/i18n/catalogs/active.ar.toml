@@ -3629,3 +3629,7 @@
 "js.combobox.results.other" = "{{count}} نتيجة"
 "js.row_description.show_more" = "عرض المزيد"
 "js.row_description.show_less" = "عرض أقل"
+"handler.identifier.invalid" = "اختر إعدادات متوافقة لتسجيل الدخول والبريد الإلكتروني."
+"handler.identifier.signup_needs_email" = "للتحقق من البريد الإلكتروني عند التسجيل، اجعله إلزاميًا."
+"handler.identifier.missing" = "أكمل أولًا بيانات تسجيل الدخول الناقصة للحسابات المفعّلة ({{.count}})."
+"handler.identifier.emails_remain" = "أزل أولًا عناوين البريد من الحسابات ({{.accounts}}) والتغييرات المعلّقة ({{.pending}}) والتسجيلات ({{.registrations}})."

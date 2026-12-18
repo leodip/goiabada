@@ -3420,3 +3420,7 @@
 "js.combobox.results.other" = "{{count}} hasil"
 "js.row_description.show_more" = "Tampilkan lebih banyak"
 "js.row_description.show_less" = "Tampilkan lebih sedikit"
+"handler.identifier.invalid" = "Pilih pengaturan masuk dan email yang sesuai."
+"handler.identifier.signup_needs_email" = "Untuk memverifikasi email saat mendaftar, wajibkan alamat email."
+"handler.identifier.missing" = "Lengkapi dahulu data masuk akun aktif ({{.count}})."
+"handler.identifier.emails_remain" = "Hapus dahulu email dari akun ({{.accounts}}), perubahan tertunda ({{.pending}}), dan pendaftaran ({{.registrations}})."

@@ -3443,3 +3443,7 @@
 "js.combobox.results.other" = "{{count}} résultats"
 "js.row_description.show_more" = "Afficher plus"
 "js.row_description.show_less" = "Afficher moins"
+"handler.identifier.invalid" = "Choisissez des paramètres de connexion et d’e-mail compatibles."
+"handler.identifier.signup_needs_email" = "Pour vérifier l’adresse e-mail à l’inscription, rendez-la obligatoire."
+"handler.identifier.missing" = "Mettez d’abord à jour les comptes actifs dont les identifiants sont incomplets ({{.count}})."
+"handler.identifier.emails_remain" = "Supprimez d’abord les adresses e-mail des comptes ({{.accounts}}), des modifications en attente ({{.pending}}) et des inscriptions ({{.registrations}})."

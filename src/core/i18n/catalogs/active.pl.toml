@@ -3520,3 +3520,7 @@
 "js.combobox.results.other" = "{{count}} wyniku"
 "js.row_description.show_more" = "Pokaż więcej"
 "js.row_description.show_less" = "Pokaż mniej"
+"handler.identifier.invalid" = "Wybierz zgodne ustawienia logowania i poczty."
+"handler.identifier.signup_needs_email" = "Weryfikacja przy rejestracji wymaga obowiązkowego adresu e-mail."
+"handler.identifier.missing" = "Najpierw uzupełnij dane logowania aktywnych kont ({{.count}})."
+"handler.identifier.emails_remain" = "Najpierw usuń adresy e-mail z kont ({{.accounts}}), oczekujących zmian ({{.pending}}) i rejestracji ({{.registrations}})."

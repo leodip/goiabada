@@ -216,3 +216,26 @@ func (s *Settings) Identity() identity.Policy {
 func (s *Settings) CanResetByEmail() bool {
 	return s.SMTPEnabled && s.Identity().Collection != identity.None
 }
+
+// IdentifierCounts includes disabled accounts in the mailbox totals.
+type IdentifierCounts struct {
+	MissingEmail, MissingUsername, MissingBoth int64
+	Emails, Pending, Registrations             int64
+}
+
+func (c IdentifierCounts) Missing(p identity.Policy) int64 {
+	switch p.Mode {
+	case identity.Mixed:
+		return c.MissingBoth
+	case identity.Email:
+		return c.MissingEmail
+	}
+	if p.Collection == identity.Required {
+		return c.MissingUsername + c.MissingEmail - c.MissingBoth
+	}
+	return c.MissingUsername
+}
+
+func (s *Settings) SignupCompatible(p identity.Policy) bool {
+	return !s.SelfRegistrationEnabled || !s.SelfRegistrationRequiresEmailVerification || p.Collection == identity.Required
+}

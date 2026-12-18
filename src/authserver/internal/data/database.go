@@ -184,6 +184,7 @@ type Database interface {
 	// every later consistent read answers from (#498). A transaction is required.
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUsersByIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) (map[int64]record.User, error)
+	CountIdentifiers(ctx context.Context, tx *sql.Tx) (*record.IdentifierCounts, error)
 	GetUserByUsername(ctx context.Context, tx *sql.Tx, username string) (*record.User, error)
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)

@@ -512,6 +512,7 @@ func TestPublicSettings_EncodeFailure(t *testing.T) {
 // endpoint may expose. Adding anything here is a deliberate decision to make that
 // value world-readable, so the list is spelled out rather than derived.
 var publicSettingsAllowedFields = map[string]string{
+	"SignInIdentifier": "signInIdentifier", "EmailCollection": "emailCollection",
 	"AppName":     "appName",
 	"SMTPEnabled": "smtpEnabled",
 	// The appearance and stylesheet URL of the admin console's own client's brand, which the console

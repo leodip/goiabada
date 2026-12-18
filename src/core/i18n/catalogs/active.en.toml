@@ -3452,3 +3452,7 @@
 "js.combobox.results.other" = "{{count}} matches"
 "js.row_description.show_more" = "Show more"
 "js.row_description.show_less" = "Show less"
+"handler.identifier.invalid" = "Choose a compatible sign-in method and email requirement."
+"handler.identifier.signup_needs_email" = "To verify email at signup, require an email address."
+"handler.identifier.missing" = "Enabled accounts missing a required sign-in name or email ({{.count}}) must be updated first."
+"handler.identifier.emails_remain" = "Remove remaining email addresses from accounts ({{.accounts}}), pending changes ({{.pending}}) and registrations ({{.registrations}}) first."

@@ -3453,3 +3453,7 @@
 "js.combobox.results.other" = "일치하는 항목 {{count}}개"
 "js.row_description.show_more" = "더 보기"
 "js.row_description.show_less" = "접기"
+"handler.identifier.invalid" = "호환되는 로그인 및 이메일 설정을 선택하세요."
+"handler.identifier.signup_needs_email" = "가입 시 이메일을 인증하려면 이메일을 필수로 설정하세요."
+"handler.identifier.missing" = "먼저 활성 계정 {{.count}}개의 누락된 로그인 정보를 입력하세요."
+"handler.identifier.emails_remain" = "먼저 계정({{.accounts}}개), 대기 중인 변경({{.pending}}건), 가입({{.registrations}}건)에서 이메일 주소를 삭제하세요."

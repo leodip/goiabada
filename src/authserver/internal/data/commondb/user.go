@@ -2682,3 +2682,18 @@ func (d *Database) TryRemoveUserOTP(ctx context.Context, tx *sql.Tx, userID int6
 
 	return rowsAffected == 1, nil
 }
+
+// The switch holds an exclusive settings lock. All identifier writers take
+// a shared lock before writing, so these counts cover one committed state.
+var countIdentifiers = statement{
+	sqlite:   "SELECT COUNT(CASE WHEN enabled = 1 AND email IS NULL THEN 1 END), COUNT(CASE WHEN enabled = 1 AND username IS NULL THEN 1 END), COUNT(CASE WHEN enabled = 1 AND email IS NULL AND username IS NULL THEN 1 END), COUNT(email), COUNT(NULLIF(pending_email, '')), (SELECT COUNT(*) FROM pre_registrations) FROM users",
+	mysql:    "SELECT COUNT(CASE WHEN enabled = 1 AND email IS NULL THEN 1 END), COUNT(CASE WHEN enabled = 1 AND username IS NULL THEN 1 END), COUNT(CASE WHEN enabled = 1 AND email IS NULL AND username IS NULL THEN 1 END), COUNT(email), COUNT(NULLIF(pending_email, '')), (SELECT COUNT(*) FROM pre_registrations) FROM users",
+	postgres: "SELECT COUNT(CASE WHEN enabled = TRUE AND email IS NULL THEN 1 END), COUNT(CASE WHEN enabled = TRUE AND username IS NULL THEN 1 END), COUNT(CASE WHEN enabled = TRUE AND email IS NULL AND username IS NULL THEN 1 END), COUNT(email), COUNT(NULLIF(pending_email, '')), (SELECT COUNT(*) FROM pre_registrations) FROM users",
+	mssql:    "SELECT COUNT(CASE WHEN enabled = 1 AND email IS NULL THEN 1 END), COUNT(CASE WHEN enabled = 1 AND username IS NULL THEN 1 END), COUNT(CASE WHEN enabled = 1 AND email IS NULL AND username IS NULL THEN 1 END), COUNT(email), COUNT(NULLIF(pending_email, '')), (SELECT COUNT(*) FROM pre_registrations) FROM users",
+}
+
+func (d *Database) CountIdentifiers(ctx context.Context, tx *sql.Tx) (*record.IdentifierCounts, error) {
+	return queryOne(ctx, d, tx, countIdentifiers.text(d.Dialect), nil, func(row rowScanner, c *record.IdentifierCounts) error {
+		return row.Scan(&c.MissingEmail, &c.MissingUsername, &c.MissingBoth, &c.Emails, &c.Pending, &c.Registrations)
+	}, "identifier counts")
+}

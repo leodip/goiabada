@@ -3528,3 +3528,7 @@
 "js.combobox.results.other" = "{{count}} совпадения"
 "js.row_description.show_more" = "Показать больше"
 "js.row_description.show_less" = "Показать меньше"
+"handler.identifier.invalid" = "Выберите совместимые настройки входа и почты."
+"handler.identifier.signup_needs_email" = "Чтобы проверять почту при регистрации, сделайте её обязательной."
+"handler.identifier.missing" = "Сначала заполните данные для входа в активных учётных записях ({{.count}})."
+"handler.identifier.emails_remain" = "Сначала удалите адреса из учётных записей ({{.accounts}}), ожидающих изменений ({{.pending}}) и регистраций ({{.registrations}})."
