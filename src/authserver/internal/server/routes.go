@@ -123,7 +123,7 @@ func (a adminRoutes) route(method, pattern string, ability abilities.Ability, cl
 }
 
 // Classify the registered API operation, never a caller-controlled request path.
-// Email, password and OTP changes also check the target under the administrators' lock.
+// Sign-in username, email, password and OTP changes also check the target under the administrators' lock.
 func selectiveOperation(method, pattern string, class adminRouteCeilings) bool {
 	if slices.Contains(class.ceilings, ceilingGrant) {
 		return true
@@ -443,8 +443,8 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("creates a user granted manage-account and the configured new-user default roles and groups, none of which can be administrative: a new user is never an administrator"),
 			apihandlers.HandleUserCreatePost(httpHelper, s.database, userCreator, emailValidator, profileValidator, passwordValidator, auditLogger, emailSender, s.dataCipher, baseURL))
 		admin.route(http.MethodDelete, "/users/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
-		// Exporting a user's full account data requires an unmarked grant after the ability check,
-		// matching GET /clients/{id}/secret (#1171 decision 4).
+		// Exporting a user's full account data is protected by administrator verification after the
+		// ability check, matching GET /clients/{id}/secret (#1171 decision 4, #1229).
 		admin.read("/users/{id}/export", abilities.UsersExport,
 			apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
 

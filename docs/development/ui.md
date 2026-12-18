@@ -262,7 +262,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   published on the docs' Styling contract page, which `stylingcontract_docs_test.go` holds to the
   lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 46 hook classes,
   each promised on the server whose pages draw it. Every auth server page and every console
-  end-user page (the Account pages, and the cards: home, the error pages and sign-out) defines `{{define "data-page"}}<value>{{end}}` beside its title, one value per template whatever
+  end-user page (the Account pages, and the cards: home, verification, the error pages and sign-out) defines `{{define "data-page"}}<value>{{end}}` beside its title, one value per template whatever
   state it is drawn in, a console one beginning `account-` or `console-`. The renderers read it
   through `stylingcontract.PageName` and bind `dataPage`, which all four layouts write on `<body>`;
   `form_post.html`, parsed alone, writes its own. The admin pages and `settings_unavailable.html`

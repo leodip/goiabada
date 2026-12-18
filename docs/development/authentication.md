@@ -2263,7 +2263,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     into a single `remembered_browser_forgotten` summary (`reason: "recovery_command"`,
     `actor_source: "recovery_command"`, `command: recovery.Actor`). Non-user recovery actions
     (`--disable-turnstile`, `--reset-sign-in-methods` or `--register-admin-console-uris` without
-    `--email`) touch no user or remembered browsers.
+    `--email` or `--username`) touch no user or remembered browsers.
   - Every site resets captured attempt counts on deadlock retries and emits nothing on rollback,
     refusal, uncertain commit, or zero deleted rows. First enrollment (`otpcredential.Establish`),
     failed OTP attempts, automatic authenticator lockout (`VerifyStored` reaching
@@ -2285,20 +2285,21 @@ password (a disabled user, two-factor authentication, a legal document owed) spe
 `ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
 the password it mails a verification code to whatever address the user asks for, whatever the resend cooldown (#683, #947 decision 7), and
 `account_credential_change`, 10 an hour per account shared by the Account API's password change,
-two-factor change and new set of recovery codes, mounted ahead of `account_password` so it counts
+sign-in username change, optional email removal, two-factor change and new set of recovery codes,
+mounted ahead of `account_password` so it counts
 refused requests too. Without it nothing bounds how often one account succeeds at those changes,
 and each sends a security notice (#724 decision 3). Account deletion is on `account_password`
 alone, without `account_credential_change`: a wrong password, authenticator code or recovery code
 each spends it, an empty password or a missing code spends nothing of the password-failure budget, and the last administrator is
 refused before any credential is checked (#783 decision 4). The account's own data download counts
 every request on `account_export`, mounted after its client and step-up guards (#782 decision 5).
-The limits counted by a user or by an
-email apply whatever
+The limits counted by a user or by a
+sign-in name apply whatever
 `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` says: those counted by a user something has already
 authenticated, the signing-in user or a token's subject (OTP, account password, credential change,
-email change, email verification and its resend, data download), since no stranger can spend them (#542), and those counted by an email anyone can
+email change, email verification and its resend, data download), since no stranger can spend them (#542), and those counted by a sign-in name anyone can
 type (wrong passwords per account, 100 an hour shared by the sign-in form and the password grant,
-and reset mails and registration notices per address), since only Goiabada can count them (#503).
+and reset mails and registration notices per sign-in name), since only Goiabada can count them (#503).
 Each auth server instance caps `forgot_pwd_email` and `register_email` at 100,000 distinct sign-in
 names per 5-minute window (#950 decisions 3 to 5); past the cap, an address not yet counted in
 the current window gets the usual 429 and `Retry-After` and counts nothing, while an already-counted
@@ -2401,8 +2402,8 @@ have plain names, which section 2.2.2 allows.
     `trust` accepts a remembered sign-in. `entry` checks every call, including reads, and
     prevents remembered skips and reuse at console authorization. `selectiveOperation` classifies
     the registered API pattern and grant ceiling. Keep its mapping in
-    `site/src/content/docs/reference/api/authentication.mdx` in sync. Email, password and OTP
-    changes check the target under the administrators' lock when verification is due.
+    `site/src/content/docs/reference/api/authentication.mdx` in sync. Sign-in username, email,
+    password and OTP changes check the target under the administrators' lock when verification is due.
     Issuing an email verification code counts as an email change because it clears
     the verified flag and discards any pending address.
     Changes to the caller's own email, sign-in username, password or OTP belong to Account.
@@ -2569,8 +2570,9 @@ have plain names, which section 2.2.2 allows.
     stays open to any client that sends the password with an unmarked grant. Wrong enable codes stay
     uncounted, since only the console's token, which is handed the setup key, reaches them (#943,
     #1171 decision 3).
-  - `PUT /api/v1/account/password` and `POST /api/v1/account/otp/recovery-codes` mount
-    `RequireNoRememberedBrowser` behind `LimitAccountCredentialChange` and `LimitAccountPassword`,
+  - `PUT /api/v1/account/password`, `PUT /api/v1/account/username`, `DELETE /api/v1/account/email` and
+    `POST /api/v1/account/otp/recovery-codes` mount `RequireNoRememberedBrowser` behind
+    `LimitAccountCredentialChange` and `LimitAccountPassword`,
     so existing all-request charges and 429 precedence stay intact while a remembered-browser or
     malformed-`amr` grant is challenged before body parsing, user lookup, password verification or
     password failure charges. `GET /api/v1/account/otp/recovery-codes` stays open under existing

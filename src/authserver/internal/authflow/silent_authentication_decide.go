@@ -100,8 +100,8 @@ type silentAuthenticationAnswer struct {
 //  8. the user's authenticator has not changed since the session last answered the level 2
 //     question, when the target asks it. A reader only: it refuses and promotes nothing, because no
 //     interaction happened, which is what makes an identical second prompt=none request get the
-//     identical answer (#242 decision 1). Steps 6 to 8 are the step-up rule's three answers, in
-//     the order it gives them;
+//     identical answer (#242 decision 1). Steps 6 to 8 cover the step-up rule's answers in order
+//     (also covering remembered-browser reuse and disallowed sign-in methods);
 //  9. the user holds at least one requested scope other than offline_access (#903 decisions 1, 2);
 //  10. the user owes the acceptance step no legal document for this client (#622 decision 7: the
 //     step cannot be shown, and OIDC Core 1.0 section 3.1.2.6 names interaction_required for a
@@ -117,8 +117,8 @@ type silentAuthenticationAnswer struct {
 //     scope, and otherwise it covers authserver:manage-account when the scope holds it and the
 //     client is not the admin console's (userconsent.AlwaysOwed, #509 decision 3).
 //
-// The refusals, their order and their descriptions are documented in the silent checks table on
-// the docs' prompt page.
+// The user-facing refusals (steps 2 to 12), their order and their descriptions are documented in
+// the silent checks table on the docs' prompt page.
 func decideSilentAuthentication(f silentAuthenticationFacts) (silentAuthenticationAnswer, silentFact) {
 	refuse := func(code, description string) (silentAuthenticationAnswer, silentFact) {
 		return silentAuthenticationAnswer{ErrorCode: code, ErrorDescription: description}, silentFactNone

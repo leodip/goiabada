@@ -124,7 +124,7 @@ func HandleUserGet(
 	}
 }
 
-// Email, password and authenticator changes for the caller belong to Account,
+// Sign-in username, email, password and authenticator changes for the caller belong to Account,
 // which checks the current password and any required second factor.
 func refuseSelfCredentialChange(w http.ResponseWriter, r *http.Request, userID int64) bool {
 	actor, ok := reqctx.ActingUserIDFrom(r.Context())

@@ -22,8 +22,8 @@ type Server string
 const (
 	// AuthServer draws the sign-in pages and every other page of its own.
 	AuthServer Server = "auth server"
-	// AdminConsole draws the Account pages and its cards: its home page, and its error and sign-out
-	// pages. Its admin pages are outside the contract, since custom CSS never reaches them, and so is
+	// AdminConsole draws the Account pages and its cards: its home page, and its verification, error
+	// and sign-out pages. Its admin pages are outside the contract, since custom CSS never reaches them, and so is
 	// the page it draws with no brand at all, for settings it cannot read.
 	AdminConsole Server = "admin console"
 )

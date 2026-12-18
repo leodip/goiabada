@@ -594,7 +594,8 @@ func applySettingsRecovery(ctx context.Context, database Database, tx *sql.Tx, d
 
 // logSignInMethodsChange records a committed sign-in methods restore or repair through the shared
 // audit helper with actor_source recovery_command and command equal to Actor (#1110 decisions 7
-// and 14). Nothing is recorded when the stored policy was already at valid defaults.
+// and 14). Nothing is recorded when the stored policy was already at valid defaults and
+// admin-console-client had no sign-in method exclusions to clear.
 func logSignInMethodsChange(ctx context.Context, auditLogger AuditLogger, change signinmethods.PolicyChange) {
 	signinmethods.LogPolicyChange(ctx, auditLogger, signinmethods.PolicyChangeAudit{
 		Change:      change,

@@ -337,9 +337,9 @@ func AdminEntryVerificationBlocksRememberedBrowser(settings *record.Settings, cl
 
 // PolicyBlocksRememberedBrowser reports whether standing sign-in policy blocks remembered browsers
 // for client independently of the global remembered-browser switch and client participation flag
-// (#1110 decision 10): true when settings and registry do not accept both password at level 1 and
-// TOTP at level 2, or when client is the built-in admin console client under verify-at-entry
-// administrator verification.
+// (#1110 decision 10, #1111): true when settings and client exclusions do not accept both password
+// at level 1 and TOTP at level 2, or when client is the built-in admin console client under
+// verify-at-entry administrator verification.
 func PolicyBlocksRememberedBrowser(registry *signinmethods.Registry, settings *record.Settings, client *record.Client) bool {
 	if registry == nil {
 		registry = signinmethods.Default()

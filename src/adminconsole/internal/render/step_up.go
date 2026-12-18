@@ -20,9 +20,10 @@ import (
 )
 
 // StepUpACRValues is the ACR level every console step-up requests: password plus authenticator code
-// for users with two-factor authentication. Sent as acr_values beside prompt=login, it raises the
-// console client's configured level without ever lowering a higher one (#782 decision 1, #1171
-// decision 5).
+// for users with two-factor authentication. Sent as acr_values (with prompt=login except on a
+// recent remembered-browser skip outside /account/data, so SSO can request only the missing code),
+// it raises the console client's configured level without ever lowering a higher one (#782
+// decision 1, #1171 decision 5, #1233).
 const StepUpACRValues = "urn:goiabada:level2_optional"
 
 // SignedInAgainParam is the query parameter carried on canonical GET returns after step-up, set to

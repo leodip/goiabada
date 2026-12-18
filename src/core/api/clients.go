@@ -183,9 +183,9 @@ type ClientGlobalSettingsResponse struct {
 	IncludeOpenIDConnectClaimsInAccessToken bool                 `json:"includeOpenIDConnectClaimsInAccessToken"`
 	IncludeOpenIDConnectClaimsInIDToken     bool                 `json:"includeOpenIDConnectClaimsInIdToken"`
 	RememberBrowserEnabled                  bool                 `json:"rememberBrowserEnabled"`
-	// RememberBrowserBlockedByPolicy is true when the deployment's active sign-in methods do not
-	// accept password at level 1 and TOTP at level 2 together, or when this client is the built-in
-	// admin console client under verify-at-entry administrator verification (#1110 decision 10).
+	// RememberBrowserBlockedByPolicy is true when the deployment or this client does not accept
+	// password at level 1 and TOTP at level 2 together, or when this client is the built-in admin
+	// console client under verify-at-entry administrator verification (#1110 decision 10, #1111).
 	RememberBrowserBlockedByPolicy bool `json:"rememberBrowserBlockedByPolicy"`
 }
 

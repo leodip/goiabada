@@ -1,6 +1,7 @@
 // Package accountnotice is the one notifier that emails a user about a change to their account:
-// the email change's notice to the previous address (#404 decisions 9 and 11), and the security
-// notices that tell a user their password was changed, by them or an administrator, or reset, that
+// the email change or removal notice to the previous address (#404 decisions 9 and 11), and the
+// security notices that tell a user their sign-in username or password was changed, by them or an
+// administrator, or reset, that
 // their two-factor authentication was set up or turned off, that their authenticator was disabled
 // after too many wrong codes, that a recovery code signed in, that a new set of recovery codes
 // was made (#724, #737), and that they or an administrator deleted their account (#783).

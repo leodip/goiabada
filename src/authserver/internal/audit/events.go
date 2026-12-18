@@ -25,9 +25,10 @@ import "slices"
 
 const (
 	// EventAuthFailedPwd records a password that failed verification: on the sign-in page (with
-	// email_digest, and user_id when an account matched) and on the five Account API operations
-	// that check the password (password change, email change, two-factor on or off, new recovery
-	// codes and account deletion, each with user_id and logged_in_user, #719 decision 6).
+	// identifier_digest, and user_id when an account matched) and on the seven Account API
+	// operations that check the password (password change, email change, optional email removal,
+	// username change, two-factor on or off, new recovery codes and account deletion, each with
+	// user_id and logged_in_user, #719 decision 6).
 	EventAuthFailedPwd         = "auth_failed_pwd" //nolint:gosec // G101: an audit event name, not a credential
 	EventAuthFailedOTP         = "auth_failed_otp"
 	EventAuthSuccessPwd        = "auth_success_pwd" //nolint:gosec // G101: an audit event name, not a credential
@@ -162,20 +163,20 @@ const (
 	// guarantee is exactly one event per key per window (#276).
 	//
 	// Payload: the limiter name, plus the identifier that limiter's neighbours already
-	// carry: email_digest, the digest of the address typed into the sign-in, registration or
-	// forgot-password form or named by the password grant, never the address itself (#522
-	// decision 10), with the client block beside it on the password tiers; the user id for
-	// the OTP tier; the caller for the account API's tiers; and the client block for IP tiers.
-	// When a capped per-email limiter (forgot_pwd_email or register_email) refuses an
-	// uncounted address at its 100,000-entry per-window cap, it writes limiter and reason
-	// limiter_full with no email_digest or ip, at most once per limiter per window on each
-	// instance (#950 decisions 3 to 5).
+	// carry: identifier_digest, the digest of the sign-in name typed into the sign-in,
+	// registration or forgot-password form or named by the password grant, never the name
+	// itself (#522 decision 10), with the client block beside it on the password tiers; the
+	// user id for the OTP tier; the caller for the account API's tiers; and the client block
+	// for IP tiers. When a capped per-identifier limiter (forgot_pwd_email or register_email)
+	// refuses an uncounted name at its 100,000-entry per-window cap, it writes limiter and
+	// reason limiter_full with no identifier_digest or ip, at most once per limiter per window
+	// on each instance (#950 decisions 3 to 5).
 	EventRateLimitExceeded = "rate_limit_exceeded"
 
 	// EventCreatedUser records an account created by self-registration, activation, or an
 	// administrator through POST /api/v1/admin/users/create.
 	//
-	// Payload: user_id; email_digest; logged_in_user on admin creation; and default_roles and
+	// Payload: user_id; email_digest (when set); username_digest (when set); logged_in_user on admin creation; and default_roles and
 	// default_groups, the direct default roles ({id, role_identifier}) and group memberships
 	// ({id, group_identifier}) committed in the creation transaction (empty arrays when none were
 	// configured, excluding roles inherited through a default group and targets omitted by
@@ -293,8 +294,10 @@ const (
 	// Payload: old and new maps each holding ordered level1 and level2 string arrays, plus
 	// old.invalid_levels (ascending integer array of affected levels) only when repairing invalid
 	// stored data (omitted otherwise); actor_source (administrator, client or recovery_command);
-	// and logged_in_user for API calls or command ("goiabada-authserver recover") for recovery,
-	// without user_id, raw stored text, email, credentials, account attributes or holdings.
+	// admin_console_exclusions_cleared (true when recovery cleared admin-console-client
+	// exclusions, omitted otherwise); and logged_in_user for API calls or command
+	// ("goiabada-authserver recover") for recovery, without user_id, raw stored text, email,
+	// credentials, account attributes or holdings.
 	EventUpdatedSignInMethodsSettings   = "updated_sign_in_methods_settings"
 	EventUpdatedRememberBrowserSettings = "updated_remember_browser_settings"
 	// Remembered-browser lifecycle and policy effect events (#1170 decisions 5 and 12, #1172
@@ -351,7 +354,7 @@ const (
 	EventUpdatedWebOrigins        = "updated_web_origins"
 	// EventUpdatedClientSettings records a committed general-settings save through
 	// PUT /api/v1/admin/clients/{id}, with client_id, logged_in_user, and old/new maps of
-	// allow_remembered_browser (#1168 decision 5).
+	// allow_remembered_browser (and disabled_sign_in_methods when changed) (#1168 decision 5).
 	EventUpdatedClientSettings        = "updated_client_settings"
 	EventUpdatedClientTokens          = "updated_client_tokens"
 	EventUpdatedClientAuthentication  = "updated_client_authentication"
@@ -397,12 +400,12 @@ const (
 	// was stored, not that the mail went out: a send failure is an Error log line carrying the
 	// same request id, never a second entry.
 	//
-	// Payload: ip, the client IP truncated as the reset refusals record it; email_digest, the
-	// SHA-256 hex of the submitted address normalized as the lookup normalizes it, never the
-	// address itself, so the table does not collect every address typed into an unauthenticated
-	// form; user_id, present only when an account matched; and outcome, one of code_issued,
-	// unknown_address, unverified_address, account_disabled, account_changed, invalid_address
-	// or server_error, the last a request the server failed before deciding it (the lookup, or
+	// Payload: ip, the client IP truncated as the reset refusals record it; identifier_digest, the
+	// SHA-256 hex of the submitted sign-in name normalized as the lookup normalizes it, never the
+	// name itself, so the table does not collect every name typed into an unauthenticated form;
+	// user_id, present only when an account matched; and outcome, one of code_issued,
+	// unknown_address, unverified_address, account_disabled, account_changed, invalid_address,
+	// rate_limited or server_error, the last a request the server failed before deciding it (the lookup, or
 	// the code's encryption or store), whose cause is the Error log line on the same request id.
 	// The digest is a pseudonym, not a secret: anyone holding a candidate address can test it.
 	EventRequestedPasswordReset = "requested_password_reset"

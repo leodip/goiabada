@@ -497,8 +497,8 @@ func HandleActivatePost(
 			return
 		}
 
-		// The account being created has no username yet: the words are the address registered and
-		// the app name (#550 decision 6).
+		// Check the password against the registered address, the chosen username when required, and
+		// the app name (#550 decision 6, #674).
 		err := passwordValidator.ValidatePassword(settings.PasswordPolicy, password,
 			accountvalidation.AccountWords{Email: preRegistration.Email, Username: username, AppName: settings.AppName})
 		if err != nil {

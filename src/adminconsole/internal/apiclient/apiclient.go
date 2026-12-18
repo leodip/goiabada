@@ -81,8 +81,8 @@ func parseAPIError(resp *http.Response, body []byte) *APIError {
 func NewAuthServerClient(authServerBaseURL string, rootCAs *x509.CertPool, upstream *upstreammetrics.Recorder) *AuthServerClient {
 	// The transport is the default one carrying the configured roots, so the file's authorities
 	// are trusted beside the system roots rather than in their place (#525). The client carries no
-	// timeout of its own: the executor gives each call its deadline, ten seconds for all but the
-	// three that send mail (#718 decision 8) and a user's export (#781 decision 5).
+	// timeout of its own: the executor gives each call its deadline, ten seconds for all but calls
+	// that send mail (#718 decision 8) and a user's export (#781 decision 5).
 	client := &http.Client{}
 	if rootCAs != nil {
 		transport := http.DefaultTransport.(*http.Transport).Clone()
