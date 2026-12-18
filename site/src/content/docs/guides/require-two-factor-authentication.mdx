@@ -130,7 +130,7 @@ The console asks you to confirm before you turn this off or shorten the lifetime
 
 ### Administrator verification
 
-Choose **Administrator verification** under **Settings**, **Remembered browsers**. The same policy applies to administrators using the console and to user access tokens calling the [Admin API](/reference/api/authentication/#a-recent-sign-in).
+Choose **Administrator verification** under **Admin**, **Settings**, **Remembered browsers**. The same policy applies to administrators using the console and to user access tokens calling the [Admin API](/reference/api/authentication/#a-recent-sign-in).
 
 - **Trust remembered browsers** is the default. A password and an eligible remembered browser allow all work the administrator has permission to do, including reading secrets and granting administrator access. Choose a stricter policy if you need proof of a second factor for that work.
 - **Verify at console sign-in** asks users with two-factor authentication for a code before they enter the console, including through single sign-on if they skipped the code earlier. A session that already supplied a code can continue. There are no further administrator checks during that session.
@@ -151,7 +151,7 @@ When both the deployment policy and the client allow remembered browsers and the
 - **Forgetting.** Users can forget one or all of their remembered browsers under **Account**, **Sessions**, and administrators on the user's **Sessions** tab: see [Forget a remembered browser](/concepts/ending-sessions/#forget-a-remembered-browser).
 
 <Aside type="caution">
-A remembered-browser skip carries `["pwd", "remembered_browser"]` and earns zero second-factor credit. Someone who steals a password and copies the cookie can skip the one-time code on participating clients. The administrator policy controls which Admin API calls require verification. Personal account checks apply under every policy. For details, see [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the covered operations and where a sign-in age limit also applies, plus [ACR and AMR](/concepts/acr-and-amr/#methods) and [Security](/reference/security/#remembered-browsers).
+A remembered-browser skip carries `["pwd", "remembered_browser"]` and earns zero second-factor credit. Someone who steals a password and copies the cookie can skip the one-time code on participating clients. [Administrator verification](#administrator-verification) controls which Admin API calls require verification, while personal account checks apply under every policy. See [API Authentication](/reference/api/authentication/#a-recent-sign-in), [ACR and AMR](/concepts/acr-and-amr/#methods) and [Security](/reference/security/#remembered-browsers).
 </Aside>
 
 ## What a code can't protect

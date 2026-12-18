@@ -155,11 +155,8 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `disabled_sign_in_methods` | Under `old` and `new` on `updated_client_settings`: the sign-in method identifiers excluded on the client, included only when that list changed. |
 | `dpop_bound_access_tokens` | Whether the client now requires DPoP for its token requests. |
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
-| `email_digest` | SHA-256 digest of an email address on mailbox events or account creation. |
-| `identifier_digest` | SHA-256 digest of the submitted sign-in name on password attempts, password grants, reset requests and related rate limits. |
-| `username_digest` | SHA-256 digest of the lowercase username when creating an account with one. |
-| `sign_in_identifier`, `previous_sign_in_identifier` | New and previous sign-in settings. |
-| `email_collection`, `previous_email_collection` | New and previous email requirements. |
+| `email_collection` | The new email requirement saved by `updated_sign_in_identifier`: `required`, `optional` or `none`. |
+| `email_digest` | SHA-256 hex digest of an email address on mailbox events or account creation. |
 | `email_template` | The identifier of an email template, such as `password_reset_link`. |
 | `enabled` | Under `old` and `new`: the saved deployment switch for the remembered-browser policy. |
 | `favicon_asset_id` | The row id of the brand asset in a brand's favicon slot after the save, left out when the slot is empty. |
@@ -179,6 +176,7 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `group_ids` | The row ids of the administrative groups a refused membership change would have moved the user into or out of. |
 | `has_turnstile_secret_key` | Under `old` and `new`: whether a Turnstile secret key is stored. The key itself is never recorded. |
 | `hide_app_name` | Whether a brand hides the app name's text beside its logo, after the save. |
+| `identifier_digest` | SHA-256 hex digest of the lowercased, trimmed sign-in name submitted on failed password attempts, failed password grants, password reset requests, and sign-in, reset or registration rate limits. Left out on `rate_limit_exceeded` with `reason` `limiter_full`. |
 | `include_open_id_connect_claims_in_access_token` | Under `old` and `new`: whether OpenID Connect claims go in access tokens by default. |
 | `include_open_id_connect_claims_in_id_token` | Under `old` and `new`: whether OpenID Connect claims go in ID tokens by default. |
 | `initiating_user_id` | On `remembered_browser_forgotten` with `reason` `replaced`, the row id of the different user whose sign-in replaced the displaced owner's remembered browser on the same browser. Left out on same-user replacement and stripped from personal-data downloads. |
@@ -217,7 +215,9 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `pre_registration_id` | The row id of a registration waiting for its activation link. |
 | `presented_refresh_token_jti` | The `jti` of the refresh token that came back after it was rotated. |
 | `preserved_session_identifier` | The session a password change kept, the one the user changed it from. Empty when none was kept. |
+| `previous_email_collection` | The email requirement before `updated_sign_in_identifier`: `required`, `optional` or `none`. |
 | `previous_session_identifier` | The session of the other user that a sign-in on the same browser ended. |
+| `previous_sign_in_identifier` | The sign-in identifier setting before `updated_sign_in_identifier`: `email`, `username` or `email_or_username`. |
 | `previous_user_id` | The user whose session a sign-in on the same browser ended. |
 | `reason` | Why a link was refused, such as `code_expired`, why sessions and tokens were revoked, such as `account_disabled` or `two_factor_enabled`, why a session was deleted, such as `signed_out`, why remembered browsers changed, such as `opt_in`, `code_skipped`, `replaced`, `evicted`, `forgotten`, `forgotten_all`, `policy_disabled` or `policy_shortened`, that a refused authenticator code matched the next 30-second step (`clock_ahead`), or that a capped per-email rate limiter refused an uncounted address because its current window is full (`limiter_full`). |
 | `reencrypted` | How many stored secrets a run of the `reencrypt` command re-encrypted to the current AES key. |
@@ -247,6 +247,7 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `scopes` | The administrative scopes a client asked for and was refused. |
 | `session_identifier` | The identifier of a user's session. |
 | `short_name` | A legal document's short name, the address of its public page. |
+| `sign_in_identifier` | The new sign-in identifier setting saved by `updated_sign_in_identifier`: `email`, `username` or `email_or_username`. |
 | `step` | The time step of an authenticator code that was sent again. |
 | `support_email` | The support email address a brand shows on its pages after the save, left out when unset. It is the brand's published address, not a user's. |
 | `support_phone` | The support phone number a brand shows on its pages after the save, in international format, such as `+442079460958`, left out when unset. |
@@ -268,6 +269,7 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `user_session_id` | The row id of a user's session. |
 | `user_session_idle_timeout_in_seconds` | Under `old` and `new`: the session idle timeout, in seconds. |
 | `user_session_max_lifetime_in_seconds` | Under `old` and `new`: the session maximum lifetime, in seconds. |
+| `username_digest` | SHA-256 hex digest of the lowercased username on `created_user` when the account was created with one. |
 | `version` | The number of a legal document version: the one published, or the one a user accepted. |
 
 ## Why a session was deleted

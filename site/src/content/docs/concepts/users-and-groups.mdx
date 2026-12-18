@@ -48,6 +48,10 @@ Now give the group what its members need: permissions on its **Permissions** tab
 
 Each user has a **subject**, a random identifier the auth server assigns when it creates the account. Apps should key accounts by `iss` and `sub` rather than `email` or `preferred_username`: see [The ID token](/concepts/tokens/#the-id-token).
 
+Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages, plus any roles and groups selected under **Admin**, **General**, **New users**. Both default lists start empty, so without them a new user holds no other permission, has no role and is in no group.
+
+Your [administrative permissions](/reference/api/scopes/) determine which tabs and actions you see. The profile, email, phone and address are what a client reads through [scopes](/concepts/scopes/). **Show audit events** opens the [audit log](/concepts/audit-log/#see-what-happened) filtered to events about the user and ones they made. **Download data** saves [the user's data](#a-request-for-a-persons-data) as one file.
+
 ### Sign-in names
 
 Open **Admin**, **Sign-in methods** and choose **Sign in with**. The setting applies to the sign-in page, password recovery and the [password grant](/legacy-flows/ropc/) wherever you've enabled it.
@@ -63,10 +67,6 @@ Open **Admin**, **Sign-in methods** and choose **Sign in with**. The setting app
 Each username has 2 to 24 characters. Start with an English letter, then use English letters, digits or underscores. `Ana23` and `ana23` are the same name. The spelling Ana chose is what people see. Each email address belongs to one user and is stored in lowercase. It can have up to 254 characters, including at most 64 before the @.
 
 To switch to **Username (no email collection)**, first choose **Username (email optional)**. Remove other users' addresses on each user's **Email** tab (including disabled users), and remove your own under **Account**, **Email**. Wait for any remaining pending email changes and email registrations to finish or expire, or have users cancel pending changes under **Account**, **Email**. A disabled user left without either name can still be found by subject.
-
-Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages, plus any roles and groups selected under **Admin**, **General**, **New users**. Both default lists start empty, so without them a new user holds no other permission, has no role and is in no group.
-
-Your [administrative permissions](/reference/api/scopes/) determine which tabs and actions you see. The profile, email, phone and address are what a client reads through [scopes](/concepts/scopes/). **Show audit events** opens the [audit log](/concepts/audit-log/#see-what-happened) filtered to events about the user and ones they made. **Download data** saves [the user's data](#a-request-for-a-persons-data) as one file.
 
 ### New-user defaults
 

@@ -7364,7 +7364,7 @@ paths:
       operationId: getSettingsSignInIdentifier
       responses:
         '200':
-          description: Get sign-in and email requirements
+          description: Sign-in and email requirements
           content:
             application/json:
               schema:
@@ -7381,7 +7381,7 @@ paths:
       description: |
         Every enabled account must meet the proposed requirements. To stop collecting email,
         first clear account addresses, pending changes and outstanding email registrations.
-        Email verification at signup requires mandatory email when signup is enabled.
+        Email verification at self-registration requires `emailCollection` to be `required` when self-registration is enabled.
         The server checks that the administrator can sign back in. Selective verification requires a sign-in
         within the last 30 minutes and a code if enrolled.
 
@@ -7395,7 +7395,7 @@ paths:
               $ref: '#/components/schemas/UpdateSettingsSignInIdentifierRequest'
       responses:
         '200':
-          description: Replace sign-in and email requirements
+          description: Sign-in and email requirements updated
           content:
             application/json:
               schema:
@@ -7485,14 +7485,12 @@ paths:
         Replace the deployment's ordered sign-in method policy for level 1 and level 2 and return
         the complete representation matching `GET /api/v1/admin/settings/sign-in-methods`.
 
-        The request body must be a single JSON object containing only the exact keys `level1` and
-        `level2`, once each, with no trailing values; extra, mis-cased, or duplicate keys return
-        `400 INVALID_REQUEST_BODY`. Missing, null, non-array, empty, or non-string entries,
-        unknown or reserved identifiers, direct fallback identifiers, wrong-level choices,
-        unavailable methods, duplicates within a level, missing universal level-2 setup routes,
-        and administrator lockout refusals return `400` with a stable catalog key in `error_code`,
-        a localized `error_description`, and a JSON Pointer in `error_field` (such as `/level1`
-        or `/level2/0`).
+        Send a single JSON object with the exact keys `level1` and `level2`. Extra, mis-cased, or
+        duplicate keys return `400 INVALID_REQUEST_BODY`. Invalid lists, invalid or unavailable
+        method IDs, missing level-2 setup routes, client-exclusion conflicts, and administrator
+        lockout refusals return `400` with a catalog key in `error_code`, a localized
+        `error_description`, and a JSON Pointer in `error_field` (such as `/level1` or
+        `/level2/0`).
 
         For user-bound tokens, the server verifies that the saving administrator can still
         sign back in and pass the active administrator verification policy; a lockout refusal
@@ -8168,7 +8166,7 @@ paths:
               $ref: '#/components/schemas/ChangeUsernameRequest'
       responses:
         '200':
-          description: Change your sign-in username
+          description: Sign-in username updated
           content:
             application/json:
               schema:
@@ -8182,7 +8180,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Username already taken or account changed during the request.
+          description: The username is already taken (`USERNAME_ALREADY_EXISTS`) or another request changed the account during password confirmation (`CONCURRENT_UPDATE`).
           content:
             application/json:
               schema:
@@ -8210,7 +8208,7 @@ paths:
               $ref: '#/components/schemas/RemoveEmailRequest'
       responses:
         '200':
-          description: Remove your optional email address
+          description: Email address removed
           content:
             application/json:
               schema:

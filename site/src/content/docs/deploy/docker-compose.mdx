@@ -71,7 +71,7 @@ Put each PEM certificate chain, leaf first, and its matching private key in its 
 
 The wizard mounts each directory read-only in its server and the CA bundle in the console. Configure [Nginx](/deploy/reverse-proxy/#set-it-up) or [Cloudflare Tunnel](/deploy/cloudflare-tunnel/#set-it-up) to verify both DNS names, even though it connects to loopback.
 
-Renew the certificates before expiry. After replacing files, recreate the containers with `docker compose up -d --force-recreate --no-deps goiabada-authserver goiabada-adminconsole`. To change CAs, trust both in the console and proxy first, recreate the console and reload the proxy, then replace the server certificates. Repeat the health checks and [check the console connection](/troubleshooting/cant-reach-the-auth-server/) before removing the old CA and reloading trust.
+Renew the certificates before expiry. After replacing files, recreate the containers with `docker compose up -d --force-recreate --no-deps goiabada-authserver goiabada-adminconsole`. To change CAs, trust both in the console and proxy first, recreate the console and reload the proxy, then replace the server certificates. Repeat the health checks and [check the console connection](/troubleshooting/cant-load-console-settings/) before removing the old CA and reloading trust.
 
 For a deployment with strict mutual TLS, see the [production checklist](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server).
 
