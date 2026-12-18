@@ -9,10 +9,10 @@
 #
 # `main` is deliberately left unprotected. The consequence that matters --
 # shipping something broken -- is already prevented downstream: release.yml
-# re-runs this entire matrix against the tagged commit, refuses a tag that is
-# not reachable from origin/main, and gives registry credentials only to a job
-# that cannot start until those checks are green. Branch protection would move
-# detection earlier, not make it possible.
+# refuses a tag that is not reachable from origin/main, goes on only once this
+# workflow's run for the tagged commit's push to main has passed, and gives
+# registry credentials only to a job that cannot start until then. Branch
+# protection would move detection earlier, not make it possible.
 
 name: Check
 
@@ -30,7 +30,7 @@ on:
   workflow_call:
     inputs:
       full:
-        description: Run the jobs that are otherwise push-only (release.yml passes true)
+        description: Run the jobs that are otherwise push-only
         type: boolean
         default: false
 
@@ -750,9 +750,9 @@ jobs:
   # wanted before a human reads the pull request rather than between two stages
   # of one.
   #
-  # `github.event_name != 'pull_request'` is what keeps a push to main and
-  # release.yml's workflow_call running all of them: neither has a draft flag,
-  # and `github.event.pull_request.draft` is null in both.
+  # `github.event_name != 'pull_request'` is what keeps a push to main running
+  # all of them: a push has no draft flag, and `github.event.pull_request.draft`
+  # is null in it.
   #
   # A skipped job is not a hole in the gate. GitHub reports it as `skipped`, and
   # where.sh ci -- which is what gbd-drive and the run roles ask -- counts
