@@ -153,6 +153,36 @@ func TestAddOpenIDConnectClaims(t *testing.T) {
 			},
 		},
 		{
+			name: "Empty email omits email and email_verified when unverified",
+			user: &record.User{
+				Username:      "noemail-unverified",
+				Email:         "",
+				EmailVerified: false,
+				UpdatedAt:     sql.NullTime{Time: now.Add(-1 * time.Hour), Valid: true},
+			},
+			scopes: []string{"openid", "email", "profile"},
+			expected: jwt.MapClaims{
+				"preferred_username": "noemail-unverified",
+				"profile":            "http://localhost:9091/account/profile",
+				"updated_at":         now.Add(-1 * time.Hour).Unix(),
+			},
+		},
+		{
+			name: "Empty email omits email and email_verified even when EmailVerified is true",
+			user: &record.User{
+				Username:      "noemail-verified",
+				Email:         "",
+				EmailVerified: true,
+				UpdatedAt:     sql.NullTime{Time: now.Add(-1 * time.Hour), Valid: true},
+			},
+			scopes: []string{"openid", "email", "profile"},
+			expected: jwt.MapClaims{
+				"preferred_username": "noemail-verified",
+				"profile":            "http://localhost:9091/account/profile",
+				"updated_at":         now.Add(-1 * time.Hour).Unix(),
+			},
+		},
+		{
 			name: "Address scope only",
 			user: &record.User{
 				AddressLine1:      "456 Address St",

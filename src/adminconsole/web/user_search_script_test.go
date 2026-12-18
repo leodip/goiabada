@@ -47,6 +47,7 @@ process.stdin.on("end", function () {
 
   const searchInput = element({ value: request.query });
   const searchForm = element({ dataset: { searchUrl: "/admin/groups/3/members/search", maxRows: "15",
+    signInIdentifier: request.signInIdentifier || "",
     memberKey: "AddedToGroup", memberLabel: "Member", addUrl: "/admin/groups/3/members/add/{userId}",
     addLabel: "Add", added: "Added", subjectLabel: "Subject", prompt: "", none: "", truncated: "" } });
   searchForm.querySelector = function () { return searchInput; };
@@ -76,11 +77,15 @@ process.stdin.on("end", function () {
 
   const rows = bySelector["[data-results-rows]"].children.map(function (row) {
     const who = row.children[0];
+    const link = who.children.find(function (child) { return child.tagName === "a"; });
     const secondary = who.children.find(function (child) { return child.className === "cell-secondary"; });
     const action = row.children[2].children[0];
+    const srOnly = action && action.children ? action.children.find(function (child) { return child.className === "sr-only"; }) : null;
     return {
+      link: link ? link.textContent : "",
       secondary: secondary ? secondary.textContent : null,
       actionTag: action ? action.tagName : "",
+      srOnly: srOnly ? srOnly.textContent : "",
     };
   });
   process.stdout.write(JSON.stringify(rows));
@@ -88,11 +93,13 @@ process.stdin.on("end", function () {
 `
 
 type userSearchRowOut struct {
+	Link      string `json:"link"`
 	Secondary any    `json:"secondary"`
 	ActionTag string `json:"actionTag"`
+	SROnly    string `json:"srOnly"`
 }
 
-func runUserSearchRows(t *testing.T, answer map[string]any) []userSearchRowOut {
+func runUserSearchRows(t *testing.T, signInIdentifier string, answer map[string]any) []userSearchRowOut {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node is not on PATH: this test runs a page script under Node, which the dev container and "+
@@ -103,7 +110,13 @@ func runUserSearchRows(t *testing.T, answer map[string]any) []userSearchRowOut {
 	require.NoError(t, os.WriteFile(program, []byte(userSearchRun), 0o600))
 	utils, err := fs.ReadFile(StaticFS(), "utils.js")
 	require.NoError(t, err, "reading the served utils.js")
-	input, err := json.Marshal(map[string]any{"utils": string(utils), "script": string(script), "query": "a", "answer": answer})
+	input, err := json.Marshal(map[string]any{
+		"utils":            string(utils),
+		"script":           string(script),
+		"query":            "a",
+		"signInIdentifier": signInIdentifier,
+		"answer":           answer,
+	})
 	require.NoError(t, err)
 
 	cmd := exec.CommandContext(t.Context(), node, program)
@@ -118,7 +131,7 @@ func runUserSearchRows(t *testing.T, answer map[string]any) []userSearchRowOut {
 
 func runUserSearch(t *testing.T, answer map[string]any) []any {
 	t.Helper()
-	rows := runUserSearchRows(t, answer)
+	rows := runUserSearchRows(t, "email", answer)
 	lines := make([]any, len(rows))
 	for i, row := range rows {
 		lines[i] = row.Secondary
@@ -132,6 +145,7 @@ func runUserSearch(t *testing.T, answer map[string]any) []any {
 // with the username alone, though the answer carries the three names, and a user with neither is
 // drawn with no line under the email.
 func TestUserSearchJS_DrawsTheFullNameItIsSent(t *testing.T) {
+	t.Parallel()
 	lines := runUserSearch(t, map[string]any{"Users": []map[string]any{
 		{"Id": 7, "Email": "ana@example.com", "Username": "ana",
 			"GivenName": "Ana", "MiddleName": "Maria", "FamilyName": "Silva", "FullName": "Ana Maria Silva"},
@@ -150,7 +164,8 @@ func TestUserSearchJS_DrawsTheFullNameItIsSent(t *testing.T) {
 }
 
 func TestUserSearchJS_OmitsAddButtonForProtectedUsers(t *testing.T) {
-	rows := runUserSearchRows(t, map[string]any{"Users": []map[string]any{
+	t.Parallel()
+	rows := runUserSearchRows(t, "email", map[string]any{"Users": []map[string]any{
 		{"Id": 7, "Email": "member@example.com", "AddedToGroup": true, "CanChange": false},
 		{"Id": 8, "Email": "ordinary@example.com", "AddedToGroup": false, "CanChange": true},
 		{"Id": 9, "Email": "admin@example.com", "AddedToGroup": false, "CanChange": false},
@@ -160,6 +175,40 @@ func TestUserSearchJS_OmitsAddButtonForProtectedUsers(t *testing.T) {
 	assert.Equal(t, "span", rows[0].ActionTag, "existing member keeps its tag")
 	assert.Equal(t, "button", rows[1].ActionTag, "ordinary user gets Add button")
 	assert.Empty(t, rows[2].ActionTag, "protected user gets no Add button")
+}
+
+func TestUserSearchJS_DrawsActiveIdentifierLabel(t *testing.T) {
+	t.Parallel()
+	users := []map[string]any{
+		{"Id": 7, "Email": "ana@example.com", "Username": "Ana23", "Subject": "sub-7", "FullName": "Ana Maria Silva"},
+		{"Id": 8, "Email": "", "Username": "SoloUser", "Subject": "sub-8", "FullName": ""},
+		{"Id": 9, "Email": "mailonly@example.com", "Username": "", "Subject": "sub-9", "FullName": ""},
+		{"Id": 10, "Email": "", "Username": "", "Subject": "sub-disabled-10", "FullName": ""},
+	}
+
+	for _, mode := range []string{"username", "email_or_username"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			rows := runUserSearchRows(t, mode, map[string]any{"Users": users})
+			require.Len(t, rows, 4)
+
+			assert.Equal(t, "Ana23", rows[0].Link)
+			assert.Equal(t, "Ana Maria Silva · ana@example.com", rows[0].Secondary)
+			assert.Equal(t, " Ana23", rows[0].SROnly)
+
+			assert.Equal(t, "SoloUser", rows[1].Link)
+			assert.Nil(t, rows[1].Secondary)
+			assert.Equal(t, " SoloUser", rows[1].SROnly)
+
+			assert.Equal(t, "mailonly@example.com", rows[2].Link)
+			assert.Nil(t, rows[2].Secondary)
+			assert.Equal(t, " mailonly@example.com", rows[2].SROnly)
+
+			assert.Equal(t, "sub-disabled-10", rows[3].Link)
+			assert.Nil(t, rows[3].Secondary)
+			assert.Equal(t, " sub-disabled-10", rows[3].SROnly)
+		})
+	}
 }
 
 const userSearchFailureRun = `"use strict";
@@ -286,6 +335,7 @@ process.stdin.on("end", function () {
 `
 
 func TestUserSearchJS_ClearsSupersededRowsOnQueryChangeAndFailedSearch(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node is not on PATH")
 	script, err := fs.ReadFile(StaticFS(), "pages/user-search.js")

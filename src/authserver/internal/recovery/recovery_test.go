@@ -450,3 +450,104 @@ func TestResetClearsConsoleExclusionsWithDefaultDeployment(t *testing.T) {
 	require.Len(t, recorder.details, 1)
 	assert.Equal(t, true, recorder.details[0]["admin_console_exclusions_cleared"])
 }
+
+func TestRun_UsernameValidationAndConcurrentIdentifierChange(t *testing.T) {
+	t.Run("refuses when both email and username are set", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		recorder := &auditRecorder{}
+
+		_, err := Run(context.Background(), database, recorder, Request{
+			Email:     "admin@example.com",
+			Username:  "AdminUser",
+			RemoveOTP: true,
+		})
+
+		var refusal *RefusedError
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, refusal.Reason, "specify one valid email address or username")
+		assert.Empty(t, recorder.events)
+		database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetUserByUsername", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+	})
+
+	t.Run("refuses invalid username shape", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		recorder := &auditRecorder{}
+
+		_, err := Run(context.Background(), database, recorder, Request{
+			Username:  "bad name!",
+			RemoveOTP: true,
+		})
+
+		var refusal *RefusedError
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, refusal.Reason, "specify one valid email address or username")
+		assert.Empty(t, recorder.events)
+		database.AssertNotCalled(t, "GetUserByUsername", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+	})
+
+	t.Run("refuses unknown username", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		recorder := &auditRecorder{}
+		database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "ghostuser").Return((*record.User)(nil), nil).Once()
+
+		_, err := Run(context.Background(), database, recorder, Request{
+			Username:  "GhostUser",
+			RemoveOTP: true,
+		})
+
+		var refusal *RefusedError
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, refusal.Reason, "no user holds the username GhostUser")
+		assert.Empty(t, recorder.events)
+		database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+	})
+
+	t.Run("refuses when locked row email changed before commit", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		recorder := &auditRecorder{}
+		before := &record.User{ID: 7, Email: "admin@example.com", Enabled: true}
+		changed := &record.User{ID: 7, Email: "moved@example.com", Enabled: true}
+		stub := expectTheUserUnderItsRow(database, before, changed)
+
+		_, err := Run(context.Background(), database, recorder, Request{
+			Email:     "admin@example.com",
+			RemoveOTP: true,
+		})
+
+		var refusal *RefusedError
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, refusal.Reason, "account identifier changed")
+		require.Error(t, stub.BodyErr)
+		assert.Empty(t, recorder.events)
+		database.AssertNotCalled(t, "TryRemoveUserOTP", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "IncrementUserAuthStateGeneration", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("refuses when locked row username changed before commit", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		recorder := &auditRecorder{}
+		before := &record.User{ID: 7, Username: "AdminUser", Enabled: true}
+		changed := &record.User{ID: 7, Username: "RenamedUser", Enabled: true}
+		database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "adminuser").Return(before, nil).Once()
+		database.On("GetSettingsByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return((*record.Settings)(nil), nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, recoveryTx)
+		database.On("AcquireUserRow", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, recoveryTx, int64(7)).Return(changed, nil).Once()
+
+		_, err := Run(context.Background(), database, recorder, Request{
+			Username:  "AdminUser",
+			RemoveOTP: true,
+		})
+
+		var refusal *RefusedError
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, refusal.Reason, "account identifier changed")
+		require.Error(t, stub.BodyErr)
+		assert.Empty(t, recorder.events)
+		database.AssertNotCalled(t, "TryRemoveUserOTP", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "IncrementUserAuthStateGeneration", mock.Anything, mock.Anything, mock.Anything)
+	})
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
@@ -1302,4 +1303,99 @@ func TestRegisterWithoutEmail(t *testing.T) {
 			assert.Empty(t, h.jobs.jobs)
 		})
 	}
+}
+
+func TestHandleRegisterPost_UsernameValidationRaceAndPolicyRefusal(t *testing.T) {
+	settings := &record.Settings{
+		SignInIdentifier:        "username",
+		EmailCollection:         "optional",
+		SelfRegistrationEnabled: true,
+		PasswordPolicy:          record.PasswordPolicyHigh,
+	}
+
+	makeReq := func(username string) *http.Request {
+		form := url.Values{
+			"username":             {username},
+			"password":             {"Str0ngP4ss!"},
+			"passwordConfirmation": {"Str0ngP4ss!"},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/account/register", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return req.WithContext(reqctx.WithSettings(req.Context(), settings))
+	}
+
+	t.Run("invalid username redraws form on username field", func(t *testing.T) {
+		h := newRegisterHarness(t)
+		req := makeReq("bad name!")
+		rr := httptest.NewRecorder()
+		var rendered map[string]interface{}
+		h.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/account_register.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).Return(nil).Once()
+
+		h.handler.ServeHTTP(rr, req)
+
+		require.NotNil(t, rendered)
+		assert.Equal(t, "username", rendered["errorField"])
+		assert.NotEmpty(t, rendered["error"])
+		h.database.AssertNotCalled(t, "GetUserByUsername", mock.Anything, mock.Anything, mock.Anything)
+		h.userCreator.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything)
+		h.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("taken username pre-check redraws form on username field", func(t *testing.T) {
+		h := newRegisterHarness(t)
+		req := makeReq("TakenUser")
+		rr := httptest.NewRecorder()
+		h.database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "TakenUser").
+			Return(&record.User{ID: 99, Username: "TakenUser"}, nil).Once()
+		var rendered map[string]interface{}
+		h.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/account_register.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).Return(nil).Once()
+
+		h.handler.ServeHTTP(rr, req)
+
+		require.NotNil(t, rendered)
+		assert.Equal(t, "username", rendered["errorField"])
+		assert.NotEmpty(t, rendered["error"])
+		h.userCreator.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything)
+		h.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("unique violation race on username redraws form on username field", func(t *testing.T) {
+		h := newRegisterHarness(t)
+		req := makeReq("RaceUser")
+		rr := httptest.NewRecorder()
+		h.database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "RaceUser").Return(nil, nil).Once()
+		h.passwordValidator.On("ValidatePassword", settings.PasswordPolicy, "Str0ngP4ss!", mock.Anything).Return(nil).Once()
+		h.userCreator.On("CreateUser", mock.Anything, mock.Anything).Return(nil, data.ErrUniqueViolation).Once()
+		h.database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "RaceUser").
+			Return(&record.User{ID: 99, Username: "RaceUser"}, nil).Once()
+		var rendered map[string]interface{}
+		h.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/account_register.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).Return(nil).Once()
+
+		h.handler.ServeHTTP(rr, req)
+
+		require.NotNil(t, rendered)
+		assert.Equal(t, "username", rendered["errorField"])
+		assert.NotEmpty(t, rendered["error"])
+		h.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("ErrIdentifierPolicy refuses registration as disabled", func(t *testing.T) {
+		h := newRegisterHarness(t)
+		req := makeReq("Ana23")
+		rr := httptest.NewRecorder()
+		logs := logtest.CaptureSlog(t)
+		h.database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "Ana23").Return(nil, nil).Once()
+		h.passwordValidator.On("ValidatePassword", settings.PasswordPolicy, "Str0ngP4ss!", mock.Anything).Return(nil).Once()
+		h.userCreator.On("CreateUser", mock.Anything, mock.Anything).Return(nil, usercreation.ErrIdentifierPolicy).Once()
+		h.pageRenderer.On("NotFound", rr, req).Return().Once()
+
+		h.handler.ServeHTTP(rr, req)
+
+		assertSelfRegistrationDisabledLogged(t, logs)
+		h.pageRenderer.AssertExpectations(t)
+		h.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }

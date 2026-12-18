@@ -1394,3 +1394,33 @@ func TestRender_AccountLogoutConfirm(t *testing.T) {
 		})
 	}
 }
+
+func TestRender_AccountMenu_HidesEmailLinksWhenCollectionNone(t *testing.T) {
+	bind := map[string]interface{}{
+		"user":              &api.UserResponse{ID: 7, Username: "alice"},
+		"timezones":         timezones.All(),
+		"locales":           locales.All(),
+		"savedSuccessfully": false,
+	}
+
+	noneSettings := &api.PublicSettingsResponse{
+		AppName:          "Test",
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "none",
+	}
+	noneOut := renderPageWith(t, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", bind, nil, "en", noneSettings)
+	assert.Contains(t, noneOut, `href="/account/profile"`)
+	assert.NotContains(t, noneOut, `href="/account/email"`)
+	assert.NotContains(t, noneOut, `href="/account/email-verification"`)
+
+	optionalSettings := &api.PublicSettingsResponse{
+		AppName:          "Test",
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "optional",
+	}
+	optionalOut := renderPageWith(t, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", bind, nil, "en", optionalSettings)
+	assert.Contains(t, optionalOut, `href="/account/email"`)
+	assert.Contains(t, optionalOut, `href="/account/email-verification"`)
+}

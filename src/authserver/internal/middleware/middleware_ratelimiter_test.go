@@ -1025,6 +1025,33 @@ func TestLimitForgotPwd_PerEmailAndPerIP(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("subject reset allowance caps at 5 across alternating submitted identifiers", func(t *testing.T) {
+		m := newTestMiddleware(nil, true)
+		names := []string{"alice", "alice@example.com"}
+		for i := 0; i < emailBudget+1; i++ {
+			form := url.Values{"email": {names[i%len(names)]}}
+			req := limiterRequest(http.MethodPost, "/forgot-password", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.RemoteAddr = freshIP(i)
+			rr := httptest.NewRecorder()
+			var allowed bool
+			reached := false
+			m.LimitForgotPwd(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reached = true
+				allowed = reqctx.AllowReset(r.Context(), "sub-1")
+				w.WriteHeader(http.StatusTeapot)
+			})).ServeHTTP(rr, req)
+			if rr.Code != http.StatusTeapot || !reached {
+				t.Fatalf("request %d: got code %d, handler reached %v; want %d and true",
+					i+1, rr.Code, reached, http.StatusTeapot)
+			}
+			wantAllowed := i < emailBudget
+			if allowed != wantAllowed {
+				t.Errorf("request %d: AllowReset(sub-1) = %v, want %v", i+1, allowed, wantAllowed)
+			}
+		}
+	})
 }
 
 // TestLimitResetPwd_PerIP verifies the reset-password limiter's budget and, above all, its
@@ -1592,6 +1619,56 @@ func TestLimitRegister_PerAddress(t *testing.T) {
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{"limiter": "register_email",
 			"identifier_digest": "1a4c5ee1a381a1003aee056aea6df0740ba8744e0493228e5d9c573d4090c9ec"}
+		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
+			t.Errorf("audited %v, want one event with details %v", events, want)
+		}
+	})
+
+	t.Run("username mode with optional email keys on username when email is empty", func(t *testing.T) {
+		m, auditLog := newAuditedTestMiddleware(nil, true)
+		runUsername := func(username, ip string) (int, bool) {
+			form := url.Values{"email": {""}, "username": {username}}
+			req := limiterRequest(http.MethodPost, "/account/register", strings.NewReader(form.Encode()))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				AppName:          "Goiabada",
+				SignInIdentifier: "username",
+				EmailCollection:  "optional",
+			}))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.RemoteAddr = ip
+			rr := httptest.NewRecorder()
+			reached := false
+			m.LimitRegister(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reached = true
+				w.WriteHeader(http.StatusTeapot)
+			})).ServeHTTP(rr, req)
+			return rr.Code, reached
+		}
+
+		for i := 0; i < budget; i++ {
+			if code, reached := runUsername("Alice", freshIP(i)); code != http.StatusTeapot || !reached {
+				t.Fatalf("alice request %d: got code %d, handler reached %v; want %d and true",
+					i+1, code, reached, http.StatusTeapot)
+			}
+		}
+		if code, reached := runUsername("alice", freshIP(budget)); code != http.StatusTooManyRequests || reached {
+			t.Fatalf("alice request %d: got code %d, handler reached %v; want %d and false",
+				budget+1, code, reached, http.StatusTooManyRequests)
+		}
+		// Distinct username with empty email has its own independent budget.
+		if code, reached := runUsername("bob", freshIP(budget+1)); code != http.StatusTeapot || !reached {
+			t.Errorf("bob request with empty email: got code %d, handler reached %v; want %d and true",
+				code, reached, http.StatusTeapot)
+		}
+
+		auditLog.mu.Lock()
+		events := append([]auditEvent(nil), auditLog.events...)
+		auditLog.mu.Unlock()
+		// SHA-256 of "alice", computed outside this code.
+		want := map[string]interface{}{
+			"limiter":           "register_email",
+			"identifier_digest": "2bd806c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
+		}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
 		}

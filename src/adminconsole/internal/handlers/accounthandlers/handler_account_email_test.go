@@ -10,6 +10,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
@@ -564,5 +565,108 @@ func TestHandleEmailRemovePost_FlashesEmailRemovedOnceAndReportsRefusal(t *testi
 		bind := handlertest.Bind(t, helper)
 		assert.Equal(t, "That password isn't right.", bind["identifierError"])
 		assert.Equal(t, false, bind["emailRemoved"])
+	})
+}
+
+type noCallAccountEmailAPI struct {
+	calls int
+}
+
+func (a *noCallAccountEmailAPI) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+	a.calls++
+	return nil, nil
+}
+
+func (a *noCallAccountEmailAPI) UpdateAccountEmail(context.Context, string, *api.UpdateAccountEmailRequest) (*api.UserResponse, error) {
+	a.calls++
+	return nil, nil
+}
+
+type noCallAccountEmailCancelAPI struct {
+	calls int
+}
+
+func (a *noCallAccountEmailCancelAPI) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
+	a.calls++
+	return nil, nil
+}
+
+func (a *noCallAccountEmailCancelAPI) CancelAccountPendingEmail(context.Context, string) (*api.UserResponse, error) {
+	a.calls++
+	return nil, nil
+}
+
+func TestAccountEmailHandlers_NotFoundWhenEmailCollectionNone(t *testing.T) {
+	settings := &api.PublicSettingsResponse{
+		AppName:          "Goiabada",
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "none",
+	}
+
+	t.Run("HandleEmailGet", func(t *testing.T) {
+		apiClient := &noCallAccountEmailAPI{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+		req := handlertest.Request(http.MethodGet, "/account/email",
+			handlertest.WithAccessToken(), handlertest.WithSettings(settings))
+		HandleEmailGet(httpHelper, newFlashTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		httpHelper.AssertExpectations(t)
+		assert.Zero(t, apiClient.calls, "must not call Account API when EmailCollection is none")
+	})
+
+	t.Run("HandleEmailPost", func(t *testing.T) {
+		apiClient := &noCallAccountEmailAPI{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+		req := handlertest.Request(http.MethodPost, "/account/email",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(settings),
+			handlertest.WithForm(url.Values{
+				"email":             {"new@example.com"},
+				"emailConfirmation": {"new@example.com"},
+				"currentPassword":   {accountEmailFormPassword},
+			}))
+		HandleEmailPost(httpHelper, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		httpHelper.AssertExpectations(t)
+		assert.Zero(t, apiClient.calls, "must not call Account API when EmailCollection is none")
+	})
+
+	t.Run("HandleEmailPendingCancelPost", func(t *testing.T) {
+		apiClient := &noCallAccountEmailCancelAPI{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+		req := handlertest.Request(http.MethodPost, "/account/email-cancel-pending",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(settings),
+			handlertest.WithForm(url.Values{"returnTo": {"/account/email-verification"}}))
+		HandleEmailPendingCancelPost(httpHelper, newFlashTestStore(), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		httpHelper.AssertExpectations(t)
+		assert.Zero(t, apiClient.calls, "must not call Account API when EmailCollection is none")
+	})
+
+	t.Run("HandleEmailVerificationGet", func(t *testing.T) {
+		apiClient := &emailVerificationStubAPI{
+			profile: &api.UserResponse{ID: 11, Username: "alice"},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+		req := handlertest.Request(http.MethodGet, "/account/email-verification",
+			handlertest.WithAccessToken(), handlertest.WithSettings(settings))
+		HandleEmailVerificationGet(httpHelper, newFlashTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		httpHelper.AssertExpectations(t)
+		httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }

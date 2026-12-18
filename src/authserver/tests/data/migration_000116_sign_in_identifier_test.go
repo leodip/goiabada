@@ -2,7 +2,9 @@ package datatests
 
 import (
 	"context"
+	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/data/datafactory"
@@ -20,11 +22,17 @@ func TestMigration116_Identifiers(t *testing.T) {
 		return h.Migrator.MigrateWithPreflight(ctx, version, datafactory.MigrationPreflight(h.DB))
 	}
 	require.NoError(t, migrate(115))
+	seedSettings(t, h)
 	ana := seedUser(t, h, userSeed{Enabled: true, Username: "Ana23"})
 	seedUser(t, h, userSeed{Enabled: true, Username: "ana23"})
+	seedUser(t, h, userSeed{Enabled: true, Username: "bad name!"})
 	seedUserConsent(t, h, ana, seedClient(t, h, "app"), "openid")
-	require.ErrorContains(t, migrate(116), "colliding usernames")
+	err := migrate(116)
+	require.ErrorContains(t, err, "colliding usernames")
+	require.ErrorContains(t, err, "invalid or inconsistently folded username")
 	mustExec(t, h.SQL, "UPDATE users SET username = '' WHERE username = 'ana23'")
+	require.ErrorContains(t, migrate(116), "invalid or inconsistently folded username")
+	mustExec(t, h.SQL, "DELETE FROM users WHERE username = 'bad name!'")
 	require.NoError(t, migrate(116))
 	user, err := h.DB.GetUserByUsername(ctx, nil, "ANA23")
 	require.NoError(t, err)
@@ -43,10 +51,23 @@ func TestMigration116_Identifiers(t *testing.T) {
 	counts, err := h.DB.CountIdentifiers(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, &record.IdentifierCounts{MissingEmail: 1, MissingUsername: 1, Emails: 1}, counts)
+	mustExec(t, h.SQL, "UPDATE users SET pending_email = 'pending@example.org' WHERE username = 'Ana23'")
+	require.NoError(t, h.DB.CreatePreRegistration(ctx, nil, &record.PreRegistration{
+		Email:                     "prereg@example.org",
+		VerificationCodeEncrypted: []byte("enc"),
+		VerificationCodeHash:      "prereg-hash-116",
+		VerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+	}))
+	counts, err = h.DB.CountIdentifiers(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, &record.IdentifierCounts{MissingEmail: 1, MissingUsername: 1, Emails: 1, Pending: 1, Registrations: 1}, counts)
 	require.ErrorContains(t, migrate(115), "before downgrading")
 	require.NoError(t, h.DB.DeleteUser(ctx, nil, second.ID))
 	user.Email = "ana@example.org"
 	require.NoError(t, h.DB.SetUserEmail(ctx, nil, user))
+	mustExec(t, h.SQL, "UPDATE settings SET sign_in_identifier = 'username'")
+	require.ErrorContains(t, migrate(115), "before downgrading")
+	mustExec(t, h.SQL, "UPDATE settings SET sign_in_identifier = 'email', email_collection = 'required'")
 	require.NoError(t, migrate(115))
 	var count int
 	require.NoError(t, h.SQL.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_consents").Scan(&count))

@@ -9,11 +9,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 )
 
 // The email form hand-rolled its own 400 arm and sent everything else to the classifier's other
@@ -24,9 +26,12 @@ import (
 type userEmailAPIClient struct {
 	user      *api.UserResponse
 	updateErr error
+	getCalls  int
+	sent      []*api.UpdateUserEmailRequest
 }
 
 func (c *userEmailAPIClient) GetUser(_ context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
+	c.getCalls++
 	if c.user != nil {
 		return &api.GetUserResponse{User: *c.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 	}
@@ -38,7 +43,15 @@ func (c *userEmailAPIClient) GetUser(_ context.Context, accessToken string, user
 
 func (c *userEmailAPIClient) UpdateUserEmail(_ context.Context, accessToken string, userID int64,
 	request *api.UpdateUserEmailRequest) (*api.UserResponse, error) {
-	return nil, c.updateErr
+	c.sent = append(c.sent, request)
+	if c.updateErr != nil {
+		return nil, c.updateErr
+	}
+	if c.user != nil {
+		cp := *c.user
+		return &cp, nil
+	}
+	return &api.UserResponse{ID: userID}, nil
 }
 
 // The Email tab binds the user's pending email address so the template can show it read-only above
@@ -154,6 +167,126 @@ func TestHandleEmailPost_AnswersAFailedWrite(t *testing.T) {
 			assert.Equal(t, "pending@example.com", bind["pendingEmail"])
 			assert.Equal(t, "2", bind["page"])
 			assert.Equal(t, "bob", bind["query"])
+		})
+	}
+}
+
+func TestHandleEmail_NotFoundWhenEmailCollectionNone(t *testing.T) {
+	settings := &api.PublicSettingsResponse{
+		AppName:          "Goiabada",
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "none",
+	}
+
+	t.Run("HandleEmailGet", func(t *testing.T) {
+		client := &userEmailAPIClient{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+		req := handlertest.Request(http.MethodGet, "/admin/users/42/email",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(settings),
+			handlertest.WithPathValue("userId", "42"))
+		HandleEmailGet(httpHelper, newFlashTestStore(), client).ServeHTTP(httptest.NewRecorder(), req)
+
+		httpHelper.AssertExpectations(t)
+		assert.Zero(t, client.getCalls, "must not call Admin API when EmailCollection is none")
+	})
+
+	t.Run("HandleEmailPost", func(t *testing.T) {
+		client := &userEmailAPIClient{}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/42/email",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(settings),
+			handlertest.WithPathValue("userId", "42"),
+			handlertest.WithForm(url.Values{"email": {"user@example.com"}}))
+		HandleEmailPost(httpHelper, newFlashTestStore(), client, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		httpHelper.AssertExpectations(t)
+		assert.Zero(t, client.getCalls, "must not call Admin API when EmailCollection is none")
+		assert.Empty(t, client.sent)
+	})
+}
+
+func TestHandleEmailPost_RemovalRequiresBothConfirmationFlags(t *testing.T) {
+	settings := &api.PublicSettingsResponse{
+		AppName:          "Goiabada",
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "optional",
+	}
+	stored := &api.UserResponse{ID: 42, Username: "alice", Email: "alice@example.com", Enabled: true}
+
+	for _, tc := range []struct {
+		name       string
+		target     string
+		form       url.Values
+		wantRemove bool
+		wantEmail  string
+	}{
+		{
+			name:       "both body flags send Remove true",
+			target:     "/admin/users/42/email",
+			form:       url.Values{"remove": {"yes"}, "confirmRemoval": {"on"}},
+			wantRemove: true,
+		},
+		{
+			name:       "remove without confirmRemoval sends Remove false",
+			target:     "/admin/users/42/email",
+			form:       url.Values{"remove": {"yes"}, "email": {"next@example.com"}},
+			wantRemove: false,
+			wantEmail:  "next@example.com",
+		},
+		{
+			name:       "confirmRemoval without remove sends Remove false",
+			target:     "/admin/users/42/email",
+			form:       url.Values{"confirmRemoval": {"on"}, "email": {"next@example.com"}},
+			wantRemove: false,
+			wantEmail:  "next@example.com",
+		},
+		{
+			name:       "flags in query string only send Remove false",
+			target:     "/admin/users/42/email?remove=yes&confirmRemoval=on",
+			form:       url.Values{"email": {"next@example.com"}},
+			wantRemove: false,
+			wantEmail:  "next@example.com",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newFlashTestStore()
+			client := &userEmailAPIClient{user: stored}
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+
+			req := handlertest.Request(http.MethodPost, tc.target,
+				handlertest.WithAccessToken(),
+				handlertest.WithSettings(settings),
+				handlertest.WithPathValue("userId", "42"),
+				handlertest.WithForm(tc.form))
+			rec := httptest.NewRecorder()
+
+			HandleEmailPost(httpHelper, store, client, nil, consoleBaseURL).ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusFound, rec.Code)
+			assert.Equal(t, consoleBaseURL+"/admin/users/42/email?page=&query=", rec.Header().Get("Location"))
+			require.Len(t, client.sent, 1)
+			assert.Equal(t, tc.wantRemove, client.sent[0].Remove)
+			assert.Equal(t, tc.wantEmail, client.sent[0].Email)
+
+			checkReq := httptest.NewRequest(http.MethodGet, "/admin/users/42/email", nil)
+			for _, c := range rec.Result().Cookies() {
+				checkReq.AddCookie(c)
+			}
+			sess, err := store.Get(checkReq, builtin.AdminConsoleSessionName)
+			require.NoError(t, err)
+			_, saved := sess.TakeFlash("/admin/users/42/email", "savedSuccessfully")
+			assert.True(t, saved)
 		})
 	}
 }

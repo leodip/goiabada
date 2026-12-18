@@ -14,6 +14,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -269,5 +271,48 @@ func TestHandleSettingsGeneralPut_StoresAccountDeletionEnabledAsSent(t *testing.
 		var answered map[string]any
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answered))
 		assert.Equal(t, sent, answered["accountDeletionEnabled"], "sent %v", sent)
+	}
+}
+
+func TestHandleSettingsGeneralPut_RefusesEmailVerificationWhenEmailNotRequired(t *testing.T) {
+	for _, collection := range []string{identity.Optional, identity.None} {
+		t.Run("emailCollection="+collection, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			datamocks.ExpectRunInTransaction(database, settingsSaveTx)
+			database.On("AcquireSettingsRow", mock.Anything, settingsSaveTx, int64(1)).Return(nil).Once()
+			database.On("GetSettingsByID", mock.Anything, settingsSaveTx, int64(1)).Return(&record.Settings{
+				ID:               1,
+				Issuer:           "https://auth.example.com",
+				SignInIdentifier: identity.Username,
+				EmailCollection:  collection,
+			}, nil).Once()
+
+			body, err := json.Marshal(api.UpdateSettingsGeneralRequest{
+				AppName:                 "Goiabada",
+				Issuer:                  "https://auth.example.com",
+				SelfRegistrationEnabled: true,
+				SelfRegistrationRequiresEmailVerification: true,
+				PasswordPolicy:         "low",
+				AccountDeletionEnabled: accountDeletionOf(true),
+			})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				ID:               1,
+				Issuer:           "https://auth.example.com",
+				SignInIdentifier: identity.Username,
+				EmailCollection:  collection,
+			}))
+			rr := httptest.NewRecorder()
+
+			HandleSettingsGeneralPut(database, auditLogger, "http://localhost:9090").ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			assert.Equal(t, i18n.ErrCodeSignupNeedsEmail, errorCodeOf(t, rr))
+			database.AssertNotCalled(t, "UpdateSettings", mock.Anything, mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
 	}
 }

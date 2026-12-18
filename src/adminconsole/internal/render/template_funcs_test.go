@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/buildinfo"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
@@ -634,6 +635,45 @@ func TestTSplitFuncMap(t *testing.T) {
 			}
 			if out.String() != tc.want {
 				t.Errorf("got  %q\nwant %q", out.String(), tc.want)
+			}
+		})
+	}
+}
+
+func TestOtherIdentifier(t *testing.T) {
+	fn, ok := templateFuncMap["OtherIdentifier"].(func(context.Context, string, string) string)
+	if !ok {
+		t.Fatalf(`templateFuncMap["OtherIdentifier"] has type %T, want func(context.Context, string, string) string`, templateFuncMap["OtherIdentifier"])
+	}
+
+	ctxFor := func(mode, collection string) context.Context {
+		return reqctx.WithSettings(context.Background(), &api.PublicSettingsResponse{
+			SignInIdentifier: mode,
+			EmailCollection:  collection,
+		})
+	}
+
+	for _, tc := range []struct {
+		name     string
+		ctx      context.Context
+		email    string
+		username string
+		want     string
+	}{
+		{name: "email mode returns username when both present", ctx: ctxFor("email", "required"), email: "ana@example.com", username: "Ana23", want: "Ana23"},
+		{name: "default context resolves to email mode", ctx: context.Background(), email: "ana@example.com", username: "Ana23", want: "Ana23"},
+		{name: "email mode with missing username returns empty", ctx: ctxFor("email", "required"), email: "ana@example.com", username: "", want: ""},
+		{name: "email mode with missing email returns empty", ctx: ctxFor("email", "required"), email: "", username: "Ana23", want: ""},
+		{name: "username mode returns email when both present", ctx: ctxFor("username", "optional"), email: "ana@example.com", username: "Ana23", want: "ana@example.com"},
+		{name: "username mode with missing email returns empty", ctx: ctxFor("username", "optional"), email: "", username: "Ana23", want: ""},
+		{name: "username mode with missing username returns empty", ctx: ctxFor("username", "optional"), email: "ana@example.com", username: "", want: ""},
+		{name: "email_or_username mode returns email when both present", ctx: ctxFor("email_or_username", "optional"), email: "ana@example.com", username: "Ana23", want: "ana@example.com"},
+		{name: "email_or_username mode with missing email returns empty", ctx: ctxFor("email_or_username", "optional"), email: "", username: "Ana23", want: ""},
+		{name: "email_or_username mode with missing username returns empty", ctx: ctxFor("email_or_username", "optional"), email: "ana@example.com", username: "", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := fn(tc.ctx, tc.email, tc.username); got != tc.want {
+				t.Errorf("OtherIdentifier(%q, %q) = %q, want %q", tc.email, tc.username, got, tc.want)
 			}
 		})
 	}

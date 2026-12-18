@@ -27,6 +27,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
@@ -1421,4 +1422,175 @@ func TestHandleActivatePost_LinkMarkerCleanupFailureNamesUserID(t *testing.T) {
 				"%s carries the address under %s", logRecord.Message, key)
 		}
 	}
+}
+
+func TestHandleActivate_UsernameModeAndPolicyRefusals(t *testing.T) {
+	const code = "the-emitted-code"
+	const chosenPassword = "Str0ngP4ss!"
+
+	usernameSettings := func() *record.Settings {
+		return &record.Settings{
+			AppName:                 "Goiabada",
+			SelfRegistrationEnabled: true,
+			SignInIdentifier:        identity.Username,
+			EmailCollection:         identity.Required,
+			PasswordPolicy:          record.PasswordPolicyMedium,
+			SignInMethodsLevel1:     `["pwd"]`,
+			SignInMethodsLevel2:     `["otp"]`,
+		}
+	}
+
+	postUsernameActivationWithMarker := func(t *testing.T, store *sessionstore.ConditionalStore, username, password string, id int64, codeHash string) *http.Request {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		rejection, err := emaillinks.SaveLinkMarker(store, rr, activationCleanGetRequest(),
+			emaillinks.LinkMarkerFlowAccountActivate, id, codeHash)
+		require.NoError(t, err)
+		require.Empty(t, rejection)
+
+		carrying := activationCleanGetRequest()
+		for _, c := range rr.Result().Cookies() {
+			carrying.AddCookie(c)
+		}
+		marker, rejection, err := emaillinks.GetLinkMarker(store, carrying, emaillinks.LinkMarkerFlowAccountActivate)
+		require.NoError(t, err)
+		require.Empty(t, rejection)
+
+		form := url.Values{
+			"username":             {username},
+			"password":             {password},
+			"passwordConfirmation": {password},
+			continuationIDField:    {marker.ContinuationID},
+		}
+		req := httptest.NewRequest(http.MethodPost, emaillinks.AccountActivatePath, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, c := range rr.Result().Cookies() {
+			req.AddCookie(c)
+		}
+		return req.WithContext(reqctx.WithSettings(req.Context(), usernameSettings()))
+	}
+
+	t.Run("GET in username mode binds needUsername=true", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+
+		preReg, codeHash := preRegistrationWithCode(t, 7, activateTestEmail, code, time.Now().UTC())
+		database.On("GetPreRegistrationByVerificationCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(preReg, nil).Once()
+		database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), activateTestEmail).Return(nil, nil).Once()
+
+		var rendered map[string]interface{}
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
+			"/account_activate_password.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		cleanReq := httptest.NewRequest(http.MethodGet, emaillinks.AccountActivatePath, nil)
+		cleanReq = cleanReq.WithContext(reqctx.WithSettings(cleanReq.Context(), usernameSettings()))
+		sent := withMarker(t, store, cleanReq, emaillinks.LinkMarkerFlowAccountActivate, 7, codeHash)
+
+		HandleActivateGet(pageRenderer, store, database, auditLogger, testDataCipher).ServeHTTP(httptest.NewRecorder(), sent)
+
+		require.NotNil(t, rendered)
+		assert.Equal(t, true, rendered["needUsername"])
+		assert.Empty(t, rendered["username"])
+		pageRenderer.AssertExpectations(t)
+	})
+
+	t.Run("POST rejects invalid username and redraws form", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		userCreator := accounthandlersmocks.NewTransactionalUserCreator(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+
+		preReg, codeHash := preRegistrationWithCode(t, 7, activateTestEmail, code, time.Now().UTC())
+		database.On("GetPreRegistrationByVerificationCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(preReg, nil).Once()
+		database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), activateTestEmail).Return(nil, nil).Once()
+
+		var rendered map[string]interface{}
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
+			"/account_activate_password.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		req := postUsernameActivationWithMarker(t, store, "bad name!", chosenPassword, 7, codeHash)
+		HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger,
+			testBaseURL, testAdminConsoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, rendered)
+		assert.Equal(t, "username", rendered["errorField"])
+		assert.NotEmpty(t, rendered["error"])
+		assert.Equal(t, true, rendered["needUsername"])
+		assert.Equal(t, "bad name!", rendered["username"])
+		userCreator.AssertNotCalled(t, "CreateUserInTransaction", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "DeletePreRegistration", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("POST unique violation on username redraws on username without deleting pre-registration", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		userCreator := accounthandlersmocks.NewTransactionalUserCreator(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+
+		preReg, codeHash := preRegistrationWithCode(t, 7, activateTestEmail, code, time.Now().UTC())
+		database.On("GetPreRegistrationByVerificationCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(preReg, nil).Once()
+		database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), activateTestEmail).Return(nil, nil).Once()
+		passwordValidator.On("ValidatePassword", record.PasswordPolicyMedium, chosenPassword, mock.Anything).Return(nil).Once()
+		datamocks.ExpectRunInTransaction(database, activationTx)
+		userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
+			Return(nil, data.ErrUniqueViolation).Once()
+		database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "TakenUser").
+			Return(&record.User{ID: 99, Username: "TakenUser"}, nil).Once()
+
+		var rendered map[string]interface{}
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
+			"/account_activate_password.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		req := postUsernameActivationWithMarker(t, store, "TakenUser", chosenPassword, 7, codeHash)
+		HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger,
+			testBaseURL, testAdminConsoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, rendered)
+		assert.Equal(t, "username", rendered["errorField"])
+		assert.NotEmpty(t, rendered["error"])
+		assert.Equal(t, true, rendered["needUsername"])
+		assert.Equal(t, "TakenUser", rendered["username"])
+		database.AssertNotCalled(t, "DeletePreRegistration", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("POST ErrIdentifierPolicy refuses activation link", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		userCreator := accounthandlersmocks.NewTransactionalUserCreator(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+
+		preReg, codeHash := preRegistrationWithCode(t, 7, activateTestEmail, code, time.Now().UTC())
+		database.On("GetPreRegistrationByVerificationCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(preReg, nil).Once()
+		database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), activateTestEmail).Return(nil, nil).Once()
+		passwordValidator.On("ValidatePassword", record.PasswordPolicyMedium, chosenPassword, mock.Anything).Return(nil).Once()
+		datamocks.ExpectRunInTransaction(database, activationTx)
+		userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
+			Return(nil, usercreation.ErrIdentifierPolicy).Once()
+		expectRenderedLinkExpiredAt(pageRenderer, http.StatusBadRequest)
+		expectAuditFailedActivationCode(auditLogger, "code_no_longer_outstanding", 0)
+
+		req := postUsernameActivationWithMarker(t, store, "Ana23", chosenPassword, 7, codeHash)
+		HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger,
+			testBaseURL, testAdminConsoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		database.AssertNotCalled(t, "DeletePreRegistration", mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
 }

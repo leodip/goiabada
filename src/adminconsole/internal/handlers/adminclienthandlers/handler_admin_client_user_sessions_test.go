@@ -168,44 +168,67 @@ func TestHandleUserSessionsGet_BindsIsCurrentFromTheResponse(t *testing.T) {
 // to fill the two columns below, so the read count is asserted rather than the columns alone:
 // filling them correctly while still making the calls would be the same page it was.
 func TestHandleUserSessionsGet_FillsTheOwnerColumnsFromTheEnvelope(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_clients_usersessions.html").Maybe()
+	for _, tc := range []struct {
+		name            string
+		settings        *api.PublicSettingsResponse
+		wantFirstLabel  string
+		wantSecondLabel string
+	}{
+		{
+			name:            "email mode",
+			settings:        &api.PublicSettingsResponse{AppName: "Goiabada", SignInIdentifier: "email", EmailCollection: "required"},
+			wantFirstLabel:  "yamada@example.com",
+			wantSecondLabel: "jane@example.com",
+		},
+		{
+			name:            "username mode",
+			settings:        &api.PublicSettingsResponse{AppName: "Goiabada", SignInIdentifier: "username", EmailCollection: "optional"},
+			wantFirstLabel:  "YamadaTaro",
+			wantSecondLabel: "JaneDoe",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_clients_usersessions.html").Maybe()
 
-	apiClient := &clientSessionsAPIClient{
-		client: &api.ClientResponse{ID: 3},
-		sessions: []api.UserSessionDetailResponse{
-			{UserSessionResponse: api.UserSessionResponse{ID: 1, UserID: 7}},
-			{UserSessionResponse: api.UserSessionResponse{ID: 2, UserID: 9}},
-		},
-		users: []api.SessionOwnerResponse{
-			{ID: 7, Email: "jane@example.com", GivenName: "Jane", MiddleName: "Q", FamilyName: "Doe"},
-			{ID: 9, Email: "yamada@example.com", GivenName: "太郎", FamilyName: "山田"},
-		},
+			apiClient := &clientSessionsAPIClient{
+				client: &api.ClientResponse{ID: 3},
+				sessions: []api.UserSessionDetailResponse{
+					{UserSessionResponse: api.UserSessionResponse{ID: 1, UserID: 7}},
+					{UserSessionResponse: api.UserSessionResponse{ID: 2, UserID: 9}},
+				},
+				users: []api.SessionOwnerResponse{
+					{ID: 7, Email: "jane@example.com", Username: "JaneDoe", GivenName: "Jane", MiddleName: "Q", FamilyName: "Doe"},
+					{ID: 9, Email: "yamada@example.com", Username: "YamadaTaro", GivenName: "太郎", FamilyName: "山田"},
+				},
+			}
+
+			req := handlertest.Request(http.MethodGet, "/admin/clients/3/user-sessions",
+				handlertest.WithAccessToken(),
+				handlertest.WithSettings(tc.settings),
+				handlertest.WithPathValue("clientId", "3"),
+			)
+
+			HandleUserSessionsGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+			sessions, ok := handlertest.Bind(t, httpHelper)["sessions"].([]SessionInfo)
+			require.True(t, ok, "the bind carries no []SessionInfo")
+			require.Len(t, sessions, 2)
+
+			// Sorted by session id, descending, so session 2 is first.
+			assert.Equal(t, int64(9), sessions[0].UserID)
+			assert.Equal(t, tc.wantFirstLabel, sessions[0].UserEmail)
+			// core/personname writes the name: in kanji family name first, with no space (#662).
+			assert.Equal(t, "山田太郎", sessions[0].UserFullName)
+			assert.Equal(t, int64(7), sessions[1].UserID)
+			assert.Equal(t, tc.wantSecondLabel, sessions[1].UserEmail)
+			assert.Equal(t, "Jane Q Doe", sessions[1].UserFullName)
+
+			assert.Zero(t, apiClient.userReads,
+				"the page read a user back one at a time, which is the round trip the users array replaced")
+		})
 	}
-
-	req := handlertest.Request(http.MethodGet, "/admin/clients/3/user-sessions",
-		handlertest.WithAccessToken(),
-		handlertest.WithPathValue("clientId", "3"),
-	)
-
-	HandleUserSessionsGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
-
-	sessions, ok := handlertest.Bind(t, httpHelper)["sessions"].([]SessionInfo)
-	require.True(t, ok, "the bind carries no []SessionInfo")
-	require.Len(t, sessions, 2)
-
-	// Sorted by session id, descending, so session 2 is first.
-	assert.Equal(t, int64(9), sessions[0].UserID)
-	assert.Equal(t, "yamada@example.com", sessions[0].UserEmail)
-	// core/personname writes the name: in kanji family name first, with no space (#662).
-	assert.Equal(t, "山田太郎", sessions[0].UserFullName)
-	assert.Equal(t, int64(7), sessions[1].UserID)
-	assert.Equal(t, "jane@example.com", sessions[1].UserEmail)
-	assert.Equal(t, "Jane Q Doe", sessions[1].UserFullName)
-
-	assert.Zero(t, apiClient.userReads,
-		"the page read a user back one at a time, which is the round trip the users array replaced")
 }
 
 // Two sessions of the same person, which is what the normalized array looks like from this end:

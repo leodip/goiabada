@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/core/api"
@@ -69,4 +70,123 @@ func TestHandleNewPost_ASetupEmailNotSentIsShownOnTheNewUsersPage(t *testing.T) 
 			assert.Equal(t, false, reloaded["setupEmailNotSent"], "on reload")
 		})
 	}
+}
+
+type recordingUserNewAPI struct {
+	sent []*api.CreateUserAdminRequest
+	err  error
+}
+
+func (a *recordingUserNewAPI) CreateUserAdmin(
+	_ context.Context,
+	_ string,
+	req *api.CreateUserAdminRequest,
+) (*api.CreateUserResponse, error) {
+	a.sent = append(a.sent, req)
+	if a.err != nil {
+		return nil, a.err
+	}
+	return &api.CreateUserResponse{User: api.UserResponse{ID: 7}}, nil
+}
+
+func TestHandleNewPost_IdentifierPolicies(t *testing.T) {
+	t.Run("blank email is refused locally without calling API when collection is required", func(t *testing.T) {
+		for _, mode := range []string{"email", "username"} {
+			t.Run(mode, func(t *testing.T) {
+				apiClient := &recordingUserNewAPI{}
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_new.html").Once()
+
+				req := handlertest.Request(http.MethodPost, "/admin/users/new?email=query@example.com",
+					handlertest.WithAccessToken(),
+					handlertest.WithSettings(&api.PublicSettingsResponse{
+						AppName:          "Goiabada",
+						SignInIdentifier: mode,
+						EmailCollection:  "required",
+					}),
+					handlertest.WithForm(url.Values{
+						"username":        {"Ana23"},
+						"email":           {"   "},
+						"setPasswordType": {api.SetPasswordTypeNow},
+						"password":        {"Password123!"},
+					}))
+
+				HandleNewPost(httpHelper, newFlashTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Empty(t, apiClient.sent, "blank email under required collection must be refused before calling API")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, "email", bind["errorField"])
+				assert.NotEmpty(t, bind["error"])
+			})
+		}
+	})
+
+	t.Run("blank email with trimmed username succeeds ignoring query parameters when collection is optional or none", func(t *testing.T) {
+		for _, collection := range []string{"optional", "none"} {
+			t.Run(collection, func(t *testing.T) {
+				apiClient := &recordingUserNewAPI{}
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+
+				req := handlertest.Request(
+					http.MethodPost,
+					"/admin/users/new?username=FromQuery&email=query@example.com",
+					handlertest.WithAccessToken(),
+					handlertest.WithSettings(&api.PublicSettingsResponse{
+						AppName:          "Goiabada",
+						SignInIdentifier: "username",
+						EmailCollection:  collection,
+					}),
+					handlertest.WithForm(url.Values{
+						"username":        {"  Ana23  "},
+						"email":           {""},
+						"setPasswordType": {api.SetPasswordTypeNow},
+						"password":        {"Password123!"},
+					}))
+				rec := httptest.NewRecorder()
+
+				HandleNewPost(httpHelper, newFlashTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
+
+				require.Equal(t, http.StatusFound, rec.Code)
+				assert.Equal(t, consoleBaseURL+"/admin/users/7/details?page=&query=", rec.Header().Get("Location"))
+				require.Len(t, apiClient.sent, 1)
+				assert.Equal(t, "Ana23", apiClient.sent[0].Username)
+				assert.Empty(t, apiClient.sent[0].Email)
+			})
+		}
+	})
+
+	t.Run("submitted username is preserved on re-render when CreateUserAdmin refuses", func(t *testing.T) {
+		apiClient := &recordingUserNewAPI{
+			err: &apiclient.APIError{
+				StatusCode: http.StatusConflict,
+				Code:       "USERNAME_ALREADY_EXISTS",
+				Message:    "That username is already in use.",
+			},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_new.html").Once()
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(&api.PublicSettingsResponse{
+				AppName:          "Goiabada",
+				SignInIdentifier: "username",
+				EmailCollection:  "optional",
+			}),
+			handlertest.WithForm(url.Values{
+				"username":        {"Ana23"},
+				"setPasswordType": {api.SetPasswordTypeNow},
+				"password":        {"Password123!"},
+			}))
+
+		HandleNewPost(httpHelper, newFlashTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "Ana23", bind["username"])
+		assert.Equal(t, "That username is already in use.", bind["error"])
+		assert.Equal(t, "username", bind["errorField"])
+	})
 }

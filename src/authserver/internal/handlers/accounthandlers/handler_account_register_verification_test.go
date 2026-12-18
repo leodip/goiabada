@@ -707,3 +707,51 @@ func (h *registerHarness) expectRegistrationPolicy() *sql.Tx {
 	h.database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(verificationSettings(), nil).Once()
 	return tx
 }
+
+func TestHandleRegisterPost_WithVerificationSkipsPreRegistrationWhenLockedSettingsDisableIt(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		lockedSettings *record.Settings
+	}{
+		{
+			name: "verification disabled under lock",
+			lockedSettings: &record.Settings{
+				SelfRegistrationEnabled: true,
+				SMTPEnabled:             true,
+				SelfRegistrationRequiresEmailVerification: false,
+			},
+		},
+		{
+			name: "email collection switched to none under lock",
+			lockedSettings: &record.Settings{
+				SelfRegistrationEnabled: true,
+				SMTPEnabled:             true,
+				SelfRegistrationRequiresEmailVerification: true,
+				SignInIdentifier: "username",
+				EmailCollection:  "none",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newRegisterHarness(t)
+			req := registrationRequest(registerSomeoneEmail)
+			rr := httptest.NewRecorder()
+
+			h.expectLookups(registerSomeoneEmail, nil, nil)
+			h.expectCheckEmailPage(rr, req)
+			tx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(h.database, tx)
+			h.database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(tc.lockedSettings, nil).Once()
+			details, _ := captureRequestedRegistration(h.auditLogger, nil)
+
+			h.handler.ServeHTTP(rr, req)
+			h.jobs.runAll(t, afterresponse.ClassRegistration)
+
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, registrationOutcomeReplacementLost, (*details)["outcome"])
+			h.database.AssertNotCalled(t, "CreatePreRegistration", mock.Anything, mock.Anything, mock.Anything)
+			h.pageRenderer.AssertNotCalled(t, "RenderEmail", mock.Anything, mock.Anything, mock.Anything)
+			h.emailSender.AssertNotCalled(t, "SendEmail", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}

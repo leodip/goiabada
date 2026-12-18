@@ -844,6 +844,13 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 			wantReturnPath: "/admin/settings/sessions", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/sessions",
 		},
 		{
+			name: "settings sign-in-identifier POST", method: http.MethodPost, path: "/admin/settings/sign-in-identifier",
+			form: url.Values{
+				"identifier": {"username:optional"},
+			},
+			wantReturnPath: "/admin/settings/sign-in-methods", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/sign-in-identifier",
+		},
+		{
 			name: "settings sign-in-methods POST", method: http.MethodPost, path: "/admin/settings/sign-in-methods",
 			form: url.Values{
 				"level1": {"pwd"},

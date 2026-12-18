@@ -10,6 +10,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -194,4 +195,41 @@ func TestHandleUserProfilePut_ClearingUsernamePolicyRefusals(t *testing.T) {
 			database.AssertNotCalled(t, "SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
+}
+
+func TestHandleUserProfilePut_UniqueViolationReturnsUsernameAlreadyExists(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	notifier := &recordingAccountNotifier{}
+	tx := &sql.Tx{}
+
+	original := record.User{ID: profileTestUserID, Subject: "sub-42", Email: "ana@example.com", Username: "OldName"}
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), original.ID).Return(&original, nil).Once()
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), original.Subject).Return(&original, nil).Once()
+	database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "TakenName").Return(nil, nil).Once()
+	expectUserWriteTx(database, tx, &original)
+	settings := &record.Settings{ID: 1, SignInIdentifier: "email_or_username", EmailCollection: "optional"}
+	database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(settings, nil).Once()
+	database.On("SetUserProfile", mock.Anything, tx, mock.MatchedBy(func(u *record.User) bool {
+		return u.Username == "TakenName"
+	}), false).Return(data.ErrUniqueViolation).Once()
+
+	body, err := json.Marshal(api.UpdateUserProfileRequest{
+		Username:   "TakenName",
+		GivenName:  "Ada",
+		FamilyName: "Lovelace",
+	})
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/42/profile", bytes.NewReader(body))
+	req.SetPathValue("id", "42")
+	req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
+	req = setTokenContextWithClaims(req, map[string]any{"scope": "authserver:manage", "sub": adminSubject})
+
+	rr := httptest.NewRecorder()
+	HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, notifier).ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+	assert.Equal(t, "USERNAME_ALREADY_EXISTS", errorCodeOf(t, rr))
+	assert.Empty(t, notifier.sent)
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }

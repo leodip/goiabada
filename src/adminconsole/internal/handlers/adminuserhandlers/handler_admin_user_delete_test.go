@@ -167,3 +167,72 @@ func TestHandleDeletePost_DisabledUserRequiresSubjectWhenBothNamesAreAbsent(t *t
 	assert.Equal(t, http.StatusFound, submit("sub-7"))
 	assert.Equal(t, []int64{7}, client.deleted)
 }
+
+func TestHandleDeletePost_UsernameModeRequiresUsernameNotEmail(t *testing.T) {
+	settings := &api.PublicSettingsResponse{
+		AppName:          "Goiabada",
+		SignInIdentifier: "username",
+		EmailCollection:  "optional",
+	}
+	user := &api.UserResponse{ID: 7, Email: "ana@example.com", Username: "Ana23", Subject: "sub-7"}
+
+	for _, tc := range []struct {
+		name   string
+		target string
+		form   url.Values
+	}{
+		{
+			name:   "submitting email instead of username is refused",
+			target: "/admin/users/7/delete",
+			form:   url.Values{"email": {"ana@example.com"}},
+		},
+		{
+			name:   "query-string username is ignored and refused",
+			target: "/admin/users/7/delete?email=Ana23",
+			form:   url.Values{},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &deleteUserAPIClient{user: user}
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_delete.html").Once()
+
+			req := handlertest.Request(http.MethodPost, tc.target,
+				handlertest.WithAccessToken(),
+				handlertest.WithSettings(settings),
+				handlertest.WithPathValue("userId", "7"),
+				handlertest.WithForm(tc.form),
+			)
+			rec := httptest.NewRecorder()
+
+			HandleDeletePost(httpHelper, client, nil, consoleBaseURL).ServeHTTP(rec, req)
+
+			assert.Empty(t, client.deleted, "must not delete when username confirmation is missing or wrong")
+			assert.Empty(t, rec.Header().Get("Location"))
+			bind := handlertest.Bind(t, httpHelper)
+			assert.NotEmpty(t, bind["error"])
+			assert.Equal(t, "email", bind["errorField"])
+		})
+	}
+
+	t.Run("case-insensitive username in POST body deletes user", func(t *testing.T) {
+		client := &deleteUserAPIClient{user: user}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/delete",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(settings),
+			handlertest.WithPathValue("userId", "7"),
+			handlertest.WithForm(url.Values{"email": {"ana23"}}),
+		)
+		rec := httptest.NewRecorder()
+
+		HandleDeletePost(httpHelper, client, nil, consoleBaseURL).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, consoleBaseURL+"/admin/users/?page=&query=", rec.Header().Get("Location"))
+		assert.Equal(t, []int64{7}, client.deleted)
+	})
+}

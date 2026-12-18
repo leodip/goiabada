@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -151,5 +152,22 @@ func TestAccountLimiter_ABackstopRefusalHandsTheTightSlotBack(t *testing.T) {
 	if _, got := reserveAccount(t, a, home, "victim@example.com"); got != Admitted {
 		t.Errorf("owner from home after the backstop's window passed: Reserve = %v, want "+
 			"Admitted; the refusals stranded tight slots that never decay", got)
+	}
+}
+
+func TestAccountKey_HashesSubjectPrefix(t *testing.T) {
+	subjectKey := SubjectKey("sub-1")
+	got := AccountKey(subjectKey)
+	if got == subjectKey {
+		t.Errorf("AccountKey(%q) = %q, want it hashed away from the subject prefix", subjectKey, got)
+	}
+	if !strings.HasPrefix(got, "<sha256>") {
+		t.Errorf("AccountKey(%q) = %q, want prefix %q", subjectKey, got, "<sha256>")
+	}
+
+	mixedCase := "<SUBJECT>sub-1"
+	gotMixed := AccountKey(mixedCase)
+	if !strings.HasPrefix(gotMixed, "<sha256>") {
+		t.Errorf("AccountKey(%q) = %q, want prefix %q", mixedCase, gotMixed, "<sha256>")
 	}
 }

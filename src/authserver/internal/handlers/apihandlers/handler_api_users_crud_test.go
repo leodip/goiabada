@@ -2313,3 +2313,114 @@ func TestHandleUserCreatePost_IdentifierPolicyRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleUserCreatePost_UsernameValidationAndConflict(t *testing.T) {
+	newReq := func(t *testing.T, body api.CreateUserAdminRequest, settings *record.Settings) *http.Request {
+		t.Helper()
+		bodyBytes, err := json.Marshal(body)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/create", bytes.NewReader(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
+		return setTokenContextWithClaims(req, map[string]any{"scope": "authserver:manage", "sub": adminSubject})
+	}
+
+	settings := &record.Settings{
+		ID:               1,
+		AppName:          "Goiabada",
+		SMTPEnabled:      true,
+		SignInIdentifier: identity.Username,
+		EmailCollection:  identity.Optional,
+		PasswordPolicy:   record.PasswordPolicyLow,
+	}
+
+	t.Run("invalid username returns 400 USERNAME_INVALID", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		userCreator := accounthandlersmocks.NewUserCreator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		emailSender := accounthandlersmocks.NewEmailSender(t)
+
+		rr := httptest.NewRecorder()
+		HandleUserCreatePost(
+			pageRenderer, database, userCreator,
+			accountvalidation.NewEmailValidator(database),
+			accountvalidation.NewProfileValidator(database),
+			accountvalidation.NewPasswordValidator(),
+			auditLogger, emailSender, testDataCipher, testBaseURL,
+		).ServeHTTP(rr, newReq(t, api.CreateUserAdminRequest{
+			Username:        "bad name!",
+			Email:           "user@example.org",
+			SetPasswordType: api.SetPasswordTypeEmail,
+		}, settings))
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		assert.Equal(t, "USERNAME_INVALID", errorCodeOf(t, rr))
+		database.AssertNotCalled(t, "GetUserByUsername", mock.Anything, mock.Anything, mock.Anything)
+		userCreator.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("duplicate username pre-check returns 409 USERNAME_ALREADY_EXISTS", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		userCreator := accounthandlersmocks.NewUserCreator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		emailSender := accounthandlersmocks.NewEmailSender(t)
+
+		database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "Ana23").
+			Return(&record.User{ID: 99, Username: "Ana23"}, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleUserCreatePost(
+			pageRenderer, database, userCreator,
+			accountvalidation.NewEmailValidator(database),
+			accountvalidation.NewProfileValidator(database),
+			accountvalidation.NewPasswordValidator(),
+			auditLogger, emailSender, testDataCipher, testBaseURL,
+		).ServeHTTP(rr, newReq(t, api.CreateUserAdminRequest{
+			Username:        "Ana23",
+			Email:           "user@example.org",
+			SetPasswordType: api.SetPasswordTypeEmail,
+		}, settings))
+
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		assert.Equal(t, "USERNAME_ALREADY_EXISTS", errorCodeOf(t, rr))
+		userCreator.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("CreateUser unique violation with taken username returns 409 USERNAME_ALREADY_EXISTS", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		userCreator := accounthandlersmocks.NewUserCreator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		emailSender := accounthandlersmocks.NewEmailSender(t)
+
+		database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "Ana23").Return(nil, nil).Once()
+		database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), "user@example.org").Return(nil, nil).Once()
+		pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.NewUserSetup, mock.Anything).
+			Return(emailtemplate.Message{Subject: "Setup", HTML: "<p>Setup</p>"}, nil).Once()
+		userCreator.On("CreateUser", mock.Anything, mock.Anything).Return(nil, data.ErrUniqueViolation).Once()
+		database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "Ana23").
+			Return(&record.User{ID: 99, Username: "Ana23"}, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleUserCreatePost(
+			pageRenderer, database, userCreator,
+			accountvalidation.NewEmailValidator(database),
+			accountvalidation.NewProfileValidator(database),
+			accountvalidation.NewPasswordValidator(),
+			auditLogger, emailSender, testDataCipher, testBaseURL,
+		).ServeHTTP(rr, newReq(t, api.CreateUserAdminRequest{
+			Username:        "Ana23",
+			Email:           "user@example.org",
+			SetPasswordType: api.SetPasswordTypeEmail,
+		}, settings))
+
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		assert.Equal(t, "USERNAME_ALREADY_EXISTS", errorCodeOf(t, rr))
+		emailSender.AssertNotCalled(t, "SendEmail", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}

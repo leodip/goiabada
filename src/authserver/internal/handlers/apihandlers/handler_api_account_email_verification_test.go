@@ -1713,3 +1713,44 @@ func TestHandleAccountEmailVerification_NoEmailAddressReturnsEmailNotSet(t *test
 		assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
 	})
 }
+
+func TestHandleAccountEmailVerificationPost_RechecksEmailCollectionUnderTxLock(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	credentials := &countingCredentials{}
+	notifier := &recordingAccountNotifier{}
+
+	sealed, err := testDataCipher.Encrypt(sealPendingEmailVerificationCode(verificationCode, "new@example.com"))
+	require.NoError(t, err)
+	user := &record.User{
+		ID:                             7,
+		Subject:                        verificationSubject,
+		Enabled:                        true,
+		Email:                          "old@example.com",
+		EmailVerified:                  true,
+		PendingEmail:                   sql.NullString{String: "new@example.com", Valid: true},
+		EmailVerificationCodeEncrypted: sealed,
+		EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
+	}
+
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
+	tx := &sql.Tx{}
+	datamocks.ExpectRunInTransaction(database, tx)
+	database.On("GetUserByIDForUpdate", mock.Anything, tx, user.ID).Return(user, nil).Once()
+	database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(&record.Settings{
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "none",
+	}, nil).Once()
+
+	rr := verifyDirectWithNotifier(t, testDataCipher, database, auditLogger, credentials, notifier, verificationCode)
+
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	assert.Equal(t, "VALIDATION_ERROR", errorCodeOf(t, rr))
+	assert.Equal(t, "This site does not collect account email addresses.", descriptionOf(t, rr))
+	assert.Equal(t, 0, credentials.failures)
+	assert.Empty(t, notifier.sent)
+	database.AssertNotCalled(t, "TryConfirmPendingEmailChange", mock.Anything, mock.Anything, mock.Anything,
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}

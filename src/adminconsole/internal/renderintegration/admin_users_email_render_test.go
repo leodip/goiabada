@@ -140,3 +140,69 @@ func TestRender_AdminUsersEmail_CheckboxRowNamesOnlyItsVisibleLabel(t *testing.T
 		})
 	}
 }
+
+func TestRender_AdminUsersEmail_RemoveFormVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		mode       string
+		collection string
+		user       *api.UserResponse
+		wantForm   bool
+	}{
+		{
+			name:       "username optional disabled user without username renders remove form",
+			mode:       "username",
+			collection: "optional",
+			user:       &api.UserResponse{ID: 42, Subject: "other", Email: "alice@example.com", Username: "", Enabled: false},
+			wantForm:   true,
+		},
+		{
+			name:       "username optional user with username renders remove form",
+			mode:       "username",
+			collection: "optional",
+			user:       &api.UserResponse{ID: 42, Subject: "other", Email: "alice@example.com", Username: "alice", Enabled: true},
+			wantForm:   true,
+		},
+		{
+			name:       "username optional enabled user without username hides remove form",
+			mode:       "username",
+			collection: "optional",
+			user:       &api.UserResponse{ID: 42, Subject: "other", Email: "alice@example.com", Username: "", Enabled: true},
+			wantForm:   false,
+		},
+		{
+			name:       "username required hides remove form even with username",
+			mode:       "username",
+			collection: "required",
+			user:       &api.UserResponse{ID: 42, Subject: "other", Email: "alice@example.com", Username: "alice", Enabled: true},
+			wantForm:   false,
+		},
+		{
+			name:       "email required hides remove form even with username",
+			mode:       "email",
+			collection: "required",
+			user:       &api.UserResponse{ID: 42, Subject: "other", Email: "alice@example.com", Username: "alice", Enabled: true},
+			wantForm:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := &api.PublicSettingsResponse{
+				AppName:          "Test",
+				SMTPEnabled:      true,
+				SignInIdentifier: tc.mode,
+				EmailCollection:  tc.collection,
+			}
+			out := renderPageWith(t, "/admin/users/42/email", "/layouts/menu_layout.html", "/admin_users_email.html", map[string]any{
+				"user":          tc.user,
+				"callerCan":     api.UserCallerCanResponse{Change: true},
+				"email":         tc.user.Email,
+				"emailVerified": tc.user.EmailVerified,
+				"page":          "1",
+				"query":         "",
+			}, map[string]any{"sub": "me"}, "en", settings)
+
+			assert.Equal(t, tc.wantForm, strings.Contains(out, `name="confirmRemoval"`), "confirmRemoval checkbox visibility")
+			assert.Equal(t, tc.wantForm, strings.Contains(out, `name="remove" value="yes"`), "remove submit button visibility")
+		})
+	}
+}

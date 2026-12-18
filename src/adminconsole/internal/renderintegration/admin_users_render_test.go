@@ -771,3 +771,33 @@ func TestRender_AdminUsersSelfChangeRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestRender_AdminUsersTabs_HidesEmailTabWhenCollectionNone(t *testing.T) {
+	bind := map[string]interface{}{
+		"user":              &api.UserResponse{ID: 7, Username: "alice", Enabled: true},
+		"userFullName":      "",
+		"page":              "1",
+		"query":             "",
+		"savedSuccessfully": false,
+		"userCreated":       false,
+	}
+
+	noneSettings := &api.PublicSettingsResponse{
+		AppName:          "Test",
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "none",
+	}
+	noneOut := renderPageWith(t, "/admin/users/7/details", "/layouts/menu_layout.html", "/admin_users_details.html", bind, nil, "en", noneSettings)
+	assert.Contains(t, noneOut, `href="/admin/users/7/details`)
+	assert.NotContains(t, noneOut, `href="/admin/users/7/email`)
+
+	optionalSettings := &api.PublicSettingsResponse{
+		AppName:          "Test",
+		SMTPEnabled:      true,
+		SignInIdentifier: "username",
+		EmailCollection:  "optional",
+	}
+	optionalOut := renderPageWith(t, "/admin/users/7/details", "/layouts/menu_layout.html", "/admin_users_details.html", bind, nil, "en", optionalSettings)
+	assert.Contains(t, optionalOut, `href="/admin/users/7/email`)
+}

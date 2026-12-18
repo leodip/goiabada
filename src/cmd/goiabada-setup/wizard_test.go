@@ -1348,6 +1348,18 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 		}), "invalid --admin-password-file: it is too close to the admin email"},
 		"--admin-password the default admin email": {native(func(f *CLIFlags) { f.AdminPassword = "admin@example.org2026" }), "invalid --admin-password: it is too close to the admin email"},
 		"--admin-password the app name repeated":   {native(func(f *CLIFlags) { f.AdminPassword = "GoiabadaGoiabada" }), "invalid --admin-password: it is too close to the admin email, its local part, username or the app name Goiabada"},
+		"incompatible sign-in identifier and email collection": {native(func(f *CLIFlags) {
+			f.SignInIdentifier, f.EmailCollection = "email", "none"
+		}), "incompatible --sign-in-identifier and --email-collection"},
+		"invalid admin username": {native(func(f *CLIFlags) {
+			f.SignInIdentifier, f.EmailCollection, f.AdminUsername = "username", "none", "bad name!"
+		}), "invalid --admin-username"},
+		"mismatched admin email when email collection is none": {native(func(f *CLIFlags) {
+			f.SignInIdentifier, f.EmailCollection, f.AdminEmail, f.AdminUsername = "username", "none", "admin@example.org", "Ana23"
+		}), "--admin-email and --admin-username do not meet the selected sign-in and email requirements"},
+		"missing admin username in username mode": {native(func(f *CLIFlags) {
+			f.SignInIdentifier, f.EmailCollection, f.AdminEmail = "username", "optional", "admin@example.org"
+		}), "--admin-email and --admin-username do not meet the selected sign-in and email requirements"},
 	}
 	// Every flag whose value is written into the file, refused by its name when it is not UTF-8 or
 	// holds NUL, before a step reads it (#430). Each would otherwise be refused, if at all, by a
@@ -2291,4 +2303,89 @@ func TestAskAdminMixedModeAcceptsEmailAlone(t *testing.T) {
 	if w.config.AdminUsername != "" || w.config.adminSignIn() != "ana@example.org" || w.config.SignInIdentifier != "email_or_username" {
 		t.Fatal("mixed sign-in must accept an email-only administrator")
 	}
+}
+
+func TestWizard_NonDefaultSignInIdentifierWrittenToOutputs(t *testing.T) {
+	t.Run("Compose and answers file", func(t *testing.T) {
+		flags := nonInteractiveFlags(deploymentProduction, testEngine("postgres"), false)
+		flags.SignInIdentifier = "username"
+		flags.EmailCollection = "none"
+		flags.AdminUsername = "Ana23"
+		flags.AdminEmail = ""
+		w, _, out, _ := testWizard(t, flags, nil)
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		composeBytes, err := os.ReadFile(w.paths.description)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compose := string(composeBytes)
+		for _, want := range []string{
+			"GOIABADA_SIGN_IN_IDENTIFIER",
+			"GOIABADA_EMAIL_COLLECTION",
+			"GOIABADA_ADMIN_USERNAME",
+			"username",
+			"none",
+			"Ana23",
+		} {
+			if !strings.Contains(compose, want) {
+				t.Errorf("compose output missing %q:\n%s", want, compose)
+			}
+		}
+		answersBytes, err := os.ReadFile(w.paths.answers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answers := string(answersBytes)
+		for _, want := range []string{
+			`sign-in-identifier: "username"`,
+			`email-collection: "none"`,
+			`admin-username: "Ana23"`,
+		} {
+			if !strings.Contains(answers, want) {
+				t.Errorf("answers output missing %q:\n%s", want, answers)
+			}
+		}
+	})
+
+	t.Run("Kubernetes ConfigMap and answers file", func(t *testing.T) {
+		flags := nonInteractiveFlags(deploymentKubernetes, testEngine("postgres"), false)
+		flags.SignInIdentifier = "username"
+		flags.EmailCollection = "none"
+		flags.AdminUsername = "Ana23"
+		flags.AdminEmail = ""
+		w, _, out, _ := testWizard(t, flags, nil)
+		if err := w.setup(); err != nil {
+			t.Fatalf("setup: %v\n%s", err, out)
+		}
+		manifestBytes, err := os.ReadFile(w.paths.description)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest := string(manifestBytes)
+		for _, want := range []string{
+			`GOIABADA_SIGN_IN_IDENTIFIER: "username"`,
+			`GOIABADA_EMAIL_COLLECTION: "none"`,
+			`GOIABADA_ADMIN_USERNAME: "Ana23"`,
+		} {
+			if !strings.Contains(manifest, want) {
+				t.Errorf("kubernetes manifest missing %q:\n%s", want, manifest)
+			}
+		}
+		answersBytes, err := os.ReadFile(w.paths.answers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answers := string(answersBytes)
+		for _, want := range []string{
+			`sign-in-identifier: "username"`,
+			`email-collection: "none"`,
+			`admin-username: "Ana23"`,
+		} {
+			if !strings.Contains(answers, want) {
+				t.Errorf("answers output missing %q:\n%s", want, answers)
+			}
+		}
+	})
 }
