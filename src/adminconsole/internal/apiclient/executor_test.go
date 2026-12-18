@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
+	"github.com/leodip/goiabada/core/shutdownbudget"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -317,6 +318,8 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 func TestExecutor_TheMailSendingDeadlineIsFiftySeconds(t *testing.T) {
 	assert.Equal(t, 50*time.Second, mailSendingAPITimeout,
 		"decision 8's value: longer than the sender's 40 seconds, shorter than the console's 60-second write timeout")
+	assert.GreaterOrEqual(t, shutdownbudget.AdminConsoleListenerDrain, mailSendingAPITimeout,
+		"the shutdown drain must cover an in-flight mail call")
 }
 
 // Every call the executor makes is recorded under the admin_api target, whatever method made it,

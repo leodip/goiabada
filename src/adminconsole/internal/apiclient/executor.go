@@ -139,8 +139,8 @@ func (c *AuthServerClient) do(ctx context.Context, accessToken string, r apiRequ
 	if c.onRequest != nil {
 		c.onRequest(r)
 	}
-	// The deadline is the call's, not the client's, because the three calls that send mail wait
-	// longer than the rest. It covers the answer's read, which happens before do returns.
+	// Calls that send mail get a longer deadline. The deadline covers the response body read,
+	// which happens before do returns.
 	ctx, cancel := context.WithTimeout(ctx, r.deadline())
 	defer cancel()
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/core/shutdownbudget"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -41,6 +42,8 @@ func TestSendEmail_DeadlineDefaults(t *testing.T) {
 	assert.Equal(t, 10*time.Second, defaultDialTimeout, "decision 7: ten seconds to connect")
 	assert.Equal(t, 20*time.Second, defaultCommandTimeout, "decision 7: twenty seconds for each read or write")
 	assert.Equal(t, 40*time.Second, defaultSendTimeout, "decision 7: forty seconds in all")
+	assert.GreaterOrEqual(t, shutdownbudget.AuthServerListenerDrain, defaultSendTimeout,
+		"the shutdown drain must cover an in-flight mail call")
 }
 
 // A relay that stops answering ends the send at the per-command limit, long before the send's

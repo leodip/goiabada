@@ -14,9 +14,9 @@ services:
   goiabada-authserver:
     image: "docker.io/leodip/goiabada:authserver-latest"
     restart: unless-stopped
-    # Up to 50s to stop cleanly (15s to drain requests, 15s for work handed off after
+    # Up to 95s to stop cleanly (60s to drain requests, 15s for work handed off after
     # responses, 20s for the cleanup worker) plus 10s of headroom; Compose's default is 10s.
-    stop_grace_period: 60s
+    stop_grace_period: 105s
     # Runs as the image's own uid and gid, 10001, with every capability dropped, no privilege
     # gained through a setuid binary, and a read-only root.
     # /tmp is a tmpfs, where SQLite writes the temporary files of large sorts and VACUUM, and
@@ -87,9 +87,9 @@ services:
   goiabada-adminconsole:
     image: "docker.io/leodip/goiabada:adminconsole-latest"
     restart: unless-stopped
-    # The auth server's value: this service stops within its 15s drain, and a grace
+    # The auth server's value: this service stops within its 60s drain, and a grace
     # period is a ceiling, not a wait. Compose's default is 10s.
-    stop_grace_period: 60s
+    stop_grace_period: 105s
     # Runs as the image's own uid and gid, 10001, with every capability dropped, no privilege
     # gained through a setuid binary, and a read-only root.
     # /tmp is a tmpfs, where Go spills an upload larger than it keeps in memory.

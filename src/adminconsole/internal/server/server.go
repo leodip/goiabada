@@ -525,7 +525,7 @@ const (
 	// writeTimeout must outlast the body read plus the slowest handler, because a handler that runs
 	// past it leaves the client with no response at all, not an error. net/http starts it when the
 	// header block has been read. One console page chains several auth server calls, each deadlined
-	// at 10s (apiclient's generalAPITimeout), but for the three that make the auth server send
+	// at 10s (apiclient's generalAPITimeout), except for calls that make the auth server send
 	// mail, deadlined at 50s (apiclient's mailSendingAPITimeout) so a slow relay's failure comes
 	// back as its message. A user's export, which can take minutes to reach the browser, lifts its
 	// own write deadline to five minutes (#781 decision 5). It is never shorter than readTimeout,

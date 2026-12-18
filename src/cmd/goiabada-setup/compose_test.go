@@ -8,9 +8,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Every generated Compose file gives both servers 60 seconds to stop, where Compose's default of 10
-// cut the auth server's 50-second stop short: one value for both, since a grace period is a
-// ceiling and the admin console exits once its own drain is done (#390 decision 4).
+// Every generated Compose file gives both servers 105 seconds to stop. This covers the auth
+// server's 95-second stop with 10 seconds of headroom. The admin console exits as soon as its
+// own drain is done (#390 decision 4).
 func TestComposeFile_GivesEachServerTimeToStop(t *testing.T) {
 	checked := 0
 	for _, testCase := range goldenCases() {
@@ -21,8 +21,8 @@ func TestComposeFile_GivesEachServerTimeToStop(t *testing.T) {
 			content := descriptionOf(testCase.config())
 			doc := only[map[string]any](t, toAny(yamlDocuments(t, content)), "the Compose file's documents")
 			for _, name := range []string{"goiabada-authserver", "goiabada-adminconsole"} {
-				if got := at[string](t, doc, "services", name, "stop_grace_period"); got != "60s" {
-					t.Errorf("service %s has stop_grace_period %q, want 60s", name, got)
+				if got := at[string](t, doc, "services", name, "stop_grace_period"); got != "105s" {
+					t.Errorf("service %s has stop_grace_period %q, want 105s", name, got)
 				}
 			}
 		})

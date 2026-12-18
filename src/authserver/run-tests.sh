@@ -1344,9 +1344,9 @@ stop_coverage_server() {
         return 0
     fi
     # Default restates the auth server's full shutdown budget plus headroom from
-    # core/shutdownbudget (50s: listener drain, handed-off jobs, worker stop,
+    # core/shutdownbudget (95s: listener drain, handed-off jobs, worker stop,
     # plus 10s headroom for counter flush and exit).
-    local stop_timeout="${TEST_COVER_STOP_TIMEOUT:-60}"
+    local stop_timeout="${TEST_COVER_STOP_TIMEOUT:-105}"
     if kill -0 "$pid" 2>/dev/null; then
         echo "Stopping coverage server (SIGTERM, PID $pid)..."
         kill -TERM "$pid" 2>/dev/null || true
