@@ -182,7 +182,7 @@ type Settings struct {
 // It governs registering only. An activation link already mailed needs no mail to follow, so the
 // activation pages ask for SelfRegistrationEnabled alone.
 func (s *Settings) IsSelfRegistrationAvailable() bool {
-	return s.SelfRegistrationEnabled && (!s.SelfRegistrationRequiresEmailVerification || s.SMTPEnabled)
+	return s.SelfRegistrationEnabled && s.SignupCompatible(s.Identity()) && (!s.SelfRegistrationRequiresEmailVerification || s.SMTPEnabled)
 }
 
 // SessionIsKept reports whether session currently uses the kept-signed-in lifetimes under s:

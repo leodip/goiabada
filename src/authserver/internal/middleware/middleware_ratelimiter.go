@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/apiresponse"
@@ -1175,9 +1174,13 @@ func (m *RateLimiter) LimitRegister(next http.Handler) http.Handler {
 
 		// Normalized as the handler normalizes the address it looks up, so every spelling it
 		// treats as one address spends one budget. Applies whatever the switch says.
-		emailKey, _, _ := m.bucket(r, &m.registerEmail.tier, r.PostFormValue("email"))
+		identifier := r.PostFormValue("email")
+		if settings, ok := reqctx.SettingsFrom(r.Context()); ok && settings.Identity().Mode == "username" && settings.Identity().Collection != "required" {
+			identifier = r.PostFormValue("username")
+		}
+		emailKey, _, _ := m.bucket(r, &m.registerEmail.tier, identifier)
 		if m.applies(&m.registerEmail.tier) && m.tripped(w, r, m.registerEmail, emailKey, rejectBrowser, map[string]interface{}{
-			"identifier_digest": typedAddressDigest(strings.TrimSpace(strings.ToLower(r.PostFormValue("email")))),
+			"identifier_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(identifier)),
 		}) {
 			return
 		}

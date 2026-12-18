@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -22,6 +23,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // The reasons an activation link is refused, as recorded in the audit entry. They are the reset
@@ -125,6 +127,7 @@ func renderActivationLinkExpired(pageRenderer PageRenderer, w http.ResponseWrite
 // accountActivateDatabase is what the self-registration activation pages need: the pre-
 // registration they consume, and the account its address may have gained meanwhile.
 type accountActivateDatabase interface {
+	GetUserByUsername(context.Context, *sql.Tx, string) (*record.User, error)
 	signInClientReader
 	DeletePreRegistration(ctx context.Context, tx *sql.Tx, preRegistrationID int64) error
 	DeletePreRegistrationHoldingCode(ctx context.Context, tx *sql.Tx, preRegistrationID int64, codeHash string) (bool, error)
@@ -203,6 +206,10 @@ func HandleActivateGet(
 			"passwordRules":  passwordRulesHint(r),
 		}
 
+		if settings.Identity().Mode == identity.Username {
+			bind["needUsername"] = true
+			bind["username"] = strings.TrimSpace(r.PostFormValue("username"))
+		}
 		err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/account_activate_password.html", bind)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
@@ -453,6 +460,10 @@ func HandleActivatePost(
 				"continuationId": r.PostFormValue(continuationIDField),
 			}
 
+			if settings.Identity().Mode == identity.Username {
+				bind["needUsername"] = true
+				bind["username"] = strings.TrimSpace(r.PostFormValue("username"))
+			}
 			err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/account_activate_password.html", bind)
 			if err != nil {
 				pageRenderer.InternalServerError(w, r, err)
@@ -464,6 +475,14 @@ func HandleActivatePost(
 		// password from a request target, where it reaches the browser's history, the Referer of
 		// anything the page loads, and the access log of every proxy in front of the deployment
 		// (#202).
+		var username string
+		if settings.Identity().Mode == identity.Username {
+			username = strings.TrimSpace(r.PostFormValue("username"))
+			if !identity.ValidUsername(username) {
+				renderError("username", i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameInvalid, nil).Localize(r.Context()))
+				return
+			}
+		}
 		password := r.PostFormValue("password")
 		passwordConfirmation := r.PostFormValue("passwordConfirmation")
 
@@ -481,7 +500,7 @@ func HandleActivatePost(
 		// The account being created has no username yet: the words are the address registered and
 		// the app name (#550 decision 6).
 		err := passwordValidator.ValidatePassword(settings.PasswordPolicy, password,
-			accountvalidation.AccountWords{Email: preRegistration.Email, AppName: settings.AppName})
+			accountvalidation.AccountWords{Email: preRegistration.Email, Username: username, AppName: settings.AppName})
 		if err != nil {
 			// i18n surface: A — browser-flow form rerender.
 			var locErr *i18n.LocalizedError
@@ -513,6 +532,7 @@ func HandleActivatePost(
 		var created *usercreation.Result
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			result, createUserErr := userCreator.CreateUserInTransaction(r.Context(), tx, &usercreation.Input{
+				Username: username, SelfRegistration: true,
 				Email:         preRegistration.Email,
 				EmailVerified: true,
 				PasswordHash:  passwordHash,
@@ -537,12 +557,23 @@ func HandleActivatePost(
 			created = result
 			return nil
 		})
-		if errors.Is(err, errActivationNoLongerOutstanding) {
+		if errors.Is(err, errActivationNoLongerOutstanding) || errors.Is(err, usercreation.ErrIdentifierPolicy) {
 			refuseActivationLink(pageRenderer, auditLogger, w, r, 0, activationReasonCodeNoLongerOutstanding,
 				http.StatusBadRequest)
 			return
 		}
 		if errors.Is(err, data.ErrUniqueViolation) {
+			if username != "" {
+				owner, readErr := database.GetUserByUsername(r.Context(), nil, username)
+				if readErr != nil {
+					pageRenderer.InternalServerError(w, r, readErr)
+					return
+				}
+				if owner != nil {
+					renderError("username", i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameTaken, nil).Localize(r.Context()))
+					return
+				}
+			}
 			refuseActivationAddressTaken(pageRenderer, database, auditLogger, w, r, preRegistration.ID, http.StatusBadRequest)
 			return
 		}
@@ -577,7 +608,7 @@ func HandleActivatePost(
 		}
 
 		bind := map[string]interface{}{
-			"email":               createdUser.Email,
+			"email":               settings.Identity().Label(createdUser.Email, createdUser.Username, createdUser.Subject),
 			"adminConsoleBaseUrl": adminConsoleBaseURL,
 			// The registration came from an app's sign-in this browser does not hold: opened in
 			// another browser, or after that sign-in ended. The person goes back to the app.

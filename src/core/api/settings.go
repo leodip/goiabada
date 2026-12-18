@@ -27,9 +27,9 @@ import (
 // what ends that.
 // SignInIdentifier and EmailCollection are already visible on the public forms.
 type PublicSettingsResponse struct {
+	AppName          string `json:"appName"`
 	SignInIdentifier string `json:"signInIdentifier"`
 	EmailCollection  string `json:"emailCollection"`
-	AppName          string `json:"appName"`
 	SMTPEnabled      bool   `json:"smtpEnabled"`
 	Issuer           string `json:"issuer"`
 

@@ -996,7 +996,7 @@ func TestHandleRegisterPost_TheWelcomeMailTakesThePageLanguage(t *testing.T) {
 			passwordValidator.On("ValidatePassword", record.PasswordPolicyHigh, "password123", mock.Anything).Return(nil)
 			userCreator.On("CreateUser", mock.Anything, mock.MatchedBy(func(input *usercreation.Input) bool {
 				return input.Email == "test@example.com" && !input.EmailVerified
-			})).Return(&usercreation.Result{User: &record.User{}}, nil)
+			})).Return(&usercreation.Result{User: &record.User{Email: "test@example.com"}}, nil)
 			auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return()
 
 			var mailReq *http.Request
@@ -1274,4 +1274,32 @@ func TestRefuseUnavailableRegistration(t *testing.T) {
 		assert.Zero(t, calls)
 		pageRenderer.AssertExpectations(t)
 	})
+}
+
+func TestRegisterWithoutEmail(t *testing.T) {
+	for _, mode := range []string{"username", "email_or_username"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newRegisterHarness(t)
+			settings := &record.Settings{SignInIdentifier: mode, EmailCollection: "optional", SelfRegistrationEnabled: true, SMTPEnabled: true, PasswordPolicy: record.PasswordPolicyHigh}
+			field := "username"
+			if mode == "email_or_username" {
+				field = "email"
+			}
+			form := url.Values{field: {"Ana23"}, "password": {"password123"}, "passwordConfirmation": {"password123"}}
+			req := httptest.NewRequest("POST", "/account/register", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
+			rr := httptest.NewRecorder()
+			h.database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "Ana23").Return(nil, nil).Once()
+			h.passwordValidator.On("ValidatePassword", settings.PasswordPolicy, "password123", mock.Anything).Return(nil).Once()
+			h.userCreator.On("CreateUser", mock.Anything, mock.MatchedBy(func(in *usercreation.Input) bool {
+				return in.SelfRegistration && in.Username == "Ana23" && in.Email == "" && !in.EmailVerified
+			})).Return(&usercreation.Result{User: &record.User{ID: 1, Username: "Ana23"}}, nil).Once()
+			h.auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.MatchedBy(func(d map[string]any) bool { return d["email_digest"] == nil })).Return().Once()
+			h.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/account_register_success.html", mock.MatchedBy(func(d map[string]any) bool { return d["email"] == "Ana23" })).Return(nil).Once()
+			h.handler.ServeHTTP(rr, req)
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Empty(t, h.jobs.jobs)
+		})
+	}
 }

@@ -144,7 +144,7 @@ func TestHandleActivatePost_OnSQLite(t *testing.T) {
 		t.Helper()
 		ctx := context.Background()
 		settings := &record.Settings{
-			AppName:                "TestApp",
+			AppName: "TestApp", SelfRegistrationEnabled: true, SelfRegistrationRequiresEmailVerification: true, SMTPEnabled: true,
 			Issuer:                 "https://auth.example.com",
 			AESEncryptionKeyLegacy: []byte{},
 		}

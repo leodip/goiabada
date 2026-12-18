@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/emaillinks"
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
@@ -28,6 +29,7 @@ import (
 	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/securerandom"
 )
@@ -222,6 +224,16 @@ func renderRegisterForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 		"requiresEmailVerification": registrationRequiresEmailVerification(settings),
 		"passwordRules":             passwordRulesHint(r),
 	}
+	p := settings.Identity()
+	if p.Mode != identity.Email && !registrationRequiresEmailVerification(settings) {
+		bind["username"] = strings.TrimSpace(r.PostFormValue("username"))
+		bind["usernameOnly"] = p.Mode == identity.Username && p.Collection != identity.Required
+		bind["needUsername"] = p.Mode == identity.Username
+		bind["mixed"] = p.Mode == identity.Mixed
+		if p.Mode == identity.Mixed && p.UsesUsername(email) {
+			bind["email"] = strings.TrimSpace(r.PostFormValue("email"))
+		}
+	}
 	if err := bindRegistrationLegalDocuments(r, ceremonies, legalDocuments, bind); err != nil {
 		pageRenderer.InternalServerError(w, r, err)
 		return
@@ -236,6 +248,9 @@ func renderRegisterForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 // registration an address may already have, the pending registration it writes for a new one, and
 // the fresh code it gives a dead one.
 type accountRegisterDatabase interface {
+	GetUserByUsername(context.Context, *sql.Tx, string) (*record.User, error)
+	GetSettingsByIDForShare(context.Context, *sql.Tx, int64) (*record.Settings, error)
+	RunInTransaction(context.Context, func(*sql.Tx) error) error
 	signInClientReader
 	CreatePreRegistration(ctx context.Context, tx *sql.Tx, preRegistration *record.PreRegistration) error
 	GetPreRegistrationByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.PreRegistration, error)
@@ -364,7 +379,19 @@ func HandleRegisterPost(
 
 		requiresEmailVerification := registrationRequiresEmailVerification(settings)
 
-		email := strings.TrimSpace(strings.ToLower(r.FormValue("email")))
+		p := settings.Identity()
+		raw := strings.TrimSpace(r.PostFormValue("email"))
+		email := strings.ToLower(raw)
+		var username string
+		usernameField := "username"
+		if p.Mode == identity.Mixed && p.UsesUsername(raw) {
+			username, usernameField, email = raw, "email", ""
+		} else if p.Mode == identity.Username && !requiresEmailVerification {
+			username = strings.TrimSpace(r.PostFormValue("username"))
+			if p.Collection != identity.Required {
+				email = ""
+			}
+		}
 		clientIP := auditedClientIP(r)
 
 		// recordRequest writes this request's requested_registration entry, which only registration
@@ -386,90 +413,101 @@ func HandleRegisterPost(
 			renderError("email", message)
 		}
 
-		if len(email) == 0 {
-			// i18n surface: A — browser-flow form rerender.
-			refuseAddress(i18n.NewLocalizedError(i18n.ErrCodeHandlerEmailRequired, nil).Localize(r.Context()))
-			return
-		}
-
-		handleFormatError := func(err error) {
-			// i18n surface: A — browser-flow form rerender.
-			// errors.As in the switch's own order, not a type switch: both read the dynamic type,
-			// so anything that wrapped the validator's result on the way here would fall through
-			// to default and answer a 500 page rather than redrawing the form with the reason
-			// (#279 decision 6).
-			var localizedErr *i18n.LocalizedError
-			var errorDetail *oauth.ErrorDetail
-			switch {
-			case errors.As(err, &localizedErr):
-				refuseAddress(localizedErr.Localize(r.Context()))
-			case errors.As(err, &errorDetail):
-				refuseAddress(errorDetail.Description())
-			default:
-				recordRequest(0, registrationOutcomeServerError)
+		if !requiresEmailVerification && (p.Mode == identity.Username || (p.Mode == identity.Mixed && email == "")) {
+			if !identity.ValidUsername(username) {
+				renderError(usernameField, i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameInvalid, nil).Localize(r.Context()))
+				return
+			}
+			existing, err := database.GetUserByUsername(r.Context(), nil, username)
+			if err != nil {
 				pageRenderer.InternalServerError(w, r, err)
+				return
+			}
+			if existing != nil {
+				renderError(usernameField, i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameTaken, nil).Localize(r.Context()))
+				return
 			}
 		}
+		if email != "" || p.Collection == identity.Required {
+			if len(email) == 0 {
+				// i18n surface: A — browser-flow form rerender.
+				refuseAddress(i18n.NewLocalizedError(i18n.ErrCodeHandlerEmailRequired, nil).Localize(r.Context()))
+				return
+			}
 
-		formatErr := emailValidator.ValidateEmailAddress(email)
-		if formatErr != nil && !errors.Is(formatErr, emailaddress.ErrDomainLabel) {
-			handleFormatError(formatErr)
-			return
-		}
+			handleFormatError := func(err error) {
+				// i18n surface: A — browser-flow form rerender.
+				// errors.As in the switch's own order, not a type switch: both read the dynamic type,
+				// so anything that wrapped the validator's result on the way here would fall through
+				// to default and answer a 500 page rather than redrawing the form with the reason
+				// (#279 decision 6).
+				var localizedErr *i18n.LocalizedError
+				var errorDetail *oauth.ErrorDetail
+				switch {
+				case errors.As(err, &localizedErr):
+					refuseAddress(localizedErr.Localize(r.Context()))
+				case errors.As(err, &errorDetail):
+					refuseAddress(errorDetail.Description())
+				default:
+					recordRequest(0, registrationOutcomeServerError)
+					pageRenderer.InternalServerError(w, r, err)
+				}
+			}
 
-		// The limit the administrator's and the self-service email change apply, checked with the
-		// shape and before either lookup. Without it an address the columns cannot hold answered
-		// the 500 page on MySQL, PostgreSQL and SQL Server and registered on SQLite (#207 decision
-		// 11). The shape admits ASCII alone, so the byte length is the character count.
-		if inputvalidation.TextLength(email) > accountvalidation.MaxEmailLength {
-			// i18n surface: A — browser-flow form rerender.
-			refuseAddress(i18n.NewLocalizedError(i18n.ErrCodeEmailTooLong,
-				map[string]any{"max": accountvalidation.MaxEmailLength}).Localize(r.Context()))
-			return
-		}
+			formatErr := emailValidator.ValidateEmailAddress(email)
+			if formatErr != nil && !errors.Is(formatErr, emailaddress.ErrDomainLabel) {
+				handleFormatError(formatErr)
+				return
+			}
 
-		if formatErr != nil {
-			handleFormatError(formatErr)
-			return
-		}
+			// The limit the administrator's and the self-service email change apply, checked with the
+			// shape and before either lookup. Without it an address the columns cannot hold answered
+			// the 500 page on MySQL, PostgreSQL and SQL Server and registered on SQLite (#207 decision
+			// 11). The shape admits ASCII alone, so the byte length is the character count.
+			if inputvalidation.TextLength(email) > accountvalidation.MaxEmailLength {
+				// i18n surface: A — browser-flow form rerender.
+				refuseAddress(i18n.NewLocalizedError(i18n.ErrCodeEmailTooLong,
+					map[string]any{"max": accountvalidation.MaxEmailLength}).Localize(r.Context()))
+				return
+			}
 
-		if requiresEmailVerification {
-			registerWithVerification(w, r, pageRenderer, database, emailSender, auditLogger, afterResponse,
-				dataCipher, baseURL, settings, clientIP, email, registrationCeremonyID(r))
-			return
-		}
+			if formatErr != nil {
+				handleFormatError(formatErr)
+				return
+			}
 
-		alreadyRegisteredMessage := i18n.NewLocalizedError(i18n.ErrCodeEmailAlreadyRegistered, nil).Localize(r.Context())
+			if requiresEmailVerification {
+				registerWithVerification(w, r, pageRenderer, database, emailSender, auditLogger, afterResponse,
+					dataCipher, baseURL, settings, clientIP, email, registrationCeremonyID(r))
+				return
+			}
 
-		user, err := database.GetUserByEmail(r.Context(), nil, email)
-		if err != nil {
-			pageRenderer.InternalServerError(w, r, err)
-			return
-		}
-		if user != nil {
-			renderError("email", alreadyRegisteredMessage)
-			return
-		}
+			alreadyRegisteredMessage := i18n.NewLocalizedError(i18n.ErrCodeEmailAlreadyRegistered, nil).Localize(r.Context())
 
-		// A pending registration keeps the address taken only while it can still complete: a dead
-		// one is treated as absent, as every reader treats it (#207 decision 6).
-		preRegistration, err := database.GetPreRegistrationByEmail(r.Context(), nil, email)
-		if err != nil {
-			pageRenderer.InternalServerError(w, r, err)
-			return
-		}
-		if livePreRegistration(preRegistration, time.Now().UTC()) != nil {
-			renderError("email", alreadyRegisteredMessage)
-			return
-		}
+			user, err := database.GetUserByEmail(r.Context(), nil, email)
+			if err != nil {
+				pageRenderer.InternalServerError(w, r, err)
+				return
+			}
+			if user != nil {
+				renderError("email", alreadyRegisteredMessage)
+				return
+			}
 
-		// r.PostFormValue rather than r.FormValue: r.Form merges the URL query behind the
-		// body, so /account/register?password=... would register an account with a password
-		// taken from a request target, where it reaches the browser's history, the Referer of
-		// anything the page loads, and the access log of every proxy in front of the
-		// deployment. Only the submitted body is a submission (#202). The email read above
-		// keeps the merged accessor: it is not a credential, and the rate limiter derives its
-		// per-account key from the same accessor, so the two must not diverge (#219).
+			// A pending registration keeps the address taken only while it can still complete: a dead
+			// one is treated as absent, as every reader treats it (#207 decision 6).
+			preRegistration, err := database.GetPreRegistrationByEmail(r.Context(), nil, email)
+			if err != nil {
+				pageRenderer.InternalServerError(w, r, err)
+				return
+			}
+			if livePreRegistration(preRegistration, time.Now().UTC()) != nil {
+				renderError("email", alreadyRegisteredMessage)
+				return
+			}
+
+		}
+		// Sign-in names and passwords only come from the request body.
 		password := r.PostFormValue("password")
 		passwordConfirmation := r.PostFormValue("passwordConfirmation")
 
@@ -491,8 +529,8 @@ func HandleRegisterPost(
 
 		// A registering account has no username yet: the words are the address typed and the app
 		// name (#550 decision 6).
-		err = passwordValidator.ValidatePassword(settings.PasswordPolicy, password,
-			accountvalidation.AccountWords{Email: email, AppName: settings.AppName})
+		err := passwordValidator.ValidatePassword(settings.PasswordPolicy, password,
+			accountvalidation.AccountWords{Email: email, Username: username, AppName: settings.AppName})
 		if err != nil {
 			// i18n surface: A — browser-flow form rerender.
 			var locErr *i18n.LocalizedError
@@ -511,22 +549,42 @@ func HandleRegisterPost(
 		}
 
 		created, err := userCreator.CreateUser(r.Context(), &usercreation.Input{
+			Username: username, SelfRegistration: true,
 			Email:         email,
 			EmailVerified: false,
 			PasswordHash:  passwordHash,
 		})
+		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
+			refuseSelfRegistrationDisabled(pageRenderer, w, r)
+			return
+		}
+		if errors.Is(err, data.ErrUniqueViolation) {
+			if username != "" {
+				owner, readErr := database.GetUserByUsername(r.Context(), nil, username)
+				if readErr != nil {
+					pageRenderer.InternalServerError(w, r, readErr)
+					return
+				}
+				if owner != nil {
+					renderError(usernameField, i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameTaken, nil).Localize(r.Context()))
+					return
+				}
+			}
+			renderError("email", i18n.NewLocalizedError(i18n.ErrCodeEmailAlreadyRegistered, nil).Localize(r.Context()))
+			return
+		}
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
 		}
-		user = created.User
+		user := created.User
 
 		auditLogger.Log(r.Context(), audit.EventCreatedUser, created.AuditDetails())
 
 		// The welcome email goes out in a job once the response is written, deferred so it is handed
 		// over on either answer below: a relay that is down, or a render that fails, is one Error
 		// record and the person is answered as when it goes out (#817 decision 13).
-		if settings.SMTPEnabled {
+		if settings.SMTPEnabled && user.Email != "" {
 			defer afterResponse.Go(r.Context(), afterresponse.ClassRegistration, func(ctx context.Context) {
 				sendWelcomeEmail(ctx, r, emailSender, pageRenderer, adminConsoleBaseURL, settings, user)
 			})
@@ -539,7 +597,7 @@ func HandleRegisterPost(
 		}
 
 		bind := map[string]interface{}{
-			"email":               email,
+			"email":               p.Label(email, username, user.Subject),
 			"adminConsoleBaseUrl": adminConsoleBaseURL,
 		}
 		err = pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/account_register_success.html", bind)
@@ -747,29 +805,37 @@ func issueActivationLink(
 		VerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
 		VerificationCodeHash:      hashutil.HashString(verificationCode),
 	}
-	if dead == nil {
-		err = database.CreatePreRegistration(ctx, nil, preRegistration)
+	var issued bool
+	err = database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		issued = false
+		current, err := database.GetSettingsByIDForShare(ctx, tx, 1)
 		if err != nil {
-			slog.ErrorContext(ctx, "unable to store the pending registration", "error", err)
-			auditRequestedRegistration(ctx, auditLogger, clientIP, email, 0, 0, registrationOutcomeServerError)
-			return
+			return err
 		}
-	} else {
-		var replaced bool
-		replaced, err = database.TryReplacePreRegistrationCode(ctx, nil, dead.ID, dead.VerificationCodeHash,
-			preRegistration.VerificationCodeEncrypted, preRegistration.VerificationCodeHash,
-			preRegistration.VerificationCodeIssuedAt.Time)
-		if err != nil {
-			slog.ErrorContext(ctx, "unable to replace the dead pending registration", "pre_registration_id", dead.ID,
-				"error", err)
-			auditRequestedRegistration(ctx, auditLogger, clientIP, email, 0, dead.ID, registrationOutcomeServerError)
-			return
+		if current == nil || !current.IsSelfRegistrationAvailable() || !current.SelfRegistrationRequiresEmailVerification {
+			return nil
 		}
-		if !replaced {
-			auditRequestedRegistration(ctx, auditLogger, clientIP, email, 0, dead.ID, registrationOutcomeReplacementLost)
-			return
+		if dead == nil {
+			preRegistration.ID = 0
+			if err := database.CreatePreRegistration(ctx, tx, preRegistration); err != nil {
+				return err
+			}
+			issued = true
+			return nil
 		}
 		preRegistration.ID = dead.ID
+		issued, err = database.TryReplacePreRegistrationCode(ctx, tx, dead.ID, dead.VerificationCodeHash,
+			preRegistration.VerificationCodeEncrypted, preRegistration.VerificationCodeHash, preRegistration.VerificationCodeIssuedAt.Time)
+		return err
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "unable to store the pending registration", "error", err)
+		auditRequestedRegistration(ctx, auditLogger, clientIP, email, 0, preRegistration.ID, registrationOutcomeServerError)
+		return
+	}
+	if !issued {
+		auditRequestedRegistration(ctx, auditLogger, clientIP, email, 0, preRegistration.ID, registrationOutcomeReplacementLost)
+		return
 	}
 	auditRequestedRegistration(ctx, auditLogger, clientIP, email, 0, preRegistration.ID,
 		registrationOutcomeLinkIssued)
