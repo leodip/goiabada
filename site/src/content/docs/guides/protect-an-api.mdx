@@ -187,9 +187,7 @@ A `403` for a missing permission carries `insufficient_scope` in the challenge o
 
 ## Require two-factor authentication or a recent sign-in
 
-When a sensitive operation requires two-factor authentication or a recent sign-in, check `acr`, `amr` and `auth_time` in the user's access token (see [ACR and AMR](/concepts/acr-and-amr/#methods)).
-
-Don't treat `urn:goiabada:level2_optional` alone as proof of a second factor: a user without two-factor authentication gets `["pwd"]`, and a remembered-browser skip carries `["pwd", "remembered_browser"]`, which earns zero second-factor credit. Require `urn:goiabada:level2_mandatory` when actual two-factor proof is essential. If your API accepts `urn:goiabada:level2_optional` for users with an authenticator, check whether `amr` contains `mfa`—or check for `otp` or `recovery_code` when you need the specific method, never `otp` alone and never as an exact array.
+When a sensitive operation requires two-factor authentication or a recent sign-in, check `acr`, `amr` and `auth_time` in the user's access token. Never treat `urn:goiabada:level2_optional` alone as proof of a second factor—require `urn:goiabada:level2_mandatory`, or check whether `amr` contains `mfa`. See [ACR and AMR](/concepts/acr-and-amr/#methods).
 
 When a valid token doesn't satisfy the operation's assurance level or authentication age, answer `401 Unauthorized` with [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470) `error="insufficient_user_authentication"` in the `WWW-Authenticate` challenge of the scheme the request used (`Bearer` or `DPoP`), including `acr_values` and `max_age` where appropriate:
 

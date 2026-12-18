@@ -5282,9 +5282,9 @@ paths:
         Existing sessions stay active and refreshes keep their original claims.
 
         When replacing the list, include the previously read list in
-        `expectedSettings.disabledSignInMethods`, even when it was empty. Older callers
-        that omit both lists are treated as expecting no exclusions. If the client now
-        has exclusions, the save returns `409 CONCURRENT_UPDATE`.
+        `expectedSettings.disabledSignInMethods`, even when it was empty. Omitting both
+        lists expects no exclusions and returns `409 CONCURRENT_UPDATE` if the client
+        has any.
 
         A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
         client when this save writes. If the flow is off — including when another save turned it off
@@ -7485,13 +7485,10 @@ paths:
         a localized `error_description`, and a JSON Pointer in `error_field` (such as `/level1`
         or `/level2/0`).
 
-        For user-bound tokens, the server locks the acting user, settings, and built-in admin
-        console client and verifies that the saving administrator can still sign back in and pass
-        the active administrator verification policy; a lockout refusal points at the first
-        blocked level (`/level1` or `/level2`). Verified client credentials tokens bypass the
-        personal check so automation can repair an unusable stored policy, while still validating
-        against locked settings. A committed change (including a reorder or repair) records
-        `updated_sign_in_methods_settings`; a true no-op emits no audit event.
+        For user-bound tokens, the server verifies that the saving administrator can still
+        sign back in and pass the active administrator verification policy; a lockout refusal
+        points at the first blocked level (`/level1` or `/level2`). Client credentials tokens
+        bypass this personal check so automation can repair an unusable stored policy.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -14731,10 +14728,9 @@ components:
           type: string
           enum: [trust, entry, selective]
           description: >-
-            Administrator verification policy. Trust allows eligible remembered sign-ins,
-            entry requires enrolled administrators to verify at sign-in, and selective
-            requires verification within 30 minutes for protected actions. Omission on
-            update preserves the current policy.
+            Administrator verification policy. `trust` allows eligible remembered sign-ins,
+            `entry` requires enrolled administrators to verify at sign-in, and `selective`
+            requires verification within 30 minutes for protected actions.
         enabled:
           type: boolean
           description: Whether remembering a browser is enabled globally for the deployment.

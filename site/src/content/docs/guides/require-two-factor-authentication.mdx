@@ -26,7 +26,7 @@ That's [two-factor authentication](/concepts/glossary/#two-factor-authentication
    }
    ```
 
-   Accept the sign-in only when `acr` is `urn:goiabada:level2_mandatory`. Don't accept `urn:goiabada:level2_optional` as proof of a second factor: a user without two-factor authentication gets `urn:goiabada:level2_optional` with `["pwd"]`, and a remembered-browser skip carries `["pwd", "remembered_browser"]` instead of a second factor. The client's setting already makes the auth server ask for the code, so this check is what keeps your app safe if someone lowers that setting later. Don't compare `amr` as an exact array or check for `otp` alone: a user who signed in with a [recovery code](#recovery-codes) has `recovery_code` and `mfa` in `amr` (for example, `["pwd", "recovery_code", "mfa"]`), at the same level. See [ACR and AMR](/concepts/acr-and-amr/#methods).
+   Accept the sign-in only when `acr` is `urn:goiabada:level2_mandatory`—don't treat `urn:goiabada:level2_optional` as proof of a second factor. The client's setting already makes the auth server ask for the code, so this check is what keeps your app safe if someone lowers that setting later. If you also inspect `amr`, don't check for `otp` alone or compare it as an exact array, since a [recovery code](#recovery-codes) carries `recovery_code` and `mfa` instead. See [ACR and AMR](/concepts/acr-and-amr/#methods).
 
 4. If your app calls an API of yours, the access token carries the same `acr` and `amr`, so the API can make the same check. See [Protect an API](/guides/protect-an-api/).
 
@@ -139,12 +139,6 @@ Choose **Administrator verification** under **Settings**, **Remembered browsers*
 - **Selective verification** lets administrators skip the code for routine work, such as editing a profile. Verification is required to change access grants, authentication or security settings, change another administrator's email address or its verification status, reset their password or authenticator, read or replace a client secret, change redirect URIs or export a user's data.
 
 With selective verification, a code from the authenticator app or a recovery code starts a **30-minute window**. A password sign-in that skipped the code doesn't count. For an administrator without two-factor authentication, entering the password starts the window. Enrollment stays optional. The same verification works across clients, users and actions until minute 30 or the end of the session, whichever comes first. Using it doesn't extend it.
-
-If you see a verification banner, you can choose **Verify now** before editing or wait until the console prompts you. **Dismiss** hides the banner.
-
-When an action requires verification, choose **Continue** to verify or **Cancel** to stop. If you've already submitted a change, review the current details after verification and submit it again. The console discards the submitted values.
-
-Use **Account** to change your own email address, password or two-factor authentication. You need your current password even if you can manage other users. If you lost your phone, see [A user who lost their authenticator](#a-user-who-lost-their-authenticator).
 
 ### How user opt-in and skipping work
 
