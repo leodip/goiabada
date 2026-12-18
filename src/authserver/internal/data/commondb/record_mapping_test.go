@@ -1677,6 +1677,13 @@ func taggedFields(rt reflect.Type) []taggedField {
 // distinctString is the value a string column carries in this test: its own name, so no two
 // columns of a record carry the same one.
 func distinctString(column string) string {
+	// The comparison key is derived from the display value at the write boundary.
+	switch column {
+	case "username":
+		return "ExampleUser"
+	case "username_key":
+		return "exampleuser"
+	}
 	return "value of " + column
 }
 

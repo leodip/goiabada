@@ -27,7 +27,7 @@ var userColumns = columnList{
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
 		"users.otp_config_generation, users.otp_consecutive_failures, " +
-		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email",
+		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 	mysql: "users.id, users.created_at, users.updated_at, users.enabled, users.subject, " +
 		"users.username, users.given_name, users.middle_name, users.family_name, users.nickname, " +
 		"users.website, users.gender, users.email, users.email_verified, " +
@@ -40,7 +40,7 @@ var userColumns = columnList{
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
 		"users.otp_config_generation, users.otp_consecutive_failures, " +
-		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email",
+		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 	postgres: "users.id, users.created_at, users.updated_at, users.enabled, users.subject, " +
 		"users.username, users.given_name, users.middle_name, users.family_name, users.nickname, " +
 		"users.website, users.gender, users.email, users.email_verified, " +
@@ -53,7 +53,7 @@ var userColumns = columnList{
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
 		"users.otp_config_generation, users.otp_consecutive_failures, " +
-		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email",
+		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 	mssql: "users.id, users.created_at, users.updated_at, users.enabled, users.subject, " +
 		"users.username, users.given_name, users.middle_name, users.family_name, users.nickname, " +
 		"users.website, users.gender, users.email, users.email_verified, " +
@@ -66,25 +66,26 @@ var userColumns = columnList{
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
 		"users.otp_config_generation, users.otp_consecutive_failures, " +
-		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email",
+		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 }
 
 // scanUser reads one row selected with userColumns.
 func scanUser(row rowScanner, user *record.User) error {
-	return row.Scan(
+	var name, email sql.NullString
+	err := row.Scan(
 		&user.ID,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 		&user.Enabled,
 		&user.Subject,
-		&user.Username,
+		&name,
 		&user.GivenName,
 		&user.MiddleName,
 		&user.FamilyName,
 		&user.Nickname,
 		&user.Website,
 		&user.Gender,
-		&user.Email,
+		&email,
 		&user.EmailVerified,
 		&user.EmailVerificationCodeEncrypted,
 		&user.EmailVerificationCodeIssuedAt,
@@ -115,8 +116,15 @@ func scanUser(row rowScanner, user *record.User) error {
 		&user.OTPConsecutiveFailures,
 		&user.OTPEnrollmentSecretEncrypted,
 		&user.OTPEnrollmentIssuedAt,
-		&user.PendingEmail,
+		&user.PendingEmail, &user.UsernameKey,
 	)
+	user.Username = name.String
+	user.Email = email.String
+	return err
+}
+
+func nullableIdentifier(value string) sql.NullString {
+	return sql.NullString{String: value, Valid: value != ""}
 }
 
 // insertUser writes every column but id, the dont-update ones included: a new user starts its
@@ -131,9 +139,9 @@ var insertUser = statement{
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
 		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
-		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
+		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO users (created_at, updated_at, enabled, subject, username, given_name, " +
 		"middle_name, family_name, nickname, website, gender, email, email_verified, " +
 		"email_verification_code_encrypted, email_verification_code_issued_at, " +
@@ -143,9 +151,9 @@ var insertUser = statement{
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
 		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
-		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
+		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO users (created_at, updated_at, enabled, subject, username, given_name, " +
 		"middle_name, family_name, nickname, website, gender, email, email_verified, " +
 		"email_verification_code_encrypted, email_verification_code_issued_at, " +
@@ -155,9 +163,9 @@ var insertUser = statement{
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
 		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
-		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email) VALUES ($1, $2, $3, $4, $5, $6, " +
+		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) VALUES ($1, $2, $3, $4, $5, $6, " +
 		"$7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, " +
-		"$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43) RETURNING id",
+		"$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44) RETURNING id",
 	mssql: "INSERT INTO users (created_at, updated_at, enabled, subject, username, given_name, " +
 		"middle_name, family_name, nickname, website, gender, email, email_verified, " +
 		"email_verification_code_encrypted, email_verification_code_issued_at, " +
@@ -167,10 +175,10 @@ var insertUser = statement{
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
 		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
-		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email) OUTPUT INSERTED.id VALUES (@p1, " +
+		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) OUTPUT INSERTED.id VALUES (@p1, " +
 		"@p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17, " +
 		"@p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, @p32, " +
-		"@p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43)",
+		"@p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43, @p44)",
 }
 
 // updateUser writes the whole row but created_at and the seven dont-update columns that only
@@ -188,7 +196,7 @@ var updateUser = statement{
 		"address_line1 = ?, address_line2 = ?, address_locality = ?, address_region = ?, " +
 		"address_postal_code = ?, address_country = ?, password_hash = ?, otp_secret_encrypted = ?, " +
 		"otp_enabled = ?, forgot_password_code_encrypted = ?, forgot_password_code_issued_at = ?, " +
-		"forgot_password_code_hash = ? WHERE id = ?",
+		"forgot_password_code_hash = ?, username_key = ? WHERE id = ?",
 	mysql: "UPDATE users SET updated_at = ?, enabled = ?, subject = ?, username = ?, " +
 		"given_name = ?, middle_name = ?, family_name = ?, nickname = ?, website = ?, gender = ?, " +
 		"email = ?, email_verified = ?, email_verification_code_encrypted = ?, " +
@@ -198,7 +206,7 @@ var updateUser = statement{
 		"address_line1 = ?, address_line2 = ?, address_locality = ?, address_region = ?, " +
 		"address_postal_code = ?, address_country = ?, password_hash = ?, otp_secret_encrypted = ?, " +
 		"otp_enabled = ?, forgot_password_code_encrypted = ?, forgot_password_code_issued_at = ?, " +
-		"forgot_password_code_hash = ? WHERE id = ?",
+		"forgot_password_code_hash = ?, username_key = ? WHERE id = ?",
 	postgres: "UPDATE users SET updated_at = $1, enabled = $2, subject = $3, username = $4, " +
 		"given_name = $5, middle_name = $6, family_name = $7, nickname = $8, website = $9, " +
 		"gender = $10, email = $11, email_verified = $12, email_verification_code_encrypted = $13, " +
@@ -208,7 +216,7 @@ var updateUser = statement{
 		"address_line1 = $24, address_line2 = $25, address_locality = $26, address_region = $27, " +
 		"address_postal_code = $28, address_country = $29, password_hash = $30, " +
 		"otp_secret_encrypted = $31, otp_enabled = $32, forgot_password_code_encrypted = $33, " +
-		"forgot_password_code_issued_at = $34, forgot_password_code_hash = $35 WHERE id = $36",
+		"forgot_password_code_issued_at = $34, forgot_password_code_hash = $35, username_key = $36 WHERE id = $37",
 	mssql: "UPDATE users SET updated_at = @p1, enabled = @p2, subject = @p3, username = @p4, " +
 		"given_name = @p5, middle_name = @p6, family_name = @p7, nickname = @p8, website = @p9, " +
 		"gender = @p10, email = @p11, email_verified = @p12, " +
@@ -219,7 +227,7 @@ var updateUser = statement{
 		"address_line2 = @p25, address_locality = @p26, address_region = @p27, " +
 		"address_postal_code = @p28, address_country = @p29, password_hash = @p30, " +
 		"otp_secret_encrypted = @p31, otp_enabled = @p32, forgot_password_code_encrypted = @p33, " +
-		"forgot_password_code_issued_at = @p34, forgot_password_code_hash = @p35 WHERE id = @p36",
+		"forgot_password_code_issued_at = @p34, forgot_password_code_hash = @p35, username_key = @p36 WHERE id = @p37",
 }
 
 var selectUserByID = statement{
@@ -248,10 +256,10 @@ var selectUsersWhere = statement{
 }
 
 var selectUserByUsername = statement{
-	sqlite:   "SELECT " + userColumns.sqlite + " FROM users WHERE username = ?",
-	mysql:    "SELECT " + userColumns.mysql + " FROM users WHERE username = ?",
-	postgres: "SELECT " + userColumns.postgres + " FROM users WHERE username = $1",
-	mssql:    "SELECT " + userColumns.mssql + " FROM users WHERE username = @p1",
+	sqlite:   "SELECT " + userColumns.sqlite + " FROM users WHERE username_key = ?",
+	mysql:    "SELECT " + userColumns.mysql + " FROM users WHERE username_key = ?",
+	postgres: "SELECT " + userColumns.postgres + " FROM users WHERE username_key = $1",
+	mssql:    "SELECT " + userColumns.mssql + " FROM users WHERE username_key = @p1",
 }
 
 var selectUserBySubject = statement{
@@ -377,9 +385,10 @@ func (d *Database) CreateUser(ctx context.Context, tx *sql.Tx, user *record.User
 	user.CreatedAt = sql.NullTime{Time: now, Valid: true}
 	user.UpdatedAt = sql.NullTime{Time: now, Valid: true}
 
+	user.UsernameKey = nullableIdentifier(strings.ToLower(user.Username))
 	id, err := d.insert(ctx, tx, insertUser, "user",
-		user.CreatedAt, user.UpdatedAt, user.Enabled, user.Subject, user.Username, user.GivenName,
-		user.MiddleName, user.FamilyName, user.Nickname, user.Website, user.Gender, user.Email,
+		user.CreatedAt, user.UpdatedAt, user.Enabled, user.Subject, nullableIdentifier(user.Username), user.GivenName,
+		user.MiddleName, user.FamilyName, user.Nickname, user.Website, user.Gender, nullableIdentifier(user.Email),
 		user.EmailVerified, user.EmailVerificationCodeEncrypted, user.EmailVerificationCodeIssuedAt,
 		user.ZoneInfoCountryName, user.ZoneInfo, user.Locale, user.PageLanguage, user.BirthDate,
 		user.PhoneNumberCountryUniqueID, user.PhoneNumberCountryCallingCode, user.PhoneNumber,
@@ -388,7 +397,7 @@ func (d *Database) CreateUser(ctx context.Context, tx *sql.Tx, user *record.User
 		user.OTPSecretEncrypted, user.OTPEnabled, user.ForgotPasswordCodeEncrypted,
 		user.ForgotPasswordCodeIssuedAt, user.ForgotPasswordCodeHash, user.AuthStateGeneration,
 		user.LastOTPStep, user.Level2Generation, user.OTPConsecutiveFailures,
-		user.OTPEnrollmentSecretEncrypted, user.OTPEnrollmentIssuedAt, user.PendingEmail)
+		user.OTPEnrollmentSecretEncrypted, user.OTPEnrollmentIssuedAt, user.PendingEmail, user.UsernameKey)
 	if err != nil {
 		user.CreatedAt = originalCreatedAt
 		user.UpdatedAt = originalUpdatedAt
@@ -408,16 +417,17 @@ func (d *Database) UpdateUser(ctx context.Context, tx *sql.Tx, user *record.User
 	originalUpdatedAt := user.UpdatedAt
 	user.UpdatedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
 
+	user.UsernameKey = nullableIdentifier(strings.ToLower(user.Username))
 	_, err := d.ExecSQL(ctx, tx, updateUser.text(d.Dialect),
-		user.UpdatedAt, user.Enabled, user.Subject, user.Username, user.GivenName, user.MiddleName,
-		user.FamilyName, user.Nickname, user.Website, user.Gender, user.Email, user.EmailVerified,
+		user.UpdatedAt, user.Enabled, user.Subject, nullableIdentifier(user.Username), user.GivenName, user.MiddleName,
+		user.FamilyName, user.Nickname, user.Website, user.Gender, nullableIdentifier(user.Email), user.EmailVerified,
 		user.EmailVerificationCodeEncrypted, user.EmailVerificationCodeIssuedAt,
 		user.ZoneInfoCountryName, user.ZoneInfo, user.Locale, user.PageLanguage, user.BirthDate,
 		user.PhoneNumberCountryUniqueID, user.PhoneNumberCountryCallingCode, user.PhoneNumber,
 		user.PhoneNumberVerified, user.AddressLine1, user.AddressLine2, user.AddressLocality,
 		user.AddressRegion, user.AddressPostalCode, user.AddressCountry, user.PasswordHash,
 		user.OTPSecretEncrypted, user.OTPEnabled, user.ForgotPasswordCodeEncrypted,
-		user.ForgotPasswordCodeIssuedAt, user.ForgotPasswordCodeHash,
+		user.ForgotPasswordCodeIssuedAt, user.ForgotPasswordCodeHash, user.UsernameKey,
 		user.ID)
 	if err != nil {
 		user.UpdatedAt = originalUpdatedAt
@@ -643,7 +653,15 @@ func (d *Database) UserLoadGroups(ctx context.Context, tx *sql.Tx, user *record.
 }
 
 func (d *Database) GetUserByUsername(ctx context.Context, tx *sql.Tx, username string) (*record.User, error) {
-	return queryOne(ctx, d, tx, selectUserByUsername.text(d.Dialect), []any{username}, scanUser, "user")
+	key := strings.ToLower(username)
+	user, err := queryOne(ctx, d, tx, selectUserByUsername.text(d.Dialect), []any{key}, scanUser, "user")
+	if err != nil {
+		return nil, err
+	}
+	if user != nil && (engineFoldedTheMatch(user.UsernameKey.String, key) || strings.ToLower(user.Username) != key) {
+		return nil, nil
+	}
+	return user, nil
 }
 
 func (d *Database) GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error) {
@@ -1104,35 +1122,35 @@ func (d *Database) SetUserPasswordHash(ctx context.Context, tx *sql.Tx, userID i
 var setUserProfile = statement{
 	sqlite: "UPDATE users SET username = ?, given_name = ?, middle_name = ?, family_name = ?, " +
 		"nickname = ?, website = ?, gender = ?, birth_date = ?, zone_info_country_name = ?, " +
-		"zone_info = ?, locale = ?, updated_at = ? WHERE id = ?",
+		"zone_info = ?, locale = ?, username_key = ?, updated_at = ? WHERE id = ?",
 	mysql: "UPDATE users SET username = ?, given_name = ?, middle_name = ?, family_name = ?, " +
 		"nickname = ?, website = ?, gender = ?, birth_date = ?, zone_info_country_name = ?, " +
-		"zone_info = ?, locale = ?, updated_at = ? WHERE id = ?",
+		"zone_info = ?, locale = ?, username_key = ?, updated_at = ? WHERE id = ?",
 	postgres: "UPDATE users SET username = $1, given_name = $2, middle_name = $3, " +
 		"family_name = $4, nickname = $5, website = $6, gender = $7, birth_date = $8, " +
-		"zone_info_country_name = $9, zone_info = $10, locale = $11, " +
-		"updated_at = $12 WHERE id = $13",
+		"zone_info_country_name = $9, zone_info = $10, locale = $11, username_key = $12, " +
+		"updated_at = $13 WHERE id = $14",
 	mssql: "UPDATE users SET username = @p1, given_name = @p2, middle_name = @p3, " +
 		"family_name = @p4, nickname = @p5, website = @p6, gender = @p7, birth_date = @p8, " +
-		"zone_info_country_name = @p9, zone_info = @p10, locale = @p11, " +
-		"updated_at = @p12 WHERE id = @p13",
+		"zone_info_country_name = @p9, zone_info = @p10, locale = @p11, username_key = @p12, " +
+		"updated_at = @p13 WHERE id = @p14",
 }
 
 var setUserProfileWithPageLanguage = statement{
 	sqlite: "UPDATE users SET username = ?, given_name = ?, middle_name = ?, family_name = ?, " +
 		"nickname = ?, website = ?, gender = ?, birth_date = ?, zone_info_country_name = ?, " +
-		"zone_info = ?, locale = ?, page_language = ?, updated_at = ? WHERE id = ?",
+		"zone_info = ?, locale = ?, username_key = ?, page_language = ?, updated_at = ? WHERE id = ?",
 	mysql: "UPDATE users SET username = ?, given_name = ?, middle_name = ?, family_name = ?, " +
 		"nickname = ?, website = ?, gender = ?, birth_date = ?, zone_info_country_name = ?, " +
-		"zone_info = ?, locale = ?, page_language = ?, updated_at = ? WHERE id = ?",
+		"zone_info = ?, locale = ?, username_key = ?, page_language = ?, updated_at = ? WHERE id = ?",
 	postgres: "UPDATE users SET username = $1, given_name = $2, middle_name = $3, " +
 		"family_name = $4, nickname = $5, website = $6, gender = $7, birth_date = $8, " +
-		"zone_info_country_name = $9, zone_info = $10, locale = $11, page_language = $12, " +
-		"updated_at = $13 WHERE id = $14",
+		"zone_info_country_name = $9, zone_info = $10, locale = $11, username_key = $12, page_language = $13, " +
+		"updated_at = $14 WHERE id = $15",
 	mssql: "UPDATE users SET username = @p1, given_name = @p2, middle_name = @p3, " +
 		"family_name = @p4, nickname = @p5, website = @p6, gender = @p7, birth_date = @p8, " +
-		"zone_info_country_name = @p9, zone_info = @p10, locale = @p11, page_language = @p12, " +
-		"updated_at = @p13 WHERE id = @p14",
+		"zone_info_country_name = @p9, zone_info = @p10, locale = @p11, username_key = @p12, page_language = @p13, " +
+		"updated_at = @p14 WHERE id = @p15",
 }
 
 var setUserAddress = statement{
@@ -1184,8 +1202,9 @@ func (d *Database) SetUserProfile(ctx context.Context, tx *sql.Tx, user *record.
 	if user.ID == 0 {
 		return errs.New("can't set the profile of user with id 0")
 	}
-	values := []any{user.Username, user.GivenName, user.MiddleName, user.FamilyName, user.Nickname,
-		user.Website, user.Gender, user.BirthDate, user.ZoneInfoCountryName, user.ZoneInfo, user.Locale}
+	user.UsernameKey = nullableIdentifier(strings.ToLower(user.Username))
+	values := []any{nullableIdentifier(user.Username), user.GivenName, user.MiddleName, user.FamilyName, user.Nickname,
+		user.Website, user.Gender, user.BirthDate, user.ZoneInfoCountryName, user.ZoneInfo, user.Locale, user.UsernameKey}
 	if !withPageLanguage {
 		return d.setUserColumns(ctx, tx, user, "profile", setUserProfile, values...)
 	}
@@ -1301,7 +1320,7 @@ func (d *Database) SetUserEmail(ctx context.Context, tx *sql.Tx, user *record.Us
 	// The address is bound four times, once per CASE and once for the assignment, so the
 	// arguments are the same on every engine, numbered or not.
 	return d.setUserColumns(ctx, tx, user, "email", setUserEmail,
-		user.Email, user.Email, user.Email, user.Email, user.EmailVerified)
+		user.Email, user.Email, user.Email, nullableIdentifier(user.Email), user.EmailVerified)
 }
 
 // tryStorePendingEmailChange* are TryStorePendingEmailChange's four compare-and-set shapes,
@@ -1312,73 +1331,73 @@ var (
 	tryStorePendingEmailChangeNoPendingNoCode = statement{
 		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
 		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
 		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
 			"email_verification_code_issued_at = $3, updated_at = $4 " +
-			"WHERE id = $5 AND email = $6 AND email_verified = $7 AND password_hash = $8 " +
+			"WHERE id = $5 AND COALESCE(email, '') = $6 AND email_verified = $7 AND password_hash = $8 " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
 		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
 			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
-			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
+			"WHERE id = @p5 AND COALESCE(email, '') = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
 	}
 	tryStorePendingEmailChangeNoPendingWithCode = statement{
 		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted = ?",
 		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted = ?",
 		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
 			"email_verification_code_issued_at = $3, updated_at = $4 " +
-			"WHERE id = $5 AND email = $6 AND email_verified = $7 AND password_hash = $8 " +
+			"WHERE id = $5 AND COALESCE(email, '') = $6 AND email_verified = $7 AND password_hash = $8 " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted = $9",
 		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
 			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
-			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
+			"WHERE id = @p5 AND COALESCE(email, '') = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
 			"AND pending_email IS NULL AND email_verification_code_encrypted = @p9",
 	}
 	tryStorePendingEmailChangeWithPendingNoCode = statement{
 		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email = ? AND email_verification_code_encrypted IS NULL",
 		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email = ? AND email_verification_code_encrypted IS NULL",
 		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
 			"email_verification_code_issued_at = $3, updated_at = $4 " +
-			"WHERE id = $5 AND email = $6 AND email_verified = $7 AND password_hash = $8 " +
+			"WHERE id = $5 AND COALESCE(email, '') = $6 AND email_verified = $7 AND password_hash = $8 " +
 			"AND pending_email = $9 AND email_verification_code_encrypted IS NULL",
 		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
 			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
-			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
+			"WHERE id = @p5 AND COALESCE(email, '') = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
 			"AND pending_email = @p9 AND email_verification_code_encrypted IS NULL",
 	}
 	tryStorePendingEmailChangeWithPendingWithCode = statement{
 		sqlite: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email = ? AND email_verification_code_encrypted = ?",
 		mysql: "UPDATE users SET pending_email = ?, email_verification_code_encrypted = ?, " +
 			"email_verification_code_issued_at = ?, updated_at = ? " +
-			"WHERE id = ? AND email = ? AND email_verified = ? AND password_hash = ? " +
+			"WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? AND password_hash = ? " +
 			"AND pending_email = ? AND email_verification_code_encrypted = ?",
 		postgres: "UPDATE users SET pending_email = $1, email_verification_code_encrypted = $2, " +
 			"email_verification_code_issued_at = $3, updated_at = $4 " +
-			"WHERE id = $5 AND email = $6 AND email_verified = $7 AND password_hash = $8 " +
+			"WHERE id = $5 AND COALESCE(email, '') = $6 AND email_verified = $7 AND password_hash = $8 " +
 			"AND pending_email = $9 AND email_verification_code_encrypted = $10",
 		mssql: "UPDATE users SET pending_email = @p1, email_verification_code_encrypted = @p2, " +
 			"email_verification_code_issued_at = @p3, updated_at = @p4 " +
-			"WHERE id = @p5 AND email = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
+			"WHERE id = @p5 AND COALESCE(email, '') = @p6 AND email_verified = @p7 AND password_hash = @p8 " +
 			"AND pending_email = @p9 AND email_verification_code_encrypted = @p10",
 	}
 )
@@ -1455,26 +1474,26 @@ func (d *Database) TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, u
 // the fresh date never revives it (#404, #947 decisions 3, 4 and 13).
 var tryStoreEmailVerificationCode = statement{
 	sqlite: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = ?, " +
-		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ? " +
+		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? " +
 		"AND email_verified = ? AND (email_verification_code_issued_at IS NULL " +
 		"OR email_verification_code_issued_at <= ?) AND (pending_email IS NULL " +
 		"OR pending_email = email OR email_verification_code_issued_at IS NULL " +
 		"OR email_verification_code_issued_at < ?)",
 	mysql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = ?, " +
-		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ? " +
+		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? " +
 		"AND email_verified = ? AND (email_verification_code_issued_at IS NULL " +
 		"OR email_verification_code_issued_at <= ?) AND (pending_email IS NULL " +
 		"OR pending_email = email OR email_verification_code_issued_at IS NULL " +
 		"OR email_verification_code_issued_at < ?)",
 	postgres: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = $1, " +
-		"email_verification_code_issued_at = $2, updated_at = $3 WHERE id = $4 AND email = $5 " +
+		"email_verification_code_issued_at = $2, updated_at = $3 WHERE id = $4 AND COALESCE(email, '') = $5 " +
 		"AND email_verified = $6 AND (email_verification_code_issued_at IS NULL " +
 		"OR email_verification_code_issued_at <= $7) AND (pending_email IS NULL " +
 		"OR pending_email = email OR email_verification_code_issued_at IS NULL " +
 		"OR email_verification_code_issued_at < $8)",
 	mssql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = @p1, " +
 		"email_verification_code_issued_at = @p2, updated_at = @p3 WHERE id = @p4 " +
-		"AND email = @p5 AND email_verified = @p6 " +
+		"AND COALESCE(email, '') = @p5 AND email_verified = @p6 " +
 		"AND (email_verification_code_issued_at IS NULL " +
 		"OR email_verification_code_issued_at <= @p7) AND (pending_email IS NULL " +
 		"OR pending_email = email OR email_verification_code_issued_at IS NULL " +
@@ -1529,20 +1548,20 @@ func (d *Database) TryStoreEmailVerificationCode(ctx context.Context, tx *sql.Tx
 // and the 5-minute resend cooldown in its predicate (#947 decisions 3, 4 and 5).
 var tryStorePendingEmailVerificationCode = statement{
 	sqlite: "UPDATE users SET email_verification_code_encrypted = ?, " +
-		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ? " +
+		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? " +
 		"AND pending_email = ? AND email_verification_code_issued_at >= ? " +
 		"AND email_verification_code_issued_at <= ?",
 	mysql: "UPDATE users SET email_verification_code_encrypted = ?, " +
-		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ? " +
+		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? " +
 		"AND pending_email = ? AND email_verification_code_issued_at >= ? " +
 		"AND email_verification_code_issued_at <= ?",
 	postgres: "UPDATE users SET email_verification_code_encrypted = $1, " +
-		"email_verification_code_issued_at = $2, updated_at = $3 WHERE id = $4 AND email = $5 " +
+		"email_verification_code_issued_at = $2, updated_at = $3 WHERE id = $4 AND COALESCE(email, '') = $5 " +
 		"AND pending_email = $6 AND email_verification_code_issued_at >= $7 " +
 		"AND email_verification_code_issued_at <= $8",
 	mssql: "UPDATE users SET email_verification_code_encrypted = @p1, " +
 		"email_verification_code_issued_at = @p2, updated_at = @p3 WHERE id = @p4 " +
-		"AND email = @p5 AND pending_email = @p6 " +
+		"AND COALESCE(email, '') = @p5 AND pending_email = @p6 " +
 		"AND email_verification_code_issued_at >= @p7 " +
 		"AND email_verification_code_issued_at <= @p8",
 }
@@ -1588,14 +1607,14 @@ func (d *Database) TryStorePendingEmailVerificationCode(ctx context.Context, tx 
 // address, discarding any pending email change in the same write (#471, #947 decision 3).
 var tryIssueEmailVerificationCode = statement{
 	sqlite: "UPDATE users SET email_verified = ?, pending_email = NULL, email_verification_code_encrypted = ?, " +
-		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ?",
+		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ?",
 	mysql: "UPDATE users SET email_verified = ?, pending_email = NULL, email_verification_code_encrypted = ?, " +
-		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ?",
+		"email_verification_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ?",
 	postgres: "UPDATE users SET email_verified = $1, pending_email = NULL, email_verification_code_encrypted = $2, " +
-		"email_verification_code_issued_at = $3, updated_at = $4 WHERE id = $5 AND email = $6",
+		"email_verification_code_issued_at = $3, updated_at = $4 WHERE id = $5 AND COALESCE(email, '') = $6",
 	mssql: "UPDATE users SET email_verified = @p1, pending_email = NULL, email_verification_code_encrypted = @p2, " +
 		"email_verification_code_issued_at = @p3, updated_at = @p4 WHERE id = @p5 " +
-		"AND email = @p6",
+		"AND COALESCE(email, '') = @p6",
 }
 
 // TryIssueEmailVerificationCode stores the code the administrator generates, encrypted, and when
@@ -1642,19 +1661,19 @@ func (d *Database) TryIssueEmailVerificationCode(ctx context.Context, tx *sql.Tx
 var tryVerifyUserEmail = statement{
 	sqlite: "UPDATE users SET email_verified = ?, email_verification_code_encrypted = NULL, " +
 		"pending_email = CASE WHEN pending_email = email THEN NULL ELSE pending_email END, " +
-		"updated_at = ? WHERE id = ? AND email = ? AND email_verified = ? " +
+		"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? " +
 		"AND email_verification_code_encrypted = ?",
 	mysql: "UPDATE users SET email_verified = ?, email_verification_code_encrypted = NULL, " +
 		"pending_email = CASE WHEN pending_email = email THEN NULL ELSE pending_email END, " +
-		"updated_at = ? WHERE id = ? AND email = ? AND email_verified = ? " +
+		"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? " +
 		"AND email_verification_code_encrypted = ?",
 	postgres: "UPDATE users SET email_verified = $1, email_verification_code_encrypted = NULL, " +
 		"pending_email = CASE WHEN pending_email = email THEN NULL ELSE pending_email END, " +
-		"updated_at = $2 WHERE id = $3 AND email = $4 AND email_verified = $5 " +
+		"updated_at = $2 WHERE id = $3 AND COALESCE(email, '') = $4 AND email_verified = $5 " +
 		"AND email_verification_code_encrypted = $6",
 	mssql: "UPDATE users SET email_verified = @p1, email_verification_code_encrypted = NULL, " +
 		"pending_email = CASE WHEN pending_email = email THEN NULL ELSE pending_email END, " +
-		"updated_at = @p2 WHERE id = @p3 AND email = @p4 AND email_verified = @p5 " +
+		"updated_at = @p2 WHERE id = @p3 AND COALESCE(email, '') = @p4 AND email_verified = @p5 " +
 		"AND email_verification_code_encrypted = @p6",
 }
 
@@ -1708,22 +1727,22 @@ var tryConfirmPendingEmailChange = statement{
 	sqlite: "UPDATE users SET email = ?, email_verified = ?, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"updated_at = ? WHERE id = ? AND email = ? AND email_verified = ? " +
+		"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? " +
 		"AND pending_email = ? AND email_verification_code_encrypted = ?",
 	mysql: "UPDATE users SET email = ?, email_verified = ?, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"updated_at = ? WHERE id = ? AND email = ? AND email_verified = ? " +
+		"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND email_verified = ? " +
 		"AND pending_email = ? AND email_verification_code_encrypted = ?",
 	postgres: "UPDATE users SET email = $1, email_verified = $2, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"updated_at = $3 WHERE id = $4 AND email = $5 AND email_verified = $6 " +
+		"updated_at = $3 WHERE id = $4 AND COALESCE(email, '') = $5 AND email_verified = $6 " +
 		"AND pending_email = $7 AND email_verification_code_encrypted = $8",
 	mssql: "UPDATE users SET email = @p1, email_verified = @p2, pending_email = NULL, " +
 		"email_verification_code_encrypted = NULL, forgot_password_code_encrypted = NULL, " +
 		"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', " +
-		"updated_at = @p3 WHERE id = @p4 AND email = @p5 AND email_verified = @p6 " +
+		"updated_at = @p3 WHERE id = @p4 AND COALESCE(email, '') = @p5 AND email_verified = @p6 " +
 		"AND pending_email = @p7 AND email_verification_code_encrypted = @p8",
 }
 
@@ -1825,30 +1844,30 @@ func (d *Database) TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, us
 var (
 	tryCancelPendingEmailChangeWithCode = statement{
 		sqlite: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND pending_email = ? " +
 			"AND email_verification_code_encrypted = ? AND email_verification_code_issued_at >= ?",
 		mysql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND pending_email = ? " +
 			"AND email_verification_code_encrypted = ? AND email_verification_code_issued_at >= ?",
 		postgres: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = $1 WHERE id = $2 AND email = $3 AND pending_email = $4 " +
+			"updated_at = $1 WHERE id = $2 AND COALESCE(email, '') = $3 AND pending_email = $4 " +
 			"AND email_verification_code_encrypted = $5 AND email_verification_code_issued_at >= $6",
 		mssql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = @p1 WHERE id = @p2 AND email = @p3 AND pending_email = @p4 " +
+			"updated_at = @p1 WHERE id = @p2 AND COALESCE(email, '') = @p3 AND pending_email = @p4 " +
 			"AND email_verification_code_encrypted = @p5 AND email_verification_code_issued_at >= @p6",
 	}
 	tryCancelPendingEmailChangeNoCode = statement{
 		sqlite: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND pending_email = ? " +
 			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= ?",
 		mysql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = ? WHERE id = ? AND email = ? AND pending_email = ? " +
+			"updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? AND pending_email = ? " +
 			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= ?",
 		postgres: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = $1 WHERE id = $2 AND email = $3 AND pending_email = $4 " +
+			"updated_at = $1 WHERE id = $2 AND COALESCE(email, '') = $3 AND pending_email = $4 " +
 			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= $5",
 		mssql: "UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, " +
-			"updated_at = @p1 WHERE id = @p2 AND email = @p3 AND pending_email = @p4 " +
+			"updated_at = @p1 WHERE id = @p2 AND COALESCE(email, '') = @p3 AND pending_email = @p4 " +
 			"AND email_verification_code_encrypted IS NULL AND email_verification_code_issued_at >= @p5",
 	}
 )
@@ -2034,17 +2053,17 @@ func (d *Database) TryConsumeForgotPasswordCode(ctx context.Context, tx *sql.Tx,
 // tryStoreForgotPasswordCode is TryStoreForgotPasswordCode's conditional store.
 var tryStoreForgotPasswordCode = statement{
 	sqlite: "UPDATE users SET forgot_password_code_encrypted = ?, forgot_password_code_hash = ?, " +
-		"forgot_password_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ? " +
+		"forgot_password_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? " +
 		"AND enabled = ? AND email_verified = ?",
 	mysql: "UPDATE users SET forgot_password_code_encrypted = ?, forgot_password_code_hash = ?, " +
-		"forgot_password_code_issued_at = ?, updated_at = ? WHERE id = ? AND email = ? " +
+		"forgot_password_code_issued_at = ?, updated_at = ? WHERE id = ? AND COALESCE(email, '') = ? " +
 		"AND enabled = ? AND email_verified = ?",
 	postgres: "UPDATE users SET forgot_password_code_encrypted = $1, " +
 		"forgot_password_code_hash = $2, forgot_password_code_issued_at = $3, updated_at = $4 " +
-		"WHERE id = $5 AND email = $6 AND enabled = $7 AND email_verified = $8",
+		"WHERE id = $5 AND COALESCE(email, '') = $6 AND enabled = $7 AND email_verified = $8",
 	mssql: "UPDATE users SET forgot_password_code_encrypted = @p1, " +
 		"forgot_password_code_hash = @p2, forgot_password_code_issued_at = @p3, " +
-		"updated_at = @p4 WHERE id = @p5 AND email = @p6 AND enabled = @p7 " +
+		"updated_at = @p4 WHERE id = @p5 AND COALESCE(email, '') = @p6 AND enabled = @p7 " +
 		"AND email_verified = @p8",
 }
 

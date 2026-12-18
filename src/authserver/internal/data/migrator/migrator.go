@@ -155,6 +155,11 @@ func (m *Migrator) up(ctx context.Context, progress Progress, beforeMigrating Be
 // answers errNoChange (tested by callers with IsNoChange) when the database is already there, and
 // StoppedError when ctx ends between two files.
 func (m *Migrator) Migrate(ctx context.Context, target int) error {
+	return m.MigrateWithPreflight(ctx, target, nil)
+}
+
+// MigrateWithPreflight validates the actual transition on the locked connection before marking any file dirty.
+func (m *Migrator) MigrateWithPreflight(ctx context.Context, target int, before BeforeMigrating) error {
 	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn, discard func()) error {
 		current, err := m.currentVersion(ctx, conn)
 		if err != nil {
@@ -166,6 +171,11 @@ func (m *Migrator) Migrate(ctx context.Context, target int) error {
 		steps, err := m.stepsFrom(current, target)
 		if err != nil {
 			return err
+		}
+		if before != nil {
+			if err := before(ctx, conn, current, target); err != nil {
+				return err
+			}
 		}
 		return m.apply(ctx, conn, discard, current, steps)
 	})

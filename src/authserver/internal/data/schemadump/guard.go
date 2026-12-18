@@ -109,15 +109,14 @@ var unrepresentableChecks = []unrepresentable{
 		},
 	},
 	{
-		// IndexShape has no predicate, so a filtered index and a full one over the same
-		// columns are the same shape.
+		// Only the SQL Server single-key IS NOT NULL shape is supported (see dumpIndexes).
 		construct: "a partial or filtered index",
 		count: map[data.Dialect]string{
 			data.Postgres: `SELECT COUNT(*) FROM pg_index ix
 				JOIN pg_class tb ON tb.oid = ix.indrelid
 				JOIN pg_namespace n ON n.oid = tb.relnamespace
 				WHERE tb.relname = '%s' AND n.nspname = current_schema() AND ix.indpred IS NOT NULL`,
-			data.MSSQL:  `SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.%s') AND has_filter = 1`,
+			data.MSSQL:  `SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.%s') AND has_filter = 1 AND (filter_definition IS NULL OR is_unique = 0)`,
 			data.SQLite: `SELECT COUNT(*) FROM pragma_index_list('%s') WHERE partial = 1`,
 			// MySQL has no filtered index.
 		},

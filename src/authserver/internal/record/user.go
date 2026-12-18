@@ -152,6 +152,8 @@ type User struct {
 	// Tagged dont-update for the same reason OTPEnrollmentSecretEncrypted is: no whole-row save
 	// may write a stale or empty value over a pending change.
 	PendingEmail sql.NullString `db:"pending_email" fieldtag:"dont-update"`
+	// UsernameKey is derived on every username write and never accepted from API clients.
+	UsernameKey sql.NullString `db:"username_key"`
 
 	Groups      []Group         `db:"-"`
 	Permissions []Permission    `db:"-"`

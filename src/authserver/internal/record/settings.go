@@ -2,6 +2,8 @@ package record
 
 import (
 	"database/sql"
+
+	"github.com/leodip/goiabada/core/identity"
 )
 
 const (
@@ -64,6 +66,8 @@ type Settings struct {
 	// and reads never rewrite stored values.
 	SignInMethodsLevel1 string `db:"sign_in_methods_level_1"`
 	SignInMethodsLevel2 string `db:"sign_in_methods_level_2"`
+	SignInIdentifier    string `db:"sign_in_identifier"`
+	EmailCollection     string `db:"email_collection"`
 	// AccountDeletionEnabled is whether users may delete their own account from their account
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.
@@ -203,4 +207,8 @@ func (s *Settings) UserSessionLifetimes(session *UserSession) (idleTimeoutInSeco
 		return s.KeepSignedInIdleTimeoutInSeconds, s.KeepSignedInMaxLifetimeInSeconds
 	}
 	return s.UserSessionIdleTimeoutInSeconds, s.UserSessionMaxLifetimeInSeconds
+}
+
+func (s *Settings) Identity() identity.Policy {
+	return identity.Resolve(s.SignInIdentifier, s.EmailCollection)
 }

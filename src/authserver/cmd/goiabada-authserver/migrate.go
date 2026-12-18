@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -301,7 +302,7 @@ func ordinal(n int) string {
 // emailCaseReader is what the `migrate to` pre-flight reads through the opened database: the
 // stored addresses, beside each one as the engine's own LOWER() reduces it.
 type emailCaseReader interface {
-	ScanEmailCase(ctx context.Context) ([]record.EmailCaseRow, error)
+	ScanEmailCaseOn(ctx context.Context, conn *sql.Conn) ([]record.EmailCaseRow, error)
 }
 
 // runMigrate is the whole of the `migrate` subcommand: the arguments that followed the word
@@ -465,16 +466,7 @@ func migrateTo(ctx context.Context, database emailCaseReader, m *migrator.Migrat
 		return migrateExitError
 	}
 
-	if err := datafactory.CheckEmailCaseBeforeMigrating(ctx, database, current, target); err != nil {
-		if stoppedBySignal(ctx, err) {
-			reportStop(out, err)
-			return migrateExitError
-		}
-		outf(out, "%+v\n", err)
-		return migrateExitError
-	}
-
-	if err := m.Migrate(ctx, target); err != nil {
+	if err := m.MigrateWithPreflight(ctx, target, datafactory.MigrationPreflight(database)); err != nil {
 		if migrator.IsNoChange(err) {
 			outf(out, "the database is already at schema version %06d; nothing to do\n", target)
 			return migrateExitOK

@@ -274,8 +274,8 @@ func NewDatabase(ctx context.Context, dbConfig *config.DatabaseConfig, aesKey []
 		return nil, errs.Wrap(err, "unable to prepare the migration runner")
 	}
 
-	// The email case pre-flight runs inside the migration, under its lock: see emailCasePreflight.
-	migrated, err := m.UpToHead(ctx, buildinfo.Version, progress, emailCasePreflight(database))
+	// The email case pre-flight runs inside the migration, under its lock: see MigrationPreflight.
+	migrated, err := m.UpToHead(ctx, buildinfo.Version, progress, MigrationPreflight(database))
 	if err != nil {
 		var stopped migrator.StoppedError
 		if errors.As(err, &stopped) {

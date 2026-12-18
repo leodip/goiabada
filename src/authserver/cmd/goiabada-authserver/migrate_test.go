@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/data/datafactory"
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
 	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb/sqlitedbtest"
@@ -24,10 +24,10 @@ import (
 // it will run against in production, not a double that agrees with it. A file rather than
 // :memory: because the migrations create and drop real objects across many statements.
 //
-// It returns the data.Database as well, because runMigrate takes the database from #351 onward:
+// It returns the datafactory.Migratable as well, because runMigrate takes the database from #351 onward:
 // migrateTo runs the email case pre-flight before an upward step, and that check reads the users
 // table. The database satisfies runMigrate's one-method port as it is (#438).
-func newTestMigrator(t *testing.T) (data.Database, *migrator.Migrator, *sql.DB) {
+func newTestMigrator(t *testing.T) (datafactory.Migratable, *migrator.Migrator, *sql.DB) {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "migrate_test.db")
@@ -43,7 +43,7 @@ func newTestMigrator(t *testing.T) (data.Database, *migrator.Migrator, *sql.DB) 
 // newMigratedTestMigrator is newTestMigrator over a SQLite copy already at the head of the real
 // migration set, for tests whose subject is a command running at or stepping down from head rather
 // than migrating up from an empty database.
-func newMigratedTestMigrator(t *testing.T) (data.Database, *migrator.Migrator, *sql.DB) {
+func newMigratedTestMigrator(t *testing.T) (datafactory.Migratable, *migrator.Migrator, *sql.DB) {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "migrate_test.db")
@@ -144,7 +144,7 @@ func TestMigrateTo_AlreadyThereIsNotAFailure(t *testing.T) {
 	assert.NotContains(t, out.String(), "migrations to run")
 }
 
-// The direction the command exists for: stepping from head (000115) down to the rollback floor
+// The direction the command exists for: stepping from head (000116) down to the rollback floor
 // (000109) under the real floor, asserting the full printed plan in order, and confirming the
 // version below it (000108) is refused naming the floor.
 func TestMigrateTo_StepsDownToTheRollbackFloor(t *testing.T) {
@@ -159,7 +159,7 @@ func TestMigrateTo_StepsDownToTheRollbackFloor(t *testing.T) {
 	assert.Contains(t, out.String(), "target schema version: 000109")
 	// Highest first, these are the .down.sql files run from the top down, spelled out rather than
 	// derived so the exact chain SQLite carries above the rollback floor is held under test.
-	assert.Contains(t, out.String(), "migrations to run, in order: 000115, 000114, 000113, 000112, 000111, 000110\n")
+	assert.Contains(t, out.String(), "migrations to run, in order: 000116, 000115, 000114, 000113, 000112, 000111, 000110\n")
 	assert.Contains(t, out.String(), "now at schema version 000109")
 
 	version, dirty, err := m.Version(context.Background())

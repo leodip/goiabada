@@ -465,6 +465,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		// migration 000114 backfills existing deployments to the same defaults (#1110 decision 2).
 		SignInMethodsLevel1: signInMethodsLevel1,
 		SignInMethodsLevel2: signInMethodsLevel2,
+		SignInIdentifier:    "email", EmailCollection: "required",
 		// Users may delete their own account; migration 000083 gives an existing installation the
 		// same (#783 decision 5).
 		AccountDeletionEnabled:                  true,

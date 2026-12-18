@@ -211,7 +211,7 @@ func TestEmailCasePreflight_ReadsOnTheMigratorsConnection(t *testing.T) {
 		row(2, "alice@example.com"),
 	}}
 
-	err := emailCasePreflight(scanner)(context.Background(), conn, LowercaseEmailsVersion-1, LowercaseEmailsVersion)
+	err := MigrationPreflight(scanner)(context.Background(), conn, LowercaseEmailsVersion-1, LowercaseEmailsVersion)
 
 	require.Error(t, err, "a collision is refused here as it is anywhere the policy runs")
 	assert.Contains(t, err.Error(), "users.id=1")
@@ -222,7 +222,7 @@ func TestEmailCasePreflight_ReadsOnTheMigratorsConnection(t *testing.T) {
 func TestEmailCasePreflight_SkipsADatabaseNeverMigrated(t *testing.T) {
 	scanner := &emailCaseOnConnFake{}
 
-	err := emailCasePreflight(scanner)(context.Background(), &sql.Conn{}, migrator.NilVersion, LowercaseEmailsVersion)
+	err := MigrationPreflight(scanner)(context.Background(), &sql.Conn{}, migrator.NilVersion, LowercaseEmailsVersion)
 
 	require.NoError(t, err)
 	assert.Nil(t, scanner.conn, "nothing is read")

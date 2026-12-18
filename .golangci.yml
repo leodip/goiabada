@@ -315,6 +315,14 @@ linters:
           allow:
             - $gostd
             - github.com/leodip/goiabada/core/errs$
+        # Shared with the setup wizard.
+        identity:
+          list-mode: strict
+          files:
+            - "**/src/core/identity/*.go"
+            - "!$test"
+          allow:
+            - $gostd
         # core/emailaddress is linked by the setup wizard, which pulls in
         # whatever this package imports (#713). The shared email rule needs only
         # core/errs, core/dnslabel and the standard library.

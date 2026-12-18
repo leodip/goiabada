@@ -100,6 +100,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/docsreader` | kernel | — |
 | `core/durationbounds` | kernel | — |
 | `core/emailaddress` | kernel | — |
+| `core/identity` | kernel | — |
 | `core/errs` | kernel | — |
 | `core/gender` | kernel | — |
 | `core/guard` | kernel | — |

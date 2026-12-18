@@ -130,11 +130,12 @@ const (
 // Columns rather than counted separately: an index with no key columns is not a thing
 // any of the four engines can produce.
 type IndexShape struct {
-	Name    string
-	Exists  bool
-	Unique  bool
-	Columns []string // key columns, in index order
-	Origin  IndexOrigin
+	Name        string
+	Exists      bool
+	Unique      bool
+	Columns     []string // key columns, in index order
+	Origin      IndexOrigin
+	NonNullOnly bool // SQL Server unique index over one nullable key, excluding NULLs
 }
 
 // ForeignKeyShape identifies a foreign key by the tuple every catalog reports, and
