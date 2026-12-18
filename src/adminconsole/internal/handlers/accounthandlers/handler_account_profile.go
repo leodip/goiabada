@@ -9,6 +9,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/locales"
 	"github.com/leodip/goiabada/core/sessionstore"
 	"github.com/leodip/goiabada/core/timezones"
@@ -131,8 +132,20 @@ func HandleProfilePost(
 		if err != nil {
 			// Render validation error retaining input
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
+				savedUsername := user.Username
 				// reflect submitted values onto user for display
 				render.EchoProfileForm(user, request)
+
+				errorField := render.ErrorField(err, render.ProfileErrorFields)
+				if render.IdentifierPolicy(r.Context()).Mode != identity.Email {
+					// When the editable username input is omitted in favor of the separate
+					// sign-in username form, keep the saved username in the hidden input and
+					// fall back to #profile-error if the refusal mapped to the hidden field.
+					user.Username = savedUsername
+					if errorField == "username" {
+						errorField = ""
+					}
+				}
 
 				bind := map[string]interface{}{
 					"user":                 user,
@@ -142,7 +155,7 @@ func HandleProfilePost(
 					"pageLanguages":        render.PageLanguageOptions(),
 					"pageLanguage":         render.SelectedPageLanguage(user.PageLanguage),
 					"error":                errorMessage,
-					"errorField":           render.ErrorField(err, render.ProfileErrorFields),
+					"errorField":           errorField,
 				}
 
 				if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_profile.html", bind); renderErr != nil {
