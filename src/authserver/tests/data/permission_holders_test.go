@@ -172,9 +172,9 @@ func TestGetPermissionHoldersPaginated(t *testing.T) {
 
 	wantUsersAndGroups := []record.Holder{
 		{
-			Kind:       record.HolderKindUser,
-			ID:         userAna.ID,
-			Email:      userAna.Email,
+			Kind:    record.HolderKindUser,
+			ID:      userAna.ID,
+			Subject: userAna.Subject, Email: userAna.Email,
 			Username:   userAna.Username,
 			GivenName:  userAna.GivenName,
 			FamilyName: userAna.FamilyName,
@@ -190,9 +190,9 @@ func TestGetPermissionHoldersPaginated(t *testing.T) {
 			},
 		},
 		{
-			Kind:       record.HolderKindUser,
-			ID:         userBo.ID,
-			Email:      userBo.Email,
+			Kind:    record.HolderKindUser,
+			ID:      userBo.ID,
+			Subject: userBo.Subject, Email: userBo.Email,
 			Username:   userBo.Username,
 			GivenName:  userBo.GivenName,
 			FamilyName: userBo.FamilyName,
@@ -204,9 +204,9 @@ func TestGetPermissionHoldersPaginated(t *testing.T) {
 			},
 		},
 		{
-			Kind:       record.HolderKindUser,
-			ID:         userCora.ID,
-			Email:      userCora.Email,
+			Kind:    record.HolderKindUser,
+			ID:      userCora.ID,
+			Subject: userCora.Subject, Email: userCora.Email,
 			Username:   userCora.Username,
 			GivenName:  userCora.GivenName,
 			FamilyName: userCora.FamilyName,

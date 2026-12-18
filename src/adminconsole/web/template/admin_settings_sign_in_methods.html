@@ -75,6 +75,38 @@
   {{ template "sign_in_methods_reader_level" (args $.ctx .view.Level2 "level2" "adminconsole.admin_settings.sign_in_methods.level2.heading" "adminconsole.admin_settings.sign_in_methods.level2.description") }}
 </div>
 {{ end }}
+
+{{ if .identifierError }}
+<div class="notice notice-danger" role="alert" tabindex="-1" autofocus><p>{{ .identifierError }}</p></div>
+{{ end }}
+{{ if $canWrite }}
+<form class="panel" method="post" action="/admin/settings/sign-in-identifier{{ if .identifierQuery }}?ui_locales={{ .identifierQuery }}{{ end }}">
+  <div class="panel-body stacked">
+    <div class="field">
+      <label for="identifier" class="field-label">{{ T $.ctx "adminconsole.identifier.label" }}</label>
+      <select id="identifier" name="identifier" class="control" aria-describedby="identifier-hint">
+        <option value="email:required"{{ if eq .identity.Mode "email" }} selected{{ end }}>{{ T $.ctx "adminconsole.account.email.field.email" }}</option>
+        <option value="username:required"{{ if and (eq .identity.Mode "username") (eq .identity.Collection "required") }} selected{{ end }}>{{ T $.ctx "adminconsole.identifier.required" }}</option>
+        <option value="username:optional"{{ if and (eq .identity.Mode "username") (eq .identity.Collection "optional") }} selected{{ end }}>{{ T $.ctx "adminconsole.identifier.optional" }}</option>
+        <option value="username:none"{{ if eq .identity.Collection "none" }} selected{{ end }}>{{ T $.ctx "adminconsole.identifier.none" }}</option>
+        <option value="email_or_username:optional"{{ if eq .identity.Mode "email_or_username" }} selected{{ end }}>{{ T $.ctx "common.field.email_or_username" }}</option>
+      </select>
+      <p class="field-hint" id="identifier-hint">{{ T $.ctx "adminconsole.identifier.hint" }}</p>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
+  </div>
+</form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.identifier.label" }}</h2>
+    <p>{{ if eq .identity.Mode "username" }}{{ if eq .identity.Collection "none" }}{{ T $.ctx "adminconsole.identifier.none" }}{{ else if eq .identity.Collection "optional" }}{{ T $.ctx "adminconsole.identifier.optional" }}{{ else }}{{ T $.ctx "adminconsole.identifier.required" }}{{ end }}{{ else if eq .identity.Mode "email_or_username" }}{{ T $.ctx "common.field.email_or_username" }}{{ else }}{{ T $.ctx "adminconsole.account.email.field.email" }}{{ end }}</p>
+  </div>
+</div>
+{{ end }}
+
 {{end}}
 
 {{define "sign_in_methods_editor_level"}}

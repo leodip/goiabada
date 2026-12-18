@@ -26,9 +26,9 @@ type identifierSettingsDatabase interface {
 	ClearLapsedPendingEmailChanges(context.Context, *sql.Tx, time.Time) error
 }
 
-func identifierResponse(s *record.Settings) api.SettingsSignInIdentifier {
+func identifierResponse(s *record.Settings) api.SettingsSignInIdentifierResponse {
 	p := s.Identity()
-	return api.SettingsSignInIdentifier{SignInIdentifier: p.Mode, EmailCollection: p.Collection}
+	return api.SettingsSignInIdentifierResponse{SignInIdentifier: p.Mode, EmailCollection: p.Collection}
 }
 
 func HandleSettingsSignInIdentifierGet() http.HandlerFunc {
@@ -64,7 +64,7 @@ func HandleSettingsSignInIdentifierPut(db identifierSettingsDatabase, logger Aud
 		if !ok {
 			return
 		}
-		var req api.SettingsSignInIdentifier
+		var req api.UpdateSettingsSignInIdentifierRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return

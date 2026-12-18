@@ -230,13 +230,13 @@ func settingsAsTheRequestLoadedThem() record.Settings {
 func settingsSavedMeanwhile() record.Settings {
 	meanwhile := time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC)
 	return record.Settings{
-		ID:                      1,
-		CreatedAt:               sql.NullTime{Time: meanwhile, Valid: true},
-		UpdatedAt:               sql.NullTime{Time: meanwhile, Valid: true},
-		AppName:                 "Meanwhile",
-		Issuer:                  "https://meanwhile.example",
-		PasswordPolicy:          record.PasswordPolicyHigh,
-		SelfRegistrationEnabled: true,
+		ID:               1,
+		CreatedAt:        sql.NullTime{Time: meanwhile, Valid: true},
+		UpdatedAt:        sql.NullTime{Time: meanwhile, Valid: true},
+		AppName:          "Meanwhile",
+		Issuer:           "https://meanwhile.example",
+		PasswordPolicy:   record.PasswordPolicyHigh,
+		SignInIdentifier: "email", EmailCollection: "required", SelfRegistrationEnabled: true,
 		SelfRegistrationRequiresEmailVerification: true,
 		TokenExpirationInSeconds:                  301,
 		RefreshTokenOfflineIdleTimeoutInSeconds:   1801,

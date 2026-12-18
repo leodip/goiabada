@@ -38,12 +38,12 @@
               {{- if eq .Kind "user" }}
               <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                 <span class="tag tag-note">{{ T $ctx "adminconsole.holders.kind.user" }}</span>
-                {{ if $canViewUserTarget }}<a class="text-link" href="/admin/users/{{ .ID }}/{{ $targetTab }}"><bdi dir="ltr">{{ .Email }}</bdi></a>{{ else }}<span><bdi dir="ltr">{{ .Email }}</bdi></span>{{ end }}
+                {{ if $canViewUserTarget }}<a class="text-link" href="/admin/users/{{ .ID }}/{{ $targetTab }}"><bdi dir="ltr">{{ (UserLabel $ctx .Email .Username .Subject) }}</bdi></a>{{ else }}<span><bdi dir="ltr">{{ (UserLabel $ctx .Email .Username .Subject) }}</bdi></span>{{ end }}
                 {{ if .Disabled }}<span class="tag tag-caution">{{ T $ctx "adminconsole.holders.status.disabled" }}</span>{{ end }}
               </div>
               {{- $name := FullName .GivenName .MiddleName .FamilyName }}
-              {{- if or $name .Username }}
-              <div class="mt-0.5 font-normal text-ink-muted">{{ with $name }}<bdi>{{ . }}</bdi>{{ end }}{{ if .Username }}{{ if $name }} · {{ end }}<bdi dir="ltr">{{ .Username }}</bdi>{{ end }}</div>
+              {{- if or $name (OtherIdentifier $ctx .Email .Username) }}
+              <div class="mt-0.5 font-normal text-ink-muted">{{ with $name }}<bdi>{{ . }}</bdi>{{ end }}{{ if (OtherIdentifier $ctx .Email .Username) }}{{ if $name }} · {{ end }}<bdi dir="ltr">{{ (OtherIdentifier $ctx .Email .Username) }}</bdi>{{ end }}</div>
               {{- end }}
               {{- if .Disabled }}
               <div class="mt-0.5 font-normal text-ink-muted">{{ T $ctx "adminconsole.holders.reason.user_disabled" }}</div>

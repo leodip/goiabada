@@ -98,7 +98,7 @@ func HandleUserSessionsGet(
 				Clients:       es.ClientIdentifiers,
 			}
 			if owner, ok := owners[es.UserID]; ok {
-				usi.UserEmail = owner.Email
+				usi.UserEmail = render.IdentifierPolicy(r.Context()).Label(owner.Email, owner.Username, "")
 				usi.UserFullName = render.SessionOwnerFullName(&owner)
 				usi.OwnerCanChange = owner.CallerCan.Change
 			}

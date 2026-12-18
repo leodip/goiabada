@@ -10,6 +10,7 @@ const (
 // HolderResponse is one distinct user, group or client holding a role or permission, together
 // with every distinct route through which it is held (#1121).
 type HolderResponse struct {
+	Subject                  string                    `json:"subject,omitempty"`
 	Kind                     string                    `json:"kind"`
 	ID                       int64                     `json:"id"`
 	Email                    string                    `json:"email,omitempty"`

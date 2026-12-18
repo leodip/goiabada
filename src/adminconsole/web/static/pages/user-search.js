@@ -30,22 +30,26 @@ function resultRow(user) {
   const link = document.createElement("a");
   link.className = "text-link";
   link.href = "/admin/users/" + Number(user.Id) + "/details";
-  link.appendChild(isolatedText(user.Email, "ltr"));
+  const mode = searchForm.dataset.signInIdentifier;
+  const preferUsername = mode === "username" || mode === "email_or_username";
+  const label = (preferUsername && user.Username) || user.Email || user.Username || user.Subject;
+  const other = label === user.Email ? user.Username : user.Email;
+  link.appendChild(isolatedText(label, "ltr"));
   who.appendChild(link);
   // The full name as the console's server wrote it, by the one rule every name the console shows
   // follows; the script joins no name of its own, so an answer with none draws none (#662).
   const name = user.FullName || "";
-  if (name || user.Username) {
+  if (name || other) {
     const secondary = document.createElement("span");
     secondary.className = "cell-secondary";
     if (name) {
       secondary.appendChild(isolatedText(name));
     }
-    if (user.Username) {
+    if (other) {
       if (name) {
         secondary.append(" · ");
       }
-      secondary.appendChild(isolatedText(user.Username, "ltr"));
+      secondary.appendChild(isolatedText(other, "ltr"));
     }
     who.appendChild(secondary);
   }
@@ -74,7 +78,7 @@ function resultRow(user) {
     add.textContent = searchForm.dataset.addLabel;
     const hidden = document.createElement("span");
     hidden.className = "sr-only";
-    hidden.textContent = " " + user.Email;
+    hidden.textContent = " " + label;
     add.appendChild(hidden);
     action.appendChild(add);
   }

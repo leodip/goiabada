@@ -15,6 +15,7 @@ const HoldersPageSize = 10
 // HolderRow is one user, group or client row in a holders table, with plain boolean status flags
 // for templates (#1121).
 type HolderRow struct {
+	Subject              string
 	Kind                 string
 	ID                   int64
 	Email                string
@@ -61,9 +62,9 @@ func toHolderPartView(part *api.HolderPartResponse) *HolderPartView {
 	rows := make([]HolderRow, len(part.Holders))
 	for i, h := range part.Holders {
 		row := HolderRow{
-			Kind:             h.Kind,
-			ID:               h.ID,
-			Email:            h.Email,
+			Kind:    h.Kind,
+			ID:      h.ID,
+			Subject: h.Subject, Email: h.Email,
 			Username:         h.Username,
 			GivenName:        h.GivenName,
 			MiddleName:       h.MiddleName,

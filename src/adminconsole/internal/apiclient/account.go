@@ -327,3 +327,27 @@ func (c *AuthServerClient) GetAccountExport(ctx context.Context, accessToken str
 	}
 	return userExportFrom(resp), nil
 }
+
+func (c *AuthServerClient) RemoveAccountEmail(ctx context.Context, accessToken string, request *api.RemoveEmailRequest) error {
+	_, err := execute[api.UpdateUserResponse](ctx, c, accessToken, apiRequest{
+		method:        "DELETE",
+		url:           c.baseURL + "/api/v1/account/email",
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+		sendsMail:     true,
+	})
+	return err
+}
+
+func (c *AuthServerClient) ChangeAccountUsername(ctx context.Context, accessToken string, request *api.ChangeUsernameRequest) error {
+	_, err := execute[api.UpdateUserResponse](ctx, c, accessToken, apiRequest{
+		method:        "PUT",
+		url:           c.baseURL + "/api/v1/account/username",
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+		sendsMail:     true,
+	})
+	return err
+}

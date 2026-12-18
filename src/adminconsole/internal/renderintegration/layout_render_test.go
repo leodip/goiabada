@@ -154,14 +154,14 @@ func TestRender_MenuLabelWithNoNameClaimsShowsTheEmailAlone(t *testing.T) {
 // one-key map is truthy, so the label renders with a missing `Email` key. A missing key on a
 // map[string]interface{} is an untyped nil, which text/template prints as "<no value>"; this pins
 // that the label degrades to blank instead of putting that string on every page.
-func TestRender_MenuLabelWithSubjectOnlyIsBlankNotNoValue(t *testing.T) {
+func TestRender_MenuLabelFallsBackToSubject(t *testing.T) {
 	claims := jwt.MapClaims{"sub": "a5f0c6b4-0000-4000-8000-000000000003"}
 
 	out := renderWithLayoutAs(t, "/layouts/menu_layout.html", "/admin_groups.html",
 		map[string]interface{}{"groups": []api.GroupListItemResponse{}}, claims)
 
 	assert.NotContains(t, out, "no value", "a missing claim must not print a template placeholder")
-	assert.Empty(t, menuLabelText(t, out), "with only a subject there is nothing to show")
+	assert.Equal(t, claims["sub"], menuLabelText(t, out))
 }
 
 // The anonymous request, stated rather than left implicit: with no ID token on the context nothing

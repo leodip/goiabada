@@ -57,6 +57,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		capture := newSMTPCapture(t)
 
 		database := datamocks.NewDatabase(t)
+		tx := expectIdentifierLocks(database, previousEmail, 1)
 		database.On("GetUserBySubject", mock.Anything, mock.Anything, routesTestSubject).Return(&record.User{
 			ID:            1,
 			Enabled:       true,
@@ -65,7 +66,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 			EmailVerified: true,
 			PasswordHash:  passwordHash,
 		}, nil)
-		database.On("TryStorePendingEmailChange", mock.Anything, mock.Anything, int64(1),
+		database.On("TryStorePendingEmailChange", mock.Anything, tx, int64(1),
 			previousEmail, true, passwordHash, sql.NullString{}, []byte(nil), newEmail, mock.Anything, mock.Anything).
 			Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 		// The verification mail is drawn in the brand of the client the token names, as an email
@@ -88,6 +89,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		capture := newSMTPCapture(t)
 
 		database := datamocks.NewDatabase(t)
+		tx := expectIdentifierLocks(database, previousEmail, 1)
 		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(3)).
 			Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier}, nil).Once()
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
@@ -101,8 +103,9 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 			Subject: routesTestSubject,
 			Email:   previousEmail,
 		}, nil)
-		database.On("GetUserByEmail", mock.Anything, mock.Anything, newEmail).Return((*record.User)(nil), nil)
-		database.On("SetUserEmail", mock.Anything, mock.Anything, mock.MatchedBy(func(user *record.User) bool {
+
+		database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), newEmail).Return((*record.User)(nil), nil)
+		database.On("SetUserEmail", mock.Anything, tx, mock.MatchedBy(func(user *record.User) bool {
 			return user.ID == 1 && user.Email == newEmail
 		})).Return(nil).Once()
 		s := newServer(t, database)
@@ -147,6 +150,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		allArrived := make(chan struct{})
 
 		database := datamocks.NewDatabase(t)
+		tx := expectIdentifierLocks(database, previousEmail, twins)
 		database.EXPECT().GetUserBySubject(mock.Anything, mock.Anything, routesTestSubject).
 			RunAndReturn(func(context.Context, *sql.Tx, string) (*record.User, error) {
 				mu.Lock()
@@ -157,7 +161,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		database.On("GetClientPageBrand", mock.Anything, mock.Anything, routesTestAPIClientID).Return((*record.Brand)(nil), nil).Once()
 		database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return((*record.Brand)(nil), nil).Once()
 		database.On("GetEmailTemplate", mock.Anything, mock.Anything, "email_address_changed", "en").Return((*record.EmailTemplate)(nil), nil).Once()
-		database.EXPECT().TryConfirmPendingEmailChange(mock.Anything, mock.Anything, int64(1),
+		database.EXPECT().TryConfirmPendingEmailChange(mock.Anything, tx, int64(1),
 			previousEmail, true, newEmail, sealed).
 			RunAndReturn(func(context.Context, *sql.Tx, int64, string, bool, string, []byte) (bool, time.Time, error) {
 				mu.Lock()
@@ -276,6 +280,7 @@ func TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode(t *test
 	allArrived := make(chan struct{})
 
 	database := datamocks.NewDatabase(t)
+	tx := expectIdentifierLocks(database, previousEmail, changes)
 	database.EXPECT().GetUserBySubject(mock.Anything, mock.Anything, routesTestSubject).
 		RunAndReturn(func(context.Context, *sql.Tx, string) (*record.User, error) {
 			mu.Lock()
@@ -289,7 +294,7 @@ func TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode(t *test
 	database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return((*record.Brand)(nil), nil).Once()
 	// It is sent with the verification template's edit in its recipient's language, here none (#818).
 	database.On("GetEmailTemplate", mock.Anything, mock.Anything, "verification_code", "en").Return((*record.EmailTemplate)(nil), nil).Once()
-	database.EXPECT().TryStorePendingEmailChange(mock.Anything, mock.Anything, int64(1),
+	database.EXPECT().TryStorePendingEmailChange(mock.Anything, tx, int64(1),
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, fromEmail string, fromVerified bool,
 			fromPasswordHash string, fromPending sql.NullString, fromCode []byte, pendingEmail string, codeEncrypted []byte, issuedAt time.Time) (bool, time.Time, error) {
@@ -443,4 +448,14 @@ func (c *smtpCapture) recipients() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]string(nil), c.rcpts...)
+}
+
+func expectIdentifierLocks(db *datamocks.Database, email string, requests int) *sql.Tx {
+	tx := &sql.Tx{}
+	for range requests {
+		datamocks.ExpectRunInTransaction(db, tx)
+	}
+	db.On("GetUserByIDForUpdate", mock.Anything, tx, int64(1)).Return(&record.User{ID: 1, Subject: routesTestSubject, Enabled: true, Email: email}, nil).Times(requests)
+	db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, SMTPEnabled: true}, nil).Times(requests)
+	return tx
 }

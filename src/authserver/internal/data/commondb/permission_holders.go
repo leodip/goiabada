@@ -36,7 +36,7 @@ func permissionHeldGroupsSQL(p5, p6 string) string {
 func permissionUserAndGroupHoldersUnionSQL(p1, p2, p3, p4, p5, p6, groupsTable, emptyText, falseBool string) string {
 	return "SELECT 0 AS kind_rank, 'user' AS kind, users.id AS id, " +
 		"COALESCE(users.given_name, " + emptyText + ") AS sort_key, " +
-		"users.email AS email, users.username AS username, " +
+		"users.subject AS subject, users.email AS email, users.username AS username, " +
 		"users.given_name AS given_name, users.middle_name AS middle_name, users.family_name AS family_name, " +
 		emptyText + " AS group_identifier, " + emptyText + " AS description, " +
 		"users.enabled AS enabled " +
@@ -45,7 +45,7 @@ func permissionUserAndGroupHoldersUnionSQL(p1, p2, p3, p4, p5, p6, groupsTable, 
 		"UNION ALL " +
 		"SELECT 1 AS kind_rank, 'group' AS kind, " + groupsTable + ".id AS id, " +
 		groupsTable + ".group_identifier AS sort_key, " +
-		emptyText + " AS email, " + emptyText + " AS username, " +
+		emptyText + " AS subject, " + emptyText + " AS email, " + emptyText + " AS username, " +
 		emptyText + " AS given_name, " + emptyText + " AS middle_name, " + emptyText + " AS family_name, " +
 		groupsTable + ".group_identifier AS group_identifier, " + groupsTable + ".description AS description, " +
 		falseBool + " AS enabled " +
@@ -54,19 +54,19 @@ func permissionUserAndGroupHoldersUnionSQL(p1, p2, p3, p4, p5, p6, groupsTable, 
 }
 
 var selectPermissionUserAndGroupHoldersPage = statement{
-	sqlite: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	sqlite: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		permissionUserAndGroupHoldersUnionSQL("?", "?", "?", "?", "?", "?", `"groups"`, "''", "0") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC LIMIT ? OFFSET ?",
-	mysql: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	mysql: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		permissionUserAndGroupHoldersUnionSQL("?", "?", "?", "?", "?", "?", "`groups`", "''", "0") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC LIMIT ? OFFSET ?",
-	postgres: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	postgres: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		permissionUserAndGroupHoldersUnionSQL("$1", "$2", "$3", "$4", "$5", "$6", `"groups"`, "CAST('' AS TEXT)", "FALSE") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC LIMIT $7 OFFSET $8",
-	mssql: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	mssql: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		permissionUserAndGroupHoldersUnionSQL("@p1", "@p2", "@p3", "@p4", "@p5", "@p6", `"groups"`, "N''", "CAST(0 AS BIT)") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC OFFSET @p8 ROWS FETCH NEXT @p7 ROWS ONLY",

@@ -342,7 +342,7 @@
 "forgot_password.modal_body" = "Se esiste un account con questo indirizzo, abbiamo inviato un link per reimpostare la password a:"
 "forgot_password.modal_detail" = "Il link scade dopo 5 minuti. Se non trovi il messaggio, controlla la cartella spam."
 "forgot_password.back_to_sign_in" = "Torna all'accesso"
-"forgot_password.identifier_body" = "Se questo account ha un indirizzo email verificato, invieremo il link per reimpostare la password a quell’indirizzo."
+"forgot_password.identifier_body" = "Se questo account ha un indirizzo email verificato, invieremo il link per reimpostare la password a quell'indirizzo."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -757,6 +757,7 @@
 "adminconsole.refusal.user_new.email_required" = "L'indirizzo email non può essere vuoto."
 "adminconsole.refusal.user_delete.email_required" = "Digita l'email dell'utente per confermare."
 "adminconsole.refusal.user_delete.email_mismatch" = "Questa non è l'email dell'utente. Digitala come appare qui sopra."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Per confermare, digita {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Pagina non trovata"
 "adminconsole.not_found.title" = "Pagina non trovata"
@@ -3447,6 +3448,16 @@
 "js.row_description.show_more" = "Mostra di più"
 "js.row_description.show_less" = "Mostra meno"
 "handler.identifier.invalid" = "Scegli impostazioni di accesso ed email compatibili."
-"handler.identifier.signup_needs_email" = "Per verificare l’email alla registrazione, rendila obbligatoria."
+"handler.identifier.signup_needs_email" = "Per verificare l'email alla registrazione, rendila obbligatoria."
 "handler.identifier.missing" = "Aggiorna prima gli account attivi con dati di accesso mancanti ({{.count}})."
 "handler.identifier.emails_remain" = "Rimuovi prima gli indirizzi email da account ({{.accounts}}), modifiche in sospeso ({{.pending}}) e registrazioni ({{.registrations}})."
+"adminconsole.identifier.label" = "Accedi con"
+"adminconsole.identifier.required" = "Nome utente (email obbligatoria)"
+"adminconsole.identifier.optional" = "Nome utente (email facoltativa)"
+"adminconsole.identifier.none" = "Nome utente (nessuna raccolta di email)"
+"adminconsole.identifier.hint" = "Ogni account attivo richiede un identificativo di accesso. Senza un indirizzo verificato, serve un amministratore per reimpostare una password dimenticata."
+"adminconsole.identifier.reuse" = "Dopo la modifica, qualcun altro potrà subito usare il tuo vecchio nome utente."
+"adminconsole.identifier.remove" = "Rimuovi email"
+"adminconsole.identifier.remove_hint" = "La rimozione annulla le modifiche in sospeso e invalida i link per reimpostare la password. Il recupero via email non sarà disponibile."
+"adminconsole.email_templates.email.username_changed.name" = "Nome utente modificato"
+"adminconsole.email_templates.email.username_changed.sent" = "Inviata quando cambia il nome utente per l'accesso."

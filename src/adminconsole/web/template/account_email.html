@@ -12,6 +12,12 @@
   </div>
 </div>
 
+{{ if .identifierError }}
+<div class="notice notice-danger" role="alert" tabindex="-1" autofocus><p>{{ .identifierError }}</p></div>
+{{ end }}
+{{ if .savedSuccessfully }}
+<div class="notice notice-positive" role="status"><p>{{ T $.ctx "adminconsole.account.email.saved_successfully" }}</p></div>
+{{ end }}
 {{ if .smtpEnabled }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
@@ -41,7 +47,7 @@
     </div>
     {{ end }}
 
-    <input type="email" dir="ltr" value="{{ .accountEmail }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>
+    <input type="text" dir="ltr" value="{{ if .loggedInUser.Identifier }}{{ .loggedInUser.Identifier }}{{ else }}{{ .accountEmail }}{{ end }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>
 
     <div class="form-grid">
       <div class="field">
@@ -118,5 +124,26 @@
   </div>
   {{ end }}
 </div>
+{{ end }}
+
+{{ if and (eq .identity.Collection "optional") .accountEmail }}
+<form class="panel" action="/account/email-remove" method="post">
+  <div class="panel-body stacked">
+    <p>{{ T $.ctx "adminconsole.identifier.remove_hint" }}</p>
+    <div class="form-grid">
+      <input type="text" dir="ltr" value="{{ .loggedInUser.Identifier }}" autocomplete="username" hidden>
+      <div class="field">
+        <label class="field-label" for="identifierPassword">{{ T $.ctx "adminconsole.account.email.field.current_password" }}</label>
+        <div class="input-row">
+          <input class="control" id="identifierPassword" type="password" name="currentPassword" required autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off">
+          <button class="button" type="button" data-password-toggle aria-controls="identifierPassword" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_current_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_current_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <button class="button button-danger" type="submit">{{ T $.ctx "adminconsole.identifier.remove" }}</button>
+  </div>
+</form>
 {{ end }}
 {{end}}

@@ -380,7 +380,7 @@
 "forgot_password.modal_body" = "Если этот адрес используется в аккаунте, мы отправили на него ссылку для сброса пароля:"
 "forgot_password.modal_detail" = "Ссылка истекает через 5 минут. Если вы не видите письмо, проверьте папку «Спам»."
 "forgot_password.back_to_sign_in" = "Вернуться ко входу"
-"forgot_password.identifier_body" = "Если у этой учётной записи есть подтверждённый адрес электронной почты, мы отправим на него ссылку для сброса пароля."
+"forgot_password.identifier_body" = "Если у этой учетной записи есть подтвержденный адрес электронной почты, мы отправим на него ссылку для сброса пароля."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -795,6 +795,7 @@
 "adminconsole.refusal.user_new.email_required" = "Адрес электронной почты не может быть пустым."
 "adminconsole.refusal.user_delete.email_required" = "Введите адрес электронной почты пользователя для подтверждения."
 "adminconsole.refusal.user_delete.email_mismatch" = "Это не адрес электронной почты этого пользователя. Введите его так, как он показан выше."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Для подтверждения введите {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Страница не найдена"
 "adminconsole.not_found.title" = "Страница не найдена"
@@ -3529,6 +3530,16 @@
 "js.row_description.show_more" = "Показать больше"
 "js.row_description.show_less" = "Показать меньше"
 "handler.identifier.invalid" = "Выберите совместимые настройки входа и почты."
-"handler.identifier.signup_needs_email" = "Чтобы проверять почту при регистрации, сделайте её обязательной."
-"handler.identifier.missing" = "Сначала заполните данные для входа в активных учётных записях ({{.count}})."
-"handler.identifier.emails_remain" = "Сначала удалите адреса из учётных записей ({{.accounts}}), ожидающих изменений ({{.pending}}) и регистраций ({{.registrations}})."
+"handler.identifier.signup_needs_email" = "Чтобы проверять почту при регистрации, сделайте ее обязательной."
+"handler.identifier.missing" = "Сначала заполните данные для входа в активных учетных записях ({{.count}})."
+"handler.identifier.emails_remain" = "Сначала удалите адреса из учетных записей ({{.accounts}}), ожидающих изменений ({{.pending}}) и регистраций ({{.registrations}})."
+"adminconsole.identifier.label" = "Вход по"
+"adminconsole.identifier.required" = "Имени пользователя (почта обязательна)"
+"adminconsole.identifier.optional" = "Имени пользователя (почта необязательна)"
+"adminconsole.identifier.none" = "Имени пользователя (без сбора адресов)"
+"adminconsole.identifier.hint" = "Для каждой активной учетной записи нужен логин. Без подтвержденной почты сбросить забытый пароль поможет администратор."
+"adminconsole.identifier.reuse" = "После изменения другой человек сразу сможет занять ваше прежнее имя пользователя."
+"adminconsole.identifier.remove" = "Удалить адрес почты"
+"adminconsole.identifier.remove_hint" = "Удаление адреса отменяет ожидающие изменения и делает ссылки для сброса пароля недействительными. Восстановление по почте будет недоступно."
+"adminconsole.email_templates.email.username_changed.name" = "Имя пользователя изменено"
+"adminconsole.email_templates.email.username_changed.sent" = "Отправляется при изменении имени пользователя для входа."

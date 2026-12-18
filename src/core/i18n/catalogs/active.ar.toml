@@ -436,7 +436,7 @@
 "forgot_password.modal_body" = "إذا كان هناك حساب يستخدم هذا العنوان، فقد أرسلنا إليه رابطًا لإعادة تعيين كلمة المرور:"
 "forgot_password.modal_detail" = "تنتهي صلاحية الرابط بعد 5 دقائق. إذا لم يظهر، يرجى التحقق من مجلد الرسائل غير المرغوب فيها."
 "forgot_password.back_to_sign_in" = "العودة إلى تسجيل الدخول"
-"forgot_password.identifier_body" = "إذا كان لهذا الحساب عنوان بريد إلكتروني موثّق، فسنرسل إليه رابط إعادة تعيين كلمة المرور."
+"forgot_password.identifier_body" = "إذا كان لهذا الحساب عنوان بريد إلكتروني موثق، فسنرسل إليه رابط إعادة تعيين كلمة المرور."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -851,6 +851,7 @@
 "adminconsole.refusal.user_new.email_required" = "لا يمكن أن يكون عنوان البريد الإلكتروني فارغًا."
 "adminconsole.refusal.user_delete.email_required" = "يرجى كتابة البريد الإلكتروني للمستخدم للتأكيد."
 "adminconsole.refusal.user_delete.email_mismatch" = "هذا ليس البريد الإلكتروني لهذا المستخدم. يرجى كتابته كما يظهر أعلاه."
+"adminconsole.refusal.user_delete.confirm_identifier" = "للتأكيد، يرجى إدخال {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "الصفحة غير موجودة"
 "adminconsole.not_found.title" = "الصفحة غير موجودة"
@@ -3060,7 +3061,7 @@
 
 "validator.login.email_required" = "البريد الإلكتروني مطلوب."
 "validator.login.password_required" = "كلمة المرور مطلوبة."
-"validator.login.identifier_required" = "أدخل معرّف تسجيل الدخول."
+"validator.login.identifier_required" = "يرجى إدخال معرف تسجيل الدخول."
 "handler.login.auth_failed" = "فشلت المصادقة."
 "handler.login.account_disabled" = "حساب المستخدم الخاص بك معطل."
 "handler.challenge.failed" = "يرجى إكمال التحقق الأمني ثم إعادة المحاولة. يتطلب التحقق JavaScript."
@@ -3629,7 +3630,17 @@
 "js.combobox.results.other" = "{{count}} نتيجة"
 "js.row_description.show_more" = "عرض المزيد"
 "js.row_description.show_less" = "عرض أقل"
-"handler.identifier.invalid" = "اختر إعدادات متوافقة لتسجيل الدخول والبريد الإلكتروني."
+"handler.identifier.invalid" = "يرجى اختيار إعدادات متوافقة لتسجيل الدخول والبريد الإلكتروني."
 "handler.identifier.signup_needs_email" = "للتحقق من البريد الإلكتروني عند التسجيل، اجعله إلزاميًا."
-"handler.identifier.missing" = "أكمل أولًا بيانات تسجيل الدخول الناقصة للحسابات المفعّلة ({{.count}})."
-"handler.identifier.emails_remain" = "أزل أولًا عناوين البريد من الحسابات ({{.accounts}}) والتغييرات المعلّقة ({{.pending}}) والتسجيلات ({{.registrations}})."
+"handler.identifier.missing" = "يرجى إكمال أولًا بيانات تسجيل الدخول الناقصة للحسابات المفعلة ({{.count}})."
+"handler.identifier.emails_remain" = "يرجى إزالة أولًا عناوين البريد من الحسابات ({{.accounts}}) والتغييرات المعلقة ({{.pending}}) والتسجيلات ({{.registrations}})."
+"adminconsole.identifier.label" = "تسجيل الدخول باستخدام"
+"adminconsole.identifier.required" = "اسم المستخدم (البريد مطلوب)"
+"adminconsole.identifier.optional" = "اسم المستخدم (البريد اختياري)"
+"adminconsole.identifier.none" = "اسم المستخدم (دون جمع عناوين البريد)"
+"adminconsole.identifier.hint" = "يحتاج كل حساب مفعل إلى معرف دخول. من دون عنوان موثق، يلزم تدخل مسؤول لإعادة تعيين كلمة مرور منسية."
+"adminconsole.identifier.reuse" = "بعد التغيير، يمكن لشخص آخر استخدام اسمك السابق فورًا."
+"adminconsole.identifier.remove" = "إزالة البريد الإلكتروني"
+"adminconsole.identifier.remove_hint" = "تؤدي إزالة العنوان إلى إلغاء التغييرات المعلقة وإبطال روابط إعادة تعيين كلمة المرور. لن يتوفر الاسترداد عبر البريد."
+"adminconsole.email_templates.email.username_changed.name" = "تغير اسم المستخدم"
+"adminconsole.email_templates.email.username_changed.sent" = "ترسل عند تغيير اسم المستخدم المخصص للدخول."

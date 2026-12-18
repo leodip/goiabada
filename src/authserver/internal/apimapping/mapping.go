@@ -107,6 +107,7 @@ func ToSessionOwnerResponse(user *record.User) *api.SessionOwnerResponse {
 	}
 
 	return &api.SessionOwnerResponse{
+		Username:   user.Username,
 		ID:         user.ID,
 		Email:      user.Email,
 		GivenName:  user.GivenName,

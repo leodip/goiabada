@@ -96,6 +96,12 @@ func scaffoldHeadUsersColumns(t *testing.T, h *isolatedDB) {
 				"COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NOT NULL CONSTRAINT [df_users_page_language] DEFAULT ''",
 			data.SQLite: "ALTER TABLE users ADD COLUMN page_language TEXT NOT NULL DEFAULT ''",
 		}},
+		{"username_key", map[data.Dialect]string{
+			data.MySQL:    "ALTER TABLE users ADD COLUMN username_key varchar(32) NULL",
+			data.Postgres: "ALTER TABLE users ADD COLUMN username_key varchar(32) NULL",
+			data.MSSQL:    "ALTER TABLE users ADD username_key NVARCHAR(32) NULL",
+			data.SQLite:   "ALTER TABLE users ADD COLUMN username_key TEXT NULL",
+		}},
 		{"pending_email", map[data.Dialect]string{
 			data.MySQL:    "ALTER TABLE `users` ADD COLUMN `pending_email` varchar(254) NULL",
 			data.Postgres: "ALTER TABLE users ADD COLUMN pending_email varchar(254) NULL",

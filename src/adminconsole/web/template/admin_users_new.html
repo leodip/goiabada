@@ -28,12 +28,21 @@
     {{ end }}{{ end }}
 
     <div class="form-grid">
+      {{ if or (eq .identity.Mode "username") (eq .identity.Mode "email_or_username") }}
+      <div class="field">
+        <label class="field-label" for="username">{{ T $.ctx "common.field.username" }}</label>
+        <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .username }}" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if or (not .error) (eq .errorField "") (eq .errorField "username") }} autofocus{{ end }}{{ if eq .errorField "username" }} aria-invalid="true" aria-describedby="username-error"{{ end }}>
+        {{ if eq .errorField "username" }}<p class="field-error" id="username-error">{{ .error }}</p>{{ end }}
+      </div>
+      {{ end }}
+      {{ if ne .identity.Collection "none" }}
       <div class="field">
         <label class="field-label" for="email">{{ T $.ctx "adminconsole.admin_users.new.field.email" }}</label>
         <input class="control" id="email" type="email" dir="ltr" name="email" value="{{ .email }}" autocomplete="off" autocapitalize="none" spellcheck="false"
-          {{- if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="email-error"{{ end }}{{ if or (eq .errorField "email") (eq .errorField "") }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
+          {{- if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="email-error"{{ end }}{{ if or (eq .errorField "email") (and (not .errorField) (eq .identity.Mode "email")) }} autofocus{{ end }}{{ else if eq .identity.Mode "email" }} autofocus{{ end }}>
         {{ if .error }}{{ if eq .errorField "email" }}<p class="field-error" id="email-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
+      {{ end }}
       {{/* The name fields in the order the page's catalog names: the family name first where
            common.name_order is family_first, as a Japanese form asks, and given, middle, family
            otherwise. The drawn order is the tab order; the fields' names, and so what is posted,
@@ -49,6 +58,7 @@
       {{ end }}
     </div>
 
+    {{ if ne .identity.Collection "none" }}
     <div class="check-list">
       <label class="check-row" for="emailVerified">
         <input type="checkbox" id="emailVerified" name="emailVerified" aria-labelledby="emailVerifiedLabel" aria-describedby="emailVerifiedHint"{{ if .emailVerified }} checked{{ end }}>
@@ -59,7 +69,8 @@
       </label>
     </div>
 
-    {{ if .smtpEnabled }}
+    {{ end }}
+    {{ if and .smtpEnabled (ne .identity.Collection "none") }}
     <fieldset>
       <legend class="field-label mb-3">{{ T $.ctx "adminconsole.admin_users.new.password_legend" }}</legend>
       <div class="grid gap-3 md:grid-cols-2">
@@ -81,7 +92,7 @@
     </fieldset>
     {{ end }}
 
-    <div class="form-grid" id="passwordField"{{ if .smtpEnabled }}{{ if eq .setPasswordType "email" }}{{ if .error }}{{ if ne .errorField "password" }} hidden{{ end }}{{ else }} hidden{{ end }}{{ end }}{{ end }}>
+    <div class="form-grid" id="passwordField"{{ if and .smtpEnabled (ne .identity.Collection "none") }}{{ if eq .setPasswordType "email" }}{{ if .error }}{{ if ne .errorField "password" }} hidden{{ end }}{{ else }} hidden{{ end }}{{ end }}{{ end }}>
       <div class="field">
         <label class="field-label" for="password">{{ T $.ctx "adminconsole.admin_users.new.field.password" }}</label>
         <div class="input-row">

@@ -22,11 +22,11 @@ import (
 // the generated database mock: the list and the read with each language's status, the save's
 // refusals, what it stores and audits, the reset, and the settings ceiling on both writes.
 
-// The 19 emails, by the identifiers #818 decision 6 fixes.
+// The 20 emails, by the identifiers #818 decision 6 fixes.
 var emailTemplateIDs = []string{
 	"password_reset_link", "activation_link", "welcome", "registration_existing_account", "new_user_setup",
 	"verification_code", "test",
-	"email_address_changed", "password_changed", "password_changed_by_administrator", "password_reset",
+	"email_address_changed", "username_changed", "password_changed", "password_changed_by_administrator", "password_reset",
 	"otp_enabled", "otp_disabled", "otp_disabled_by_administrator", "otp_lockout",
 	"recovery_code_used", "recovery_codes_replaced", "account_deleted", "account_deleted_by_administrator",
 }
@@ -119,7 +119,7 @@ func TestEmailTemplatesGet_ListsEveryEmailWithEachLanguagesStatus(t *testing.T) 
 		assert.Equal(t, emailTemplateLanguages, langs, id)
 	}
 	assert.ElementsMatch(t, emailTemplateIDs, ids)
-	assert.Len(t, ids, 19)
+	assert.Len(t, ids, 20)
 
 	assert.Equal(t, "edited", statuses["password_reset_link"]["fr"])
 	assert.Equal(t, "default", statuses["password_reset_link"]["en"])

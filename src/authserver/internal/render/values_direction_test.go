@@ -187,7 +187,7 @@ func TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection(t *testing.T) 
 			map[string]interface{}{"email": accountAddress},
 			[]valueMark{
 				{"code.auth-address", "ltr", accountAddress},
-				{`input[type="email"][hidden]`, "ltr", ""},
+				{`input[autocomplete="username"][hidden]`, "ltr", ""},
 			}},
 		{"the password reset page", "/layouts/auth_layout.html", "/reset_password.html",
 			map[string]interface{}{"email": accountAddress, "passwordReset": true},

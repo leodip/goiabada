@@ -1,9 +1,9 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.legal_documents" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.legal_documents" }} – {{ Isolate $.ctx (UserLabel $.ctx .user.Email .user.Username .user.Subject) }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
-{{ template "user_header" (args "legal_documents" .user.ID .user.Email .page .query $.ctx) }}
+{{ template "user_header" (args "legal_documents" .user.ID (UserLabel $.ctx .user.Email .user.Username .user.Subject) .page .query $.ctx) }}
 
 {{- $canViewLegal := Can $.ctx "legal-documents.read" }}
 

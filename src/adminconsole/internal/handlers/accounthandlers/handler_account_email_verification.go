@@ -49,7 +49,7 @@ func HandleEmailVerificationGet(
 		}
 		// Without email no code can be sent, so the page isn't there, as the Account menu, which
 		// hides it, already says. It answered 500 for a reader who reached it by its URL (#542).
-		if !settings.SMTPEnabled {
+		if !settings.SMTPEnabled || render.IdentifierPolicy(r.Context()).Collection == "none" {
 			httpHelper.NotFound(w, r)
 			return
 		}

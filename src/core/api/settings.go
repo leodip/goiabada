@@ -402,7 +402,12 @@ type GetSettingsKeysResponse struct {
 }
 
 // SettingsSignInIdentifier is the complete GET and PUT contract.
-type SettingsSignInIdentifier struct {
+type UpdateSettingsSignInIdentifierRequest struct {
+	SignInIdentifier string `json:"signInIdentifier"`
+	EmailCollection  string `json:"emailCollection"`
+}
+
+type SettingsSignInIdentifierResponse struct {
 	SignInIdentifier string `json:"signInIdentifier"`
 	EmailCollection  string `json:"emailCollection"`
 }

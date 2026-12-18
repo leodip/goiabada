@@ -68,7 +68,7 @@ type GetUserSessionsResponse struct {
 	Sessions []UserSessionDetailResponse `json:"sessions"`
 }
 
-// SessionOwnerResponse is who a listed session belongs to: the user ID, name parts, and email a
+// SessionOwnerResponse is who a listed session belongs to: the user ID, name parts, username and email a
 // session page shows, plus callerCan.change (whether the administrative policy lets the caller
 // change that user, #1127 decision 28). Deliberately not UserResponse, because this shape is only ever
 // returned by the client-sessions endpoint, which is reached with the clients.read ability alone,
@@ -76,6 +76,7 @@ type GetUserSessionsResponse struct {
 // Widening it back would let a clients.read caller read the subject, birth date, phone number,
 // postal address and otpEnabled of everyone holding a live session on a client it can view (#373).
 type SessionOwnerResponse struct {
+	Username   string                `json:"username,omitempty"`
 	ID         int64                 `json:"id"`
 	Email      string                `json:"email"`
 	GivenName  string                `json:"givenName"`

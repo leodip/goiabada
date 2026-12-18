@@ -20,11 +20,11 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 			drv := &scriptedDriver{
 				rows: []*scriptedRows{
 					{
-						cols: []string{"kind", "id", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"},
+						cols: []string{"kind", "id", "subject", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"},
 						values: [][]driver.Value{
-							{"user", int64(7), "ana@example.com", "ana", "Ana", "", "Silva", "", "", true},
-							{"user", int64(8), "bo@example.com", "bo", "Bo", "", "Lee", "", "", false},
-							{"group", int64(7), "", "", "", "", "", "fulfilment", "Fulfilment team", false},
+							{"user", int64(7), "sub-ana", "ana@example.com", "ana", "Ana", "", "Silva", "", "", true},
+							{"user", int64(8), "sub-bo", "bo@example.com", "bo", "Bo", "", "Lee", "", "", false},
+							{"group", int64(7), "", "", "", "", "", "", "fulfilment", "Fulfilment team", false},
 						},
 					},
 					{
@@ -61,9 +61,9 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 
 			// User ID 7 and group ID 7 keep their own distinct routes without map collision.
 			assert.Equal(t, record.Holder{
-				Kind:       record.HolderKindUser,
-				ID:         7,
-				Email:      "ana@example.com",
+				Kind:    record.HolderKindUser,
+				ID:      7,
+				Subject: "sub-ana", Email: "ana@example.com",
 				Username:   "ana",
 				GivenName:  "Ana",
 				FamilyName: "Silva",
@@ -74,9 +74,9 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 				},
 			}, holders[0])
 			assert.Equal(t, record.Holder{
-				Kind:       record.HolderKindUser,
-				ID:         8,
-				Email:      "bo@example.com",
+				Kind:    record.HolderKindUser,
+				ID:      8,
+				Subject: "sub-bo", Email: "bo@example.com",
 				Username:   "bo",
 				GivenName:  "Bo",
 				FamilyName: "Lee",
@@ -101,9 +101,9 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 			drv := &scriptedDriver{
 				rows: []*scriptedRows{
 					{
-						cols: []string{"kind", "id", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"},
+						cols: []string{"kind", "id", "subject", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"},
 						values: [][]driver.Value{
-							{"user", int64(7), "ana@example.com", "ana", "Ana", "", "Silva", "", "", true},
+							{"user", int64(7), "sub-ana", "ana@example.com", "ana", "Ana", "", "Silva", "", "", true},
 						},
 					},
 					{
@@ -131,9 +131,9 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 			drv := &scriptedDriver{
 				rows: []*scriptedRows{
 					{
-						cols: []string{"kind", "id", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"},
+						cols: []string{"kind", "id", "subject", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"},
 						values: [][]driver.Value{
-							{"group", int64(40), "", "", "", "", "", "fulfilment", "Fulfilment team", false},
+							{"group", int64(40), "", "", "", "", "", "", "fulfilment", "Fulfilment team", false},
 						},
 					},
 					{
@@ -161,7 +161,7 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 		t.Run(string(dialect)+"/empty page skips routes queries", func(t *testing.T) {
 			drv := &scriptedDriver{
 				rows: []*scriptedRows{
-					{cols: []string{"kind", "id", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"}},
+					{cols: []string{"kind", "id", "subject", "email", "username", "given_name", "middle_name", "family_name", "group_identifier", "description", "enabled"}},
 					{cols: []string{"count"}, values: [][]driver.Value{{int64(5)}}},
 				},
 			}

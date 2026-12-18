@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
@@ -134,7 +135,7 @@ func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) 
 			Email:   user.Email,
 			// The digest an audit entry about the address records: the address is stored in
 			// lowercase and trimmed, which is the form the digest is taken of.
-			EmailDigest: hashutil.HashString(user.Email),
+			EmailDigest: identifierDigest(user.Email), Username: user.Username, UsernameDigest: identifierDigest(user.Username),
 		},
 		User:               *apimapping.ToUserResponseAt(user, exportedAt),
 		Attributes:         attributes,
@@ -298,4 +299,11 @@ func inIDOrder[T any](entries []T, id func(T) int64) []T {
 // download folders and mail attachments (#781 decision 6).
 func FileName(userID int64, exportedAt time.Time) string {
 	return fmt.Sprintf("user-%d-%s.json", userID, exportedAt.UTC().Format(time.DateOnly))
+}
+
+func identifierDigest(identifier string) string {
+	if identifier == "" {
+		return ""
+	}
+	return hashutil.HashString(strings.ToLower(identifier))
 }

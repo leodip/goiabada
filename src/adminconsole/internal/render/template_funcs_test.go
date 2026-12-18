@@ -208,7 +208,7 @@ func TestInstantOf(t *testing.T) {
 // native in-place expansion. DurationBounds, DurationExact, DurationIsZero and DurationUnitLabel
 // came in #1204, exposing the shared per-field duration bounds from core/durationbounds, localized exact
 // durations, zero-inheritance checks, and localized fixed-unit fallback labels.
-func TestTemplateFuncMap_IsThisApplicationsFortySeven(t *testing.T) {
+func TestTemplateFuncMap_IsThisApplicationsFifty(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -216,8 +216,8 @@ func TestTemplateFuncMap_IsThisApplicationsFortySeven(t *testing.T) {
 	sort.Strings(keys)
 
 	want := []string{
-		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "DurationBounds", "DurationExact", "DurationIsZero", "DurationUnitLabel", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
-		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "SplitRowDescription", "T", "TCount", "TSplit", "add", "addURLParam", "args", "concat", "deref",
+		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "DurationBounds", "DurationExact", "DurationIsZero", "DurationUnitLabel", "FullName", "IdentifierPolicy", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "OtherIdentifier", "RefCountry", "RefPhoneCountry",
+		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "SplitRowDescription", "T", "TCount", "TSplit", "UserLabel", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage", "isAdminSettingsSignInMethodsPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}

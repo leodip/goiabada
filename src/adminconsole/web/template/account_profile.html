@@ -52,11 +52,15 @@
         {{ if .error }}{{ if eq .errorField "nickname" }}<p class="field-error" id="nickname-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 
+      {{ if and .identity (ne .identity.Mode "email") }}
+      <input type="hidden" name="username" value="{{ .user.Username }}">
+      {{ else }}
       <div class="field">
         <label class="field-label" for="username">{{ T $.ctx "adminconsole.account.profile.field.username" }}</label>
         <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .user.Username }}" autocomplete="username" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "username" }} aria-invalid="true" aria-describedby="username-error" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "username" }}<p class="field-error" id="username-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
+      {{ end }}
 
       <div class="field">
         <label class="field-label" for="website">{{ T $.ctx "adminconsole.account.profile.field.website" }}</label>
@@ -128,6 +132,34 @@
     <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.account.profile.update_button" }}</button>
   </div>
 </form>
+
+{{ if and .identity (ne .identity.Mode "email") }}
+<form class="panel" method="post" action="/account/username">
+  <div class="panel-body stacked">
+    {{ if .identifierError }}
+<div class="notice notice-danger" role="alert" tabindex="-1" autofocus><p>{{ .identifierError }}</p></div>
+{{ end }}
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="username">{{ T $.ctx "common.field.username" }}</label>
+        <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .user.Username }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint"{{ if or (eq .identity.Mode "username") (not .user.Email) }} required{{ end }}>
+        <p class="field-hint" id="username-hint">{{ T $.ctx "adminconsole.identifier.reuse" }}</p>
+      </div>
+      <input type="text" dir="ltr" value="{{ .loggedInUser.Identifier }}" autocomplete="username" hidden>
+      <div class="field">
+        <label class="field-label" for="identifierPassword">{{ T $.ctx "adminconsole.account.email.field.current_password" }}</label>
+        <div class="input-row">
+          <input class="control" id="identifierPassword" type="password" name="currentPassword" required autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off">
+          <button class="button" type="button" data-password-toggle aria-controls="identifierPassword" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_current_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_current_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.account.profile.update_button" }}</button>
+  </div>
+</form>
+{{ end }}
 {{end}}
 
 {{define "family_name_field"}}

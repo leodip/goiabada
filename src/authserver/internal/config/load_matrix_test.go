@@ -806,6 +806,9 @@ var authServerFlags = []string{
 // flagsAddedAfterTheSplit are the auth server's flags that no binary registered before #351, so
 // they are outside the partition TestFlagLists_AgreeWithTheTable counts.
 var flagsAddedAfterTheSplit = []string{
+	"admin-username",
+	"email-collection",
+	"sign-in-identifier",
 	"authserver-brand-safe-mode",
 	"authserver-listen-host-metrics",
 	"authserver-listen-port-metrics",

@@ -226,6 +226,8 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	}
 	data["appName"] = settings.AppName
 	data["urlPath"] = r.URL.Path
+	policy := IdentifierPolicy(r.Context())
+	data["identity"] = policy
 	data["smtpEnabled"] = settings.SMTPEnabled
 	// The account menu lists Delete account only while users may delete their own account (#783
 	// decision 6).
@@ -270,9 +272,19 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 			if familyName, ok := claims["family_name"].(string); ok {
 				loggedInUser["FamilyName"] = familyName
 			}
-			if username, ok := claims["name"].(string); ok {
-				loggedInUser["Username"] = username
+			username, _ := claims["preferred_username"].(string)
+			email, _ := claims["email"].(string)
+			sub, _ := claims["sub"].(string)
+			loggedInUser["Username"] = username
+			loggedInUser["Identifier"] = policy.Label(email, username, sub)
+			menuName := username
+			if menuName == "" {
+				menuName, _ = claims["name"].(string)
 			}
+			if menuName == "" {
+				menuName = policy.Label(email, username, sub)
+			}
+			loggedInUser["MenuName"] = menuName
 
 			// The menu label, written from the ID token's three name claims by core/personname, as
 			// every other name the console shows is, an absent claim reading as empty. An empty name

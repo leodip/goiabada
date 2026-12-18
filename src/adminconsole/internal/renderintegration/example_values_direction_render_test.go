@@ -93,7 +93,7 @@ func TestRender_ACodeTokenReadsTheRightWayRoundInArabic(t *testing.T) {
 		return map[string]interface{}{
 			"client": map[string]interface{}{"ClientID": 7, "ClientIdentifier": "an-app", "CanManageRedirectURIs": true,
 				"CanManageSignOutRedirectURIs": true},
-			"user":            map[string]interface{}{"ID": 3, "Email": "ana@example.com"},
+			"user":            map[string]interface{}{"ID": 3, "Email": "ana@example.com", "Username": "", "Subject": "test-sub"},
 			"callerCan":       map[string]interface{}{"Change": true},
 			"groupIdentifier": "staff",
 		}

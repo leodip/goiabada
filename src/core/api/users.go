@@ -406,10 +406,12 @@ type UserExportAuditEventResponse struct {
 // logs with: the row id, the subject, the email address, and EmailDigest, the SHA-256 hex digest
 // of that address, which is how an audit entry about an address records it.
 type UserExportIdentifiersResponse struct {
-	ID          int64  `json:"id"`
-	Subject     string `json:"subject"`
-	Email       string `json:"email"`
-	EmailDigest string `json:"emailDigest"`
+	Username       string `json:"username,omitempty"`
+	UsernameDigest string `json:"usernameDigest,omitempty"`
+	ID             int64  `json:"id"`
+	Subject        string `json:"subject"`
+	Email          string `json:"email"`
+	EmailDigest    string `json:"emailDigest"`
 }
 
 // UserExportGroupResponse is one group the user is a member of, as GET /api/v1/admin/users/{id}/groups

@@ -118,7 +118,7 @@ func HandleDeletePost(
 			return
 		}
 
-		typed := strings.TrimSpace(r.FormValue("email"))
+		typed := strings.TrimSpace(r.PostFormValue("email"))
 
 		// A refusal the administrator can resolve, 409 LAST_ADMINISTRATOR when the user is the last
 		// one holding manage, or an access refusal (403), is shown on the confirmation page again
@@ -156,8 +156,7 @@ func HandleDeletePost(
 			}
 		}
 
-		// The email typed to confirm, compared as the API compares addresses, without regard to
-		// case, with the user as stored now.
+		// Re-read the current sign-in name before checking the confirmation.
 		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -168,11 +167,16 @@ func HandleDeletePost(
 			return
 		}
 		user := &userResp.User
+		expected := render.IdentifierPolicy(r.Context()).Label(user.Email, user.Username, user.Subject)
+		if expected != user.Email && (typed == "" || !strings.EqualFold(typed, expected)) {
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_delete.confirm_identifier", "identifier", expected), "email")
+			return
+		}
 		if typed == "" {
 			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_delete.email_required"), "email")
 			return
 		}
-		if !strings.EqualFold(typed, user.Email) {
+		if !strings.EqualFold(typed, expected) {
 			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_delete.email_mismatch"), "email")
 			return
 		}
