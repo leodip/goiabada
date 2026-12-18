@@ -73,8 +73,8 @@ func HandleAccountEmailVerificationSendPost(
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		if !settings.CanResetByEmail() {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil), "SMTP_NOT_ENABLED", http.StatusBadRequest)
+		if refusal := accountEmailRefusal(settings); refusal != nil {
+			writeValidationError(w, r, refusal)
 			return
 		}
 
@@ -239,8 +239,8 @@ func HandleAccountEmailVerificationPost(
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		if !settings.CanResetByEmail() {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil), "SMTP_NOT_ENABLED", http.StatusBadRequest)
+		if refusal := accountEmailRefusal(settings); refusal != nil {
+			writeValidationError(w, r, refusal)
 			return
 		}
 
@@ -326,8 +326,8 @@ func HandleAccountEmailVerificationPost(
 			for attempt := 1; ; attempt++ {
 				var confirmed bool
 				err = withLockedIdentifiers(r.Context(), database, user.ID, func(tx *sql.Tx, _ *record.User, current *record.Settings) error {
-					if !current.CanResetByEmail() {
-						return errStaleIdentifier
+					if refusal := accountEmailRefusal(current); refusal != nil {
+						return refusal
 					}
 					var writeErr error
 					confirmed, updatedAt, writeErr = database.TryConfirmPendingEmailChange(r.Context(), tx, user.ID,
@@ -335,8 +335,9 @@ func HandleAccountEmailVerificationPost(
 
 					return writeErr
 				})
-				if errors.Is(err, errStaleIdentifier) {
-					writeIdentifierPolicyError(w, r)
+				var refusal *codedRefusal
+				if errors.As(err, &refusal) {
+					writeValidationError(w, r, refusal)
 					return
 				}
 				if err != nil {

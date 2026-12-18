@@ -8233,8 +8233,9 @@ paths:
         `verifyAccountEmail` moves the account to the new address and retires any outstanding reset
         link.
 
-        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
-        `SMTP_NOT_ENABLED`. Requires the current password, checked before the address: an empty
+        Sites that collect no account email addresses return 400
+        with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
+        Requires the current password, checked before the address: an empty
         one is a 400 with error_code `VALIDATION_ERROR`, a wrong one a 400 with error_code
         `AUTHENTICATION_FAILED` that counts against the `account_password` failure limit, shared
         with the password, two-factor and recovery-code changes and the account's deletion.
@@ -8355,8 +8356,9 @@ paths:
         verifying an address does not reset the cooldown, and of requests sent at the same moment
         at most one sends a code.
 
-        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
-        `SMTP_NOT_ENABLED`. The operation is also limited to 5 requests per hour per account,
+        Sites that collect no account email addresses return 400
+        with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
+        The operation is also limited to 5 requests per hour per account,
         answered 429, whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED)
         is on.
 
@@ -8413,8 +8415,10 @@ paths:
 
         When no pending change is active, a matching code marks the account's current unverified
         address verified; if the current address is already verified, answers 200 with the user as
-        stored. Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
-        `SMTP_NOT_ENABLED`.
+        stored.
+
+        Sites that collect no account email addresses return 400
+        with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming

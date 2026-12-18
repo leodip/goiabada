@@ -3451,6 +3451,7 @@
 "handler.identifier.signup_needs_email" = "Per verificare l'email alla registrazione, rendila obbligatoria."
 "handler.identifier.missing" = "Aggiorna prima gli account attivi con dati di accesso mancanti ({{.count}})."
 "handler.identifier.emails_remain" = "Rimuovi prima gli indirizzi email da account ({{.accounts}}), modifiche in sospeso ({{.pending}}) e registrazioni ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Questo sito non raccoglie indirizzi email per gli account."
 "adminconsole.identifier.label" = "Accedi con"
 "adminconsole.identifier.required" = "Nome utente (email obbligatoria)"
 "adminconsole.identifier.optional" = "Nome utente (email facoltativa)"

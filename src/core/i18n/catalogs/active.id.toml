@@ -3425,6 +3425,7 @@
 "handler.identifier.signup_needs_email" = "Untuk memverifikasi email saat mendaftar, wajibkan alamat email."
 "handler.identifier.missing" = "Lengkapi dahulu data masuk akun aktif ({{.count}})."
 "handler.identifier.emails_remain" = "Hapus dahulu email dari akun ({{.accounts}}), perubahan tertunda ({{.pending}}), dan pendaftaran ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Situs ini tidak mengumpulkan alamat email untuk akun."
 "adminconsole.identifier.label" = "Masuk dengan"
 "adminconsole.identifier.required" = "Nama pengguna (email wajib)"
 "adminconsole.identifier.optional" = "Nama pengguna (email opsional)"

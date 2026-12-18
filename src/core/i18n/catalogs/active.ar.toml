@@ -3634,6 +3634,7 @@
 "handler.identifier.signup_needs_email" = "للتحقق من البريد الإلكتروني عند التسجيل، اجعله إلزاميًا."
 "handler.identifier.missing" = "يرجى إكمال أولًا بيانات تسجيل الدخول الناقصة للحسابات المفعلة ({{.count}})."
 "handler.identifier.emails_remain" = "يرجى إزالة أولًا عناوين البريد من الحسابات ({{.accounts}}) والتغييرات المعلقة ({{.pending}}) والتسجيلات ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "لا يجمع هذا الموقع عناوين البريد الإلكتروني للحسابات."
 "adminconsole.identifier.label" = "تسجيل الدخول باستخدام"
 "adminconsole.identifier.required" = "اسم المستخدم (البريد مطلوب)"
 "adminconsole.identifier.optional" = "اسم المستخدم (البريد اختياري)"

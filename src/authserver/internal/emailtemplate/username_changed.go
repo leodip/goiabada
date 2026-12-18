@@ -82,10 +82,11 @@ Salam,
 
 감사합니다.
 {{app_name}}`},
-		"sw": {Subject: "Jina lako la mtumiaji limebadilishwa", Body: `{{name}}，您好：
+		"sw": {Subject: "Jina lako la mtumiaji limebadilishwa", Body: `Habari {{name}},
 
 Ikiwa hukubadilisha jina la mtumiaji la akaunti yako ya {{app_name}}, wasiliana na msimamizi wako mara moja.
 
+Kwa heshima,
 {{app_name}}`},
 		"zh-Hans": {Subject: "您的用户名已更改", Body: `{{name}}，您好：
 

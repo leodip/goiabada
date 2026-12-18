@@ -3447,6 +3447,7 @@
 "handler.identifier.signup_needs_email" = "Para verificar el correo al registrarse, exige una dirección de correo."
 "handler.identifier.missing" = "Actualiza primero las cuentas activas a las que les faltan datos obligatorios ({{.count}})."
 "handler.identifier.emails_remain" = "Elimina primero los correos de las cuentas ({{.accounts}}), los cambios pendientes ({{.pending}}) y los registros ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Este sitio no recopila direcciones de correo electrónico para las cuentas."
 "adminconsole.identifier.label" = "Iniciar sesión con"
 "adminconsole.identifier.required" = "Nombre de usuario (correo obligatorio)"
 "adminconsole.identifier.optional" = "Nombre de usuario (correo opcional)"

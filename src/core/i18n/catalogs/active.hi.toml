@@ -3497,6 +3497,7 @@
 "handler.identifier.signup_needs_email" = "पंजीकरण पर ईमेल पुष्ट करने के लिए ईमेल अनिवार्य करें।"
 "handler.identifier.missing" = "पहले सक्रिय खातों ({{.count}}) के अधूरे लॉग इन विवरण भरें।"
 "handler.identifier.emails_remain" = "पहले खातों ({{.accounts}}), लंबित बदलावों ({{.pending}}) और पंजीकरणों ({{.registrations}}) से ईमेल पते हटाएं।"
+"handler.identifier.email_collection_disabled" = "यह साइट खातों के लिए ईमेल पते एकत्र नहीं करती है।"
 "adminconsole.identifier.label" = "लॉग इन करने का तरीका"
 "adminconsole.identifier.required" = "उपयोगकर्ता नाम (ईमेल ज़रूरी)"
 "adminconsole.identifier.optional" = "उपयोगकर्ता नाम (ईमेल वैकल्पिक)"

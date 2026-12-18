@@ -53,6 +53,7 @@ const (
 	// account's own send says the code's sentence too.
 	UserEmailTooLong                = "handler.user.email_too_long" // Args: {"max": int}
 	UserOTPNotEnabled               = "handler.user.otp_not_enabled"
+	EmailCollectionDisabled         = "handler.identifier.email_collection_disabled"
 	EmailVerificationAccountChanged = "handler.email_verification.account_changed"
 
 	// The account: email, email verification, password, two-factor authentication and the logout

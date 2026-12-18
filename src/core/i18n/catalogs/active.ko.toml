@@ -3458,6 +3458,7 @@
 "handler.identifier.signup_needs_email" = "가입 시 이메일을 인증하려면 이메일을 필수로 설정하세요."
 "handler.identifier.missing" = "먼저 활성 계정 {{.count}}개의 누락된 로그인 정보를 입력하세요."
 "handler.identifier.emails_remain" = "먼저 계정({{.accounts}}개), 대기 중인 변경({{.pending}}건), 가입({{.registrations}}건)에서 이메일 주소를 삭제하세요."
+"handler.identifier.email_collection_disabled" = "이 사이트에서는 계정의 이메일 주소를 수집하지 않습니다."
 "adminconsole.identifier.label" = "로그인 방식"
 "adminconsole.identifier.required" = "사용자 이름(이메일 필수)"
 "adminconsole.identifier.optional" = "사용자 이름(이메일 선택)"

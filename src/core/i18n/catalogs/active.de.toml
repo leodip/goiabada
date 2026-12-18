@@ -3447,6 +3447,7 @@
 "handler.identifier.signup_needs_email" = "Die E-Mail-Bestätigung bei der Registrierung setzt eine E-Mail-Adresse voraus."
 "handler.identifier.missing" = "Aktualisieren Sie zuerst die aktiven Konten mit fehlenden Anmeldedaten ({{.count}})."
 "handler.identifier.emails_remain" = "Entfernen Sie zuerst die E-Mail-Adressen aus Konten ({{.accounts}}), ausstehenden Änderungen ({{.pending}}) und Registrierungen ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Diese Website erfasst keine E-Mail-Adressen für Benutzerkonten."
 "adminconsole.identifier.label" = "Anmelden mit"
 "adminconsole.identifier.required" = "Benutzername (E-Mail erforderlich)"
 "adminconsole.identifier.optional" = "Benutzername (E-Mail optional)"

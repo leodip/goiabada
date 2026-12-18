@@ -3525,6 +3525,7 @@
 "handler.identifier.signup_needs_email" = "Weryfikacja przy rejestracji wymaga obowiązkowego adresu e-mail."
 "handler.identifier.missing" = "Najpierw uzupełnij dane logowania aktywnych kont ({{.count}})."
 "handler.identifier.emails_remain" = "Najpierw usuń adresy e-mail z kont ({{.accounts}}), oczekujących zmian ({{.pending}}) i rejestracji ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Ta witryna nie zbiera adresów e-mail do kont."
 "adminconsole.identifier.label" = "Zaloguj się za pomocą"
 "adminconsole.identifier.required" = "Nazwa użytkownika (e-mail wymagany)"
 "adminconsole.identifier.optional" = "Nazwa użytkownika (e-mail opcjonalny)"

@@ -167,7 +167,7 @@ func serveIndex(t *testing.T, store sessionstore.Store, cookies []*http.Cookie, 
 }
 
 // The home page is mounted outside RequiresScope, so it reads the token set itself: a signed-in
-// administrator is greeted by the email the ID token carries and offered the logout link, and a
+// administrator is greeted by the name the ID token carries and offered the logout link, and a
 // visitor without a token set is anonymous rather than a fault. The real AuthHelper decides, so a
 // token set the reader lost on the way would read as anonymous here.
 func TestHandleIndexGet_ReadsTheSignedInAdministratorFromTheTokenSet(t *testing.T) {
@@ -190,6 +190,13 @@ func TestHandleIndexGet_ReadsTheSignedInAdministratorFromTheTokenSet(t *testing.
 	assert.Equal(t, true, signedIn["IsAuthenticated"])
 	assert.Equal(t, "admin@example.com", signedIn["LoggedInUser"])
 	assert.Equal(t, "/auth/logout", signedIn["LogoutLink"])
+
+	for _, email := range []string{"", "admin@example.com"} {
+		byUsername := serve(handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"preferred_username": "Ana23", "name": "Ana", "email": email}},
+		}))
+		assert.Equal(t, "Ana23", byUsername["LoggedInUser"])
+	}
 
 	anonymous := serve()
 	assert.Equal(t, false, anonymous["IsAuthenticated"])

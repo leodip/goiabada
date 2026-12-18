@@ -3457,6 +3457,7 @@
 "handler.identifier.signup_needs_email" = "To verify email at signup, require an email address."
 "handler.identifier.missing" = "Enabled accounts missing a required sign-in name or email ({{.count}}) must be updated first."
 "handler.identifier.emails_remain" = "Remove remaining email addresses from accounts ({{.accounts}}), pending changes ({{.pending}}) and registrations ({{.registrations}}) first."
+"handler.identifier.email_collection_disabled" = "This site does not collect account email addresses."
 "adminconsole.identifier.label" = "Sign in with"
 "adminconsole.identifier.required" = "Username (email required)"
 "adminconsole.identifier.optional" = "Username (email optional)"

@@ -3483,6 +3483,7 @@
 "handler.identifier.signup_needs_email" = "Ili kuthibitisha barua pepe wakati wa usajili, ihitajike."
 "handler.identifier.missing" = "Kamilisha kwanza taarifa za kuingia zinazokosekana kwenye akaunti hai ({{.count}})."
 "handler.identifier.emails_remain" = "Ondoa kwanza anwani za barua pepe kwenye akaunti ({{.accounts}}), mabadiliko yanayosubiri ({{.pending}}) na usajili ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Tovuti hii haikusanyi anwani za barua pepe za akaunti."
 "adminconsole.identifier.label" = "Ingia kwa"
 "adminconsole.identifier.required" = "Jina la mtumiaji (barua pepe inahitajika)"
 "adminconsole.identifier.optional" = "Jina la mtumiaji (barua pepe ni hiari)"

@@ -22,7 +22,20 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 )
+
+// Check before reading credentials and again under the settings lock for
+// writes. A site may keep SMTP enabled while collecting no account addresses.
+func accountEmailRefusal(settings *record.Settings) *codedRefusal {
+	if settings.Identity().Collection == identity.None {
+		return &codedRefusal{code: "VALIDATION_ERROR", message: i18n.NewLocalizedError(errcode.EmailCollectionDisabled, nil)}
+	}
+	if !settings.SMTPEnabled {
+		return &codedRefusal{code: "SMTP_NOT_ENABLED", message: i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil)}
+	}
+	return nil
+}
 
 // accountEmailDatabase is what the account email endpoints need: the caller's own user row.
 type accountEmailDatabase interface {
@@ -63,8 +76,8 @@ func HandleAccountEmailPut(
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		if !settings.CanResetByEmail() {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil), "SMTP_NOT_ENABLED", http.StatusBadRequest)
+		if refusal := accountEmailRefusal(settings); refusal != nil {
+			writeValidationError(w, r, refusal)
 			return
 		}
 
@@ -111,7 +124,7 @@ func HandleAccountEmailPut(
 		// The address the account already has changes nothing, and leaves any pending change
 		// pending (#404, #947).
 		email := strings.ToLower(strings.TrimSpace(req.Email))
-		if email == user.Email {
+		if email != "" && email == user.Email {
 			writeJSON(w, r, http.StatusOK, api.UpdateUserResponse{User: *apimapping.ToUserResponse(user)})
 			return
 		}
@@ -140,8 +153,8 @@ func HandleAccountEmailPut(
 		var stored bool
 		var updatedAt time.Time
 		err = withLockedIdentifiers(r.Context(), database, user.ID, func(tx *sql.Tx, _ *record.User, current *record.Settings) error {
-			if !current.CanResetByEmail() {
-				return errStaleIdentifier
+			if refusal := accountEmailRefusal(current); refusal != nil {
+				return refusal
 			}
 			var writeErr error
 			stored, updatedAt, writeErr = database.TryStorePendingEmailChange(r.Context(), tx, user.ID,
@@ -150,8 +163,9 @@ func HandleAccountEmailPut(
 
 			return writeErr
 		})
-		if errors.Is(err, errStaleIdentifier) {
-			writeIdentifierPolicyError(w, r)
+		var refusal *codedRefusal
+		if errors.As(err, &refusal) {
+			writeValidationError(w, r, refusal)
 			return
 		}
 		if err != nil {

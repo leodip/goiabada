@@ -3341,6 +3341,7 @@
 "handler.identifier.signup_needs_email" = "Para verificar o e-mail no cadastro, torne o e-mail obrigatório."
 "handler.identifier.missing" = "Atualize primeiro as contas ativas sem os dados obrigatórios de acesso ({{.count}})."
 "handler.identifier.emails_remain" = "Remova primeiro os e-mails das contas ({{.accounts}}), alterações pendentes ({{.pending}}) e cadastros ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Este site não coleta endereços de e-mail para as contas."
 "adminconsole.identifier.label" = "Entrar com"
 "adminconsole.identifier.required" = "Nome de usuário (e-mail obrigatório)"
 "adminconsole.identifier.optional" = "Nome de usuário (e-mail opcional)"

@@ -3533,6 +3533,7 @@
 "handler.identifier.signup_needs_email" = "Чтобы проверять почту при регистрации, сделайте ее обязательной."
 "handler.identifier.missing" = "Сначала заполните данные для входа в активных учетных записях ({{.count}})."
 "handler.identifier.emails_remain" = "Сначала удалите адреса из учетных записей ({{.accounts}}), ожидающих изменений ({{.pending}}) и регистраций ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Этот сайт не собирает адреса электронной почты для учетных записей."
 "adminconsole.identifier.label" = "Вход по"
 "adminconsole.identifier.required" = "Имени пользователя (почта обязательна)"
 "adminconsole.identifier.optional" = "Имени пользователя (почта необязательна)"

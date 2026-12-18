@@ -343,6 +343,19 @@ func TestHandleAccountEmailPut_RefusesWithSMTPOffBeforeAnythingIsReadOrWritten(t
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
+func TestHandleAccountEmailPut_NoCollectionWithWorkingSMTP(t *testing.T) {
+	req := accountEmailPutRequest(t)
+	settings := accountEmailSettings()
+	settings.SignInIdentifier = "username"
+	settings.EmailCollection = "none"
+	req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
+	rr := httptest.NewRecorder()
+	accountEmailHandler(t, datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &countingCredentials{}).ServeHTTP(rr, req)
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Equal(t, "VALIDATION_ERROR", errorCodeOf(t, rr))
+	assert.Equal(t, "This site does not collect account email addresses.", descriptionOf(t, rr))
+}
+
 // TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting pins decision 6's remaining address
 // checks: present, well-formed, local part <= 64, total length <= 254. None consults GetUserByEmail
 // or writes anything.
@@ -369,8 +382,13 @@ func TestHandleAccountEmailPut_ValidationErrorsRefuseBeforeWriting(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
+			user := accountEmailTestUser(t)
+			if tc.name == "blank" {
+				// Absence of an address is not an address that can be resubmitted.
+				user.Email, user.EmailVerified, user.Username = "", false, "Ana23"
+			}
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).
-				Return(accountEmailTestUser(t), nil).Once()
+				Return(user, nil).Once()
 
 			rr := httptest.NewRecorder()
 			accountEmailHandler(t, database, auditLogger, &countingCredentials{}).

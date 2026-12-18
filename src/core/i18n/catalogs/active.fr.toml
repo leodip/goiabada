@@ -3448,6 +3448,7 @@
 "handler.identifier.signup_needs_email" = "Pour vérifier l’adresse e-mail à l’inscription, rendez-la obligatoire."
 "handler.identifier.missing" = "Mettez d’abord à jour les comptes actifs dont les identifiants sont incomplets ({{.count}})."
 "handler.identifier.emails_remain" = "Supprimez d’abord les adresses e-mail des comptes ({{.accounts}}), des modifications en attente ({{.pending}}) et des inscriptions ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Ce site ne collecte pas d’adresses e-mail pour les comptes."
 "adminconsole.identifier.label" = "Se connecter avec"
 "adminconsole.identifier.required" = "Nom d’utilisateur (e-mail obligatoire)"
 "adminconsole.identifier.optional" = "Nom d’utilisateur (e-mail facultatif)"
