@@ -811,6 +811,33 @@ func TestClientMethodsRefusals(t *testing.T) {
 			assert.Contains(t, description, "level "+tc.level)
 		})
 	}
+
+	for _, tc := range []struct {
+		name    string
+		methods string
+	}{
+		{"unknown method", `["unknown"]`},
+		{"duplicate method", `["pwd","pwd"]`},
+		{"fallback recovery_code", `["recovery_code"]`},
+	} {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			base := sampleStoredClient()
+			db := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			db.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), base.ID).Return(base, nil).Once()
+
+			body := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal-app","enabled":true,"disabledSignInMethods":`+tc.methods+`}`, base)
+			rr := httptest.NewRecorder()
+			HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, inRequestLanguage(putClientRawRequest(body, "authserver:manage"), "en"))
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			code, _, field := decodeClientErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.client.invalid_methods", code)
+			assert.Equal(t, "/disabledSignInMethods", field)
+			db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 func TestClientMethodsSaveExcludesOneOfTwoPrimaryMethods(t *testing.T) {
@@ -838,6 +865,64 @@ func TestClientMethodsSaveExcludesOneOfTwoPrimaryMethods(t *testing.T) {
 	handleClientUpdatePutWithRegistry(db, inputvalidation.NewIdentifierValidator(), log, registry).ServeHTTP(rr, putClientRawRequest(body, "authserver:manage"))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Contains(t, rr.Body.String(), `"disabledSignInMethods":["pwd"]`)
+
+	t.Run("selective admin verification due challenges only when disabledSignInMethods changes", func(t *testing.T) {
+		selectiveSettings := &record.Settings{
+			ID:                  1,
+			AdminVerification:   record.AdminSelective,
+			SignInMethodsLevel1: `["pwd","passkey"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}
+		withSelectiveDue := func(r *http.Request) *http.Request {
+			token, ok := reqctx.ValidatedTokenFrom(r.Context())
+			require.True(t, ok)
+			ctx := reqctx.WithBearerToken(r.Context(), token)
+			ctx = reqctx.WithSettings(ctx, selectiveSettings)
+			ctx = reqctx.WithActingUserID(ctx, 42)
+			return r.WithContext(ctx)
+		}
+
+		t.Run("changed disabledSignInMethods challenges without opening a transaction", func(t *testing.T) {
+			caseDB := datamocks.NewDatabase(t)
+			caseLog := handlersmocks.NewAuditLogger(t)
+			caseDB.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), base.ID).Return(base, nil).Once()
+
+			reqBody := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal-app","description":"Updated","enabled":true,"allowRememberedBrowser":true,"disabledSignInMethods":["pwd"]}`, base)
+			req := withSelectiveDue(putClientRawRequest(reqBody, "authserver:manage"))
+			rec := httptest.NewRecorder()
+			handleClientUpdatePutWithRegistry(caseDB, inputvalidation.NewIdentifierValidator(), caseLog, registry).ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+			code, _, _ := decodeClientErrorEnvelope(t, rec)
+			assert.Equal(t, "INSUFFICIENT_USER_AUTHENTICATION", code)
+			caseDB.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			caseLog.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("unchanged disabledSignInMethods saves without step-up", func(t *testing.T) {
+			caseDB := datamocks.NewDatabase(t)
+			caseLog := handlersmocks.NewAuditLogger(t)
+			caseTx := &sql.Tx{}
+			caseDB.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), base.ID).Return(base, nil).Once()
+			datamocks.ExpectRunInTransaction(caseDB, caseTx)
+			expectAdministratorsLock(caseDB, caseTx)
+			caseDB.EXPECT().AcquireClientRow(mock.Anything, caseTx, base.ID).Return(nil).Once()
+			caseDB.EXPECT().GetClientByID(mock.Anything, caseTx, base.ID).Return(base, nil).Once()
+			caseDB.EXPECT().SetClientIdentifier(mock.Anything, caseTx, base.ID, base.ClientIdentifier).Return(false, nil).Once()
+			caseDB.EXPECT().UpdateClient(mock.Anything, caseTx, mock.Anything).Return(nil).Once()
+			caseLog.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
+			caseDB.EXPECT().ClientLoadRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+			caseDB.EXPECT().ClientLoadPostLogoutRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+			caseDB.EXPECT().ClientLoadWebOrigins(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+
+			reqBody := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal-app","description":"Presentation edit","websiteUrl":"https://portal.example","privacyPolicyUrl":"https://portal.example/privacy","termsOfServiceUrl":"https://portal.example/terms","displayName":"Portal","enabled":true,"consentRequired":false,"showLogo":true,"showDisplayName":true,"showDescription":false,"showWebsiteUrl":true,"defaultAcrLevel":"urn:goiabada:level2_optional","allowRememberedBrowser":true,"disabledSignInMethods":[]}`, base)
+			req := withSelectiveDue(putClientRawRequest(reqBody, "authserver:manage"))
+			rec := httptest.NewRecorder()
+			handleClientUpdatePutWithRegistry(caseDB, inputvalidation.NewIdentifierValidator(), caseLog, registry).ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		})
+	})
 }
 
 func TestClientMethodsRefuseAdministratorLockout(t *testing.T) {
@@ -863,4 +948,34 @@ func TestClientMethodsRefuseAdministratorLockout(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 	_, _, field := decodeClientErrorEnvelope(t, rr)
 	assert.Equal(t, "/disabledSignInMethods", field)
+
+	t.Run("changing only defaultAcrLevel on admin-console-client points refusal at /defaultAcrLevel", func(t *testing.T) {
+		consoleBase := testAdminConsoleClient(record.ACRLevel1)
+		consoleBase.ID = 7
+		entryDeployment := storedSignInMethodsSettings()
+		entryDeployment.AdminVerification = record.AdminVerifyAtEntry
+		entryDeployment.SignInMethodsLevel1 = `["pwd"]`
+		entryDeployment.SignInMethodsLevel2 = `["webauthn"]`
+		otpAdmin := &record.User{ID: 42, Subject: grantCaller, Enabled: true, PasswordHash: "hash", OTPEnabled: true}
+
+		caseDB := datamocks.NewDatabase(t)
+		caseTx := &sql.Tx{}
+		caseDB.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), consoleBase.ID).Return(consoleBase, nil).Once()
+		datamocks.ExpectRunInTransaction(caseDB, caseTx)
+		expectAdministratorsLock(caseDB, caseTx)
+		caseDB.EXPECT().GetUserByIDForUpdate(mock.Anything, caseTx, otpAdmin.ID).Return(otpAdmin, nil).Once()
+		caseDB.EXPECT().GetSettingsByIDForShare(mock.Anything, caseTx, int64(1)).Return(entryDeployment, nil).Once()
+		caseDB.EXPECT().AcquireClientRow(mock.Anything, caseTx, consoleBase.ID).Return(nil).Once()
+		caseDB.EXPECT().GetClientByID(mock.Anything, caseTx, consoleBase.ID).Return(consoleBase, nil).Once()
+
+		reqBody := withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","enabled":true,"defaultAcrLevel":"urn:goiabada:level2_mandatory"}`, consoleBase)
+		req := putClientRawRequest(reqBody, "authserver:manage")
+		req = req.WithContext(reqctx.WithActingUserID(req.Context(), otpAdmin.ID))
+		rec := httptest.NewRecorder()
+		handleClientUpdatePutWithRegistry(caseDB, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t), testSignInMethodsSyntheticRegistry(t, nil, nil)).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		_, _, gotField := decodeClientErrorEnvelope(t, rec)
+		assert.Equal(t, "/defaultAcrLevel", gotField)
+	})
 }

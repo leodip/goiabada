@@ -1161,6 +1161,10 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 		assert.True(t, got.PKCERequired)
 		assert.Equal(t, enabled, got.RememberBrowserEnabled)
 		assert.False(t, got.RememberBrowserBlockedByPolicy)
+		assert.Equal(t, []api.ClientSignInMethod{
+			{ID: "pwd", Required: true},
+			{ID: "otp", Required: true},
+		}, got.SignInMethods, "default policy omits fallback recovery_code and marks sole primary methods required")
 	}
 
 	for _, tc := range []struct {
@@ -1260,6 +1264,8 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 		require.True(t, ok)
 		otp, ok := signinmethods.Default().Method(signinmethods.IDOTP)
 		require.True(t, ok)
+		recoveryCode, ok := signinmethods.Default().Method(signinmethods.IDRecoveryCode)
+		require.True(t, ok)
 		otpWithSMTP := otp
 		otpWithSMTP.Flow.Needs.EmailDelivery = true
 
@@ -1283,12 +1289,12 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 		}
 		reg, err := signinmethods.NewRegistryWithDefaults(
 			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
-			pwd, otp, passkey, webauthn,
+			pwd, otp, recoveryCode, passkey, webauthn,
 		)
 		require.NoError(t, err)
 		smtpReg, err := signinmethods.NewRegistryWithDefaults(
 			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
-			pwd, otpWithSMTP, passkey, webauthn,
+			pwd, otpWithSMTP, recoveryCode, passkey, webauthn,
 		)
 		require.NoError(t, err)
 
@@ -1298,6 +1304,7 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 			client      *record.Client
 			settings    *record.Settings
 			wantBlocked bool
+			wantMethods []api.ClientSignInMethod
 		}{
 			{
 				name:        "both pwd and otp accepted alongside alternatives",
@@ -1305,6 +1312,12 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["passkey","pwd"]`, SignInMethodsLevel2: `["webauthn","otp"]`},
 				wantBlocked: false,
+				wantMethods: []api.ClientSignInMethod{
+					{ID: "pwd", Required: false},
+					{ID: "otp", Required: false},
+					{ID: "passkey", Required: false},
+					{ID: "webauthn", Required: false},
+				},
 			},
 			{
 				name:        "both pwd and otp accepted but console blocked by entry verification",
@@ -1312,6 +1325,12 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 				client:      consoleClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, AdminVerification: record.AdminVerifyAtEntry, SignInMethodsLevel1: `["passkey","pwd"]`, SignInMethodsLevel2: `["webauthn","otp"]`},
 				wantBlocked: true,
+				wantMethods: []api.ClientSignInMethod{
+					{ID: "pwd", Required: false},
+					{ID: "otp", Required: false},
+					{ID: "passkey", Required: false},
+					{ID: "webauthn", Required: false},
+				},
 			},
 			{
 				name:        "level 1 replaced with passkey only",
@@ -1319,6 +1338,12 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["passkey"]`, SignInMethodsLevel2: `["otp"]`},
 				wantBlocked: true,
+				wantMethods: []api.ClientSignInMethod{
+					{ID: "pwd", Required: false},
+					{ID: "otp", Required: true},
+					{ID: "passkey", Required: true},
+					{ID: "webauthn", Required: false},
+				},
 			},
 			{
 				name:        "level 2 replaced with webauthn only",
@@ -1326,6 +1351,12 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["webauthn"]`},
 				wantBlocked: true,
+				wantMethods: []api.ClientSignInMethod{
+					{ID: "pwd", Required: true},
+					{ID: "otp", Required: false},
+					{ID: "passkey", Required: false},
+					{ID: "webauthn", Required: true},
+				},
 			},
 			{
 				name:        "otp configured but unavailable when SMTP off",
@@ -1333,6 +1364,12 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SMTPEnabled: false, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","webauthn"]`},
 				wantBlocked: true,
+				wantMethods: []api.ClientSignInMethod{
+					{ID: "pwd", Required: true},
+					{ID: "otp", Required: false},
+					{ID: "passkey", Required: false},
+					{ID: "webauthn", Required: true},
+				},
 			},
 			{
 				name:        "otp available when SMTP on",
@@ -1340,12 +1377,19 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SMTPEnabled: true, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","webauthn"]`},
 				wantBlocked: false,
+				wantMethods: []api.ClientSignInMethod{
+					{ID: "pwd", Required: true},
+					{ID: "otp", Required: false},
+					{ID: "passkey", Required: false},
+					{ID: "webauthn", Required: false},
+				},
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				got := ToClientGlobalSettingsResponseWithRegistry(tc.settings, tc.client, tc.registry)
 				assert.True(t, got.RememberBrowserEnabled)
 				assert.Equal(t, tc.wantBlocked, got.RememberBrowserBlockedByPolicy)
+				assert.Equal(t, tc.wantMethods, got.SignInMethods)
 			})
 		}
 	})

@@ -24,6 +24,15 @@ func (allowRedirect) RedirectWillBeEmitted(context.Context, *record.Client, stri
 	return true
 }
 
+type clientPolicyCompletionSessions struct {
+	spyCompletionSessions
+	validity sessionValidity
+}
+
+func (s *clientPolicyCompletionSessions) HasValidUserSession(sess *record.UserSession, idleTimeout, maxLifetime int, maxAge *int64) bool {
+	return s.validity.HasValidUserSession(sess, idleTimeout, maxLifetime, maxAge)
+}
+
 // The deployment prefers password and OTP. Both are held, and the synthetic
 // passkey and security key leave a usable alternative at each level (#1111).
 func TestClientPolicy(t *testing.T) {
@@ -107,26 +116,41 @@ func TestClientPolicy(t *testing.T) {
 		assert.Zero(t, sessions.bumped)
 	})
 
-	t.Run("issuance rechecks the client after silent SSO", func(t *testing.T) {
-		db := datamocks.NewDatabase(t)
-		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app").Return(&client, nil).Once()
-		db.EXPECT().ClientLoadRedirectURIs(mock.Anything, (*sql.Tx)(nil), &client).Return(nil).Once()
-		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), "sid").Return(&session, nil).Once()
-		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(&user, nil).Once()
-		ac := ceremony.NewAuthContext(silent)
-		ac.SetScope("openid")
-		ac.AdoptSession(&session)
-		ac.AuthenticatedAt = &otpTime
-		ac.AuthState = ceremony.AuthStateReadyToIssueCode
-		codes := &activePolicyCodeIssuerStub{}
-		op := NewIssuance(db, codes, &activePolicyImplicitIssuerStub{}, fakeSessionValidity{valid: true},
-			passThroughScopes{}, &fakeAuditLogger{}, activePolicyTokenMetricsStub{}, rb).WithRegistry(reg).WithNow(clock)
-		res, err := op.Run(ctx, &activePolicyBrowserStub{}, settings, ac, "sid")
-		require.NoError(t, err)
-		require.NotNil(t, res.ClientError)
-		assert.Equal(t, oidc.ErrorInteractionRequired, res.ClientError.Code)
-		assert.Zero(t, codes.called)
-	})
+	for _, tc := range []struct {
+		name   string
+		prompt string
+	}{
+		{"silent SSO", "none"},
+		{"interactive SSO", ""},
+	} {
+		t.Run("issuance rechecks the client after "+tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app").Return(&client, nil).Once()
+			db.EXPECT().ClientLoadRedirectURIs(mock.Anything, (*sql.Tx)(nil), &client).Return(nil).Once()
+			db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), "sid").Return(&session, nil).Once()
+			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(&user, nil).Once()
+			issueReq := req
+			issueReq.Prompt = tc.prompt
+			ac := ceremony.NewAuthContext(issueReq)
+			ac.SetScope("openid")
+			ac.AdoptSession(&session)
+			ac.AuthenticatedAt = &otpTime
+			ac.AuthState = ceremony.AuthStateReadyToIssueCode
+			codes := &activePolicyCodeIssuerStub{}
+			op := NewIssuance(db, codes, &activePolicyImplicitIssuerStub{}, fakeSessionValidity{valid: true},
+				passThroughScopes{}, &fakeAuditLogger{}, activePolicyTokenMetricsStub{}, rb).WithRegistry(reg).WithNow(clock)
+			res, err := op.Run(ctx, &activePolicyBrowserStub{}, settings, ac, "sid")
+			require.NoError(t, err)
+			if tc.prompt == "none" {
+				require.NotNil(t, res.ClientError)
+				assert.Equal(t, oidc.ErrorInteractionRequired, res.ClientError.Code)
+			} else {
+				assert.Nil(t, res.ClientError)
+				assert.Equal(t, "/auth/level1", res.NextStep)
+			}
+			assert.Zero(t, codes.called)
+		})
+	}
 
 	for _, tc := range []struct{ name, disabled, next string }{
 		{"fresh OTP accepted", "", "/auth/issue"},
@@ -155,6 +179,45 @@ func TestClientPolicy(t *testing.T) {
 			assert.Equal(t, tc.next, res.NextStep)
 			assert.Equal(t, tc.disabled == "", sessions.startCalled)
 			assert.False(t, sessions.bindCalled)
+		})
+	}
+
+	for _, tc := range []struct {
+		name      string
+		targetACR record.ACRLevel
+		maxAge    string
+		readsUser bool
+	}{
+		{"adopted session mandatory target without max_age", record.ACRLevel2Mandatory, "", true},
+		{"adopted session level-1 target with max_age satisfied only by excluded OTP", record.ACRLevel1, "60", false},
+	} {
+		t.Run("completion/"+tc.name, func(t *testing.T) {
+			app := client
+			app.DefaultACRLevel = tc.targetACR
+			db := datamocks.NewDatabase(t)
+			db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), "sid").Return(&session, nil).Once()
+			db.EXPECT().UserSessionLoadUser(mock.Anything, (*sql.Tx)(nil), &session).Return(nil).Once()
+			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app").Return(&app, nil).Once()
+			if tc.readsUser {
+				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(&user, nil).Once()
+			}
+			adoptedReq := req
+			adoptedReq.MaxAge = tc.maxAge
+			adoptedReq.SetTargetACRLevel(tc.targetACR)
+			ac := ceremony.NewAuthContext(adoptedReq)
+			ac.SetScope("openid")
+			ac.AdoptSession(&session)
+			ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+			sessions := &clientPolicyCompletionSessions{
+				validity: usersession.NewManager(db).WithNow(clock),
+			}
+			op := NewCompletion(db, sessions, &fakeAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rb).
+				WithRegistry(reg).WithNow(clock)
+			res, err := op.Run(ctx, &spyCompletionBrowser{}, settings, ac, "sid", "127.0.0.1")
+			require.NoError(t, err)
+			assert.Equal(t, "/auth/level1", res.NextStep)
+			assert.False(t, sessions.bindCalled)
+			assert.False(t, sessions.startCalled)
 		})
 	}
 

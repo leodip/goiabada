@@ -194,6 +194,16 @@ func TestDecideIssuance(t *testing.T) {
 			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 		{
+			name: "an adopted level-1 ceremony carrying a retired second method requires a new sign-in",
+			world: with(func(w *issuanceWorld) {
+				w.adoptedTarget = record.ACRLevel1
+				w.acrLevel = record.ACRLevel1
+				w.methods = "pwd retired"
+			}),
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed},
+			wantReads: []issuanceFact{registration, flows, session, validity, user},
+		},
+		{
 			name: "a mandatory second proof excluded before issuance requires interaction",
 			world: with(func(w *issuanceWorld) {
 				w.adoptedTarget = record.ACRLevel2Mandatory

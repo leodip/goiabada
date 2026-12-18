@@ -1,6 +1,7 @@
 package signinmethods
 
 import (
+	"context"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
@@ -391,4 +392,20 @@ func TestClientPolicyNarrowingAndConsoleAccess(t *testing.T) {
 		assert.False(t, reg.ValidExclusions(ids))
 	}
 	assert.True(t, reg.ValidExclusions([]string{"pwd", "otp"}))
+
+	for _, raw := range []string{"not-json", "null", `[""]`} {
+		t.Run("malformed exclusions fail closed/"+raw, func(t *testing.T) {
+			badClient := testConsoleClient(record.ACRLevel2Optional)
+			badClient.DisabledSignInMethods = raw
+
+			disabled, ok := DisabledMethods(badClient)
+			assert.False(t, ok)
+			assert.Empty(t, disabled)
+			assert.Equal(t, LevelPolicy{}, deployment.Usable.ForClient(badClient))
+			assert.Equal(t, LevelPolicy{}, deployment.ForClient(badClient).Usable)
+
+			_, err := reg.ResolveClientPolicy(context.Background(), settings, badClient)
+			require.ErrorIs(t, err, ErrUnusablePolicy)
+		})
+	}
 }
