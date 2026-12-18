@@ -3505,5 +3505,7 @@
 "adminconsole.identifier.reuse" = "बदलने के बाद कोई और आपका पुराना उपयोगकर्ता नाम तुरंत ले सकता है।"
 "adminconsole.identifier.remove" = "ईमेल हटाएं"
 "adminconsole.identifier.remove_hint" = "ईमेल हटाने से लंबित बदलाव रद्द हो जाते हैं और पासवर्ड रीसेट लिंक अमान्य हो जाते हैं। ईमेल से खाता वापस नहीं मिलेगा।"
+"adminconsole.identifier.username_first" = "ईमेल हटाने से पहले अपनी प्रोफ़ाइल में उपयोगकर्ता नाम जोड़ें।"
+"adminconsole.identifier.no_mail" = "ईमेल भेजना बंद है। पता जोड़ने या बदलने के लिए एडमिन से कहें।"
 "adminconsole.email_templates.email.username_changed.name" = "उपयोगकर्ता नाम बदला गया"
 "adminconsole.email_templates.email.username_changed.sent" = "लॉग इन का उपयोगकर्ता नाम बदलने पर भेजा जाता है।"

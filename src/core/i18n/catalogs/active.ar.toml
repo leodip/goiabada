@@ -3642,5 +3642,7 @@
 "adminconsole.identifier.reuse" = "بعد التغيير، يمكن لشخص آخر استخدام اسمك السابق فورًا."
 "adminconsole.identifier.remove" = "إزالة البريد الإلكتروني"
 "adminconsole.identifier.remove_hint" = "تؤدي إزالة العنوان إلى إلغاء التغييرات المعلقة وإبطال روابط إعادة تعيين كلمة المرور. لن يتوفر الاسترداد عبر البريد."
+"adminconsole.identifier.username_first" = "يرجى إضافة اسم مستخدم في الملف الشخصي قبل إزالة عنوان البريد."
+"adminconsole.identifier.no_mail" = "إرسال البريد متوقف. يرجى طلب إضافة عنوان أو استبداله من المسؤول."
 "adminconsole.email_templates.email.username_changed.name" = "تغير اسم المستخدم"
 "adminconsole.email_templates.email.username_changed.sent" = "ترسل عند تغيير اسم المستخدم المخصص للدخول."

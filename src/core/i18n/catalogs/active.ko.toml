@@ -3466,5 +3466,7 @@
 "adminconsole.identifier.reuse" = "변경하면 다른 사람이 이전 사용자 이름을 바로 사용할 수 있습니다."
 "adminconsole.identifier.remove" = "이메일 삭제"
 "adminconsole.identifier.remove_hint" = "주소를 삭제하면 대기 중인 변경이 취소되고 비밀번호 재설정 링크가 무효화됩니다. 이메일로 복구할 수 없게 됩니다."
+"adminconsole.identifier.username_first" = "이메일을 삭제하기 전에 프로필에 사용자 이름을 추가하세요."
+"adminconsole.identifier.no_mail" = "이메일 발송이 꺼져 있습니다. 관리자에게 주소 추가 또는 변경을 요청하세요."
 "adminconsole.email_templates.email.username_changed.name" = "사용자 이름 변경됨"
 "adminconsole.email_templates.email.username_changed.sent" = "로그인용 사용자 이름이 바뀌면 전송됩니다."

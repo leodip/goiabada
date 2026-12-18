@@ -3455,5 +3455,7 @@
 "adminconsole.identifier.reuse" = "Al cambiarlo, otra persona podrá usar tu nombre de usuario anterior de inmediato."
 "adminconsole.identifier.remove" = "Eliminar correo"
 "adminconsole.identifier.remove_hint" = "Eliminar el correo cancela los cambios pendientes e invalida los enlaces para restablecer la contraseña. La recuperación por correo dejará de estar disponible."
+"adminconsole.identifier.username_first" = "Añade un nombre de usuario a tu perfil antes de eliminar el correo."
+"adminconsole.identifier.no_mail" = "El envío de correo está desactivado. Pide a un administrador que añada o cambie una dirección."
 "adminconsole.email_templates.email.username_changed.name" = "Nombre de usuario cambiado"
 "adminconsole.email_templates.email.username_changed.sent" = "Se envía cuando cambia el nombre de usuario para iniciar sesión."

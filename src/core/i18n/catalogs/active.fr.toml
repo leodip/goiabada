@@ -3456,5 +3456,7 @@
 "adminconsole.identifier.reuse" = "Après la modification, une autre personne pourra reprendre immédiatement votre ancien nom d’utilisateur."
 "adminconsole.identifier.remove" = "Supprimer l’adresse e-mail"
 "adminconsole.identifier.remove_hint" = "La suppression annule les modifications en attente et invalide les liens de réinitialisation du mot de passe. La récupération par e-mail sera indisponible."
+"adminconsole.identifier.username_first" = "Ajoutez un nom d’utilisateur dans votre profil avant de supprimer votre adresse e-mail."
+"adminconsole.identifier.no_mail" = "L’envoi d’e-mails est désactivé. Demandez à un administrateur d’ajouter ou de remplacer une adresse."
 "adminconsole.email_templates.email.username_changed.name" = "Nom d’utilisateur modifié"
 "adminconsole.email_templates.email.username_changed.sent" = "Envoyé lorsque le nom d’utilisateur de connexion change."

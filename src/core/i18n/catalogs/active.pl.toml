@@ -3533,5 +3533,7 @@
 "adminconsole.identifier.reuse" = "Po zmianie inna osoba może od razu użyć Twojej poprzedniej nazwy użytkownika."
 "adminconsole.identifier.remove" = "Usuń adres e-mail"
 "adminconsole.identifier.remove_hint" = "Usunięcie adresu anuluje oczekujące zmiany i unieważnia linki do resetowania hasła. Odzyskiwanie przez e-mail będzie niedostępne."
+"adminconsole.identifier.username_first" = "Przed usunięciem adresu e-mail dodaj nazwę użytkownika w profilu."
+"adminconsole.identifier.no_mail" = "Wysyłanie wiadomości jest wyłączone. Poproś administratora o dodanie lub zmianę adresu."
 "adminconsole.email_templates.email.username_changed.name" = "Zmieniono nazwę użytkownika"
 "adminconsole.email_templates.email.username_changed.sent" = "Wysyłana po zmianie nazwy użytkownika do logowania."

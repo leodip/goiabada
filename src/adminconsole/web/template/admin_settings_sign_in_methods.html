@@ -80,7 +80,7 @@
 <div class="notice notice-danger" role="alert" tabindex="-1" autofocus><p>{{ .identifierError }}</p></div>
 {{ end }}
 {{ if $canWrite }}
-<form class="panel" method="post" action="/admin/settings/sign-in-identifier{{ if .identifierQuery }}?ui_locales={{ .identifierQuery }}{{ end }}">
+<form class="panel mt-6" method="post" action="/admin/settings/sign-in-identifier{{ if .identifierQuery }}?ui_locales={{ .identifierQuery }}{{ end }}">
   <div class="panel-body stacked">
     <div class="field">
       <label for="identifier" class="field-label">{{ T $.ctx "adminconsole.identifier.label" }}</label>

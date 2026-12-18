@@ -3465,5 +3465,7 @@
 "adminconsole.identifier.reuse" = "After a change, someone else can take your old username immediately."
 "adminconsole.identifier.remove" = "Remove email"
 "adminconsole.identifier.remove_hint" = "Removing the address cancels pending changes and invalidates password reset links. Email recovery will be unavailable."
+"adminconsole.identifier.username_first" = "Add a username in your profile before removing your email."
+"adminconsole.identifier.no_mail" = "Outgoing email is off. Ask an administrator to add or replace an address."
 "adminconsole.email_templates.email.username_changed.name" = "Username changed"
 "adminconsole.email_templates.email.username_changed.sent" = "Sent when a sign-in username changes."

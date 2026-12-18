@@ -76,8 +76,10 @@ func HandleEmailGet(
 		}
 
 		bind := map[string]interface{}{
-			"identifierError": identifierError, "savedSuccessfully": savedSuccessfully,
+			"identifierError":      identifierError,
+			"savedSuccessfully":    savedSuccessfully,
 			"emailChangeCancelled": emailChangeCancelled,
+			"accountUsername":      user.Username,
 			"accountEmail":         user.Email,
 			"email":                user.Email,
 			"emailVerified":        user.EmailVerified,
@@ -153,6 +155,7 @@ func HandleEmailPost(
 			}
 			bind := map[string]interface{}{
 				"user":              user,
+				"accountUsername":   user.Username,
 				"accountEmail":      user.Email,
 				"email":             email,
 				"emailVerified":     user.EmailVerified,
@@ -270,6 +273,7 @@ func HandleEmailPendingCancelPost(
 					return
 				}
 				bind := map[string]interface{}{
+					"accountUsername":   user.Username,
 					"accountEmail":      user.Email,
 					"email":             user.Email,
 					"emailVerified":     user.EmailVerified,

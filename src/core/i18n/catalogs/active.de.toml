@@ -3455,5 +3455,7 @@
 "adminconsole.identifier.reuse" = "Nach der Änderung kann jemand anderes Ihren bisherigen Benutzernamen sofort übernehmen."
 "adminconsole.identifier.remove" = "E-Mail-Adresse entfernen"
 "adminconsole.identifier.remove_hint" = "Das Entfernen verwirft ausstehende Änderungen und macht Links zum Zurücksetzen des Passworts ungültig. Eine Wiederherstellung per E-Mail ist dann nicht möglich."
+"adminconsole.identifier.username_first" = "Legen Sie im Profil einen Benutzernamen fest, bevor Sie die E-Mail-Adresse entfernen."
+"adminconsole.identifier.no_mail" = "Der E-Mail-Versand ist aus. Bitten Sie einen Administrator, eine Adresse hinzuzufügen oder zu ersetzen."
 "adminconsole.email_templates.email.username_changed.name" = "Benutzername geändert"
 "adminconsole.email_templates.email.username_changed.sent" = "Wird gesendet, wenn sich der Benutzername zur Anmeldung ändert."

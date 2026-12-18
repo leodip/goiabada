@@ -3452,5 +3452,7 @@
 "adminconsole.identifier.reuse" = "更改后，其他人可以立即使用你的旧用户名。"
 "adminconsole.identifier.remove" = "移除邮箱"
 "adminconsole.identifier.remove_hint" = "移除邮箱会取消待处理的更改，并使密码重置链接失效。之后将无法通过邮件恢复账号。"
+"adminconsole.identifier.username_first" = "请先在个人资料中添加用户名，再移除邮箱。"
+"adminconsole.identifier.no_mail" = "邮件发送已关闭。请联系管理员添加或更换邮箱。"
 "adminconsole.email_templates.email.username_changed.name" = "用户名已更改"
 "adminconsole.email_templates.email.username_changed.sent" = "登录用的用户名更改时发送。"

@@ -3433,5 +3433,7 @@
 "adminconsole.identifier.reuse" = "Setelah diubah, nama pengguna lama Anda dapat langsung diambil orang lain."
 "adminconsole.identifier.remove" = "Hapus email"
 "adminconsole.identifier.remove_hint" = "Menghapus alamat membatalkan perubahan tertunda dan menonaktifkan tautan pengaturan ulang kata sandi. Pemulihan melalui email tidak akan tersedia."
+"adminconsole.identifier.username_first" = "Tambahkan nama pengguna di profil sebelum menghapus email."
+"adminconsole.identifier.no_mail" = "Pengiriman email dinonaktifkan. Minta administrator menambahkan atau mengganti alamat."
 "adminconsole.email_templates.email.username_changed.name" = "Nama pengguna diubah"
 "adminconsole.email_templates.email.username_changed.sent" = "Dikirim saat nama pengguna untuk masuk berubah."

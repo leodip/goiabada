@@ -3443,5 +3443,7 @@
 "adminconsole.identifier.reuse" = "変更後、以前のユーザー名はすぐに他の人が使えるようになります。"
 "adminconsole.identifier.remove" = "メールアドレスを削除"
 "adminconsole.identifier.remove_hint" = "削除すると保留中の変更が取り消され、パスワード再設定リンクが無効になります。メールによる復旧はできなくなります。"
+"adminconsole.identifier.username_first" = "メールアドレスを削除する前に、プロフィールでユーザー名を追加してください。"
+"adminconsole.identifier.no_mail" = "メール送信は無効です。アドレスの追加や変更は管理者に依頼してください。"
 "adminconsole.email_templates.email.username_changed.name" = "ユーザー名の変更"
 "adminconsole.email_templates.email.username_changed.sent" = "ログイン用のユーザー名が変わったときに送信されます。"

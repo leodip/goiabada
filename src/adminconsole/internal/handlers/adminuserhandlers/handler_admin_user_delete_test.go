@@ -21,6 +21,7 @@ type deleteUserAPIClient struct {
 	user       *api.UserResponse
 	groups     []api.GroupResponse
 	askedGroup []int64
+	deleted    []int64
 }
 
 func (c *deleteUserAPIClient) GetUser(_ context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
@@ -37,10 +38,9 @@ func (c *deleteUserAPIClient) GetUserGroups(_ context.Context, accessToken strin
 	return c.user, c.groups, nil
 }
 
-// The rest of the ports deleteUserAPIClient is passed to, which no test here reaches.
-
-func (*deleteUserAPIClient) DeleteUser(context.Context, string, int64) error {
-	panic("unexpected call to DeleteUser")
+func (c *deleteUserAPIClient) DeleteUser(_ context.Context, _ string, id int64) error {
+	c.deleted = append(c.deleted, id)
+	return nil
 }
 
 func renderUserDelete(t *testing.T, client *deleteUserAPIClient) map[string]interface{} {
@@ -121,7 +121,7 @@ func TestHandleDeleteGet_BindsTheAssembledFullName(t *testing.T) {
 
 // The deletion asks for the user's email typed, as the client, group and resource deletions ask for
 // the identifier: a blank field and another address are each refused on the page, with nothing
-// deleted, which deleteUserAPIClient's DeleteUser would panic on (#617).
+// deleted (#617).
 func TestHandleDeletePost_RefusesAnEmailThatIsNotTheUsers(t *testing.T) {
 	for _, typed := range []string{"", "  ", "someone-else@example.com"} {
 		t.Run(typed, func(t *testing.T) {
@@ -139,10 +139,31 @@ func TestHandleDeletePost_RefusesAnEmailThatIsNotTheUsers(t *testing.T) {
 
 			HandleDeletePost(httpHelper, client, nil, "https://console.example.com").ServeHTTP(rec, req)
 
+			assert.Empty(t, client.deleted)
 			assert.Empty(t, rec.Header().Get("Location"), "no redirect to the list: the user was not deleted")
 			bind := handlertest.Bind(t, httpHelper)
 			assert.NotEmpty(t, bind["error"])
 			assert.Equal(t, client.user, bind["user"])
 		})
 	}
+}
+
+func TestHandleDeletePost_DisabledUserRequiresSubjectWhenBothNamesAreAbsent(t *testing.T) {
+	client := &deleteUserAPIClient{user: &api.UserResponse{ID: 7, Subject: "sub-7"}}
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_delete.html").Once()
+	handler := HandleDeletePost(httpHelper, client, nil, "https://console.example.com")
+	submit := func(value string) int {
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/delete",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"),
+			handlertest.WithForm(url.Values{"email": {value}}))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	submit("")
+	require.Empty(t, client.deleted)
+	assert.NotEmpty(t, handlertest.Bind(t, httpHelper)["error"])
+	assert.Equal(t, http.StatusFound, submit("sub-7"))
+	assert.Equal(t, []int64{7}, client.deleted)
 }

@@ -29,8 +29,8 @@ func HandleSignInIdentifierPost(helper HTTPHelper, store sessionstore.Store, cli
 			return
 		}
 		redirect := func() {
-			if err := store.Save(r, w, sess); err != nil {
-				helper.InternalServerError(w, r, err)
+			if saveErr := store.Save(r, w, sess); saveErr != nil {
+				helper.InternalServerError(w, r, saveErr)
 				return
 			}
 			http.Redirect(w, r, baseURL+rememberBrowserPathWithUILocales(r, signInMethodsSettingsPath), http.StatusFound)

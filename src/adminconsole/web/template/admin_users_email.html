@@ -58,8 +58,8 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_users.save_button" }}</button>
   </div>
 </form>
-{{ if and (eq .identity.Collection "optional") .user.Email }}
-<form class="panel" method="post">
+{{ if and (eq .identity.Collection "optional") .user.Email (or .user.Username (and (eq .identity.Mode "username") (not .user.Enabled))) }}
+<form class="panel mt-6" method="post">
   <div class="panel-body stacked">
     <label class="check-row" for="confirmRemoval">
       <input type="checkbox" id="confirmRemoval" name="confirmRemoval" required>

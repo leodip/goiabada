@@ -3541,5 +3541,7 @@
 "adminconsole.identifier.reuse" = "После изменения другой человек сразу сможет занять ваше прежнее имя пользователя."
 "adminconsole.identifier.remove" = "Удалить адрес почты"
 "adminconsole.identifier.remove_hint" = "Удаление адреса отменяет ожидающие изменения и делает ссылки для сброса пароля недействительными. Восстановление по почте будет недоступно."
+"adminconsole.identifier.username_first" = "Перед удалением адреса добавьте имя пользователя в профиле."
+"adminconsole.identifier.no_mail" = "Отправка писем отключена. Попросите администратора добавить или заменить адрес."
 "adminconsole.email_templates.email.username_changed.name" = "Имя пользователя изменено"
 "adminconsole.email_templates.email.username_changed.sent" = "Отправляется при изменении имени пользователя для входа."

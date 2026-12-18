@@ -3491,5 +3491,7 @@
 "adminconsole.identifier.reuse" = "Baada ya kubadilisha, mtu mwingine anaweza kuchukua jina lako la awali mara moja."
 "adminconsole.identifier.remove" = "Ondoa barua pepe"
 "adminconsole.identifier.remove_hint" = "Kuondoa anwani kunaghairi mabadiliko yanayosubiri na kubatilisha viungo vya kuweka upya nenosiri. Urejeshaji kwa barua pepe hautapatikana."
+"adminconsole.identifier.username_first" = "Ongeza jina la mtumiaji kwenye wasifu kabla ya kuondoa barua pepe."
+"adminconsole.identifier.no_mail" = "Utumaji wa barua pepe umezimwa. Mwombe msimamizi aongeze au abadilishe anwani."
 "adminconsole.email_templates.email.username_changed.name" = "Jina la mtumiaji limebadilishwa"
 "adminconsole.email_templates.email.username_changed.sent" = "Hutumwa jina la mtumiaji la kuingia linapobadilika."

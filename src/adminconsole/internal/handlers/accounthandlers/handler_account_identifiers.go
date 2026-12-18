@@ -22,8 +22,8 @@ type accountEmailRemovalAPI interface {
 func HandleUsernamePost(helper HTTPHelper, store sessionstore.Store, client accountUsernameAPI, signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
 	return identifierPost(helper, store, signIn, baseURL, "/account/profile", func(r *http.Request, token string) error {
 		var username *string
-		if r.PostFormValue("username") != "" || r.PostForm.Has("username") {
-			value := strings.TrimSpace(r.PostFormValue("username"))
+		value := strings.TrimSpace(r.PostFormValue("username"))
+		if r.PostForm.Has("username") {
 			username = &value
 		}
 		return client.ChangeAccountUsername(r.Context(), token, &api.ChangeUsernameRequest{Username: username, CurrentPassword: r.PostFormValue("currentPassword")})
