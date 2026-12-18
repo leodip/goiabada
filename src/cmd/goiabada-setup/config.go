@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // Config holds all configuration values
@@ -41,18 +42,19 @@ type Config struct {
 	DBTLSClientCertKept bool
 	// KeepSecrets says the run writes every file but the secrets file, and generates no secret
 	// (#686 section 4).
-	KeepSecrets         bool
-	AuthServerURL       string
-	AdminConsoleURL     string
-	AdminEmail          string
-	AdminPassword       string
-	AuthSessionAuthKey  string
-	AuthSessionEncKey   string
-	AdminSessionAuthKey string
-	AdminSessionEncKey  string
-	AESEncryptionKey    string
-	OAuthClientSecret   string
-	K8sNamespace        string
+	KeepSecrets                                      bool
+	AuthServerURL                                    string
+	AdminConsoleURL                                  string
+	SignInIdentifier, EmailCollection, AdminUsername string
+	AdminEmail                                       string
+	AdminPassword                                    string
+	AuthSessionAuthKey                               string
+	AuthSessionEncKey                                string
+	AdminSessionAuthKey                              string
+	AdminSessionEncKey                               string
+	AESEncryptionKey                                 string
+	OAuthClientSecret                                string
+	K8sNamespace                                     string
 	// NamespaceExists says the Kubernetes namespace is someone else's to make, a platform team's as
 	// a rule, so neither file declares it: applying a Namespace needs the right to patch it, which a
 	// team granted rights inside the namespace lacks, and would reset the labels its owner set. Only
@@ -404,10 +406,10 @@ func aesKeyComment() []string {
 func (c *Config) rateLimiterComment() []string {
 	lines := []string{
 		"The auth server's rate limiter: per-IP limits on sign-in, password reset,",
-		"self-registration and client registration, and a limit on wrong passwords per email from",
+		"self-registration and client registration, and a limit on wrong passwords per sign-in name from",
 		"one network. The server's own default is off. Its limits per user (wrong one-time codes,",
 		"Account-page password checks, email verification codes and verification mails) and per",
-		"email (wrong passwords, password-reset mails and registration notices) apply either way.",
+		"sign-in name (wrong passwords, password-reset mails and registration notices) apply either way.",
 		"The limits are listed at",
 		rateLimitsDocsURL,
 	}
@@ -418,7 +420,7 @@ func (c *Config) rateLimiterComment() []string {
 			"or a proxying load balancer's address for each client. On each auth server replica,",
 			"clients sharing an observed address count toward the same per-IP limits.",
 			"With the limiter on, clients sharing that address count as one network for the limit",
-			"of 10 failed sign-ins per 15 minutes per email. That limit is shared across replicas",
+			"of 10 failed sign-ins per 15 minutes per sign-in name. That limit is shared across replicas",
 			"on PostgreSQL, MySQL and SQL Server.",
 			"With it on, the auth server logs a warning at every start that it trusts one proxy hop",
 			"with no list; behind Envoy alone, that is expected.")
@@ -447,4 +449,8 @@ func (c *Config) rateLimiterComment() []string {
 			"header; with no reverse proxy in front, that is expected.")
 	}
 	return lines
+}
+
+func (c *Config) adminSignIn() string {
+	return identity.Resolve(c.SignInIdentifier, c.EmailCollection).Label(c.AdminEmail, c.AdminUsername, "")
 }

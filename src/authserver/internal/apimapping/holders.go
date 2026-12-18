@@ -19,6 +19,7 @@ func ToHolderResponse(h record.Holder) api.HolderResponse {
 	}
 	switch h.Kind {
 	case record.HolderKindUser:
+		resp.Subject = h.Subject
 		resp.Email = h.Email
 		resp.Username = h.Username
 		resp.GivenName = h.GivenName

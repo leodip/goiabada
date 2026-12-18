@@ -27,8 +27,11 @@ The auth server reads these when it starts on an empty database, to create the f
 
 | Variable | What it does |
 |---|---|
-| `GOIABADA_ADMIN_EMAIL`<br/>Flag: `--admin-email`<br/>Default: `admin@example.com`<br/>Read by: auth server | The first administrator's email address, at most 254 characters. |
-| `GOIABADA_ADMIN_PASSWORD`<br/>Flag: `--admin-password`<br/>Default: empty<br/>Read by: auth server | The first administrator's password. **Required on the first start**: at least 15 characters and at most 72 bytes, not a commonly used password, and not too close to `GOIABADA_ADMIN_EMAIL`, the part of that address before the `@`, or `GOIABADA_APPNAME`, such as one of them with digits and symbols added or written twice. |
+| `GOIABADA_ADMIN_EMAIL`<br/>Flag: `--admin-email`<br/>Default: `admin@example.com`<br/>Read by: auth server | The first administrator's email address, at most 254 characters. The default applies only in email mode. |
+| `GOIABADA_ADMIN_USERNAME`<br/>Flag: `--admin-username`<br/>Default: empty<br/>Read by: auth server | First administrator's [username](/concepts/users-and-groups/#sign-in-names). Required for username sign-in. In mixed mode supply at least one name. |
+| `GOIABADA_SIGN_IN_IDENTIFIER`<br/>Flag: `--sign-in-identifier`<br/>Default: `email`<br/>Read by: auth server | Initial sign-in setting. Choose `email`, `username` or `email_or_username`. |
+| `GOIABADA_EMAIL_COLLECTION`<br/>Flag: `--email-collection`<br/>Default: empty<br/>Read by: auth server | With username sign-in choose `required`, `optional` (default) or `none`. Email sign-in always uses `required`. Mixed sign-in always uses `optional`. |
+| `GOIABADA_ADMIN_PASSWORD`<br/>Flag: `--admin-password`<br/>Default: empty<br/>Read by: auth server | The first administrator's password. **Required on the first start**: at least 15 characters and at most 72 bytes, not a commonly used password, and not too close to `GOIABADA_ADMIN_USERNAME`, `GOIABADA_ADMIN_EMAIL`, the part of that address before the `@`, or `GOIABADA_APPNAME`, such as one of them with digits and symbols added or written twice. |
 | `GOIABADA_APPNAME`<br/>Flag: `--appname`<br/>Default: `Goiabada`<br/>Read by: auth server | The name the UI shows, at most 30 characters and without `<` or `>`. Empty means `Goiabada`. Change it later under **Admin**, **General** in the admin console. |
 | `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET`<br/>Flag: `--adminconsole-oauth-client-secret`<br/>Default: empty<br/>Read by: both | The admin console's client secret. The admin console needs it to call the auth server's API, and refuses to start when the auth server refuses it. The auth server reads it on the first start, as the secret of the client it creates for the admin console, and when you run `rotate-admin-console-secret prepare --from-config`. A configured value must meet the [client secret requirements](/deploy/rotate-secrets/#the-admin-consoles-client-secret), where the rotation steps live too. |
 | `GOIABADA_AUTHSERVER_BOOTSTRAP_ENV_OUTFILE`<br/>Flag: `--authserver-bootstrap-env-outfile`<br/>Default: empty<br/>Read by: auth server | A file for the two-step first start. The auth server writes the credentials it generated there, then exits. |
@@ -169,8 +172,8 @@ The auth server limits these endpoints. The limits counted by a user or an email
 
 | Endpoint | Limit | Counts | Counted by | Applies |
 |---|---|---|---|---|
-| `POST /auth/pwd` (password sign-in)<br/>Limiter: `pwd_account_net` | 10 per 15 minutes | failed sign-ins | IP address and email, shared with the password grant | switch on |
-| `POST /auth/pwd`<br/>Limiter: `pwd_account` | 100 per 60 minutes | failed sign-ins | email, shared with the password grant | always |
+| `POST /auth/pwd` (password sign-in)<br/>Limiter: `pwd_account_net` | 10 per 15 minutes | failed sign-ins | IP address and sign-in name, shared with the password grant | switch on |
+| `POST /auth/pwd`<br/>Limiter: `pwd_account` | 100 per 60 minutes | failed sign-ins | sign-in name, shared with the password grant | always |
 | `POST /auth/pwd`<br/>Limiter: `pwd_ip` | 30 per minute | failed sign-ins | IP address | switch on |
 | `POST /auth/pwd`<br/>Limiter: `pwd_ip_requests` | 120 per minute | every request | IP address | switch on |
 | `POST /auth/otp` (authenticator code or recovery code)<br/>Limiter: `otp` | 5 per 15 minutes | failed codes, of both kinds together | user | always |
@@ -180,17 +183,17 @@ The auth server limits these endpoints. The limits counted by a user or an email
 | `PUT /api/v1/account/password`, `PUT /api/v1/account/otp` and `POST /api/v1/account/otp/recovery-codes`<br/>Limiter: `account_credential_change` | 10 per 60 minutes, for the three together | every request | the token's user | always |
 | `GET /api/v1/account/export` (downloading one's own data)<br/>Limiter: `account_export` | 5 per 60 minutes | every request | the token's user | always |
 | `PUT /api/v1/account/password`, `PUT /api/v1/account/otp`, `PUT /api/v1/account/email`, `POST /api/v1/account/otp/recovery-codes` and `POST /api/v1/account/deletion`<br/>Limiter: `account_password` | 5 per 15 minutes, for the five together | failed passwords, and on the deletion failed authenticator and recovery codes | the token's user | always |
-| `POST /forgot-password`<br/>Limiter: `forgot_pwd_email` | 5 per 5 minutes | every request | email | always |
+| `POST /forgot-password`<br/>Limiter: `forgot_pwd_email` | 5 per 5 minutes | every request | sign-in name | always |
 | `POST /forgot-password`<br/>Limiter: `forgot_pwd_ip` | 20 per 5 minutes | every request | IP address | switch on |
 | `GET /reset-password` and `POST /reset-password`<br/>Limiter: `reset_pwd` | 30 per 5 minutes, for the two together | every request | IP address | switch on |
-| `POST /account/register` (self-registration)<br/>Limiter: `register_email` | 5 per 5 minutes | every request | email | always |
+| `POST /account/register` (self-registration)<br/>Limiter: `register_email` | 5 per 5 minutes | every request | sign-in name | always |
 | `POST /account/register`<br/>Limiter: `register` | 20 per 5 minutes | every request | IP address | switch on |
 | `GET /account/activate` and `POST /account/activate`<br/>Limiter: `activate` | 30 per 5 minutes, for the two together | every request | IP address | switch on |
 | `GET /auth/authorize` and `POST /auth/authorize`<br/>Limiter: `authorize` | 120 per minute, for the two together | every request | IP address | switch on |
 | `POST /auth/logout`<br/>Limiter: `logout` | 120 per minute | every request | IP address | switch on |
 | `POST /connect/register` (dynamic client registration)<br/>Limiter: `dcr` | 10 per minute | every request | IP address | switch on |
-| `POST /auth/token` with `grant_type=password`<br/>Limiter: `pwd_account_net` | 10 per 15 minutes | failed sign-ins | IP address and username, shared with `POST /auth/pwd` | switch on |
-| `POST /auth/token` with `grant_type=password`<br/>Limiter: `pwd_account` | 100 per 60 minutes | failed sign-ins | username, shared with `POST /auth/pwd` | always |
+| `POST /auth/token` with `grant_type=password`<br/>Limiter: `pwd_account_net` | 10 per 15 minutes | failed sign-ins | IP address and sign-in name, shared with `POST /auth/pwd` | switch on |
+| `POST /auth/token` with `grant_type=password`<br/>Limiter: `pwd_account` | 100 per 60 minutes | failed sign-ins | sign-in name, shared with `POST /auth/pwd` | always |
 | `POST /auth/token` with `grant_type=password`<br/>Limiter: `ropc_ip` | 30 per minute | failed sign-ins | IP address | switch on |
 | `POST /auth/token` with `grant_type=password`<br/>Limiter: `ropc_ip_requests` | 120 per minute | every request | IP address | switch on |
 
@@ -205,7 +208,7 @@ A few rules make these work:
 - **A submission the Turnstile challenge refuses spends nothing.** While the [Turnstile challenge](/guides/require-a-turnstile-challenge/) is on, a submission of `POST /auth/pwd`, `POST /forgot-password` or `POST /account/register` without a token Cloudflare verified is refused before any limit on its route counts it.
 - **A limit counted by IP address is only as good as the address.** Behind a proxy, set up [client IP addresses](#client-ip-addresses) first.
 - **Anyone who knows an email can block its password sign-in.** 100 wrong passwords in an hour block that account's password sign-in, at the form and through the password grant, for up to an hour, even with the right password, and about 100 more an hour keep it blocked. A password reset doesn't clear the count, and anyone already signed in stays signed in. That's the price of a bound on guessing that holds whatever address the server sees. The [Turnstile challenge](/guides/require-a-turnstile-challenge/) stops it at the form, unless a public client has the password grant enabled: see [What it can't protect](/guides/require-a-turnstile-challenge/#what-it-cant-protect). Without it, block the attacker at your proxy or CDN, which sees their address.
-- **`forgot_pwd_email` and `register_email` each count at most 100,000 different email addresses per 5-minute window on each instance.** Past that cap, a request for an address not yet counted in the current window gets `429 Too Many Requests` until the window rolls, while addresses already counted keep their own budget. Only a flood reaches it; stop one with the [Turnstile challenge](/guides/require-a-turnstile-challenge/) or at your proxy or CDN.
+- **`forgot_pwd_email` and `register_email` each count at most 100,000 different sign-in names per 5-minute window on each instance.** Past that cap, a request for an address not yet counted in the current window gets `429 Too Many Requests` until the window rolls, while addresses already counted keep their own budget. Only a flood reaches it; stop one with the [Turnstile challenge](/guides/require-a-turnstile-challenge/) or at your proxy or CDN.
 - **100 wrong one-time codes in a row disable the user's authenticator.** Unlike the `otp` rate, this count doesn't wear off: only a correct code, or a new authenticator, resets it. Recovery codes neither count toward it nor reset it, and they still sign in while the authenticator is disabled. See [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator) for the way back.
 
 Each limit that trips writes a `rate_limit_exceeded` [audit event](/concepts/audit-log/#sign-in) at most once per key and window on each replica, or once per limiter and window with `reason` `limiter_full` at the 100,000-address cap.
@@ -280,7 +283,7 @@ The auth server seals with `GOIABADA_AES_ENCRYPTION_KEY`, and opens what it stor
 
 ## The first start
 
-When the auth server starts on an empty database, it creates the first administrator from `GOIABADA_ADMIN_EMAIL` and `GOIABADA_ADMIN_PASSWORD`, and a client for the admin console. How it gets that client's secret depends on what you set:
+When the auth server starts on an empty database, it creates the first administrator from the configured sign-in names and `GOIABADA_ADMIN_PASSWORD`, and a client for the admin console. How it gets that client's secret depends on what you set:
 
 - **`GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` set:** it uses that secret and carries on running. Give both servers the same value. A configured value must meet the [client secret requirements](/deploy/rotate-secrets/#the-admin-consoles-client-secret). This is what the setup wizard writes.
 - **Only `GOIABADA_AUTHSERVER_BOOTSTRAP_ENV_OUTFILE` set:** it generates the secret and both servers' session keys, writes them to that file, and exits. Copy them into your configuration and start again.

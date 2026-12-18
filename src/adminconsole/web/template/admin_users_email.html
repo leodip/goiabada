@@ -1,9 +1,9 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.email" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.email" }} – {{ Isolate $.ctx (UserLabel $.ctx .user.Email .user.Username .user.Subject) }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
-{{ template "user_header" (args "email" .user.ID .user.Email .page .query $.ctx) }}
+{{ template "user_header" (args "email" .user.ID (UserLabel $.ctx .user.Email .user.Username .user.Subject) .page .query $.ctx) }}
 
 {{- $hasWrite := Can $.ctx "users.write" }}
 {{- $canEdit := and $hasWrite .callerCan.Change }}
@@ -58,6 +58,19 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_users.save_button" }}</button>
   </div>
 </form>
+{{ if and (eq .identity.Collection "optional") .user.Email (or .user.Username (and (eq .identity.Mode "username") (not .user.Enabled))) }}
+<form class="panel mt-6" method="post">
+  <div class="panel-body stacked">
+    <label class="check-row" for="confirmRemoval">
+      <input type="checkbox" id="confirmRemoval" name="confirmRemoval" required>
+      <span class="choice-label">{{ T $.ctx "adminconsole.identifier.remove_hint" }}</span>
+    </label>
+  </div>
+  <div class="panel-footer">
+    <button class="button button-danger" type="submit" name="remove" value="yes">{{ T $.ctx "adminconsole.identifier.remove" }}</button>
+  </div>
+</form>
+{{ end }}
 {{ else }}
 <div class="panel">
   <div class="panel-body stacked">

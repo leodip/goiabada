@@ -224,7 +224,7 @@ func renderPage(h *Renderer, r *http.Request, layoutName, templateName string,
 func TestRenderTemplate_Binds(t *testing.T) {
 	templateFS := fstest.MapFS{
 		"layouts/layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},
-		"page.html":           {Data: []byte("{{define \"content\"}}Hello, {{if .loggedInUser}}{{.loggedInUser.Username}}{{else}}Guest{{end}}!{{end}}")},
+		"page.html":           {Data: []byte("{{define \"content\"}}Hello, {{if .loggedInUser}}{{.loggedInUser.MenuName}}{{else}}Guest{{end}}!{{end}}")},
 	}
 	httpHelper := New(templateFS, nil)
 

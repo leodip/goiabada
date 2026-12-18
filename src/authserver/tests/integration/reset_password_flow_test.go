@@ -726,7 +726,7 @@ func requestedPasswordResetRecordsFor(t *testing.T, adminToken string, address s
 	for _, entry := range logs.AuditLogs {
 		var details map[string]interface{}
 		require.NoError(t, json.Unmarshal([]byte(entry.Details), &details))
-		if details["email_digest"] == digest {
+		if details["identifier_digest"] == digest {
 			assert.NotEmpty(t, entry.RequestID, "the record carries the request's id")
 			records = append(records, details)
 		}

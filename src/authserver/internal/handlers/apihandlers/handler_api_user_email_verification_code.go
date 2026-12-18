@@ -78,6 +78,10 @@ func HandleUserEmailVerificationCodePost(
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		if user.Email == "" {
+			writeIdentifierPolicyError(w, r)
+			return
+		}
 		holdsManage := callerHoldsManage(r)
 		// Issuing a code clears both verification and any pending email change.
 		verifyTarget := holdsManage && middleware.AdminVerificationDue(r, time.Now())

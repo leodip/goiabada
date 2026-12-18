@@ -44,7 +44,7 @@ func TestIndonesian_SignInPageUsesQueryOrRegionalHeader(t *testing.T) {
 // Every email, sent from its built-in definition (#818), follows a recipient reading Indonesian, by
 // id, id-ID or in: the subject, the language the email is marked with, and a sentence of the body,
 // the activation link's and the verification code's saying how long they last, and the recovery code
-// notice's giving the codes left. The password reset link, the nineteenth, is held by
+// notice's giving the codes left. The password reset link is held by
 // TestRenderEmail_ThePasswordResetLinkFollowsTheRecipient's id-ID and in rows.
 func TestIndonesian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 	assertDefinedEmailsFollowTheRecipient(t, []string{"id", "id-ID", "in"}, "id", []definedEmail{
@@ -54,6 +54,7 @@ func TestIndonesian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "Verifikasi email - kode 482915", "Kode ini kedaluwarsa dalam 5 menit."},
 		{emailtemplate.NewUserSetup, "Acme Portal - buat kata sandi untuk akun baru Anda", "Anda dapat membuat kata sandi Anda melalui tautan di bawah ini:"},
 		{emailtemplate.TestEmail, "Acme Portal - email uji", "Ini adalah email uji dari Acme Portal."},
+		{emailtemplate.UsernameChanged, "Nama pengguna Anda telah berubah", "segera hubungi administrator."},
 		{emailtemplate.EmailAddressChanged, "Alamat email Anda telah diubah", "Jika bukan Anda, orang lain mungkin mengetahui kata sandi Anda."},
 		{emailtemplate.PasswordChanged, "Kata sandi Anda telah diubah", "Jika bukan Anda, orang lain mungkin sedang menggunakan akun Anda."},
 		{emailtemplate.PasswordChangedByAdministrator, "Administrator telah mengubah kata sandi Anda", "Jika Anda tidak mengharapkannya, hubungi administrator Anda."},

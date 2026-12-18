@@ -402,9 +402,9 @@ func TestAPIClientSessionsGet_UsersAreNormalizedAndCarryOnlyTheOwnerFields(t *te
 
 	// Two sessions for the first person, one for the second.
 	first := &record.User{
-		Subject:       fake.UUID(),
-		Enabled:       true,
-		Email:         uniqueEmail("first@client-owners.test"),
+		Subject: fake.UUID(),
+		Enabled: true,
+		Email:   uniqueEmail("first@client-owners.test"), Username: fake.Username(),
 		GivenName:     "Jane",
 		MiddleName:    "Q",
 		FamilyName:    "Doe",
@@ -469,12 +469,13 @@ func TestAPIClientSessionsGet_UsersAreNormalizedAndCarryOnlyTheOwnerFields(t *te
 	assert.Equal(t, "Q", owners[first.ID].MiddleName)
 	assert.Equal(t, "Doe", owners[first.ID].FamilyName)
 	assert.Equal(t, first.Email, owners[first.ID].Email)
+	assert.Equal(t, first.Username, owners[first.ID].Username)
 	assert.Equal(t, "Sam Reed", owners[second.ID].GivenName+" "+owners[second.ID].FamilyName)
 
 	// The profile a clients-only caller is not entitled to. Each of these is a key an
 	// api.UserResponse would have carried into the same array.
 	for _, key := range []string{`"subject"`, `"nickname"`, `"phoneNumber"`, `"addressLine1"`,
-		`"birthDate"`, `"otpEnabled"`, `"username"`, `"locale"`} {
+		`"birthDate"`, `"otpEnabled"`, `"locale"`} {
 		assert.NotContains(t, body, key,
 			"the client sessions response carries %s, which is reachable with manage-clients "+
 				"alone and belongs to the users scopes (#373 decision 12)", key)

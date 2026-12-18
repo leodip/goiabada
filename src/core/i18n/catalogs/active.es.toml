@@ -25,6 +25,8 @@
 "common.field.email" = "Correo electrónico"
 "common.field.password" = "Contraseña"
 "common.field.password_confirmation" = "Confirmar contraseña"
+"common.field.username" = "Nombre de usuario"
+"common.field.email_or_username" = "Correo electrónico o nombre de usuario"
 "common.link.sign_in_to_account" = "Inicia sesión en tu cuenta"
 "common.link.opens_in_new_tab" = "(se abre en una pestaña nueva)"
 "common.footer.need_help" = "¿Necesitas ayuda?"
@@ -336,6 +338,7 @@
 "forgot_password.modal_body" = "Si hay una cuenta con esta dirección, te hemos enviado un enlace para restablecer tu contraseña:"
 "forgot_password.modal_detail" = "El enlace caduca a los 5 minutos. Si no lo encuentras, revisa la carpeta de spam."
 "forgot_password.back_to_sign_in" = "Volver a iniciar sesión"
+"forgot_password.identifier_body" = "Si esta cuenta tiene un correo electrónico verificado, enviaremos allí un enlace para restablecer la contraseña."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -750,6 +753,7 @@
 "adminconsole.refusal.user_new.email_required" = "La dirección de correo electrónico no puede estar vacía."
 "adminconsole.refusal.user_delete.email_required" = "Escribe el correo electrónico del usuario para confirmar."
 "adminconsole.refusal.user_delete.email_mismatch" = "Ese no es el correo electrónico de este usuario. Escríbelo tal como aparece arriba."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Para confirmar, escribe {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Página no encontrada"
 "adminconsole.not_found.title" = "Página no encontrada"
@@ -2879,6 +2883,7 @@
 
 "validator.login.email_required" = "El correo electrónico es obligatorio."
 "validator.login.password_required" = "La contraseña es obligatoria."
+"validator.login.identifier_required" = "Introduce tu nombre de inicio de sesión."
 "handler.login.auth_failed" = "No se pudo iniciar sesión."
 "handler.login.account_disabled" = "Tu cuenta de usuario está desactivada."
 "handler.challenge.failed" = "Completa la verificación de seguridad y vuelve a intentarlo. La verificación necesita JavaScript."
@@ -3438,3 +3443,20 @@
 "js.combobox.results.other" = "{{count}} resultados"
 "js.row_description.show_more" = "Mostrar más"
 "js.row_description.show_less" = "Mostrar menos"
+"handler.identifier.invalid" = "Elige opciones compatibles de inicio de sesión y correo electrónico."
+"handler.identifier.signup_needs_email" = "Para verificar el correo al registrarse, exige una dirección de correo."
+"handler.identifier.missing" = "Actualiza primero las cuentas activas a las que les faltan datos obligatorios ({{.count}})."
+"handler.identifier.emails_remain" = "Elimina primero los correos de las cuentas ({{.accounts}}), los cambios pendientes ({{.pending}}) y los registros ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Este sitio no recopila direcciones de correo electrónico para las cuentas."
+"adminconsole.identifier.label" = "Iniciar sesión con"
+"adminconsole.identifier.required" = "Nombre de usuario (correo obligatorio)"
+"adminconsole.identifier.optional" = "Nombre de usuario (correo opcional)"
+"adminconsole.identifier.none" = "Nombre de usuario (sin recopilar correos)"
+"adminconsole.identifier.hint" = "Toda cuenta activa necesita un identificador de acceso. Sin un correo verificado, hace falta un administrador para restablecer una contraseña olvidada."
+"adminconsole.identifier.reuse" = "Al cambiarlo, otra persona podrá usar tu nombre de usuario anterior de inmediato."
+"adminconsole.identifier.remove" = "Eliminar correo"
+"adminconsole.identifier.remove_hint" = "Eliminar el correo cancela los cambios pendientes e invalida los enlaces para restablecer la contraseña. La recuperación por correo dejará de estar disponible."
+"adminconsole.identifier.username_first" = "Añade un nombre de usuario a tu perfil antes de eliminar el correo."
+"adminconsole.identifier.no_mail" = "El envío de correo está desactivado. Pide a un administrador que añada o cambie una dirección."
+"adminconsole.email_templates.email.username_changed.name" = "Nombre de usuario cambiado"
+"adminconsole.email_templates.email.username_changed.sent" = "Se envía cuando cambia el nombre de usuario para iniciar sesión."

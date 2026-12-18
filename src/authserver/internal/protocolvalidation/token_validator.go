@@ -55,7 +55,7 @@ type TokenValidator struct {
 	// clients authenticates the client, in one Authenticate call before anything else of the
 	// request is read, the call the revocation endpoint makes (#437, #676, #905 decision 2).
 	clients *clientauth.Authenticator
-	// accountResolver resolves the password grant's username through the shared email-backed
+	// accountResolver resolves the password grant's username through the shared policy-aware
 	// sign-in account resolver (#1109 decision 8).
 	accountResolver *signinmethods.AccountResolver
 	// registry is the sign-in method registry whose holding predicate gates password grants and
@@ -76,7 +76,7 @@ func NewTokenValidator(database tokenValidatorDatabase, tokenParser TokenParser,
 		tokenParser:       tokenParser,
 		permissionChecker: permissionChecker,
 		clients:           clientauth.NewAuthenticator(database, dataCipher),
-		accountResolver:   signinmethods.NewEmailAccountResolver(database),
+		accountResolver:   signinmethods.NewAccountResolver(database),
 		registry:          signinmethods.Default(),
 		verifyPassword:    passwordhash.Verify,
 		legalDocuments:    legaldocuments.NewReader(database),
@@ -262,4 +262,9 @@ func asTokenGrant[G TokenGrant](grant G, err error) (TokenGrant, error) {
 		return nil, err
 	}
 	return grant, nil
+}
+
+func (o *TokenValidator) WithSubjectLimit(limit signinmethods.SubjectLimit) *TokenValidator {
+	o.accountResolver.Limit = limit
+	return o
 }

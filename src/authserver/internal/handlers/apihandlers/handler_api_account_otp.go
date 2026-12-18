@@ -185,7 +185,7 @@ func HandleAccountOTPEnrollmentGet(
 				writeInternalServerError(w, r, reqctx.ErrNoSettings)
 				return
 			}
-			keyURL, err = otpSecretGenerator.GenerateKeyURL(signinmethods.AccountLabel(user), settings.AppName)
+			keyURL, err = otpSecretGenerator.GenerateKeyURL(signinmethods.AccountLabel(settings, user), settings.AppName)
 			if err != nil {
 				writeInternalServerError(w, r, err)
 				return

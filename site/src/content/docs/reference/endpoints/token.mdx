@@ -14,7 +14,7 @@ Your app calls it directly, not through the browser, with a `grant_type` saying 
 | `authorization_code` | The code the [authorization endpoint](/reference/endpoints/authorize/) gave it | Signing a user in |
 | `refresh_token` | A refresh token | New tokens without asking the user again |
 | `client_credentials` | Nothing but its own credentials | A client acting for itself, such as a service calling an API |
-| `password` | A user's email and password | The deprecated [ROPC](/legacy-flows/ropc/) flow, off unless an administrator turns it on |
+| `password` | A user's sign-in name and password | The deprecated [ROPC](/legacy-flows/ropc/) flow, off unless an administrator turns it on |
 
 Send a [DPoP](/concepts/dpop/) proof with any of them, in a `DPoP` header, and the access token comes back bound to your app's key. See [DPoP](#dpop).
 

@@ -111,8 +111,8 @@ func fieldTagOf(id string) string {
 	return `<input [^>]*\bid="` + id + `"[^>]*>`
 }
 
-// hiddenEmailTag is the pattern of the hidden email field kept for password managers.
-const hiddenEmailTag = `<input type="email"[^>]*\bhidden>`
+// hiddenIdentifierTag is the pattern of the hidden sign-in field kept for password managers.
+const hiddenIdentifierTag = `<input type="text"[^>]*autocomplete="username"[^>]*\bhidden>`
 
 var signedInAna = jwt.MapClaims{
 	"sub": "a5f0c6b4-0000-4000-8000-000000000001", "email": "ana@example.com",
@@ -166,7 +166,7 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 			valueMarks{fields: []string{fieldTagOf("username"), fieldTagOf("website"), fieldTagOf("dateOfBirth")}}},
 		{"the email page", "/account/email", "/layouts/menu_layout.html", "/account_email.html",
 			map[string]interface{}{"accountEmail": "ana@example.com", "email": "ana@example.com", "emailConfirmation": "", "pendingEmail": "next@example.com"}, nil,
-			valueMarks{fields: []string{hiddenEmailTag, fieldTagOf("email"), fieldTagOf("emailConfirmation")}}},
+			valueMarks{fields: []string{hiddenIdentifierTag, fieldTagOf("email"), fieldTagOf("emailConfirmation")}}},
 		{"the email verification page", "/account/email-verification", "/layouts/menu_layout.html", "/account_email_verification.html",
 			map[string]interface{}{"email": "ana@example.com", "emailVerified": false, "smtpEnabled": true}, nil,
 			valueMarks{
@@ -188,20 +188,20 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 			valueMarks{fields: []string{fieldTagOf("phoneNumber")}}},
 		{"the change password page", "/account/change-password", "/layouts/menu_layout.html", "/account_change_password.html",
 			map[string]interface{}{}, signedInAna,
-			valueMarks{fields: []string{hiddenEmailTag}}},
+			valueMarks{fields: []string{hiddenIdentifierTag}}},
 		{"the delete page", "/account/delete", "/layouts/menu_layout.html", "/account_delete.html",
 			map[string]interface{}{"otpEnabled": true}, signedInAna,
-			valueMarks{fields: []string{hiddenEmailTag, fieldTagOf("otp"), fieldTagOf("recoveryCode")}}},
+			valueMarks{fields: []string{hiddenIdentifierTag, fieldTagOf("otp"), fieldTagOf("recoveryCode")}}},
 		{"the authenticator page, enrolling", "/account/otp", "/layouts/menu_layout.html", "/account_otp.html",
 			map[string]interface{}{"otpEnabled": false, "base64Image": "aW1hZ2U=", "secretKey": "JBSWY3DPEHPK3PXP"}, signedInAna,
 			valueMarks{
-				fields: []string{hiddenEmailTag, fieldTagOf("otp")},
+				fields: []string{hiddenIdentifierTag, fieldTagOf("otp")},
 				shown:  []string{`<code class="secret-key" id="otp-secret" dir="ltr">JBSWY3DPEHPK3PXP</code>`},
 			}},
 		{"the authenticator page, its new recovery codes", "/account/otp", "/layouts/menu_layout.html", "/account_otp.html",
 			map[string]interface{}{"otpEnabled": true, "recoveryCodes": []string{"ABCD-EFGH-1234", "WXYZ-5678-QRST"}}, signedInAna,
 			valueMarks{
-				fields:    []string{hiddenEmailTag},
+				fields:    []string{hiddenIdentifierTag},
 				shownLike: []string{`<ol class="secret-key max-w-lg" id="recovery-codes" dir="ltr" aria-label="[^"]+">`},
 			}},
 		{"the applications page", "/account/applications", "/layouts/menu_layout.html", "/account_applications.html",

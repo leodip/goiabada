@@ -314,6 +314,8 @@ func TestRecovery_ASecondGrantWritesNoSecondRow(t *testing.T) {
 	session := createTestUserSession(t, f.user.ID)
 	recorder := &recoveryAuditRecorder{}
 
+	// The same account is recoverable by either stored identifier, even in email mode.
+	req = recovery.Request{Username: strings.ToUpper(f.user.Username), GrantManage: true}
 	outcome, err := recovery.Run(ctx, database, recorder, req)
 	require.NoError(t, err)
 

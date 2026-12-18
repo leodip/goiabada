@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/personname"
 )
 
@@ -138,6 +139,19 @@ func instantOf(v any) *time.Time {
 }
 
 var templateFuncMap = template.FuncMap{
+	"IdentifierPolicy": IdentifierPolicy,
+	"UserLabel": func(ctx context.Context, email, username, subject string) string {
+		return IdentifierPolicy(ctx).Label(email, username, subject)
+	},
+	"OtherIdentifier": func(ctx context.Context, email, username string) string {
+		if email == "" || username == "" {
+			return ""
+		}
+		if IdentifierPolicy(ctx).Mode == identity.Email {
+			return username
+		}
+		return email
+	},
 	// Can reports whether the signed-in session on ctx holds the named core/abilities ability.
 	// An unknown ability name returns an error so a template typo fails rendering instead of
 	// silently hiding a control.
@@ -489,4 +503,12 @@ func splitSlot(raw, param string) TranslatedSlot {
 		return TranslatedSlot{Before: raw}
 	}
 	return TranslatedSlot{Before: raw + " "}
+}
+
+// IdentifierPolicy also covers older auth servers without the public fields.
+func IdentifierPolicy(ctx context.Context) identity.Policy {
+	if settings, ok := reqctx.SettingsFrom(ctx); ok {
+		return identity.Resolve(settings.SignInIdentifier, settings.EmailCollection)
+	}
+	return identity.Resolve("", "")
 }

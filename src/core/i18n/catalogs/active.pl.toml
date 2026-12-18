@@ -41,6 +41,8 @@
 "common.field.email" = "Adres e-mail"
 "common.field.password" = "Hasło"
 "common.field.password_confirmation" = "Potwierdź hasło"
+"common.field.username" = "Nazwa użytkownika"
+"common.field.email_or_username" = "Adres e-mail lub nazwa użytkownika"
 "common.link.sign_in_to_account" = "Zaloguj się na swoje konto"
 "common.link.opens_in_new_tab" = "(otwiera się w nowej karcie)"
 "common.footer.need_help" = "Potrzebujesz pomocy?"
@@ -370,6 +372,7 @@
 "forgot_password.modal_body" = "Jeśli jakieś konto używa tego adresu, wysłaliśmy na nie link do zresetowania hasła:"
 "forgot_password.modal_detail" = "Link wygasa po 5 minutach. Jeśli go nie widzisz, sprawdź folder spamu."
 "forgot_password.back_to_sign_in" = "Wróć do logowania"
+"forgot_password.identifier_body" = "Jeśli konto ma zweryfikowany adres e-mail, wyślemy na niego link do zresetowania hasła."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -784,6 +787,7 @@
 "adminconsole.refusal.user_new.email_required" = "Adres e-mail nie może być pusty."
 "adminconsole.refusal.user_delete.email_required" = "Wpisz adres e-mail użytkownika, aby potwierdzić."
 "adminconsole.refusal.user_delete.email_mismatch" = "To nie jest adres e-mail tego użytkownika. Wpisz go tak, jak pokazano powyżej."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Aby potwierdzić, wpisz {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Nie znaleziono strony"
 "adminconsole.not_found.title" = "Nie znaleziono strony"
@@ -2953,6 +2957,7 @@
 
 "validator.login.email_required" = "Podaj adres e-mail."
 "validator.login.password_required" = "Podaj hasło."
+"validator.login.identifier_required" = "Wpisz swój identyfikator logowania."
 "handler.login.auth_failed" = "Uwierzytelnianie nie powiodło się."
 "handler.login.account_disabled" = "Twoje konto użytkownika jest wyłączone."
 "handler.challenge.failed" = "Przejdź weryfikację bezpieczeństwa i spróbuj ponownie. Weryfikacja wymaga JavaScriptu."
@@ -3516,3 +3521,20 @@
 "js.combobox.results.other" = "{{count}} wyniku"
 "js.row_description.show_more" = "Pokaż więcej"
 "js.row_description.show_less" = "Pokaż mniej"
+"handler.identifier.invalid" = "Wybierz zgodne ustawienia logowania i poczty."
+"handler.identifier.signup_needs_email" = "Weryfikacja przy rejestracji wymaga obowiązkowego adresu e-mail."
+"handler.identifier.missing" = "Najpierw uzupełnij dane logowania aktywnych kont ({{.count}})."
+"handler.identifier.emails_remain" = "Najpierw usuń adresy e-mail z kont ({{.accounts}}), oczekujących zmian ({{.pending}}) i rejestracji ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Ta witryna nie zbiera adresów e-mail do kont."
+"adminconsole.identifier.label" = "Zaloguj się za pomocą"
+"adminconsole.identifier.required" = "Nazwa użytkownika (e-mail wymagany)"
+"adminconsole.identifier.optional" = "Nazwa użytkownika (e-mail opcjonalny)"
+"adminconsole.identifier.none" = "Nazwa użytkownika (bez zbierania adresów e-mail)"
+"adminconsole.identifier.hint" = "Każde aktywne konto wymaga identyfikatora logowania. Bez potwierdzonego adresu potrzebna jest pomoc administratora przy resetowaniu zapomnianego hasła."
+"adminconsole.identifier.reuse" = "Po zmianie inna osoba może od razu użyć Twojej poprzedniej nazwy użytkownika."
+"adminconsole.identifier.remove" = "Usuń adres e-mail"
+"adminconsole.identifier.remove_hint" = "Usunięcie adresu anuluje oczekujące zmiany i unieważnia linki do resetowania hasła. Odzyskiwanie przez e-mail będzie niedostępne."
+"adminconsole.identifier.username_first" = "Przed usunięciem adresu e-mail dodaj nazwę użytkownika w profilu."
+"adminconsole.identifier.no_mail" = "Wysyłanie wiadomości jest wyłączone. Poproś administratora o dodanie lub zmianę adresu."
+"adminconsole.email_templates.email.username_changed.name" = "Zmieniono nazwę użytkownika"
+"adminconsole.email_templates.email.username_changed.sent" = "Wysyłana po zmianie nazwy użytkownika do logowania."

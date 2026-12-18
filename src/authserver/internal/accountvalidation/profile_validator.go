@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/gender"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/locales"
 	"github.com/leodip/goiabada/core/timezones"
@@ -82,8 +83,6 @@ const nameMaxStackedMarks = 4
 const namePunctuation = " '\u2019-\u30FB\u00B7\u0F0B\u05F3"
 
 var (
-	// usernameShape is a letter, then 1 to 23 letters, digits or underscores.
-	usernameShape = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{1,23}$`)
 	// websiteShape is an optional http or https scheme, a host of dot-separated labels ending in
 	// two or more letters, and an optional path.
 	websiteShape = regexp.MustCompile(`^(https?://)?(www\.)?([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(/\S*)?$`)
@@ -231,22 +230,7 @@ func (val *ProfileValidator) ValidateProfile(ctx context.Context, input *Validat
 			return errs.New("subject not found: " + input.Subject)
 		}
 
-		// Username uniqueness is best-effort, and deliberately so. This is a
-		// read-then-write check with nothing to serialize it, so two concurrent
-		// profile updates can both pass and end up with the same username.
-		//
-		// There is no unique index to lean on. username is optional and every user
-		// is created with "" (UserCreator.CreateUser does not set it; a username is
-		// only ever assigned later, here), so a plain unique index would permit
-		// exactly one such row and break the second registration. Excluding the
-		// empty value needs a partial index, which MySQL does not support, so
-		// enforcing this in the schema would mean a different mechanism per engine.
-		//
-		// Tolerable because username is not an authentication key: sign-in resolves
-		// the account by email (authflow.PasswordSubmission), this is the only caller of
-		// GetUserByUsername, and the one place the value escapes is the OIDC
-		// preferred_username claim, which the spec tells relying parties not to
-		// assume is unique.
+		// The unique index decides races after this early validation.
 		userByUsername, err := val.database.GetUserByUsername(ctx, nil, input.Username)
 		if err != nil {
 			return err
@@ -256,7 +240,7 @@ func (val *ProfileValidator) ValidateProfile(ctx context.Context, input *Validat
 			return i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameTaken, nil)
 		}
 
-		if !usernameShape.MatchString(input.Username) {
+		if !identity.ValidUsername(input.Username) {
 			return i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameInvalid, nil)
 		}
 	}

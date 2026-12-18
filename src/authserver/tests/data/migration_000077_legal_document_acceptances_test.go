@@ -118,7 +118,7 @@ func assertLegalDocumentAcceptancesBehaviour(t *testing.T, h *isolatedDB) {
 	}
 	now := "'2026-10-31 12:00:00'"
 	newUser := func() int64 {
-		user := &record.User{Subject: fake.UUID(), Email: fake.LetterN(12) + "@example.com", Enabled: true}
+		user := &record.User{Subject: fake.UUID(), Username: fake.Username(), Email: fake.LetterN(12) + "@example.com", Enabled: true}
 		require.NoError(t, h.DB.CreateUser(ctx, nil, user), "CreateUser")
 		return user.ID
 	}

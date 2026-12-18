@@ -164,10 +164,14 @@ func Encode(g Golden) ([]byte, error) {
 			if len(ix.Columns) == 0 {
 				return nil, errs.Errorf("schemadump: refusing to encode index %q on %q with no key columns on %s", ix.Name, entry.Name, d)
 			}
-			writeRecord(&b, "index", entry.Name, maskedIndexName(ix),
+			fields := []string{entry.Name, maskedIndexName(ix),
 				field("columns", strings.Join(ix.Columns, ",")),
 				boolField("unique", ix.Unique),
-				field("origin", string(ix.Origin)))
+				field("origin", string(ix.Origin))}
+			if ix.NonNullOnly {
+				fields = append(fields, boolField("non_null_only", true))
+			}
+			writeRecord(&b, "index", fields...)
 		}
 
 		foreignKeys := append([]ForeignKeyShape(nil), entry.Table.ForeignKeys...)
@@ -192,6 +196,9 @@ func lessIndex(a, b IndexShape) bool {
 	}
 	if a.Unique != b.Unique {
 		return b.Unique
+	}
+	if a.NonNullOnly != b.NonNullOnly {
+		return b.NonNullOnly
 	}
 	return maskedIndexName(a) < maskedIndexName(b)
 }
@@ -412,8 +419,17 @@ func parseRecord(text string, schema *Schema, byName map[string]int) error {
 		default:
 			return errs.Errorf("index %q on %q records origin %q, which is none of c, u or pk", names[1], names[0], origin)
 		}
+		var nonNull bool
+		if _, ok := fields["non_null_only"]; ok {
+			var err error
+			nonNull, err = fields.boolean("non_null_only")
+			if err != nil {
+				return err
+			}
+		}
 		shape.Indexes = append(shape.Indexes, IndexShape{
-			Name: names[1], Exists: true, Unique: unique,
+			NonNullOnly: nonNull,
+			Name:        names[1], Exists: true, Unique: unique,
 			Columns: strings.Split(columns, ","), Origin: IndexOrigin(origin),
 		})
 	case "foreign_key":

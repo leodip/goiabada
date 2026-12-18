@@ -62,6 +62,8 @@ type Jobs interface {
 type Notice string
 
 const (
+	// UsernameChanged reports a change without disclosing either sign-in name.
+	UsernameChanged Notice = "username_changed"
 	// EmailAddressChanged tells the address an account had that it was changed. It names neither
 	// the new address, which whoever reads the old mailbox has no business learning, nor carries a
 	// link. It keeps ClassAccountNotice, a budget of its own: once an attacker changes the address,
@@ -176,7 +178,7 @@ func (n *Notifier) send(r *http.Request, notice Notice, to Recipient, codesLeft 
 			"notice", string(notice), "user_id", to.UserID, "error", reqctx.ErrNoSettings)
 		return
 	}
-	if !settings.SMTPEnabled || !to.EmailVerified {
+	if !settings.SMTPEnabled || to.Email == "" || !to.EmailVerified {
 		return
 	}
 
@@ -189,6 +191,8 @@ func (n *Notifier) send(r *http.Request, notice Notice, to Recipient, codesLeft 
 // emailOf answers the built-in definition notice is sent from, nil for none.
 func emailOf(notice Notice) *emailtemplate.Email {
 	switch notice {
+	case UsernameChanged:
+		return emailtemplate.UsernameChanged
 	case EmailAddressChanged:
 		return emailtemplate.EmailAddressChanged
 	case PasswordChanged:

@@ -25,6 +25,7 @@ const accountPrefix = '/api/v1/account/';
 // tags every one of them Account, which would make one long list.
 const accountResources = new Map([
 	['profile', 'Profile'],
+	['username', 'Username'],
 	['email', 'Email'],
 	['phone', 'Phone'],
 	['address', 'Address'],

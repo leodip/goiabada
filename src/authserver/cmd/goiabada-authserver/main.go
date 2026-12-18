@@ -301,7 +301,7 @@ func run() int {
 	// signal keeps one from beginning and lets one under way commit. bootstrap owns the choice and
 	// the records; main owns only what the process does next.
 	outcome, err := bootstrap.Run(startupCtx, database, dataCipher, bootstrap.Config{
-		AdminEmail:          cfg.AdminEmail,
+		SignInIdentifier: cfg.SignInIdentifier, EmailCollection: cfg.EmailCollection, AdminUsername: cfg.AdminUsername, AdminEmail: cfg.AdminEmail,
 		AdminPassword:       cfg.AdminPassword,
 		AppName:             cfg.AppName,
 		AuthServerBaseURL:   cfg.AuthServer.BaseURL,

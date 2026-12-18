@@ -493,8 +493,8 @@ func TestRecoveryCodeUsed_OneWordingForEveryCount(t *testing.T) {
 	}
 }
 
-// Every one of the 19 emails is sent from its built-in definition, by the identifiers of decision 6.
-func TestBuiltIns_AreTheNineteenEmails(t *testing.T) {
+// Every one of the 20 emails is sent from its built-in definition, by the identifiers of decision 6.
+func TestBuiltIns_EmailIdentifiers(t *testing.T) {
 	var ids []string
 	for _, email := range BuiltIns() {
 		ids = append(ids, email.ID)
@@ -502,7 +502,7 @@ func TestBuiltIns_AreTheNineteenEmails(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		"password_reset_link", "activation_link", "welcome", "registration_existing_account",
 		"verification_code", "new_user_setup", "test",
-		"email_address_changed", "password_changed", "password_changed_by_administrator", "password_reset",
+		"email_address_changed", "username_changed", "password_changed", "password_changed_by_administrator", "password_reset",
 		"otp_enabled", "otp_disabled", "otp_disabled_by_administrator", "otp_lockout", "recovery_code_used",
 		"recovery_codes_replaced", "account_deleted", "account_deleted_by_administrator",
 	}, ids)

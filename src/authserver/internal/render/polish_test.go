@@ -55,6 +55,7 @@ func TestPolish_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "Weryfikacja adresu e-mail – kod 482915", "Kod wygaśnie za 5 minut."},
 		{emailtemplate.NewUserSetup, "Acme Portal – utwórz hasło do nowego konta", "Aby utworzyć hasło, kliknij poniższy link:"},
 		{emailtemplate.TestEmail, "Acme Portal – testowa wiadomość e-mail", "To jest testowa wiadomość e-mail z Acme Portal."},
+		{emailtemplate.UsernameChanged, "Nazwa użytkownika została zmieniona", "natychmiast skontaktuj się z administratorem."},
 		{emailtemplate.EmailAddressChanged, "Zmieniono Twój adres e-mail", "Jeśli nie, ktoś inny może znać Twoje hasło."}, //nolint:misspell // the pl catalog's text: "adres" is Polish, not a misspelling of "address"
 		{emailtemplate.PasswordChanged, "Zmieniono Twoje hasło", "Jeśli nie, ktoś inny może korzystać z Twojego konta."},
 		{emailtemplate.PasswordChangedByAdministrator, "Administrator zmienił Twoje hasło", "Administrator zmienił hasło do Twojego konta w Acme Portal."},

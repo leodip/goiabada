@@ -23,6 +23,7 @@ import (
 	"github.com/leodip/goiabada/core/clientsecret"
 	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/securerandom"
 )
@@ -49,6 +50,8 @@ type seedDatabase interface {
 // seedValues is everything the seed generates before it writes: each can fail, and a failure
 // here has to leave the database untouched.
 type seedValues struct {
+	adminUsername         string
+	policy                identity.Policy
 	adminEmail            string
 	passwordHash          string
 	appName               string
@@ -78,8 +81,16 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 	// The data-encryption key comes from the environment (GOIABADA_AES_ENCRYPTION_KEY,
 	// issue #83) via the cipher Run was given; the seed does not generate or store it.
 
+	policy := identity.Resolve(r.cfg.SignInIdentifier, r.cfg.EmailCollection)
+	if !policy.Valid() {
+		return errs.New("incompatible GOIABADA_SIGN_IN_IDENTIFIER and GOIABADA_EMAIL_COLLECTION")
+	}
+	username := strings.TrimSpace(r.cfg.AdminUsername)
+	if username != "" && !identity.ValidUsername(username) {
+		return errs.New("invalid GOIABADA_ADMIN_USERNAME (use 2–24 ASCII letters, digits or underscores, starting with a letter)")
+	}
 	adminEmail := r.cfg.AdminEmail
-	if len(adminEmail) == 0 {
+	if len(adminEmail) == 0 && policy.Mode == identity.Email {
 		const defaultAdminEmail = "admin@example.com"
 		// The default is named in the message rather than in an attribute: it is the built-in value,
 		// and no record carries an address (#779 decision 3).
@@ -92,8 +103,13 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 	// PostgreSQL, on first run: both compare "=" exactly, and the password handler and
 	// the ROPC grant each look the account up by the lowercased address (#221, #283).
 	adminEmail = strings.ToLower(strings.TrimSpace(adminEmail))
-	if err := checkAdminEmail(adminEmail); err != nil {
-		return err
+	if adminEmail != "" || policy.Mode == identity.Email {
+		if err := checkAdminEmail(adminEmail); err != nil {
+			return err
+		}
+	}
+	if !policy.Accepts(adminEmail, username) {
+		return errs.New("GOIABADA_ADMIN_USERNAME and GOIABADA_ADMIN_EMAIL do not meet the initial sign-in and email requirements")
 	}
 
 	appName := strings.TrimSpace(r.cfg.AppName)
@@ -112,7 +128,7 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 	// full administrator (#500). It is compared with the admin email and app name seeded beside it
 	// (#550 decision 7).
 	adminPassword := r.cfg.AdminPassword
-	if err := checkAdminPassword(adminPassword, adminEmail, appName); err != nil {
+	if err := checkAdminPassword(adminPassword, adminEmail, appName, username); err != nil {
 		return err
 	}
 
@@ -199,7 +215,7 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 	}
 
 	values := seedValues{
-		adminEmail:            adminEmail,
+		adminEmail: adminEmail, adminUsername: username, policy: policy,
 		passwordHash:          passwordHash,
 		appName:               appName,
 		clientSecretEncrypted: clientSecretEncrypted,
@@ -296,9 +312,9 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 	user := &record.User{
 		Subject:       uuid.New(),
 		Email:         values.adminEmail,
-		EmailVerified: true,
-		PasswordHash:  values.passwordHash,
-		Enabled:       true,
+		EmailVerified: values.adminEmail != "", Username: values.adminUsername,
+		PasswordHash: values.passwordHash,
+		Enabled:      true,
 	}
 	if err := r.db.CreateUser(ctx, tx, user); err != nil {
 		return err
@@ -436,7 +452,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		// Nobody registers until an administrator opens it, and then through the verified flow
 		// unless they turn verification off on purpose (#526).
 		SelfRegistrationEnabled:                   false,
-		SelfRegistrationRequiresEmailVerification: true,
+		SelfRegistrationRequiresEmailVerification: values.policy.Collection == identity.Required,
 		// NIST SP 800-63B-4 section 3.1.1.2, which every password set from the first start is held
 		// to; an upgrade keeps the policy it had, since no migration runs (#550).
 		PasswordPolicy: record.PasswordPolicyNist,
@@ -465,6 +481,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		// migration 000114 backfills existing deployments to the same defaults (#1110 decision 2).
 		SignInMethodsLevel1: signInMethodsLevel1,
 		SignInMethodsLevel2: signInMethodsLevel2,
+		SignInIdentifier:    values.policy.Mode, EmailCollection: values.policy.Collection,
 		// Users may delete their own account; migration 000083 gives an existing installation the
 		// same (#783 decision 5).
 		AccountDeletionEnabled:                  true,
@@ -594,8 +611,8 @@ func checkAppName(appName string) error {
 // refusal has only the startup log to go on. The seed is the one path that hashes a password no
 // validator has seen, so without this a password bcrypt cannot hash surfaced as a hashing failure,
 // and before #409 not at all, and any weak one, changeme included, seeded (#500).
-func checkAdminPassword(password, adminEmail, appName string) error {
-	if err := adminpassword.Check(password, adminEmail, appName); err != nil {
+func checkAdminPassword(password, adminEmail, appName, username string) error {
+	if err := adminpassword.Check(password, adminEmail, appName, username); err != nil {
 		return errs.Wrap(err, "GOIABADA_ADMIN_PASSWORD cannot be the first administrator's password")
 	}
 	return nil

@@ -79,6 +79,11 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 	writeConfigMapHead(&sb, config, "goiabada-authserver-config", "What the auth server reads.")
 	writeSharedURLs(&sb, config)
 	fmt.Fprintf(&sb, "  GOIABADA_APPNAME: %s\n", yamlQuote(seededAppName))
+	if config.SignInIdentifier != "" {
+		fmt.Fprintf(&sb, "  GOIABADA_SIGN_IN_IDENTIFIER: %s\n", yamlQuote(config.SignInIdentifier))
+		fmt.Fprintf(&sb, "  GOIABADA_EMAIL_COLLECTION: %s\n", yamlQuote(config.EmailCollection))
+		fmt.Fprintf(&sb, "  GOIABADA_ADMIN_USERNAME: %s\n", yamlQuote(config.AdminUsername))
+	}
 	fmt.Fprintf(&sb, "  GOIABADA_ADMIN_EMAIL: %s\n", yamlQuote(config.AdminEmail))
 	if https {
 		auth.writeHTTPS("AUTHSERVER", func(name, value string) { fmt.Fprintf(&sb, "  %s: %s\n", name, yamlQuote(value)) })

@@ -58,7 +58,7 @@ func dumpIndexes(ctx context.Context, db *sql.DB, d data.Dialect, table string) 
 		// columns, and they carry key_ordinal 0.
 		q = fmt.Sprintf(`SELECT i.name, CASE WHEN i.is_unique = 1 THEN '1' ELSE '0' END,
 			CASE WHEN i.is_primary_key = 1 THEN 'pk' WHEN i.is_unique_constraint = 1 THEN 'u' ELSE 'c' END,
-			c.name
+			c.name, i.filter_definition
 			FROM sys.indexes i
 			JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
 			JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
@@ -86,13 +86,22 @@ func dumpIndexes(ctx context.Context, db *sql.DB, d data.Dialect, table string) 
 	byName := map[string]int{}
 	for rows.Next() {
 		var name, uniqueFlag, origin, col string
-		if err := rows.Scan(&name, &uniqueFlag, &origin, &col); err != nil {
+		var filter sql.NullString
+		fields := []any{&name, &uniqueFlag, &origin, &col}
+		if d == data.MSSQL {
+			fields = append(fields, &filter)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return nil, errs.Errorf("schemadump: scan index catalog row on %s.%s: %w", d, table, err)
 		}
 		pos, seen := byName[name]
+		if filter.Valid && (seen || filter.String != "(["+col+"] IS NOT NULL)") {
+			return nil, errs.Errorf("schemadump: unsupported filtered index %q on %s", name, table)
+		}
 		if !seen {
+
 			indexes = append(indexes, IndexShape{
-				Name: name, Exists: true, Unique: uniqueFlag == "1", Origin: IndexOrigin(origin),
+				NonNullOnly: filter.Valid, Name: name, Exists: true, Unique: uniqueFlag == "1", Origin: IndexOrigin(origin),
 			})
 			pos = len(indexes) - 1
 			byName[name] = pos

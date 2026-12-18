@@ -15,12 +15,12 @@ A user is a person who signs in. A group is a set of users and clients: the perm
 
 1. In the admin console, open **Admin**, **Users** and click **New user**.
 
-2. Enter the user's **Email**, and their **Given name**, **Middle name** and **Family name** if you like. Turn on **Email verified** if you know the address is theirs.
+2. Enter the [sign-in name](#sign-in-names) the site requires. You can also enter **Given name**, **Middle name** and **Family name**. Turn on **Email verified** if you know the address is theirs.
 
 3. Choose how the user gets a password:
 
    - **Set the password now**, and type it in. Tell the user what it is.
-   - **Email a link to set it**. The user chooses the password themselves, within 24 hours. This choice appears only when email is set up, under **Admin**, **Email**.
+   - **Email a link to set it**. This requires an email address. The user chooses the password within 24 hours. This choice appears only when email is set up, under **Admin**, **Email**.
 
 4. Click **Create user**. The user's page opens on its **Details** tab.
 
@@ -46,9 +46,31 @@ Now give the group what its members need: permissions on its **Permissions** tab
 
 ## Users
 
-Each user has a **subject**, a random identifier the auth server gives them when they're created. It never changes, and it's the `sub` claim in every token about them, so key your app's records on it rather than on the email address, which can change.
+Each user has a **subject**, a random identifier the auth server assigns when it creates the account. Apps should identify the user by the issuer and subject (`iss` and `sub`). Both the email address and username can change hands. See [OpenID Connect Core section 5.7](https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability).
 
-The email address is the user's sign-in name. Two users can't share one, it's stored in lowercase, and it's at most 254 characters long, with at most 64 before the @, the longest that email can deliver to.
+### Sign-in names
+
+Open **Admin**, **Sign-in methods** and choose **Sign in with**. The setting applies to the sign-in page, password recovery and the [password grant](/legacy-flows/ropc/) wherever you've enabled it.
+
+| Choice | What Ana can enter | What her account needs |
+|---|---|---|
+| Email (default) | `ana@example.com` | An email address |
+| Username (email required) | `Ana23` | A username and an email address |
+| Username (email optional) | `Ana23` | A username |
+| Username (no email collection) | `Ana23` | A username. The site won't accept account email addresses. |
+| Email or username | Either name she has | An email address, a username or both |
+
+Each username has 2 to 24 characters. Start with an English letter, then use English letters, digits or underscores. `Ana23` and `ana23` are the same name. The spelling Ana chose is what people see. Each email address belongs to one user and is stored in lowercase. It can have up to 254 characters, including at most 64 before the @.
+
+Before you switch, supply any missing names for enabled accounts. A disabled account needs them before you can enable it again. If people can [register themselves](/concepts/self-registration/), requiring verification at signup also requires email.
+
+To stop collecting email, first choose username sign-in with optional email. Clear account addresses on each user's **Email** tab, including disabled users. Cancel pending changes or let them expire, and let outstanding email registrations finish or expire. Changing the setting won't erase addresses. A disabled user left without either name can still be found by subject.
+
+### Changing a sign-in name
+
+Under **Account**, **Profile**, users confirm their current password to change a username used for sign-in. The old name becomes available immediately. In email mode the username is a profile field.
+
+With outgoing mail enabled, users can add an address under **Account**, **Email** by confirming their password and verifying the new address. They can remove an optional address with their password even while mail is off. Removal cancels pending changes and invalidates verification and password reset codes. In mixed mode they need a username first. Without a verified address, users who forget their password need an administrator.
 
 Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages, plus any roles and groups selected under **Admin**, **General**, **New users**. Both default lists start empty, so without them a new user holds no other permission, has no role and is in no group.
 
@@ -74,7 +96,7 @@ To remove a user for good, delete them: see [Deleting users](#deleting-users).
 
 ## Deleting users
 
-You delete a user from the **Users** list, with the user's **Delete** link, typing their email to confirm.
+You delete a user from the **Users** list, with the user's **Delete** link, typing the sign-in name shown to confirm, or the subject if both names are absent.
 
 Users can also delete their own account, under **Delete account** in the admin console's **Account** pages. They confirm with their password and, while two-factor authentication is on, a code from their authenticator or one of their recovery codes. The account is deleted at once.
 
@@ -118,7 +140,7 @@ It holds:
 - the legal documents they accepted;
 - their picture;
 - every [audit log](/concepts/audit-log/) entry about them or made by them;
-- under `identifiers`, their id, subject, email address and its digest, and under `issuer`, your auth server's issuer.
+- under `identifiers`, their id, subject, available sign-in names and their digests, and under `issuer`, your auth server's issuer.
 
 Nothing secret is in it: no password, authenticator secret, recovery code, emailed code, remembered-browser secret or management identifier, or token.
 
@@ -131,7 +153,7 @@ People can also download the same file themselves, with **Download my data** und
 The file doesn't hold:
 
 - attributes, the user's own or a group's, with both **Include in the access token** and **Include in the ID token** off. No app receives them, so they're your own notes about the person. They're still on the user's and the group's **Attributes** tabs: add them to the file, or decide to keep them back;
-- audit entries that name the person only by their subject, email address or its digest, not by their id. Search the `audit_logs` table's `details`, or your log pipeline, for the values under `identifiers`. An entry about an address the person used before carries that address's digest, which the file can't know;
+- audit entries that name the person only by their subject, sign-in name or its digest, not by their id. Search the `audit_logs` table's `details`, or your log pipeline, for the values under `identifiers`. An entry about an address the person used before carries that address's digest, which the file can't know;
 - the server logs, which can include the person's IP address;
 - your backups.
 

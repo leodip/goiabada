@@ -69,12 +69,13 @@ func unverifyAddress(t *testing.T, user *record.User) {
 // whose emailDigest is the SHA-256 hex of the address, digested here with crypto/sha256 rather than
 // through the server's own helper, once at least count have arrived or afterResponseWait has run
 // out. A well-formed request's record is written after its response (#207 decision 4).
-func awaitRequestedRegistrationRecords(t *testing.T, address string, count int) []map[string]interface{} {
+// Create the admin client before registering. Its fixture writes through a second SQLite
+// connection can invalidate the server's transaction while it saves the link after the response.
+func awaitRequestedRegistrationRecords(t *testing.T, adminToken, address string, count int) []map[string]interface{} {
 	t.Helper()
 
 	sum := sha256.Sum256([]byte(address))
 	digest := hex.EncodeToString(sum[:])
-	adminToken, _ := createAdminClientWithToken(t)
 
 	deadline := time.Now().Add(afterResponseWait)
 	for {
@@ -117,6 +118,7 @@ func TestSelfRegister_WithVerificationEveryAddressGetsTheSamePage(t *testing.T) 
 	useMailpitSMTP(t)
 	requireDatabaseAuditLogs(t)
 	setRegSettings(t, true, true, true)
+	adminToken, _ := createAdminClientWithToken(t)
 
 	newAddress := registerAddress()
 
@@ -188,7 +190,7 @@ func TestSelfRegister_WithVerificationEveryAddressGetsTheSamePage(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			// The record is the last thing the work after the response does for an address it
 			// sends nothing to, so once it is there nothing more is coming.
-			require.Len(t, awaitRequestedRegistrationRecords(t, tc.email, tc.records), tc.records)
+			require.Len(t, awaitRequestedRegistrationRecords(t, adminToken, tc.email, tc.records), tc.records)
 			wantMail := tc.records - 1
 			assert.Len(t, sentTo(t, tc.email), wantMail)
 		})
@@ -227,6 +229,7 @@ func TestSelfRegister_WithVerificationEveryRequestIsAuditedOnce(t *testing.T) {
 	useMailpitSMTP(t)
 	requireDatabaseAuditLogs(t)
 	setRegSettings(t, true, true, true)
+	adminToken, _ := createAdminClientWithToken(t)
 
 	newAddress := registerAddress()
 	malformed := "not-an-address-" + strings.ToLower(fake.LetterN(10))
@@ -251,7 +254,7 @@ func TestSelfRegister_WithVerificationEveryRequestIsAuditedOnce(t *testing.T) {
 	malformedPage := registerPage(t, client, strings.ToUpper(malformed))
 	assert.NotContains(t, malformedPage, checkYourEmailTitle, "a malformed address keeps its own redrawn form")
 
-	newRecords := awaitRequestedRegistrationRecords(t, newAddress, 1)
+	newRecords := awaitRequestedRegistrationRecords(t, adminToken, newAddress, 1)
 	require.Len(t, newRecords, 1)
 	preRegistration, err := database.GetPreRegistrationByEmail(context.Background(), nil, newAddress)
 	require.NoError(t, err)
@@ -271,7 +274,7 @@ func TestSelfRegister_WithVerificationEveryRequestIsAuditedOnce(t *testing.T) {
 		{name: "a malformed address", address: malformed, outcome: "invalid_address"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			records := awaitRequestedRegistrationRecords(t, tc.address, 1)
+			records := awaitRequestedRegistrationRecords(t, adminToken, tc.address, 1)
 			require.Len(t, records, 1, "exactly one record per request")
 			details := records[0]
 
@@ -304,6 +307,7 @@ func TestSelfRegister_WithVerificationAnswersBeforeTheMailIsSent(t *testing.T) {
 	useMailpitSMTP(t)
 	requireDatabaseAuditLogs(t)
 	setRegSettings(t, true, true, true)
+	adminToken, _ := createAdminClientWithToken(t)
 	port, accepted := silentSMTPServer(t)
 	changeSettings(t, func(settings *record.Settings) {
 		settings.SMTPHost = "127.0.0.1"
@@ -327,7 +331,7 @@ func TestSelfRegister_WithVerificationAnswersBeforeTheMailIsSent(t *testing.T) {
 		t.Fatal("the mail was never attempted")
 	}
 
-	records := awaitRequestedRegistrationRecords(t, email, 1)
+	records := awaitRequestedRegistrationRecords(t, adminToken, email, 1)
 	require.Len(t, records, 1)
 	assert.Equal(t, "link_issued", records[0]["outcome"])
 
@@ -346,6 +350,7 @@ func TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt(t 
 	useMailpitSMTP(t)
 	requireDatabaseAuditLogs(t)
 	setRegSettings(t, true, true, true)
+	adminToken, _ := createAdminClientWithToken(t)
 
 	// Another user asks to move their account to the owner's address.
 	attackerToken, attacker := accountEmailUserWithPassword(t)
@@ -367,7 +372,7 @@ func TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt(t 
 	_ = activateResp.Body.Close()
 	require.Equal(t, http.StatusOK, activateResp.StatusCode, activateBody)
 
-	records := awaitRequestedRegistrationRecords(t, ownerEmail, 1)
+	records := awaitRequestedRegistrationRecords(t, adminToken, ownerEmail, 1)
 	require.Len(t, records, 1)
 	assert.Equal(t, "link_issued", records[0]["outcome"], "a pending address on another account must not block registration")
 

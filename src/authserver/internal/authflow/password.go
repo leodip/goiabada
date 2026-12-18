@@ -106,7 +106,7 @@ func (o *PasswordPrompt) Run(ctx context.Context, browser stepSaver, settings *r
 	return PasswordPromptResult{Display: display}, nil
 }
 
-// passwordSubmissionDatabase is what PasswordSubmission reads through the shared email-backed
+// passwordSubmissionDatabase is what PasswordSubmission reads through the shared policy-aware
 // sign-in account resolver. data.Database satisfies it.
 type passwordSubmissionDatabase interface {
 	signinmethods.AccountLookupDatabase
@@ -141,7 +141,7 @@ type PasswordSubmission struct {
 func NewPasswordSubmission(database passwordSubmissionDatabase, clients clientReader, auditLogger auditLogger) *PasswordSubmission {
 	return &PasswordSubmission{
 		database:        clients,
-		accountResolver: signinmethods.NewEmailAccountResolver(database),
+		accountResolver: signinmethods.NewAccountResolver(database),
 		auditLogger:     auditLogger,
 		registry:        signinmethods.Default(),
 		proof:           NewPasswordProof(auditLogger),
@@ -204,7 +204,7 @@ type PasswordSubmissionResult struct {
 }
 
 // Run checks the password typed for identifier, normalizing it with
-// signinmethods.NormalizeSignInIdentifier and resolving the account through the shared email-backed
+// signinmethods.NormalizeSignInIdentifier and resolving the account through the shared policy-aware
 // sign-in resolver so lookup, rate-limit keys and audit digests agree (#219, #1109 decision 8). In
 // order:
 //
@@ -245,18 +245,18 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 	}
 
 	normalized := signinmethods.NormalizeSignInIdentifier(email)
-	user, err := o.accountResolver.Resolve(ctx, normalized)
+	user, err := o.accountResolver.ResolvePassword(ctx, settings.Identity(), email)
 	if err != nil {
 		return PasswordSubmissionResult{}, err
 	}
 
-	emailDigest := hashutil.HashString(normalized)
+	identifierDigest := hashutil.HashString(normalized)
 
 	if user == nil {
 		o.verifyPassword(passwordhash.DummyHash(), password)
 		browser.RecordCredentialFailure()
 		o.auditLogger.Log(ctx, audit.EventAuthFailedPwd, map[string]interface{}{
-			"email_digest": emailDigest,
+			"identifier_digest": identifierDigest,
 		})
 		return PasswordSubmissionResult{Answer: PasswordRefused}, nil
 	}
@@ -276,8 +276,8 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 	if !passwordMatches {
 		browser.RecordCredentialFailure()
 		o.auditLogger.Log(ctx, audit.EventAuthFailedPwd, map[string]interface{}{
-			"email_digest": emailDigest,
-			"user_id":      user.ID,
+			"identifier_digest": identifierDigest,
+			"user_id":           user.ID,
 		})
 		return PasswordSubmissionResult{Answer: PasswordRefused}, nil
 	}
@@ -360,4 +360,9 @@ func (o *PasswordProof) Record(ctx context.Context, browser passwordProofBrowser
 	}
 	result.SaveErr = browser.SaveAuthContext(authContext)
 	return result
+}
+
+func (o *PasswordSubmission) WithSubjectLimit(limit signinmethods.SubjectLimit) *PasswordSubmission {
+	o.accountResolver.Limit = limit
+	return o
 }

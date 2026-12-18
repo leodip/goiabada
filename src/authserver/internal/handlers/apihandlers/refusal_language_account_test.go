@@ -165,7 +165,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 				func(database *datamocks.Database) {
 					user := accountRefusalUser(t, password)
 					callerIs(user)(database)
-					database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(42),
+					database.On("TryStorePendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(42)}), int64(42),
 						"old@example.com", false, user.PasswordHash, sql.NullString{}, []byte(nil), "new@example.com",
 						mock.Anything, mock.Anything).
 						Return(false, time.Time{}, nil).Once()
@@ -274,7 +274,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 					EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
 				}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), accountRefusalSubject).Return(user, nil).Once()
-				database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+				database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 					"old@example.com", true, "taken@example.com", sealed).Return(false, time.Time{}, data.ErrUniqueViolation).Once()
 				database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
 					"taken@example.com", sealed).Return(true, nil).Once()

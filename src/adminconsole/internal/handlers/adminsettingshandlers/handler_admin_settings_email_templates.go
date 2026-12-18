@@ -41,7 +41,7 @@ var emailTemplateGroups = []struct {
 	{"verification", []string{"verification_code"}},
 	{"two_factor", []string{"otp_enabled", "otp_disabled", "otp_disabled_by_administrator", "otp_lockout",
 		"recovery_code_used", "recovery_codes_replaced"}},
-	{"account", []string{"new_user_setup", "email_address_changed", "account_deleted", "account_deleted_by_administrator"}},
+	{"account", []string{"new_user_setup", "email_address_changed", "username_changed", "account_deleted", "account_deleted_by_administrator"}},
 	{"test", []string{"test"}},
 }
 

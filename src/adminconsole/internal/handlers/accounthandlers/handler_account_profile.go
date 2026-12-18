@@ -67,7 +67,8 @@ func HandleProfileGet(
 
 		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
 		copied := copyPageLanguage(sess, user.PageLanguage)
-		if savedSuccessfully || copied {
+		identifierError, hasIdentifierError := sess.TakeFlash(r.URL.Path, "identifierError")
+		if hasIdentifierError || savedSuccessfully || copied {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -81,6 +82,7 @@ func HandleProfileGet(
 			"locales":           locales,
 			"pageLanguages":     render.PageLanguageOptions(),
 			"pageLanguage":      render.SelectedPageLanguage(user.PageLanguage),
+			"identifierError":   identifierError,
 			"savedSuccessfully": savedSuccessfully,
 		}
 

@@ -79,11 +79,11 @@ func HandleNewPost(
 				"setPasswordType": setPasswordType,
 				"page":            r.URL.Query().Get("page"),
 				"query":           r.URL.Query().Get("query"),
-				"email":           r.FormValue("email"),
-				"emailVerified":   r.FormValue("emailVerified") == "on",
-				"givenName":       r.FormValue("givenName"),
-				"middleName":      r.FormValue("middleName"),
-				"familyName":      r.FormValue("familyName"),
+				"username":        r.PostFormValue("username"), "email": r.PostFormValue("email"),
+				"emailVerified": r.FormValue("emailVerified") == "on",
+				"givenName":     r.FormValue("givenName"),
+				"middleName":    r.FormValue("middleName"),
+				"familyName":    r.FormValue("familyName"),
 			}
 
 			err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_new.html", bind)
@@ -100,8 +100,8 @@ func HandleNewPost(
 		}
 
 		// Basic validation
-		email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
-		if len(email) == 0 {
+		email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
+		if len(email) == 0 && render.IdentifierPolicy(r.Context()).Collection == "required" {
 			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_new.email_required"), "email")
 			return
 		}
@@ -124,7 +124,7 @@ func HandleNewPost(
 		}
 
 		created, err := apiClient.CreateUserAdmin(r.Context(), jwtInfo.TokenResponse.AccessToken, &api.CreateUserAdminRequest{
-			Email:           email,
+			Username: strings.TrimSpace(r.PostFormValue("username")), Email: email,
 			EmailVerified:   r.FormValue("emailVerified") == "on",
 			GivenName:       r.FormValue("givenName"),
 			MiddleName:      r.FormValue("middleName"),

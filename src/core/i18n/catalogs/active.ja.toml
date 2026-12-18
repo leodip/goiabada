@@ -46,6 +46,8 @@
 "common.field.email" = "メールアドレス"
 "common.field.password" = "パスワード"
 "common.field.password_confirmation" = "パスワード（確認）"
+"common.field.username" = "ユーザー名"
+"common.field.email_or_username" = "メールアドレスまたはユーザー名"
 "common.link.sign_in_to_account" = "アカウントにログイン"
 "common.link.opens_in_new_tab" = "（新しいタブで開きます）"
 "common.footer.need_help" = "お困りですか？"
@@ -348,6 +350,7 @@
 "forgot_password.modal_body" = "このアドレスを使用しているアカウントがある場合は、パスワードをリセットするためのリンクを送信しました："
 "forgot_password.modal_detail" = "リンクの有効期限は 5 分です。メールが見当たらない場合は、迷惑メールフォルダーを確認してください。"
 "forgot_password.back_to_sign_in" = "ログインに戻る"
+"forgot_password.identifier_body" = "このアカウントに確認済みのメールアドレスがある場合、そのアドレスにパスワードの再設定用リンクを送信します。"
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -762,6 +765,7 @@
 "adminconsole.refusal.user_new.email_required" = "メールアドレスを入力してください。"
 "adminconsole.refusal.user_delete.email_required" = "確認のため、ユーザーのメールアドレスを入力してください。"
 "adminconsole.refusal.user_delete.email_mismatch" = "このユーザーのメールアドレスと一致しません。上に表示されているとおりに入力してください。"
+"adminconsole.refusal.user_delete.confirm_identifier" = "確認のため {{.identifier}} と入力してください"
 
 "adminconsole.not_found.page_title" = "ページが見つかりません"
 "adminconsole.not_found.title" = "ページが見つかりません"
@@ -2867,6 +2871,7 @@
 
 "validator.login.email_required" = "メールアドレスは必須です。"
 "validator.login.password_required" = "パスワードは必須です。"
+"validator.login.identifier_required" = "ログインに使う情報を入力してください。"
 "handler.login.auth_failed" = "認証に失敗しました。"
 "handler.login.account_disabled" = "お使いのユーザーアカウントは無効になっています。"
 "handler.challenge.failed" = "セキュリティチェックを完了してから、もう一度お試しください。このチェックには JavaScript が必要です。"
@@ -3426,3 +3431,20 @@
 "js.combobox.results.other" = "{{count}} 件の一致"
 "js.row_description.show_more" = "もっと表示"
 "js.row_description.show_less" = "一部を表示"
+"handler.identifier.invalid" = "ログインとメールの設定を組み合わせられるものにしてください。"
+"handler.identifier.signup_needs_email" = "登録時にメールを確認するには、メールアドレスを必須にしてください。"
+"handler.identifier.missing" = "先に有効なアカウント {{.count}} 件の不足しているログイン情報を入力してください。"
+"handler.identifier.emails_remain" = "先にアカウント（{{.accounts}} 件）、保留中の変更（{{.pending}} 件）、登録（{{.registrations}} 件）からメールアドレスを削除してください。"
+"handler.identifier.email_collection_disabled" = "このサイトではアカウントのメールアドレスを収集しません。"
+"adminconsole.identifier.label" = "ログイン方法"
+"adminconsole.identifier.required" = "ユーザー名（メール必須）"
+"adminconsole.identifier.optional" = "ユーザー名（メール任意）"
+"adminconsole.identifier.none" = "ユーザー名（メール収集なし）"
+"adminconsole.identifier.hint" = "有効なアカウントにはログイン名が必要です。確認済みのメールアドレスがない場合、忘れたパスワードの再設定には管理者の対応が必要です。"
+"adminconsole.identifier.reuse" = "変更後、以前のユーザー名はすぐに他の人が使えるようになります。"
+"adminconsole.identifier.remove" = "メールアドレスを削除"
+"adminconsole.identifier.remove_hint" = "削除すると保留中の変更が取り消され、パスワード再設定リンクが無効になります。メールによる復旧はできなくなります。"
+"adminconsole.identifier.username_first" = "メールアドレスを削除する前に、プロフィールでユーザー名を追加してください。"
+"adminconsole.identifier.no_mail" = "メール送信は無効です。アドレスの追加や変更は管理者に依頼してください。"
+"adminconsole.email_templates.email.username_changed.name" = "ユーザー名の変更"
+"adminconsole.email_templates.email.username_changed.sent" = "ログイン用のユーザー名が変わったときに送信されます。"

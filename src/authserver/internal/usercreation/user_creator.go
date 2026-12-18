@@ -8,17 +8,21 @@ package usercreation
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // userCreatorDatabase is what user creation needs: the shared administrators' lock, the user row,
 // the account permission, and the live new-user default grants, in one transaction.
 type userCreatorDatabase interface {
+	GetSettingsByIDForShare(context.Context, *sql.Tx, int64) (*record.Settings, error)
 	AcquireManagePermissionRowForShare(ctx context.Context, tx *sql.Tx) (int64, error)
 	ApplyNewUserDefaults(ctx context.Context, tx *sql.Tx, userID int64) (record.NewUserDefaults, error)
 	CreateUser(ctx context.Context, tx *sql.Tx, user *record.User) error
@@ -39,12 +43,14 @@ func New(database userCreatorDatabase) *Creator {
 }
 
 type Input struct {
-	Email         string
-	EmailVerified bool
-	PasswordHash  string
-	GivenName     string
-	MiddleName    string
-	FamilyName    string
+	Username         string
+	SelfRegistration bool
+	Email            string
+	EmailVerified    bool
+	PasswordHash     string
+	GivenName        string
+	MiddleName       string
+	FamilyName       string
 
 	// The password-reset code a user the administrator creates with a set-password email is
 	// inserted holding, the code the emailed link carries: its ciphertext, the hash the link finds
@@ -63,7 +69,7 @@ type Result struct {
 }
 
 // AuditDetails returns the created_user audit event payload for this committed creation: user_id,
-// email_digest, and the direct default roles and group memberships granted inside the creation
+// digests for the identifiers supplied, and the direct default roles and group memberships granted inside the creation
 // transaction (always non-nil slices so empty defaults serialize as [] rather than null). Callers
 // with an acting administrator add logged_in_user (#1122 decision 6).
 func (r *Result) AuditDetails() map[string]interface{} {
@@ -81,12 +87,18 @@ func (r *Result) AuditDetails() map[string]interface{} {
 			"group_identifier": group.GroupIdentifier,
 		}
 	}
-	return map[string]interface{}{
+	details := map[string]interface{}{
 		"user_id":        r.User.ID,
-		"email_digest":   hashutil.HashString(r.User.Email),
 		"default_roles":  roles,
 		"default_groups": groups,
 	}
+	if r.User.Email != "" {
+		details["email_digest"] = hashutil.HashString(r.User.Email)
+	}
+	if r.User.Username != "" {
+		details["username_digest"] = hashutil.HashString(strings.ToLower(r.User.Username))
+	}
+	return details
 }
 
 func (uc *Creator) CreateUser(ctx context.Context, input *Input) (*Result, error) {
@@ -108,6 +120,9 @@ func (uc *Creator) CreateUser(ctx context.Context, input *Input) (*Result, error
 		applied = record.NewUserDefaults{}
 		if _, lockErr := uc.database.AcquireManagePermissionRowForShare(ctx, tx); lockErr != nil {
 			return lockErr
+		}
+		if policyErr := uc.checkPolicy(ctx, tx, input); policyErr != nil {
+			return policyErr
 		}
 		attemptDefaults, insertErr := uc.insertUser(ctx, tx, user)
 		if insertErr != nil {
@@ -144,6 +159,9 @@ func (uc *Creator) CreateUserInTransaction(ctx context.Context, tx *sql.Tx, inpu
 		return nil, err
 	}
 
+	if err := uc.checkPolicy(ctx, tx, input); err != nil {
+		return nil, err
+	}
 	user, err := uc.newUser(ctx, tx, input)
 	if err != nil {
 		return nil, err
@@ -168,7 +186,8 @@ func (uc *Creator) newUser(ctx context.Context, tx *sql.Tx, input *Input) (*reco
 		Subject:       uuid.New(),
 		Enabled:       true,
 		Email:         input.Email,
-		EmailVerified: input.EmailVerified,
+		Username:      input.Username,
+		EmailVerified: input.Email != "" && input.EmailVerified,
 		GivenName:     input.GivenName,
 		MiddleName:    input.MiddleName,
 		FamilyName:    input.FamilyName,
@@ -230,4 +249,28 @@ func (uc *Creator) insertUser(ctx context.Context, tx *sql.Tx, user *record.User
 	}
 
 	return uc.database.ApplyNewUserDefaults(ctx, tx, user.ID)
+}
+
+var ErrIdentifierPolicy = errors.New("account does not meet current identifier requirements")
+
+// Hold the current settings through insertion. A switch waiting for this
+// writer will see the new row when it counts incompatible accounts.
+func (uc *Creator) checkPolicy(ctx context.Context, tx *sql.Tx, input *Input) error {
+	s, err := uc.database.GetSettingsByIDForShare(ctx, tx, 1)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		return errs.New("missing settings during account creation")
+	}
+	if !s.Identity().Accepts(input.Email, input.Username) || (input.Username != "" && !identity.ValidUsername(input.Username)) {
+		return ErrIdentifierPolicy
+	}
+	// Activation has already proved control of the address. Neither a working
+	// mail server nor a new verification requirement is needed to use a link
+	// already sent (#526). A direct signup still needs to meet today's rule.
+	if input.SelfRegistration && (!s.SelfRegistrationEnabled || (s.SelfRegistrationRequiresEmailVerification && !input.EmailVerified)) {
+		return ErrIdentifierPolicy
+	}
+	return nil
 }

@@ -65,7 +65,7 @@ func HandleAuthPwdPost(
 		// Normalized through the shared sign-in rule (trimmed and lowercased) so the form, rate
 		// limiter, lookup and audit digest agree on which account a request names, and mysql and
 		// mssql do not differ from postgres and sqlite (#219, #1109 decision 8).
-		email := signinmethods.NormalizeSignInIdentifier(r.FormValue("email"))
+		email := signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))
 
 		// The body alone: a credential in the request target reaches the browser's history, the
 		// Referer and every proxy's access log (#202).
@@ -95,7 +95,11 @@ func HandleAuthPwdPost(
 		// A password made only of whitespace is still a password, so only an empty one counts as
 		// missing (#719).
 		if len(email) == 0 {
-			renderRefusal(i18n.ErrCodeLoginEmailRequired, "email")
+			code := i18n.ErrCodeLoginEmailRequired
+			if settings.Identity().Mode != "email" {
+				code = i18n.ErrCodeIdentifierRequired
+			}
+			renderRefusal(code, "email")
 			return
 		}
 		if len(password) == 0 {
@@ -105,7 +109,7 @@ func HandleAuthPwdPost(
 
 		result, err := submission.Run(r.Context(),
 			newCredentialCheckingBrowserSession(w, r, ceremonyStore, credentialFailures),
-			settings, authContext, email, password)
+			settings, authContext, r.PostFormValue("email"), password)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
@@ -143,9 +147,10 @@ func renderPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 	refusal *i18n.LocalizedError, errorField, email string) {
 
 	bind := map[string]interface{}{
-		"error":       nil,
-		"ceremonyId":  authContext.Request().CeremonyID,
-		"smtpEnabled": settings.SMTPEnabled,
+		"error":            nil,
+		"ceremonyId":       authContext.Request().CeremonyID,
+		"smtpEnabled":      settings.CanResetByEmail(),
+		"signInIdentifier": settings.Identity().Mode,
 		// The Register link goes to a page that answers not-found unless registration is available,
 		// so the form offers it only then (#526 decision 2).
 		"registrationAvailable":   settings.IsSelfRegistrationAvailable(),

@@ -1,4 +1,4 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.sessions" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.sessions" }} – {{ Isolate $.ctx (UserLabel $.ctx .user.Email .user.Username .user.Subject) }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
 {{- if and (Can $.ctx "users.support") .callerCan.Change }}
@@ -10,7 +10,7 @@
 {{end}}
 
 {{define "page"}}
-{{ template "user_header" (args "sessions" .user.ID .user.Email .page .query $.ctx) }}
+{{ template "user_header" (args "sessions" .user.ID (UserLabel $.ctx .user.Email .user.Username .user.Subject) .page .query $.ctx) }}
 
 {{- $hasSupport := Can $.ctx "users.support" }}
 {{- $canEdit := and $hasSupport .callerCan.Change }}

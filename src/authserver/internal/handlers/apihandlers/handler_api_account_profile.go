@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -11,8 +12,11 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // accountProfileDatabase is what the account profile endpoints need: the caller's own user row,
@@ -49,7 +53,7 @@ func HandleAccountProfileGet(
 
 // HandleAccountProfilePut - PUT /api/v1/account/profile
 func HandleAccountProfilePut(
-	database accountProfileDatabase,
+	database accountProfileWriter,
 	profileValidator *accountvalidation.ProfileValidator,
 	auditLogger AuditLogger,
 ) http.HandlerFunc {
@@ -94,8 +98,8 @@ func HandleAccountProfilePut(
 			Subject:             user.Subject,
 		}
 
-		if err := profileValidator.ValidateProfile(r.Context(), input); err != nil {
-			writeValidationError(w, r, err)
+		if validationErr := profileValidator.ValidateProfile(r.Context(), input); validationErr != nil {
+			writeValidationError(w, r, validationErr)
 			return
 		}
 
@@ -117,7 +121,7 @@ func HandleAccountProfilePut(
 
 		if len(input.DateOfBirth) > 0 {
 			layout := "2006-01-02"
-			if parsed, err := time.Parse(layout, input.DateOfBirth); err == nil {
+			if parsed, parseErr := time.Parse(layout, input.DateOfBirth); parseErr == nil {
 				user.BirthDate = sql.NullTime{Time: parsed, Valid: true}
 			}
 		} else {
@@ -136,7 +140,21 @@ func HandleAccountProfilePut(
 
 		// Only the profile columns: writing back the row read above would undo a disable, a
 		// password change or an OTP change made since (#471).
-		if err := database.SetUserProfile(r.Context(), nil, user, input.PageLanguage != nil); err != nil {
+		err = withLockedIdentifiers(r.Context(), database, user.ID, func(tx *sql.Tx, locked *record.User, s *record.Settings) error {
+			if s.Identity().Mode != identity.Email && locked.Username != input.Username {
+				return usercreation.ErrIdentifierPolicy
+			}
+			return database.SetUserProfile(r.Context(), tx, user, input.PageLanguage != nil)
+		})
+		if errors.Is(err, data.ErrUniqueViolation) {
+			writeUsernameTaken(w, r)
+			return
+		}
+		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
+			writeIdentifierPolicyError(w, r)
+			return
+		}
+		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
 		}

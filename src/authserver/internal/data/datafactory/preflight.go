@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // LowercaseEmailsVersion is migration 000047, which brings every stored users.email down to its
@@ -185,19 +186,73 @@ func (s connEmailCaseScanner) ScanEmailCase(ctx context.Context) ([]record.Email
 	return s.database.ScanEmailCaseOn(ctx, s.conn)
 }
 
-// emailCasePreflight is the startup half of CheckEmailCaseBeforeMigrating, which is where the policy
-// and every test live; the `migrate to` subcommand has the other, because it reaches OpenDatabase
-// directly and never comes through here (#351). The migrator NewDatabase brings the schema to head
-// with runs it under the migration lock, with the version it read there and head as the target,
-// and reads the users table on its own connection.
+// MigrationPreflight checks the planned upgrade or rollback on the connection
+// holding the migration lock, both at startup and in the migrate command.
 //
 // It ran before the migration, outside the lock, until several replicas starting at once on an
 // empty database showed why it cannot: one read the version while another was part way up the
 // chain, then read a users table that a file was still creating, and its start failed until a
 // restart found the schema settled (#542 decision 2). Under the lock the version it reads is clean,
 // since the runner refuses a dirty one first, and no other process is moving the schema.
-func emailCasePreflight(database emailCaseOnConn) migrator.BeforeMigrating {
+func MigrationPreflight(database emailCaseOnConn) migrator.BeforeMigrating {
 	return func(ctx context.Context, conn *sql.Conn, recorded, target int) error {
-		return CheckEmailCaseBeforeMigrating(ctx, connEmailCaseScanner{database: database, conn: conn}, recorded, target)
+		if err := CheckEmailCaseBeforeMigrating(ctx, connEmailCaseScanner{database: database, conn: conn}, recorded, target); err != nil {
+			return err
+		}
+		return checkIdentifiers(ctx, conn, recorded, target)
 	}
+}
+
+const identifierVersion = 116
+
+// Check both directions before the first dirty marker. All reads use the
+// migration connection, which on SQLite is the only connection in the pool.
+func checkIdentifiers(ctx context.Context, conn *sql.Conn, current, target int) error {
+	if current >= identifierVersion && target < identifierVersion {
+		var n int64
+		err := conn.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM settings WHERE sign_in_identifier <> 'email' OR email_collection <> 'required') + (SELECT COUNT(*) FROM users WHERE email IS NULL OR email = '')`).Scan(&n)
+		if err != nil {
+			return errs.Wrap(err, "checking sign-in identifier rollback")
+		}
+		if n != 0 {
+			return errs.New("before downgrading, switch to email sign-in and give every user an email address, including disabled users")
+		}
+		return nil
+	}
+	if current == migrator.NilVersion || current >= identifierVersion || target < identifierVersion {
+		return nil
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT id, username, LOWER(username) FROM users ORDER BY id`)
+	if err != nil {
+		return errs.Wrap(err, "checking usernames before migration")
+	}
+	defer func() { _ = rows.Close() }()
+	seen := make(map[string]int64)
+	var conflicts []string
+	for rows.Next() {
+		var id int64
+		var name, lower string
+		if err := rows.Scan(&id, &name, &lower); err != nil {
+			return errs.Wrap(err, "reading usernames before migration")
+		}
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if !identity.ValidUsername(name) || lower != key {
+			conflicts = append(conflicts, fmt.Sprintf("invalid or inconsistently folded username on users.id=%d", id))
+		}
+		if first, ok := seen[key]; ok {
+			conflicts = append(conflicts, fmt.Sprintf("colliding usernames on users.id=%d and users.id=%d", first, id))
+		} else {
+			seen[key] = id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return errs.Wrap(err, "checking username rows")
+	}
+	if len(conflicts) > 0 {
+		return errs.Errorf("refusing to migrate: correct these usernames before upgrading: %s", strings.Join(conflicts, ", "))
+	}
+	return nil
 }

@@ -292,7 +292,7 @@ func (m Mapper) AddOpenIDConnectClaims(ctx context.Context, tx *sql.Tx, claims j
 		}
 	}
 
-	if slices.Contains(scopes, "email") {
+	if slices.Contains(scopes, "email") && user.Email != "" {
 		addClaimIfNotEmpty(claims, "email", user.Email)
 		claims["email_verified"] = user.EmailVerified
 	}

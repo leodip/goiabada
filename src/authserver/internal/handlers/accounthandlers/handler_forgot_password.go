@@ -3,12 +3,12 @@ package accounthandlers
 import (
 	"context"
 	"database/sql"
-	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/emaillinks"
@@ -16,9 +16,11 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/personname"
 	"github.com/leodip/goiabada/core/securerandom"
 )
@@ -40,7 +42,7 @@ func ForgotPasswordRequiresEmail(pageRenderer PageRenderer) func(http.Handler) h
 				pageRenderer.InternalServerError(w, r, reqctx.ErrNoSettings)
 				return
 			}
-			if !settings.SMTPEnabled {
+			if !settings.CanResetByEmail() {
 				slog.WarnContext(r.Context(), "forgot-password request refused because email is not set up")
 				pageRenderer.NotFound(w, r)
 				return
@@ -82,6 +84,7 @@ func renderForgotPasswordForm(w http.ResponseWriter, r *http.Request, pageRender
 		"ceremonyId":          registrationCeremonyID(r),
 		"adminConsoleBaseUrl": adminConsoleBaseURL,
 	}
+	bind["signInIdentifier"] = settings.Identity().Mode
 	err := turnstile.WithWidget(pageRenderer, settings).RenderTemplate(w, r, "/layouts/auth_layout.html", "/forgot_password.html", bind)
 	if err != nil {
 		pageRenderer.InternalServerError(w, r, err)
@@ -91,7 +94,7 @@ func renderForgotPasswordForm(w http.ResponseWriter, r *http.Request, pageRender
 // forgotPasswordDatabase is what the forgot password page needs: the user it stamps with a reset
 // code.
 type forgotPasswordDatabase interface {
-	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
+	signinmethods.AccountLookupDatabase
 	TryStoreForgotPasswordCode(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte,
 		codeHash string, issuedAt time.Time) (bool, error)
 }
@@ -104,7 +107,7 @@ type forgotPasswordDatabase interface {
 // whether its address is verified, so the administrator's setup link, issued to a new user's
 // possibly unverified address, keeps working.
 func canRecoverPassword(user *record.User) bool {
-	return user.Enabled && user.EmailVerified
+	return user.Enabled && user.Email != "" && user.EmailVerified
 }
 
 // The outcomes a forgot-password request is recorded with, one per request, in the
@@ -158,9 +161,9 @@ func ineligibleRecoveryOutcome(user *record.User) string {
 func auditRequestedPasswordReset(ctx context.Context, auditLogger AuditLogger, clientIP string, email string,
 	userID int64, outcome string) {
 	details := map[string]interface{}{
-		"ip":           clientIP,
-		"email_digest": hashutil.HashString(email),
-		"outcome":      outcome,
+		"ip":                clientIP,
+		"identifier_digest": hashutil.HashString(email),
+		"outcome":           outcome,
 	}
 	if userID != 0 {
 		details["user_id"] = userID
@@ -189,35 +192,40 @@ func HandleForgotPasswordPost(
 
 	return func(w http.ResponseWriter, r *http.Request) {
 
-		email := r.FormValue("email")
-		email = strings.ToLower(email)
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			pageRenderer.InternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+		raw := r.PostFormValue("email")
+		email := signinmethods.NormalizeSignInIdentifier(raw)
 		clientIP := auditedClientIP(r)
-
-		if len(email) == 0 || strings.Count(email, "@") != 1 {
+		policy := settings.Identity()
+		username := policy.UsesUsername(raw)
+		if (username && !identity.ValidUsername(strings.TrimSpace(raw))) || (!username && strings.Count(email, "@") != 1) {
 			auditRequestedPasswordReset(r.Context(), auditLogger, clientIP, email, 0, recoveryOutcomeInvalidAddress)
-
-			settings, ok := reqctx.SettingsFrom(r.Context())
-			if !ok {
-				pageRenderer.InternalServerError(w, r, reqctx.ErrNoSettings)
-				return
+			code := i18n.ErrCodeEmailInvalidFormat
+			if username {
+				code = i18n.ErrCodeProfileUsernameInvalid
 			}
-			// i18n surface: A — browser-flow form rerender. The address is drawn back as typed, so a
-			// typo is corrected rather than typed again.
-			renderForgotPasswordForm(w, r, pageRenderer, adminConsoleBaseURL, settings, r.FormValue("email"),
-				i18n.NewLocalizedError(i18n.ErrCodeEmailInvalidFormat, nil).Localize(r.Context()), "email")
+			renderForgotPasswordForm(w, r, pageRenderer, adminConsoleBaseURL, settings, raw, i18n.NewLocalizedError(code, nil).Localize(r.Context()), "email")
 			return
 		}
 
-		user, err := database.GetUserByEmail(r.Context(), nil, email)
+		user, err := signinmethods.Resolve(r.Context(), database, policy, raw)
 		if err != nil {
 			auditRequestedPasswordReset(r.Context(), auditLogger, clientIP, email, 0, recoveryOutcomeServerError)
 			pageRenderer.InternalServerError(w, r, err)
 			return
 		}
 
-		renderForgotPasswordLinkSent(pageRenderer, w, r, adminConsoleBaseURL, email)
+		renderForgotPasswordLinkSent(pageRenderer, w, r, adminConsoleBaseURL, email, policy)
 
 		afterResponse.Go(r.Context(), afterresponse.ClassRecovery, func(ctx context.Context) {
+			if policy.Mode == identity.Mixed && user != nil && canRecoverPassword(user) && !reqctx.AllowReset(ctx, user.Subject) {
+				auditRequestedPasswordReset(ctx, auditLogger, clientIP, email, user.ID, "rate_limited")
+				return
+			}
 			finishForgotPassword(ctx, r, database, emailSender, auditLogger, pageRenderer, dataCipher, baseURL,
 				clientIP, email, user)
 		})
@@ -322,8 +330,9 @@ func finishForgotPassword(
 // so the page itself does not tell an address with no account from one that was mailed. It names
 // the address as it was typed, which tells the person nothing they did not say.
 func renderForgotPasswordLinkSent(pageRenderer PageRenderer, w http.ResponseWriter, r *http.Request,
-	adminConsoleBaseURL string, email string) {
+	adminConsoleBaseURL string, email string, policy identity.Policy) {
 	bind := map[string]interface{}{
+		"signInIdentifier":    policy.Mode,
 		"linkSent":            true,
 		"email":               email,
 		"ceremonyId":          registrationCeremonyID(r),

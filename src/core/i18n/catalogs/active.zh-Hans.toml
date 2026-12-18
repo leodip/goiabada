@@ -51,6 +51,8 @@
 "common.field.email" = "电子邮件地址"
 "common.field.password" = "密码"
 "common.field.password_confirmation" = "确认密码"
+"common.field.username" = "用户名"
+"common.field.email_or_username" = "电子邮箱或用户名"
 "common.link.sign_in_to_account" = "登录您的账户"
 "common.link.opens_in_new_tab" = "（在新标签页中打开）"
 "common.footer.need_help" = "需要帮助？"
@@ -353,6 +355,7 @@
 "forgot_password.modal_body" = "如果有账户使用此地址，我们已向其发送了一个重置密码的链接："
 "forgot_password.modal_detail" = "该链接将在5分钟后过期。如果没有看到，请检查垃圾邮件文件夹。"
 "forgot_password.back_to_sign_in" = "返回登录"
+"forgot_password.identifier_body" = "如果此账号有已验证的邮箱，我们会向该邮箱发送密码重置链接。"
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -766,6 +769,7 @@
 "adminconsole.refusal.user_new.email_required" = "电子邮件地址不能为空。"
 "adminconsole.refusal.user_delete.email_required" = "请输入该用户的电子邮件地址以确认。"
 "adminconsole.refusal.user_delete.email_mismatch" = "这不是此用户的电子邮件地址。请按上方所示输入。"
+"adminconsole.refusal.user_delete.confirm_identifier" = "请输入 {{.identifier}} 以确认"
 
 "adminconsole.not_found.page_title" = "找不到页面"
 "adminconsole.not_found.title" = "找不到页面"
@@ -2875,6 +2879,7 @@
 
 "validator.login.email_required" = "电子邮件地址为必填项。"
 "validator.login.password_required" = "密码为必填项。"
+"validator.login.identifier_required" = "请输入登录名。"
 "handler.login.auth_failed" = "认证失败。"
 "handler.login.account_disabled" = "您的用户账户已停用。"
 "handler.challenge.failed" = "请完成安全检查，然后重试。此检查需要 JavaScript。"
@@ -3435,3 +3440,20 @@
 "js.combobox.results.other" = "{{count}}个匹配项"
 "js.row_description.show_more" = "显示更多"
 "js.row_description.show_less" = "收起"
+"handler.identifier.invalid" = "请选择兼容的登录和邮箱设置。"
+"handler.identifier.signup_needs_email" = "要在注册时验证邮箱，请将邮箱设为必填。"
+"handler.identifier.missing" = "请先补全 {{.count}} 个已启用账号缺少的登录信息。"
+"handler.identifier.emails_remain" = "请先移除账号（{{.accounts}}）、待处理的更改（{{.pending}}）和注册（{{.registrations}}）中的邮箱地址。"
+"handler.identifier.email_collection_disabled" = "此网站不收集账号的电子邮箱地址。"
+"adminconsole.identifier.label" = "登录方式"
+"adminconsole.identifier.required" = "用户名（邮箱必填）"
+"adminconsole.identifier.optional" = "用户名（邮箱选填）"
+"adminconsole.identifier.none" = "用户名（不收集邮箱）"
+"adminconsole.identifier.hint" = "每个已启用的账号都需要登录名。没有已验证的邮箱时，用户忘记密码后需要管理员协助重置。"
+"adminconsole.identifier.reuse" = "更改后，其他人可以立即使用你的旧用户名。"
+"adminconsole.identifier.remove" = "移除邮箱"
+"adminconsole.identifier.remove_hint" = "移除邮箱会取消待处理的更改，并使密码重置链接失效。之后将无法通过邮件恢复账号。"
+"adminconsole.identifier.username_first" = "请先在个人资料中添加用户名，再移除邮箱。"
+"adminconsole.identifier.no_mail" = "邮件发送已关闭。请联系管理员添加或更换邮箱。"
+"adminconsole.email_templates.email.username_changed.name" = "用户名已更改"
+"adminconsole.email_templates.email.username_changed.sent" = "登录用的用户名更改时发送。"

@@ -734,17 +734,6 @@ func (d *sweepDuring) TryVerifyUserEmail(ctx context.Context, tx *sql.Tx, userID
 	return d.Database.TryVerifyUserEmail(ctx, tx, userID, email, codeEncrypted)
 }
 
-func (d *sweepDuring) TryConfirmPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
-	fromVerified bool, pendingEmail string, codeEncrypted []byte) (bool, time.Time, error) {
-	if d.firesAt(sweepBeforeVerification) {
-		d.sweepToTheEnd()
-		if d.gap != nil {
-			d.gap()
-		}
-	}
-	return d.Database.TryConfirmPendingEmailChange(ctx, tx, userID, fromEmail, fromVerified, pendingEmail, codeEncrypted)
-}
-
 func (d *sweepDuring) TryDropPendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, pendingEmail string,
 	codeEncrypted []byte) (bool, error) {
 	if d.firesAt(sweepBeforePendingDrop) {
@@ -1093,6 +1082,9 @@ func TestReencryptStoredSecrets_AcrossAnEmailVerification(t *testing.T) {
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 	const code = "ABCD2345"
+	settings := initialSettings("Verify across key rotation")
+	settings.SMTPEnabled = true
+	require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
 
 	pendingUser := func(t *testing.T) *record.User {
 		sealed, err := oldKeyAlone.Encrypt(code)
@@ -1198,7 +1190,7 @@ func TestReencryptStoredSecrets_AcrossAnEmailVerification(t *testing.T) {
 			EmailVerificationCodeIssuedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
 		}
 		require.NoError(t, h.DB.CreateUser(ctx, nil, user))
-		db := &sweepDuring{Database: h.DB, t: t, point: sweepBeforeVerification}
+		db := &sweepDuring{Database: h.DB, t: t, point: sweepBeforeTransaction}
 
 		rr := verify(t, db, user)
 

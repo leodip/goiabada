@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/emaillinks"
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
@@ -35,6 +36,7 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/personname"
 	"github.com/leodip/goiabada/core/securerandom"
@@ -48,6 +50,8 @@ import (
 // the old credential authorized.
 // It embeds what the administrative policy reads to judge whether the user is an administrator.
 type usersCrudDatabase interface {
+	GetUserByUsername(context.Context, *sql.Tx, string) (*record.User, error)
+	GetSettingsByIDForShare(context.Context, *sql.Tx, int64) (*record.Settings, error)
 	userTargetPolicyDatabase
 	userRemovalDatabase
 	accountOTPDatabase
@@ -127,7 +131,7 @@ func refuseSelfCredentialChange(w http.ResponseWriter, r *http.Request, userID i
 	if !ok || actor != userID {
 		return false
 	}
-	writeJSONError(w, "Use the Account API to change your own email, password or two-factor authentication.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
+	writeJSONError(w, "Use the Account API to change your own email, sign-in username, password or two-factor authentication.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
 	return true
 }
 
@@ -530,46 +534,72 @@ func HandleUserCreatePost(
 			return
 		}
 
-		// Validate required fields
-		if req.Email == "" {
+		p := settings.Identity()
+		req.Username = strings.TrimSpace(req.Username)
+		req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+		if p.Mode == identity.Username && req.Username == "" {
+			writeLocalizedError(w, r, i18n.NewLocalizedError(i18n.ErrCodeIdentifierRequired, nil), "USERNAME_REQUIRED", http.StatusBadRequest)
+			return
+		}
+		if req.Email == "" && (p.Collection == identity.Required || req.SetPasswordType == api.SetPasswordTypeEmail || req.Username == "") {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeUserEmailRequired, nil))
 			return
 		}
-
-		// Normalize and validate email
-		req.Email = strings.ToLower(strings.TrimSpace(req.Email))
-
-		// Email format validation; defer a newly introduced domain-label failure until after the
-		// length bound so an overlong address that previously reached EMAIL_TOO_LONG keeps that
-		// code (#713).
-		formatErr := emailValidator.ValidateEmailAddress(req.Email)
-		if formatErr != nil && !errors.Is(formatErr, emailaddress.ErrDomainLabel) {
-			writeValidationError(w, r, formatErr)
+		if !p.Accepts(req.Email, req.Username) {
+			writeIdentifierPolicyError(w, r)
 			return
 		}
-
-		// Email length validation, at the limit every path that sets an address applies (#632)
-		if inputvalidation.TextLength(req.Email) > accountvalidation.MaxEmailLength {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.UserEmailTooLong, map[string]any{"max": accountvalidation.MaxEmailLength}), "EMAIL_TOO_LONG", http.StatusBadRequest)
-			return
+		if req.Username != "" {
+			if !identity.ValidUsername(req.Username) {
+				writeUsernameInvalid(w, r)
+				return
+			}
+			owner, err := database.GetUserByUsername(r.Context(), nil, req.Username)
+			if err != nil {
+				writeInternalServerError(w, r, err)
+				return
+			}
+			if owner != nil {
+				writeUsernameTaken(w, r)
+				return
+			}
 		}
+		var err error
+		if req.Email != "" {
+			// Email format validation; defer a newly introduced domain-label failure until after the
+			// length bound so an overlong address that previously reached EMAIL_TOO_LONG keeps that
+			// code (#713).
+			formatErr := emailValidator.ValidateEmailAddress(req.Email)
+			if formatErr != nil && !errors.Is(formatErr, emailaddress.ErrDomainLabel) {
+				writeValidationError(w, r, formatErr)
+				return
+			}
 
-		if formatErr != nil {
-			writeValidationError(w, r, formatErr)
-			return
-		}
+			// Email length validation, at the limit every path that sets an address applies (#632)
+			if inputvalidation.TextLength(req.Email) > accountvalidation.MaxEmailLength {
+				writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.UserEmailTooLong, map[string]any{"max": accountvalidation.MaxEmailLength}), "EMAIL_TOO_LONG", http.StatusBadRequest)
+				return
+			}
 
-		// Check for duplicate email
-		existingUser, err := database.GetUserByEmail(r.Context(), nil, req.Email)
-		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-		if existingUser != nil {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.EmailAlreadyExists, nil), "EMAIL_ALREADY_EXISTS", http.StatusConflict)
-			return
-		}
+			if formatErr != nil {
+				writeValidationError(w, r, formatErr)
+				return
+			}
 
+			// Check for duplicate email
+			existingUser, lookupErr := database.GetUserByEmail(r.Context(), nil, req.Email)
+			if lookupErr != nil {
+				writeInternalServerError(w, r, lookupErr)
+				return
+			}
+			if existingUser != nil {
+				writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.EmailAlreadyExists, nil), "EMAIL_ALREADY_EXISTS", http.StatusConflict)
+				return
+			}
+
+		} else {
+			req.EmailVerified = false
+		}
 		// Names are checked as they are stored: trimmed and normalized to NFC first, as the two
 		// profile updates do (#669 decisions 2 and 6).
 		req.GivenName = accountvalidation.NormalizeName(req.GivenName)
@@ -628,10 +658,9 @@ func HandleUserCreatePost(
 			}
 
 			// Validate password
-			// The request names no username, so the words are its email, normalized above, and
-			// the app name (#550 decision 6).
+
 			err = passwordValidator.ValidatePassword(settings.PasswordPolicy, req.Password,
-				accountvalidation.AccountWords{Email: req.Email, AppName: settings.AppName})
+				accountvalidation.AccountWords{Email: req.Email, Username: req.Username, AppName: settings.AppName})
 			if err != nil {
 				writeValidationError(w, r, err)
 				return
@@ -646,6 +675,7 @@ func HandleUserCreatePost(
 		}
 
 		input := &usercreation.Input{
+			Username:      req.Username,
 			Email:         req.Email,
 			EmailVerified: req.EmailVerified,
 			PasswordHash:  passwordHash,
@@ -687,18 +717,23 @@ func HandleUserCreatePost(
 		// Create user using UserCreator
 		created, err := userCreator.CreateUser(r.Context(), input)
 		if err != nil {
-			// The address check above answers the ordinary case; this is the race it cannot
-			// close, where a concurrent create takes the address between that read and this
-			// write. The engine refuses the insert and the data layer tags it, so the answer is
-			// 409 here too rather than a 500 the caller cannot act on.
-			//
-			// The users table carries two unique keys, email and subject, but subject is a fresh
-			// UUID this request just generated, so email is the only one a create can realistically
-			// collide on.
-			//
-			// This replaces a test for the words "email" and "already" in the driver's sentence,
-			// which matched none of the four engines' actual duplicate-key messages and so had
-			// never fired: every lost race answered 500 (#279).
+			if errors.Is(err, usercreation.ErrIdentifierPolicy) {
+				writeIdentifierPolicyError(w, r)
+				return
+			}
+			// Recheck after rollback. PostgreSQL cannot read a transaction
+			// that already failed a unique constraint.
+			if req.Username != "" && errors.Is(err, data.ErrUniqueViolation) {
+				owner, readErr := database.GetUserByUsername(r.Context(), nil, req.Username)
+				if readErr != nil {
+					writeInternalServerError(w, r, readErr)
+					return
+				}
+				if owner != nil {
+					writeUsernameTaken(w, r)
+					return
+				}
+			}
 			writeEmailTakenOrInternalServerError(w, r, errs.Wrap(err, "failed to create user"))
 			return
 		}
@@ -949,11 +984,22 @@ func HandleUserEnabledPut(
 						return ceilingErr
 					}
 				}
+				current, readErr := database.GetSettingsByIDForShare(r.Context(), tx, 1)
+				if readErr != nil {
+					return readErr
+				}
+				if current == nil || !current.Identity().Accepts(locked.Email, locked.Username) {
+					return usercreation.ErrIdentifierPolicy
+				}
 				_, setErr := database.TrySetUserEnabled(r.Context(), tx, userID, false, true)
 				return setErr
 			})
 		} else {
 			result, transitioned, err = disableWithRevocation()
+		}
+		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
+			writeIdentifierPolicyError(w, r)
+			return
 		}
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
@@ -1199,4 +1245,16 @@ func sessionLive(settings *record.Settings) revocation.SessionLive {
 // knew the user is told (#784 decision 3).
 func userWideNotice(settings *record.Settings, user *record.User) revocation.LogoutNotice {
 	return revocation.LogoutNotice{Subject: user.Subject, UserWide: true, Live: sessionLive(settings)}
+}
+
+func writeIdentifierPolicyError(w http.ResponseWriter, r *http.Request) {
+	writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeIdentifierInvalid, nil))
+}
+
+func writeUsernameInvalid(w http.ResponseWriter, r *http.Request) {
+	writeLocalizedError(w, r, i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameInvalid, nil), "USERNAME_INVALID", http.StatusBadRequest)
+}
+
+func writeUsernameTaken(w http.ResponseWriter, r *http.Request) {
+	writeLocalizedError(w, r, i18n.NewLocalizedError(i18n.ErrCodeProfileUsernameTaken, nil), "USERNAME_ALREADY_EXISTS", http.StatusConflict)
 }

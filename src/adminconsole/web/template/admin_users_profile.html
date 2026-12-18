@@ -1,9 +1,9 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.profile" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.profile" }} – {{ Isolate $.ctx (UserLabel $.ctx .user.Email .user.Username .user.Subject) }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
-{{ template "user_header" (args "profile" .user.ID .user.Email .page .query $.ctx) }}
+{{ template "user_header" (args "profile" .user.ID (UserLabel $.ctx .user.Email .user.Username .user.Subject) .page .query $.ctx) }}
 
 {{- $hasWrite := Can $.ctx "users.write" }}
 {{- $canEdit := and $hasWrite .callerCan.Change }}
@@ -52,7 +52,7 @@
 
       <div class="field">
         <label class="field-label" for="username">{{ T $.ctx "adminconsole.admin_users.profile.field.username" }}</label>
-        <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .user.Username }}" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "username" }} aria-invalid="true" aria-describedby="username-error" autofocus{{ end }}{{ end }}>
+        <input class="control" id="username" type="text"{{ if and (ne .identity.Mode "email") .loggedInUser .user.Subject (eq .user.Subject .loggedInUser.Subject) }} readonly{{ end }} dir="ltr" name="username" value="{{ .user.Username }}" autocomplete="off" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "username" }} aria-invalid="true" aria-describedby="username-error" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "username" }}<p class="field-error" id="username-error">{{ .error }}</p>{{ end }}{{ end }}
       </div>
 

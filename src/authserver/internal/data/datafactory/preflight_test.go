@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/stretchr/testify/mock"
 	"strings"
 	"testing"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -211,7 +211,7 @@ func TestEmailCasePreflight_ReadsOnTheMigratorsConnection(t *testing.T) {
 		row(2, "alice@example.com"),
 	}}
 
-	err := emailCasePreflight(scanner)(context.Background(), conn, LowercaseEmailsVersion-1, LowercaseEmailsVersion)
+	err := MigrationPreflight(scanner)(context.Background(), conn, LowercaseEmailsVersion-1, LowercaseEmailsVersion)
 
 	require.Error(t, err, "a collision is refused here as it is anywhere the policy runs")
 	assert.Contains(t, err.Error(), "users.id=1")
@@ -222,7 +222,7 @@ func TestEmailCasePreflight_ReadsOnTheMigratorsConnection(t *testing.T) {
 func TestEmailCasePreflight_SkipsADatabaseNeverMigrated(t *testing.T) {
 	scanner := &emailCaseOnConnFake{}
 
-	err := emailCasePreflight(scanner)(context.Background(), &sql.Conn{}, migrator.NilVersion, LowercaseEmailsVersion)
+	err := MigrationPreflight(scanner)(context.Background(), &sql.Conn{}, migrator.NilVersion, LowercaseEmailsVersion)
 
 	require.NoError(t, err)
 	assert.Nil(t, scanner.conn, "nothing is read")

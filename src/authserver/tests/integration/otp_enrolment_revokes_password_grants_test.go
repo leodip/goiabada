@@ -623,7 +623,7 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 	var refusalDetails map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(logs.AuditLogs[0].Details), &refusalDetails))
 	assert.Equal(t, map[string]interface{}{
-		"email_digest":      hashutil.HashString(strings.ToLower(strings.TrimSpace(user.Email))),
+		"identifier_digest": hashutil.HashString(strings.ToLower(strings.TrimSpace(user.Email))),
 		"client_identifier": client.ClientIdentifier,
 	}, refusalDetails)
 

@@ -25,6 +25,8 @@
 "common.field.email" = "E-mail"
 "common.field.password" = "Senha"
 "common.field.password_confirmation" = "Confirme a senha"
+"common.field.username" = "Nome de usuário"
+"common.field.email_or_username" = "E-mail ou nome de usuário"
 "common.link.sign_in_to_account" = "Entrar na sua conta"
 "common.link.opens_in_new_tab" = "(abre em uma nova aba)"
 "common.footer.need_help" = "Precisa de ajuda?"
@@ -325,6 +327,7 @@
 "forgot_password.modal_body" = "Se houver uma conta com este endereço, enviamos para ele um link para redefinir sua senha:"
 "forgot_password.modal_detail" = "O link expira em 5 minutos. Verifique a pasta de spam se não encontrá-lo."
 "forgot_password.back_to_sign_in" = "Voltar para entrar"
+"forgot_password.identifier_body" = "Se esta conta tiver um e-mail verificado, enviaremos um link para redefinir a senha nesse endereço."
 
 # --- Redefinir senha (reset-password) ----------------------------------------
 
@@ -725,6 +728,7 @@
 "adminconsole.refusal.user_new.email_required" = "O endereço de e-mail não pode ficar vazio."
 "adminconsole.refusal.user_delete.email_required" = "Digite o e-mail do usuário para confirmar."
 "adminconsole.refusal.user_delete.email_mismatch" = "Este não é o e-mail deste usuário. Digite-o como aparece acima."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Para confirmar, digite {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Página não encontrada"
 "adminconsole.not_found.title" = "Página não encontrada"
@@ -2815,6 +2819,7 @@
 
 "validator.login.email_required" = "O e-mail é obrigatório."
 "validator.login.password_required" = "A senha é obrigatória."
+"validator.login.identifier_required" = "Digite seu identificador de acesso."
 "handler.login.auth_failed" = "Falha na autenticação."
 "handler.login.account_disabled" = "Sua conta de usuário está desativada."
 "handler.challenge.failed" = "Conclua a verificação de segurança e tente novamente. A verificação precisa de JavaScript."
@@ -3332,3 +3337,20 @@
 "js.combobox.results.other" = "{{count}} resultados"
 "js.row_description.show_more" = "Mostrar mais"
 "js.row_description.show_less" = "Mostrar menos"
+"handler.identifier.invalid" = "Escolha opções compatíveis de acesso e e-mail."
+"handler.identifier.signup_needs_email" = "Para verificar o e-mail no cadastro, torne o e-mail obrigatório."
+"handler.identifier.missing" = "Atualize primeiro as contas ativas sem os dados obrigatórios de acesso ({{.count}})."
+"handler.identifier.emails_remain" = "Remova primeiro os e-mails das contas ({{.accounts}}), alterações pendentes ({{.pending}}) e cadastros ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Este site não coleta endereços de e-mail para as contas."
+"adminconsole.identifier.label" = "Entrar com"
+"adminconsole.identifier.required" = "Nome de usuário (e-mail obrigatório)"
+"adminconsole.identifier.optional" = "Nome de usuário (e-mail opcional)"
+"adminconsole.identifier.none" = "Nome de usuário (sem coleta de e-mail)"
+"adminconsole.identifier.hint" = "Toda conta ativa precisa de um identificador de acesso. Sem um e-mail verificado, o usuário precisa de um administrador para redefinir uma senha esquecida."
+"adminconsole.identifier.reuse" = "Após a alteração, outra pessoa pode usar seu nome de usuário anterior imediatamente."
+"adminconsole.identifier.remove" = "Remover e-mail"
+"adminconsole.identifier.remove_hint" = "Remover o endereço cancela alterações pendentes e invalida links de redefinição de senha. A recuperação por e-mail ficará indisponível."
+"adminconsole.identifier.username_first" = "Adicione um nome de usuário ao seu perfil antes de remover o e-mail."
+"adminconsole.identifier.no_mail" = "O envio de e-mail está desativado. Peça a um administrador para adicionar ou substituir um endereço."
+"adminconsole.email_templates.email.username_changed.name" = "Nome de usuário alterado"
+"adminconsole.email_templates.email.username_changed.sent" = "Enviado quando o nome de usuário usado para entrar muda."

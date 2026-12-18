@@ -73,6 +73,8 @@
 "common.field.email" = "ईमेल पता"
 "common.field.password" = "पासवर्ड"
 "common.field.password_confirmation" = "पासवर्ड की पुष्टि करें"
+"common.field.username" = "उपयोगकर्ता नाम"
+"common.field.email_or_username" = "ईमेल या उपयोगकर्ता नाम"
 "common.link.sign_in_to_account" = "अपने खाते में लॉग इन करें"
 "common.link.opens_in_new_tab" = "(नए टैब में खुलता है)"
 "common.footer.need_help" = "मदद चाहिए?"
@@ -384,6 +386,7 @@
 "forgot_password.modal_body" = "अगर कोई खाता इस पते का उपयोग करता है, तो उस पर पासवर्ड रीसेट करने का लिंक भेज दिया गया है:"
 "forgot_password.modal_detail" = "लिंक 5 मिनट बाद समाप्त हो जाता है। अगर यह न दिखे, तो स्पैम फ़ोल्डर देखें।"
 "forgot_password.back_to_sign_in" = "लॉग इन पर वापस जाएं"
+"forgot_password.identifier_body" = "अगर इस खाते का ईमेल पता पुष्ट है, तो हम उस पर पासवर्ड रीसेट करने का लिंक भेजेंगे।"
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -798,6 +801,7 @@
 "adminconsole.refusal.user_new.email_required" = "ईमेल पता खाली नहीं हो सकता।"
 "adminconsole.refusal.user_delete.email_required" = "पुष्टि के लिए उपयोगकर्ता का ईमेल पता टाइप करें।"
 "adminconsole.refusal.user_delete.email_mismatch" = "यह इस उपयोगकर्ता का ईमेल पता नहीं है। इसे ऊपर दिखाए अनुसार टाइप करें।"
+"adminconsole.refusal.user_delete.confirm_identifier" = "पुष्टि के लिए {{.identifier}} टाइप करें"
 
 "adminconsole.not_found.page_title" = "पेज नहीं मिला"
 "adminconsole.not_found.title" = "पेज नहीं मिला"
@@ -2927,6 +2931,7 @@
 
 "validator.login.email_required" = "ईमेल पता ज़रूरी है।"
 "validator.login.password_required" = "पासवर्ड ज़रूरी है।"
+"validator.login.identifier_required" = "लॉग इन करने के लिए अपना पहचानकर्ता डालें।"
 "handler.login.auth_failed" = "ऑथेंटिकेशन विफल रहा।"
 "handler.login.account_disabled" = "आपका उपयोगकर्ता खाता बंद है।"
 "handler.challenge.failed" = "सुरक्षा जांच पूरी करें, फिर से कोशिश करें। इस जांच के लिए JavaScript ज़रूरी है।"
@@ -3488,3 +3493,20 @@
 "js.combobox.results.other" = "{{count}} मिलान"
 "js.row_description.show_more" = "और दिखाएं"
 "js.row_description.show_less" = "कम दिखाएं"
+"handler.identifier.invalid" = "लॉग इन और ईमेल के लिए संगत विकल्प चुनें।"
+"handler.identifier.signup_needs_email" = "पंजीकरण पर ईमेल पुष्ट करने के लिए ईमेल अनिवार्य करें।"
+"handler.identifier.missing" = "पहले सक्रिय खातों ({{.count}}) के अधूरे लॉग इन विवरण भरें।"
+"handler.identifier.emails_remain" = "पहले खातों ({{.accounts}}), लंबित बदलावों ({{.pending}}) और पंजीकरणों ({{.registrations}}) से ईमेल पते हटाएं।"
+"handler.identifier.email_collection_disabled" = "यह साइट खातों के लिए ईमेल पते एकत्र नहीं करती है।"
+"adminconsole.identifier.label" = "लॉग इन करने का तरीका"
+"adminconsole.identifier.required" = "उपयोगकर्ता नाम (ईमेल ज़रूरी)"
+"adminconsole.identifier.optional" = "उपयोगकर्ता नाम (ईमेल वैकल्पिक)"
+"adminconsole.identifier.none" = "उपयोगकर्ता नाम (ईमेल नहीं लिया जाता)"
+"adminconsole.identifier.hint" = "हर सक्रिय खाते के लिए लॉग इन नाम ज़रूरी है। ईमेल पुष्ट न होने पर भूला पासवर्ड रीसेट करने के लिए एडमिन की मदद चाहिए।"
+"adminconsole.identifier.reuse" = "बदलने के बाद कोई और आपका पुराना उपयोगकर्ता नाम तुरंत ले सकता है।"
+"adminconsole.identifier.remove" = "ईमेल हटाएं"
+"adminconsole.identifier.remove_hint" = "ईमेल हटाने से लंबित बदलाव रद्द हो जाते हैं और पासवर्ड रीसेट लिंक अमान्य हो जाते हैं। ईमेल से खाता वापस नहीं मिलेगा।"
+"adminconsole.identifier.username_first" = "ईमेल हटाने से पहले अपनी प्रोफ़ाइल में उपयोगकर्ता नाम जोड़ें।"
+"adminconsole.identifier.no_mail" = "ईमेल भेजना बंद है। पता जोड़ने या बदलने के लिए एडमिन से कहें।"
+"adminconsole.email_templates.email.username_changed.name" = "उपयोगकर्ता नाम बदला गया"
+"adminconsole.email_templates.email.username_changed.sent" = "लॉग इन का उपयोगकर्ता नाम बदलने पर भेजा जाता है।"

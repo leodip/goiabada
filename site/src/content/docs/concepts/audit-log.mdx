@@ -110,7 +110,7 @@ Every key is snake_case, and a key means the same thing in every event that carr
 
 Events are about people and clients, so details carry ids, not secrets. A refresh token appears only as its `jti`, and an authenticator code only as its time step.
 
-No entry records a user's email address. An entry about one records `email_digest` instead, the SHA-256 hex digest of the address in lowercase, and an entry about an account also names it by `user_id`. To find the entries about an address you know, compute its digest with `printf '%s' 'ana@example.com' | sha256sum`. Anyone holding a candidate address can do the same, so treat the digest as a pseudonym, not a secret.
+Search sign-in attempts by `identifier_digest`. Search mail delivery and verification by `email_digest`. Both use SHA-256 of the lowercase value with surrounding spaces removed. For example, run `printf '%s' 'ana23' | sha256sum`. Anyone who guesses a name can compute its digest, so protect these values as personal data.
 
 | Key | Meaning |
 |---|---|
@@ -153,7 +153,11 @@ No entry records a user's email address. An entry about one records `email_diges
 | `default_roles` | The direct default roles (`id` and `role_identifier`) a new user received at account creation on `created_user`. |
 | `dpop_bound_access_tokens` | Whether the client now requires DPoP for its token requests. |
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
-| `email_digest` | The SHA-256 hex digest of the email address the entry is about, in lowercase and, except on a forgot-password request, trimmed: one typed into a form or named by a password grant, an account's current or pending address, or a test email's recipient. Left out on a `rate_limit_exceeded` entry with `reason` `limiter_full`, which reports the limiter as a whole rather than one address. |
+| `email_digest` | SHA-256 digest of an email address on mailbox events or account creation. |
+| `identifier_digest` | SHA-256 digest of the submitted sign-in name on password attempts, password grants, reset requests and related rate limits. |
+| `username_digest` | SHA-256 digest of the lowercase username when creating an account with one. |
+| `sign_in_identifier`, `previous_sign_in_identifier` | New and previous sign-in settings. |
+| `email_collection`, `previous_email_collection` | New and previous email requirements. |
 | `email_template` | The identifier of an email template, such as `password_reset_link`. |
 | `enabled` | Under `old` and `new`: the saved deployment switch for the remembered-browser policy. |
 | `favicon_asset_id` | The row id of the brand asset in a brand's favicon slot after the save, left out when the slot is empty. |
@@ -294,7 +298,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | Event | Meaning |
 |---|---|
 | `auth_success_pwd` | A user's password was accepted on the sign-in page. |
-| `auth_failed_pwd` | A password was refused on the sign-in page, because no user has that email or the password was wrong. It's also written, with `user_id` and `logged_in_user`, when an Account API operation refuses a wrong password: changing the password or email address, turning two-factor authentication on or off, replacing recovery codes, or deleting the account. |
+| `auth_failed_pwd` | A password was refused on the sign-in page, because the sign-in name or password was refused. It's also written, with `user_id` and `logged_in_user`, when an Account API operation refuses a wrong password: changing the password or email address, turning two-factor authentication on or off, replacing recovery codes, or deleting the account. |
 | `auth_success_otp` | A user's authenticator code was accepted at sign-in, including a first code that set up their authenticator. |
 | `auth_failed_otp` | An authenticator code was refused at sign-in, because it was wrong or had already been used. With `reason` `clock_ahead`, the code matched the next 30-second step (and no accepted step): this one is also written while turning on two-factor authentication and on account deletion. A fast device clock produces that code, and one guess in a million lands on it, so `clock_ahead` isn't proof of either. |
 | `otp_code_replay_detected` | An authenticator code that had already been used was sent again — at sign-in, while turning on two-factor authentication, or on account deletion — and was refused. |
@@ -303,7 +307,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `auth_failed_recovery_code` | A recovery code was refused at sign-in, because it was wrong, from a set that was replaced, or already used. |
 | `recovery_code_replay_detected` | A recovery code from the user's current set that had already been used was sent again, at sign-in or on account deletion, and was refused. At sign-in, it's written beside that refusal's `auth_failed_recovery_code`. |
 | `user_disabled` | A disabled user was refused: at sign-in, when reusing a session, before a code or tokens were issued, at the token endpoint or at `/userinfo`. |
-| `rate_limit_exceeded` | A rate limiter started refusing requests from an IP address block, for an email address or for a user, written at most once per key per window on each instance. With `reason` `limiter_full`, `forgot_pwd_email` or `register_email` reached its 100,000-entry per-window cap and refused an address not yet counted in the current window; that entry carries `limiter` and `reason` with no `email_digest` or `ip`, written at most once per limiter per window on each instance. |
+| `rate_limit_exceeded` | A rate limiter started refusing requests from an IP address block, for a sign-in name or for a user, written at most once per key per window on each instance. With `reason` `limiter_full`, `forgot_pwd_email` or `register_email` reached its 100,000-entry per-window cap and refused an address not yet counted in the current window; that entry carries `limiter` and `reason` with no `email_digest` or `ip`, written at most once per limiter per window on each instance. |
 | `auth_ceremony_mismatch` | A sign-in step was refused because its page belonged to a sign-in the browser no longer holds, or named none. Its details describe the sign-in the browser most recently moved. |
 | `started_new_user_session` | A user signed in and a new session was created for them. |
 | `bumped_user_session` | A user's existing session was reused and kept alive, by single sign-on, a `prompt=none` request or a refresh token grant. |
@@ -376,10 +380,11 @@ These come from the Account API, which users reach through the admin console's a
 
 | Event | Meaning |
 |---|---|
+| `updated_own_username` | A user confirmed their password and changed their own sign-in username. |
 | `updated_own_profile` | A user saved their own profile: names, nickname, username, website, gender, birth date, time zone, locale or page language. |
 | `requested_own_email_change` | A user asked to change their own email address, after confirming their password. The new address is stored as pending until verified, and recorded only as `email_digest`. |
 | `cancelled_own_email_change` | A user cancelled a pending change to their own email address. |
-| `updated_own_email` | A user confirmed a pending change to their own email address with the code sent to it. The new address is verified and recorded only as `email_digest`, and `verified_email` is written beside it. |
+| `updated_own_email` | A user removed an optional email address (`removed` is true) or verified a pending address. On verification, the event records the new address as `email_digest` alongside `verified_email`. |
 | `sent_email_verification_message` | An email verification code was sent to a user's current or pending email address, recorded only as `email_digest`. |
 | `verified_email` | A user verified their email address with the code they were sent, or by setting their password through a link sent to it, such as the one an administrator emails a new user. |
 | `failed_email_verification_code` | A user entered a wrong or expired email verification code. |
@@ -526,6 +531,7 @@ These come from the Account API, which users reach through the admin console's a
 | Event | Meaning |
 |---|---|
 | `updated_general_settings` | An administrator saved the **General** settings. |
+| `updated_sign_in_identifier` | An administrator changed which names users can sign in with or whether accounts need an email address. |
 | `updated_sign_in_methods_settings` | An administrator saved a change, reorder or repair to the deployment sign-in methods, or `recover --reset-sign-in-methods` restored them to defaults. Carries `old` and `new` (each with ordered `level1` and `level2` arrays, plus `old.invalid_levels` only on a repair), `actor_source` (`administrator`, `client` or `recovery_command`), and `logged_in_user` or `command`. Unchanged saves and no-op resets write none. |
 | `updated_new_user_defaults` | An administrator saved the new-user default roles and groups. `added_roles`, `removed_roles`, `added_groups` and `removed_groups` list the IDs and identifiers of what was added and removed. |
 | `updated_sessions_settings` | An administrator changed the session settings: the idle timeout, the maximum lifetime, the most sessions one user can hold, whether users stay signed in after the browser closes, or the kept-signed-in lifetimes. The entry holds the old and the new values. |

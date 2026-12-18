@@ -1,0 +1,11 @@
+ALTER TABLE settings DROP CONSTRAINT df_settings_sign_in_identifier;
+ALTER TABLE settings DROP COLUMN sign_in_identifier;
+ALTER TABLE settings DROP CONSTRAINT df_settings_email_collection;
+ALTER TABLE settings DROP COLUMN email_collection;
+DROP INDEX idx_users_username_key ON users;
+ALTER TABLE users DROP COLUMN username_key;
+UPDATE users SET username = '' WHERE username IS NULL;
+ALTER TABLE users ALTER COLUMN username NVARCHAR(32) COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NOT NULL;
+CREATE INDEX idx_username ON users(username);
+DROP INDEX idx_email ON users;
+CREATE UNIQUE INDEX idx_email ON users(email);

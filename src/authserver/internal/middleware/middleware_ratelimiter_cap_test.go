@@ -69,12 +69,12 @@ func TestRateLimiter_OnlyPerEmailRequestTiersAreCapped(t *testing.T) {
 //   - Past the cap, uncounted addresses get 429 with Retry-After and Cache-Control: no-store
 //     and count nothing, even with the rate-limiter switch off.
 //   - Refusals at the cap write at most one rate_limit_exceeded audit event per limiter per
-//     window with limiter and reason limiter_full and no email_digest or ip.
+//     window with limiter and reason limiter_full and no identifier_digest or ip.
 //   - Every refusal at the cap logs the "rate limit reached" warning with limiter and
 //     reason limiter_full and increments goiabada_rate_limit_refusals_total under limiter.
 //   - Nothing is remembered per refused address in the per-key audit gate.
 //   - An address already counted in the current window keeps its own 5-per-5-minutes budget
-//     and, once it exceeds it, is still reported once per window with its email_digest and no
+//     and, once it exceeds it, is still reported once per window with its identifier_digest and no
 //     reason.
 func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 	// printf '%s' 'known0@example.com' | sha256sum
@@ -157,7 +157,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 				assertNoRateLimitHeaders(t, rr, form.limiter+" cap refusal")
 			}
 
-			// Exactly one audit event with limiter and reason: limiter_full, and no email_digest or ip.
+			// Exactly one audit event with limiter and reason: limiter_full, and no identifier_digest or ip.
 			auditLog.mu.Lock()
 			events := append([]auditEvent(nil), auditLog.events...)
 			auditLog.mu.Unlock()
@@ -228,7 +228,7 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 			}
 
 			// Hits 6 and 7 for known0 exceed its own budget: refused with 429 and reported
-			// once per window with email_digest and no reason, as today.
+			// once per window with identifier_digest and no reason, as today.
 			for hit := 6; hit <= 7; hit++ {
 				rr, reached := post("known0@example.com")
 				if rr.Code != http.StatusTooManyRequests || reached {
@@ -246,8 +246,8 @@ func TestLimitPerEmailForms_CapRefusalAndReporting(t *testing.T) {
 				t.Fatalf("got %d total audit events (1 limiter_full + 1 known0), want 2: %v", len(events), events)
 			}
 			wantPerKeyAudit := map[string]interface{}{
-				"limiter":      form.limiter,
-				"email_digest": known0Digest,
+				"limiter":           form.limiter,
+				"identifier_digest": known0Digest,
 			}
 			if !reflect.DeepEqual(events[1].details, wantPerKeyAudit) {
 				t.Errorf("known0 audit details = %#v, want %#v", events[1].details, wantPerKeyAudit)

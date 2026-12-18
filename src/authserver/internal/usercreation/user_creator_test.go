@@ -66,6 +66,7 @@ func TestCreator_CreateUser_WritesTheUserAndItsAccountPermissionInOneTransaction
 		db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).
 			Run(func(mock.Arguments) { calls = append(calls, "shared lock") }).
 			Return(managePermissionID, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{}, nil).Once()
 		db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 			created := args.Get(2).(*record.User)
 			created.ID = 77 // stand in for the generated primary key
@@ -130,6 +131,7 @@ func TestCreator_CreateUser_WritesTheUserAndItsAccountPermissionInOneTransaction
 		db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).
 			Run(func(mock.Arguments) { calls = append(calls, "shared lock") }).
 			Return(managePermissionID, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{}, nil).Once()
 		db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 			args.Get(2).(*record.User).ID = 79
 			calls = append(calls, "user row")
@@ -178,6 +180,7 @@ func TestCreator_CreateUser_AFailedUserInsertReachesTheHelperAndWritesNoPermissi
 	boom := errors.New("the engine refused the insert")
 	stub := datamocks.ExpectRunInTransaction(db, txSentinel)
 	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{}, nil).Once()
 	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Return(boom).Once()
 
 	result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
@@ -196,6 +199,7 @@ func TestCreator_CreateUser_AFailedDefaultsApplyRollsBack(t *testing.T) {
 	boom := errors.New("defaults apply failed")
 	stub := datamocks.ExpectRunInTransaction(db, txSentinel)
 	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{}, nil).Once()
 	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		args.Get(2).(*record.User).ID = 77
 	}).Return(nil).Once()
@@ -276,6 +280,7 @@ func TestCreator_CreateUser_TheBodyIsSafeToRerun(t *testing.T) {
 		var steps []string
 		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx1).
 			Run(func(mock.Arguments) { steps = append(steps, "tx1:lock") }).Return(managePermissionID, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx1, int64(1)).Return(&record.Settings{}, nil).Once()
 		db.On("CreateUser", mock.Anything, tx1, mock.Anything).Run(func(args mock.Arguments) {
 			args.Get(2).(*record.User).ID = 77
 			steps = append(steps, "tx1:user")
@@ -296,6 +301,7 @@ func TestCreator_CreateUser_TheBodyIsSafeToRerun(t *testing.T) {
 		}
 		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx2).
 			Run(func(mock.Arguments) { steps = append(steps, "tx2:lock") }).Return(managePermissionID, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx2, int64(1)).Return(&record.Settings{}, nil).Once()
 		db.On("CreateUser", mock.Anything, tx2, mock.Anything).Run(func(args mock.Arguments) {
 			args.Get(2).(*record.User).ID = 78
 			steps = append(steps, "tx2:user")
@@ -333,6 +339,7 @@ func TestCreator_CreateUser_TheBodyIsSafeToRerun(t *testing.T) {
 		}).Once()
 
 		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx1).Return(managePermissionID, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx1, int64(1)).Return(&record.Settings{}, nil).Once()
 		db.On("CreateUser", mock.Anything, tx1, mock.Anything).Run(func(args mock.Arguments) {
 			args.Get(2).(*record.User).ID = 77
 		}).Return(nil).Once()
@@ -342,6 +349,7 @@ func TestCreator_CreateUser_TheBodyIsSafeToRerun(t *testing.T) {
 		}, nil).Once()
 
 		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx2).Return(managePermissionID, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx2, int64(1)).Return(&record.Settings{}, nil).Once()
 		db.On("CreateUser", mock.Anything, tx2, mock.Anything).Run(func(args mock.Arguments) {
 			args.Get(2).(*record.User).ID = 78
 		}).Return(nil).Once()
@@ -375,6 +383,10 @@ func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t
 	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).
 		Run(func(mock.Arguments) { calls = append(calls, "shared lock") }).
 		Return(managePermissionID, nil).Once()
+	// The link was issued before signup switched to optional email.
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{
+		SelfRegistrationEnabled: true, SMTPEnabled: true, SignInIdentifier: "email_or_username", EmailCollection: "optional",
+	}, nil).Once()
 	db.On("GetResourceByResourceIdentifier", mock.Anything, txSentinel, builtin.AuthServerResourceIdentifier).
 		Run(func(mock.Arguments) { calls = append(calls, "resource lookup") }).
 		Return(&record.Resource{ID: 3}, nil).Once()
@@ -393,9 +405,10 @@ func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t
 		Return(wantDefaults, nil).Once()
 
 	result, err := New(db).CreateUserInTransaction(context.Background(), txSentinel, &Input{
-		Email:         "ada@example.com",
-		EmailVerified: true,
-		PasswordHash:  "hash",
+		Email:            "ada@example.com",
+		SelfRegistration: true,
+		EmailVerified:    true,
+		PasswordHash:     "hash",
 	})
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -424,6 +437,7 @@ func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t
 func TestCreator_CreateUserInTransaction_AFailedUserInsertIsReturnedAndWritesNoPermission(t *testing.T) {
 	db := datamocks.NewDatabase(t)
 	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{}, nil).Once()
 	db.On("GetResourceByResourceIdentifier", mock.Anything, txSentinel, builtin.AuthServerResourceIdentifier).
 		Return(&record.Resource{ID: 3}, nil).Once()
 	db.On("GetPermissionsByResourceID", mock.Anything, txSentinel, int64(3)).Return(accountPermissions(), nil).Once()
@@ -481,6 +495,7 @@ func TestCreator_CreateUser_InsertsTheResetCodeTheInputCarries(t *testing.T) {
 	var inserted record.User
 	datamocks.ExpectRunInTransaction(db, txSentinel)
 	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{}, nil).Once()
 	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		u := args.Get(2).(*record.User)
 		u.ID = 88
@@ -505,4 +520,19 @@ func TestCreator_CreateUser_InsertsTheResetCodeTheInputCarries(t *testing.T) {
 	assert.Equal(t, "the-code-hash", inserted.ForgotPasswordCodeHash)
 	assert.Equal(t, sql.NullTime{Time: issuedAt, Valid: true}, inserted.ForgotPasswordCodeIssuedAt)
 	assert.Equal(t, "the-code-hash", result.User.ForgotPasswordCodeHash, "the returned user is the row inserted")
+}
+
+// A form accepted when verification was optional must not create an unverified
+// account after an administrator requires verification while the form is in flight.
+func TestCreator_DirectSignupRechecksVerificationUnderLock(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	expectAccountPermissionLookup(db, accountPermissions())
+	datamocks.ExpectRunInTransaction(db, txSentinel)
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{
+		SelfRegistrationEnabled: true, SMTPEnabled: true, SelfRegistrationRequiresEmailVerification: true,
+	}, nil).Once()
+
+	_, err := New(db).CreateUser(context.Background(), &Input{Email: "ana@example.org", SelfRegistration: true})
+	require.ErrorIs(t, err, ErrIdentifierPolicy)
 }

@@ -64,6 +64,8 @@
 "common.field.email" = "이메일 주소"
 "common.field.password" = "비밀번호"
 "common.field.password_confirmation" = "비밀번호 확인"
+"common.field.username" = "사용자 이름"
+"common.field.email_or_username" = "이메일 또는 사용자 이름"
 "common.link.sign_in_to_account" = "계정에 로그인"
 "common.link.opens_in_new_tab" = "(새 탭에서 열림)"
 "common.footer.need_help" = "도움이 필요하십니까?"
@@ -366,6 +368,7 @@
 "forgot_password.modal_body" = "이 주소를 사용하는 계정이 있다면 비밀번호를 재설정할 수 있는 링크를 보냈습니다:"
 "forgot_password.modal_detail" = "링크는 5분 후에 만료됩니다. 이메일이 보이지 않으면 스팸 폴더를 확인하세요."
 "forgot_password.back_to_sign_in" = "로그인으로 돌아가기"
+"forgot_password.identifier_body" = "이 계정에 인증된 이메일 주소가 있으면 해당 주소로 비밀번호 재설정 링크를 보냅니다."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -780,6 +783,7 @@
 "adminconsole.refusal.user_new.email_required" = "이메일 주소는 비워 둘 수 없습니다."
 "adminconsole.refusal.user_delete.email_required" = "확인하려면 사용자의 이메일 주소를 입력하세요."
 "adminconsole.refusal.user_delete.email_mismatch" = "이 사용자의 이메일 주소가 아닙니다. 위에 표시된 그대로 입력하세요."
+"adminconsole.refusal.user_delete.confirm_identifier" = "확인하려면 {{.identifier}} 입력"
 
 "adminconsole.not_found.page_title" = "페이지를 찾을 수 없음"
 "adminconsole.not_found.title" = "페이지를 찾을 수 없습니다"
@@ -2889,6 +2893,7 @@
 
 "validator.login.email_required" = "이메일 주소를 입력하세요."
 "validator.login.password_required" = "비밀번호를 입력하세요."
+"validator.login.identifier_required" = "로그인에 사용하는 아이디를 입력하세요."
 "handler.login.auth_failed" = "인증에 실패했습니다."
 "handler.login.account_disabled" = "사용자 계정이 사용 중지되었습니다."
 "handler.challenge.failed" = "보안 확인을 완료한 후 다시 시도하세요. 보안 확인에는 JavaScript가 필요합니다."
@@ -3449,3 +3454,20 @@
 "js.combobox.results.other" = "일치하는 항목 {{count}}개"
 "js.row_description.show_more" = "더 보기"
 "js.row_description.show_less" = "접기"
+"handler.identifier.invalid" = "호환되는 로그인 및 이메일 설정을 선택하세요."
+"handler.identifier.signup_needs_email" = "가입 시 이메일을 인증하려면 이메일을 필수로 설정하세요."
+"handler.identifier.missing" = "먼저 활성 계정 {{.count}}개의 누락된 로그인 정보를 입력하세요."
+"handler.identifier.emails_remain" = "먼저 계정({{.accounts}}개), 대기 중인 변경({{.pending}}건), 가입({{.registrations}}건)에서 이메일 주소를 삭제하세요."
+"handler.identifier.email_collection_disabled" = "이 사이트에서는 계정의 이메일 주소를 수집하지 않습니다."
+"adminconsole.identifier.label" = "로그인 방식"
+"adminconsole.identifier.required" = "사용자 이름(이메일 필수)"
+"adminconsole.identifier.optional" = "사용자 이름(이메일 선택)"
+"adminconsole.identifier.none" = "사용자 이름(이메일 수집 안 함)"
+"adminconsole.identifier.hint" = "활성 계정마다 로그인 이름이 필요합니다. 인증된 이메일 주소가 없으면 잊어버린 비밀번호를 재설정할 때 관리자의 도움이 필요합니다."
+"adminconsole.identifier.reuse" = "변경하면 다른 사람이 이전 사용자 이름을 바로 사용할 수 있습니다."
+"adminconsole.identifier.remove" = "이메일 삭제"
+"adminconsole.identifier.remove_hint" = "주소를 삭제하면 대기 중인 변경이 취소되고 비밀번호 재설정 링크가 무효화됩니다. 이메일로 복구할 수 없게 됩니다."
+"adminconsole.identifier.username_first" = "이메일을 삭제하기 전에 프로필에 사용자 이름을 추가하세요."
+"adminconsole.identifier.no_mail" = "이메일 발송이 꺼져 있습니다. 관리자에게 주소 추가 또는 변경을 요청하세요."
+"adminconsole.email_templates.email.username_changed.name" = "사용자 이름 변경됨"
+"adminconsole.email_templates.email.username_changed.sent" = "로그인용 사용자 이름이 바뀌면 전송됩니다."

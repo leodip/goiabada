@@ -23,7 +23,7 @@
     <div class="not-empty:block hidden" id="row-actions-status" role="status"></div>
     <form id="userSearchForm" role="search" novalidate data-script-submit data-search-url="/admin/groups/{{ .groupId }}/members/search" data-add-url="/admin/groups/{{ .groupId }}/members/add?userId={userId}" data-member-key="AddedToGroup" data-max-rows="10"
       data-add-label="{{ T $.ctx "adminconsole.admin_groups.members_add.add_button" }}" data-member-label="{{ T $.ctx "adminconsole.admin_groups.members_add.in_group_label" }}" data-added="{{ T $.ctx "adminconsole.admin_groups.members_add.added" }}"
-      data-subject-label="{{ T $.ctx "adminconsole.admin_groups.members_add.col_subject" }}" data-prompt="{{ T $.ctx "adminconsole.admin_groups.members_add.enter_search_term" }}" data-none="{{ T $.ctx "adminconsole.admin_groups.members_add.no_users_found" }}" data-truncated="{{ T $.ctx "adminconsole.admin_groups.members_add.results_truncated" "max" 10 }}">
+      data-sign-in-identifier="{{ .identity.Mode }}" data-subject-label="{{ T $.ctx "adminconsole.admin_groups.members_add.col_subject" }}" data-prompt="{{ T $.ctx "adminconsole.admin_groups.members_add.enter_search_term" }}" data-none="{{ T $.ctx "adminconsole.admin_groups.members_add.no_users_found" }}" data-truncated="{{ T $.ctx "adminconsole.admin_groups.members_add.results_truncated" "max" 10 }}">
       <div class="field max-w-xl">
         <label class="field-label" for="search">{{ T $.ctx "adminconsole.admin_groups.members_add.field.search" }}</label>
         <input class="control" id="search" type="search" name="search" value="" autocomplete="off" spellcheck="false" autofocus aria-describedby="searchHint">

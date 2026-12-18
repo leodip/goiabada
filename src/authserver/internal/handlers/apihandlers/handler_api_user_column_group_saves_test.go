@@ -91,10 +91,10 @@ func expectNarrowSaveOn(database *datamocks.Database, tx *sql.Tx, method string)
 	return &saved
 }
 
-// expectProfileSave stubs the profile's narrow write outside a transaction, which also says whether
+// expectProfileSave stubs the profile's narrow write inside the transaction, which also says whether
 // to write the page language, and captures both.
 func expectProfileSave(database *datamocks.Database) (**record.User, *bool) {
-	return expectProfileSaveOn(database, (*sql.Tx)(nil))
+	return expectProfileSaveOn(database, expectIdentifierWrite(database, columnGroupStoredUser()))
 }
 
 // expectProfileSaveOn stubs the profile's narrow write on tx and captures both the user and
@@ -184,11 +184,12 @@ func TestHandleUserProfilePut_SavesTheProfileColumnsNarrowly(t *testing.T) {
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), columnGroupUserID).Return(columnGroupStoredUser(), nil).Once()
 	expectProfileValidatorReads(database, columnGroupStoredUser())
 	expectUserWriteTx(database, tx, columnGroupStoredUser())
+	database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(&record.Settings{}, nil).Once()
 	saved, _ := expectProfileSaveOn(database, tx)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
 
 	rr := httptest.NewRecorder()
-	HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).
+	HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).
 		ServeHTTP(rr, columnGroupAdminRequest(t, "/api/v1/admin/users/61/profile", columnGroupProfileRequest))
 
 	resp := requireSavedNarrowly(t, database, rr, *saved)
@@ -325,4 +326,12 @@ func TestPhonePuts_SaveThePhoneColumnsNarrowly(t *testing.T) {
 			database.AssertExpectations(t)
 		})
 	}
+}
+
+func expectIdentifierWrite(database *datamocks.Database, user *record.User) *sql.Tx {
+	tx := &sql.Tx{}
+	datamocks.ExpectRunInTransaction(database, tx)
+	database.On("GetUserByIDForUpdate", mock.Anything, tx, user.ID).Return(user, nil).Once()
+	database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(&record.Settings{SMTPEnabled: true}, nil).Once()
+	return tx
 }

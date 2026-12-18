@@ -25,6 +25,8 @@
 "common.field.email" = "E-Mail-Adresse"
 "common.field.password" = "Passwort"
 "common.field.password_confirmation" = "Passwort bestätigen"
+"common.field.username" = "Benutzername"
+"common.field.email_or_username" = "E-Mail-Adresse oder Benutzername"
 "common.link.sign_in_to_account" = "Bei Ihrem Konto anmelden"
 "common.link.opens_in_new_tab" = "(öffnet sich in einem neuen Tab)"
 "common.footer.need_help" = "Brauchen Sie Hilfe?"
@@ -336,6 +338,7 @@
 "forgot_password.modal_body" = "Falls es ein Konto mit dieser Adresse gibt, wurde ein Link zum Zurücksetzen des Passworts dorthin gesendet:"
 "forgot_password.modal_detail" = "Der Link läuft nach 5 Minuten ab. Prüfen Sie auch Ihren Spamordner, falls Sie keine Nachricht finden."
 "forgot_password.back_to_sign_in" = "Zurück zur Anmeldung"
+"forgot_password.identifier_body" = "Wenn für dieses Konto eine bestätigte E-Mail-Adresse vorliegt, senden wir einen Link zum Zurücksetzen an diese Adresse."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -750,6 +753,7 @@
 "adminconsole.refusal.user_new.email_required" = "Die E-Mail-Adresse darf nicht leer sein."
 "adminconsole.refusal.user_delete.email_required" = "Geben Sie zur Bestätigung die E-Mail-Adresse des Kontos ein."
 "adminconsole.refusal.user_delete.email_mismatch" = "Das ist nicht die E-Mail-Adresse dieses Kontos. Geben Sie sie wie oben angezeigt ein."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Zum Bestätigen {{.identifier}} eingeben"
 
 "adminconsole.not_found.page_title" = "Seite nicht gefunden"
 "adminconsole.not_found.title" = "Seite nicht gefunden"
@@ -2879,6 +2883,7 @@
 
 "validator.login.email_required" = "Geben Sie eine E-Mail-Adresse ein."
 "validator.login.password_required" = "Geben Sie ein Passwort ein."
+"validator.login.identifier_required" = "Geben Sie Ihren Anmeldenamen ein."
 "handler.login.auth_failed" = "Anmeldung fehlgeschlagen."
 "handler.login.account_disabled" = "Ihr Benutzerkonto ist deaktiviert."
 "handler.challenge.failed" = "Schließen Sie die Sicherheitsprüfung ab und versuchen Sie es dann erneut. Die Prüfung benötigt JavaScript."
@@ -3438,3 +3443,20 @@
 "js.combobox.results.other" = "{{count}} Treffer"
 "js.row_description.show_more" = "Mehr anzeigen"
 "js.row_description.show_less" = "Weniger anzeigen"
+"handler.identifier.invalid" = "Wählen Sie passende Einstellungen für Anmeldung und E-Mail."
+"handler.identifier.signup_needs_email" = "Die E-Mail-Bestätigung bei der Registrierung setzt eine E-Mail-Adresse voraus."
+"handler.identifier.missing" = "Aktualisieren Sie zuerst die aktiven Konten mit fehlenden Anmeldedaten ({{.count}})."
+"handler.identifier.emails_remain" = "Entfernen Sie zuerst die E-Mail-Adressen aus Konten ({{.accounts}}), ausstehenden Änderungen ({{.pending}}) und Registrierungen ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Diese Website erfasst keine E-Mail-Adressen für Benutzerkonten."
+"adminconsole.identifier.label" = "Anmelden mit"
+"adminconsole.identifier.required" = "Benutzername (E-Mail erforderlich)"
+"adminconsole.identifier.optional" = "Benutzername (E-Mail optional)"
+"adminconsole.identifier.none" = "Benutzername (keine E-Mail-Erfassung)"
+"adminconsole.identifier.hint" = "Jedes aktive Konto braucht einen Anmeldenamen. Ohne bestätigte Adresse muss ein Administrator ein vergessenes Passwort zurücksetzen."
+"adminconsole.identifier.reuse" = "Nach der Änderung kann jemand anderes Ihren bisherigen Benutzernamen sofort übernehmen."
+"adminconsole.identifier.remove" = "E-Mail-Adresse entfernen"
+"adminconsole.identifier.remove_hint" = "Das Entfernen verwirft ausstehende Änderungen und macht Links zum Zurücksetzen des Passworts ungültig. Eine Wiederherstellung per E-Mail ist dann nicht möglich."
+"adminconsole.identifier.username_first" = "Legen Sie im Profil einen Benutzernamen fest, bevor Sie die E-Mail-Adresse entfernen."
+"adminconsole.identifier.no_mail" = "Der E-Mail-Versand ist aus. Bitten Sie einen Administrator, eine Adresse hinzuzufügen oder zu ersetzen."
+"adminconsole.email_templates.email.username_changed.name" = "Benutzername geändert"
+"adminconsole.email_templates.email.username_changed.sent" = "Wird gesendet, wenn sich der Benutzername zur Anmeldung ändert."

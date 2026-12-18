@@ -137,7 +137,7 @@ func selectiveOperation(method, pattern string, class adminRouteCeilings) bool {
 		"/clients/{id}/oauth2-flows", "/clients/{id}/web-origins", "/clients/{id}/dpop",
 		"/clients/{id}/tokens", "/clients/{id}/administrative-scopes", "/clients",
 		"/users/{id}/export", "/users/{id}/enabled", "/users/{id}",
-		"/settings/general", "/settings/sign-in-methods", "/settings/sessions", "/settings/tokens", "/settings/remember-browser",
+		"/settings/general", "/settings/sign-in-identifier", "/settings/sign-in-methods", "/settings/sessions", "/settings/tokens", "/settings/remember-browser",
 		"/settings/turnstile", "/settings/email", "/settings/keys/rotate", "/settings/keys/{id}",
 		"/settings/audit-logs", "/settings/new-user-defaults":
 		return true
@@ -185,7 +185,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	authorizeValidator := protocolvalidation.NewAuthorizeValidator(s.database)
 	tokenParser := signingkeys.NewTokenParser(s.database)
 	permissionChecker := permissions.NewChecker(s.database)
-	tokenValidator := protocolvalidation.NewTokenValidator(s.database, tokenParser, permissionChecker, s.dataCipher)
+	tokenValidator := protocolvalidation.NewTokenValidator(s.database, tokenParser, permissionChecker, s.dataCipher).WithSubjectLimit(middleware.ReservePasswordSubject)
 	emailValidator := accountvalidation.NewEmailValidator(s.database)
 	passwordValidator := accountvalidation.NewPasswordValidator()
 	profileValidator := accountvalidation.NewProfileValidator(s.database)
@@ -353,7 +353,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// The Turnstile challenge ahead of the limiter, while it is on: a submission without a
 		// verified token is refused before any tier counts it and before any password is compared
 		// (#642 decision 5).
-		steps.With(handlers.RequirePasswordChallenge(ceremonyBoundary, httpHelper, passwordPrompt, s.challengeVerifier), rateLimiter.LimitPwd).Post("/pwd", handlers.HandleAuthPwdPost(ceremonyBoundary, httpHelper, ceremonyStore, rateLimiter, passwordPrompt, authflow.NewPasswordSubmission(s.database, s.database, auditLogger)))
+		steps.With(handlers.RequirePasswordChallenge(ceremonyBoundary, httpHelper, passwordPrompt, s.challengeVerifier), rateLimiter.LimitPwd).Post("/pwd", handlers.HandleAuthPwdPost(ceremonyBoundary, httpHelper, ceremonyStore, rateLimiter, passwordPrompt, authflow.NewPasswordSubmission(s.database, s.database, auditLogger).WithSubjectLimit(middleware.ReservePasswordSubject)))
 		steps.Get("/otp", handlers.HandleAuthOTPGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewOTPPrompt(s.database, userSessionManager, auditLogger, otpSecretGenerator, rememberBrowserPolicy)))
 		steps.With(rateLimiter.LimitOTP).Post("/otp", handlers.HandleAuthOTPPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rateLimiter, authflow.NewOTPSubmission(s.database, s.database, userSessionManager, auditLogger, s.dataCipher, rememberBrowserPolicy), notifier))
 		// The set of recovery codes an authenticator set up during this sign-in came with, shown once
@@ -429,9 +429,9 @@ func (s *Server) initRoutes(branches appBranches) {
 			apihandlers.HandleUsersSearchGet(s.database))
 		admin.read("/users/{id}", abilities.UsersFind, apihandlers.HandleUserGet(s.database))
 		admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserEnabledPut(s.database, auditLogger, logoutTokens))
-		admin.route(http.MethodPut, "/users/{id}/profile", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePut(s.database, profileValidator, auditLogger))
+		admin.route(http.MethodPut, "/users/{id}/profile", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePut(s.database, profileValidator, auditLogger, notifier))
 		admin.route(http.MethodPut, "/users/{id}/address", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserAddressPut(s.database, addressValidator, auditLogger))
-		admin.route(http.MethodPut, "/users/{id}/email", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailPut(s.database, emailValidator, auditLogger))
+		admin.route(http.MethodPut, "/users/{id}/email", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailPut(s.database, emailValidator, auditLogger, notifier))
 		admin.route(http.MethodPost, "/users/{id}/email/verification-code", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailVerificationCodePost(s.database, auditLogger, s.dataCipher))
 		admin.route(http.MethodPut, "/users/{id}/phone", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserPhonePut(s.database, phoneValidator, auditLogger))
 		admin.route(http.MethodPut, "/users/{id}/password", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserPasswordPut(s.database, passwordValidator, auditLogger, notifier, logoutTokens))
@@ -681,6 +681,12 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsRememberBrowserPut(s.database, auditLogger))
 
+		// Settings - Sign-in identifier
+		admin.read("/settings/sign-in-identifier", abilities.SettingsRead, apihandlers.HandleSettingsSignInIdentifierGet())
+		admin.route(http.MethodPut, "/settings/sign-in-identifier", abilities.SettingsWrite,
+			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
+			apihandlers.HandleSettingsSignInIdentifierPut(s.database, auditLogger))
+
 		// Settings - Sign-in methods
 		admin.read("/settings/sign-in-methods", abilities.SettingsRead, apihandlers.HandleSettingsSignInMethodsGet())
 		admin.route(http.MethodPut, "/settings/sign-in-methods", abilities.SettingsWrite,
@@ -781,6 +787,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword,
 			apiBearer.RequireNoRememberedBrowser()).Put("/email",
 			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Delete("/email",
+			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, rateLimiter, notifier))
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Put("/username",
+			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, rateLimiter, notifier))
 		// Cancelling a pending email change asks for no password, mails nothing and works even
 		// while email is off (#947 decisions 5 and 16), but still requires an unmarked grant
 		// (#1171 decision 3).

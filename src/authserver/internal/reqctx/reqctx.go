@@ -1,4 +1,4 @@
-// Package reqctx holds the auth server's twelve request-scoped values: the settings, the browser's
+// Package reqctx holds the auth server's request-scoped values: the settings, the browser's
 // session identifier and that session's user, the bearer token read off the request, the token a
 // scope guard validated, the credential reservation a failures-only rate-limit tier holds
 // (#439), the user whose token the session guard found live (#780), the client whose token the
@@ -38,6 +38,7 @@ const (
 	brandSafeModeKey
 	validatedClientIDKey
 	actingUserOTPKey
+	resetAllowanceKey
 )
 
 // ErrNoSettings is what a reader answers its request with when the settings middleware did
@@ -122,7 +123,8 @@ func ValidatedSubject(ctx context.Context) (string, bool) {
 // first place (#219). The flag is atomic because the handler that marks it and the limiter
 // that reads it need not share a goroutine.
 type CredentialReservation struct {
-	failed atomic.Bool
+	ReserveSubject func(string) (bool, error)
+	failed         atomic.Bool
 }
 
 // MarkFailed records that the credential check this reservation covers failed, so the limiter
@@ -308,4 +310,14 @@ func WithBrandSafeMode(ctx context.Context) context.Context {
 func BrandSafeMode(ctx context.Context) bool {
 	on, _ := ctx.Value(brandSafeModeKey).(bool)
 	return on
+}
+
+// WithResetAllowance passes the private delivery budget to the after-response job.
+func WithResetAllowance(ctx context.Context, allow func(string) bool) context.Context {
+	return context.WithValue(ctx, resetAllowanceKey, allow)
+}
+
+func AllowReset(ctx context.Context, subject string) bool {
+	allow, _ := ctx.Value(resetAllowanceKey).(func(string) bool)
+	return allow != nil && subject != "" && allow(subject)
 }

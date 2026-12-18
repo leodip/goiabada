@@ -28,3 +28,14 @@ func (c *AuthServerClient) UpdateSettingsSignInMethods(ctx context.Context, acce
 		abilities:     []abilities.Ability{abilities.SettingsWrite},
 	})
 }
+
+func (c *AuthServerClient) UpdateSettingsSignInIdentifier(ctx context.Context, accessToken string, request *api.UpdateSettingsSignInIdentifierRequest) (*api.SettingsSignInIdentifierResponse, error) {
+	return execute[api.SettingsSignInIdentifierResponse](ctx, c, accessToken, apiRequest{
+		method:        "PUT",
+		url:           c.baseURL + "/api/v1/admin/settings/sign-in-identifier",
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsWrite},
+	})
+}

@@ -386,23 +386,23 @@ func TestMappers_NilInputReturnsNil(t *testing.T) {
 // ToSessionOwnerResponse
 // =============================================================================
 
-// The projection is five fields, and which five is a scope decision rather than a payload one:
+// The projection is six fields, and which six is a scope decision rather than a payload one:
 // the client sessions endpoint is reached with the clients scopes alone, so a field added here
 // is a field a manage-clients token starts learning about everyone holding a live session on a
 // client it manages. This case is written as an exhaustive key set for that reason -- it fails
-// when a sixth field appears, not merely when one of the five stops being copied (#373
+// when another field appears, not merely when one of the six stops being copied (#373
 // decision 12).
-func TestToSessionOwnerResponse_CarriesTheFiveFieldsAndNoOthers(t *testing.T) {
+func TestToSessionOwnerResponse_CarriesTheSixFieldsAndNoOthers(t *testing.T) {
 	resp := ToSessionOwnerResponse(&record.User{
-		ID:         7,
-		Email:      "jane@example.com",
+		ID:    7,
+		Email: "jane@example.com", Username: "jdoe",
 		GivenName:  "Jane",
 		MiddleName: "Q",
 		FamilyName: "Doe",
 
 		// Everything below is on the same row and must not reach this shape.
-		Subject:                       fake.UUID(),
-		Username:                      "jdoe",
+		Subject: fake.UUID(),
+
 		Nickname:                      "jd",
 		PhoneNumber:                   "555-0100",
 		AddressLine1:                  "1 Somewhere Street",
@@ -415,16 +415,16 @@ func TestToSessionOwnerResponse_CarriesTheFiveFieldsAndNoOthers(t *testing.T) {
 
 	require.NotNil(t, resp)
 	assert.Equal(t, api.SessionOwnerResponse{
-		ID:         7,
-		Email:      "jane@example.com",
+		ID:    7,
+		Email: "jane@example.com", Username: "jdoe",
 		GivenName:  "Jane",
 		MiddleName: "Q",
 		FamilyName: "Doe",
 	}, *resp)
 
-	assert.Equal(t, 6, reflect.TypeOf(api.SessionOwnerResponse{}).NumField(),
+	assert.Equal(t, 7, reflect.TypeOf(api.SessionOwnerResponse{}).NumField(),
 		"api.SessionOwnerResponse gained a field: this shape is reachable with the clients "+
-			"scopes alone, so widening it beyond the five display fields and callerCan (#1127 "+
+			"scopes alone, so widening it beyond the six display fields and callerCan (#1127 "+
 			"decision 28) hands a manage-clients token more of a person's profile than the "+
 			"documented scope split allows (#373 decision 12)")
 }

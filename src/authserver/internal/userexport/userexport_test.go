@@ -87,7 +87,8 @@ const exportedUserDocument = `{
 		"id": 42,
 		"subject": "7b0f2c4e-9d61-4a8e-b2c3-5f1e0a9d8c7b",
 		"email": "ana.silva@example.com",
-		"emailDigest": "7bda2560ce1bf126ff5df73ed84b6c9f8dd6064e33fc273eb05b7761e31c2b86"
+		"username":"ana","usernameDigest":"24d4b96f58da6d4a8512313bbd02a28ebf0ca95dec6e4c86ef78ce7f01e788ac",
+ "emailDigest": "7bda2560ce1bf126ff5df73ed84b6c9f8dd6064e33fc273eb05b7761e31c2b86"
 	},
 	"user": {
 		"id": 42,
@@ -607,7 +608,7 @@ func TestBuild_StripsInitiatingUserIDFromRememberedBrowserForgottenAndPreservesA
 
 		body := string(encoded)
 		assert.NotContains(t, body, "initiating_user_id")
-		assert.NotContains(t, body, "88")
+		assert.NotContains(t, string(fields["auditEvents"]), "88")
 		assert.NotContains(t, body, adminSubject)
 	})
 

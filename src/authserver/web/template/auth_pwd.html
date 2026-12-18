@@ -22,8 +22,8 @@
   {{ end }}
 
   <div class="field">
-    <label class="field-label" for="email">{{ T $.ctx "auth.pwd.email_label" }}</label>
-    <input class="control" id="email" type="email" dir="ltr" name="email" value="{{ .email }}" autocomplete="username" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="pwd-error" autofocus{{ end }}{{ else }} autofocus{{ end }}>
+    <label class="field-label" for="email">{{ if eq .signInIdentifier "username" }}{{ T $.ctx "common.field.username" }}{{ else if eq .signInIdentifier "email_or_username" }}{{ T $.ctx "common.field.email_or_username" }}{{ else }}{{ T $.ctx "auth.pwd.email_label" }}{{ end }}</label>
+    <input class="control" id="email" type="{{ if or (eq .signInIdentifier "username") (eq .signInIdentifier "email_or_username") }}text{{ else }}email{{ end }}" dir="ltr" name="email" value="{{ .email }}" autocomplete="username" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="pwd-error" autofocus{{ end }}{{ else }} autofocus{{ end }}>
   </div>
 
   <div class="field">

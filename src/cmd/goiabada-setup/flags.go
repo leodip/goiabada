@@ -13,16 +13,17 @@ import (
 
 // CLI flags for non-interactive mode
 type CLIFlags struct {
-	Version           bool
-	Output            string
-	DeploymentType    string
-	InternalTransport string
-	DBType            string
-	AuthServerURL     string
-	AdminConsoleURL   string
-	Namespace         string
-	AdminEmail        string
-	AdminPassword     string
+	Version                                          bool
+	Output                                           string
+	DeploymentType                                   string
+	InternalTransport                                string
+	DBType                                           string
+	AuthServerURL                                    string
+	AdminConsoleURL                                  string
+	Namespace                                        string
+	SignInIdentifier, EmailCollection, AdminUsername string
+	AdminEmail                                       string
+	AdminPassword                                    string
 	// AdminPasswordFile and DBPasswordFile name a file holding the password, - for standard input,
 	// so automation can give one with nothing secret on the command line.
 	AdminPasswordFile string
@@ -247,6 +248,9 @@ func newFlagSet(flags *CLIFlags, stderr io.Writer) *flag.FlagSet {
 	fs.StringVar(&flags.AuthServerURL, "auth-url", "", "Auth server URL (e.g., https://auth.example.com)")
 	fs.StringVar(&flags.AdminConsoleURL, "admin-url", "", "Admin console URL (e.g., https://admin.example.com)")
 	fs.StringVar(&flags.Namespace, "namespace", "", "Kubernetes namespace")
+	fs.StringVar(&flags.SignInIdentifier, "sign-in-identifier", "", "Initial sign-in identifier")
+	fs.StringVar(&flags.EmailCollection, "email-collection", "", "Initial email requirement")
+	fs.StringVar(&flags.AdminUsername, "admin-username", "", "Admin username")
 	fs.StringVar(&flags.AdminEmail, "admin-email", "", "Admin email address")
 	fs.StringVar(&flags.AdminPassword, "admin-password", "", "Admin password")
 	fs.StringVar(&flags.AdminPasswordFile, "admin-password-file", "", "Read the admin password from a file, - for standard input")
@@ -326,6 +330,9 @@ func newFlagSet(flags *CLIFlags, stderr io.Writer) *flag.FlagSet {
 		p("  --auth-url URL         Auth server URL (e.g., https://auth.example.com)\n")
 		p("  --admin-url URL        Admin console URL (e.g., https://admin.example.com)\n\n")
 		p("Admin Credentials:\n")
+		p("  --sign-in-identifier MODE   email (default), username or email_or_username\n")
+		p("  --email-collection MODE     required, optional or none\n")
+		p("  --admin-username NAME       Admin username\n")
 		p("  --admin-email EMAIL    Admin email address\n")
 		p("  --admin-password PASS  Admin password (generated if not provided; one given here\n")
 		p("                         reaches shell history and the process list). At least 15\n")
@@ -489,6 +496,7 @@ func (f *CLIFlags) checkWritable() error {
 		{"--auth-url", f.AuthServerURL},
 		{"--admin-url", f.AdminConsoleURL},
 		{"--namespace", f.Namespace},
+		{"--sign-in-identifier", f.SignInIdentifier}, {"--email-collection", f.EmailCollection}, {"--admin-username", f.AdminUsername},
 		{"--admin-email", f.AdminEmail},
 		{"--admin-password", f.AdminPassword},
 		{"--db-host", f.DBHost},

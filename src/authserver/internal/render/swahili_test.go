@@ -79,6 +79,7 @@ func TestSwahili_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "Uthibitishaji wa barua pepe - msimbo 482915", "Huu ni msimbo wako wa uthibitishaji wa barua pepe:"},
 		{emailtemplate.NewUserSetup, "Acme Portal - tengeneza nenosiri la akaunti yako mpya", "Unaweza kutengeneza nenosiri lako kwa kubofya kiungo kilicho hapa chini:"},
 		{emailtemplate.TestEmail, "Acme Portal - barua pepe ya majaribio", "Hii ni barua pepe ya majaribio kutoka Acme Portal."},
+		{emailtemplate.UsernameChanged, "Jina lako la mtumiaji limebadilishwa", "Habari Ana,"},
 		{emailtemplate.EmailAddressChanged, "Anwani yako ya barua pepe imebadilishwa", "Anwani ya barua pepe ya akaunti yako ya Acme Portal imebadilishwa"},
 		{emailtemplate.PasswordChanged, "Nenosiri lako limebadilishwa", "Nenosiri la akaunti yako ya Acme Portal limebadilishwa kutoka kwenye mipangilio ya akaunti yako."},
 		{emailtemplate.PasswordChangedByAdministrator, "Msimamizi amebadilisha nenosiri lako", "Msimamizi amebadilisha nenosiri la akaunti yako ya Acme Portal."},

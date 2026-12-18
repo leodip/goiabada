@@ -31,6 +31,8 @@
 "common.field.email" = "Email"
 "common.field.password" = "Kata sandi"
 "common.field.password_confirmation" = "Konfirmasi kata sandi"
+"common.field.username" = "Nama pengguna"
+"common.field.email_or_username" = "Email atau nama pengguna"
 "common.link.sign_in_to_account" = "Masuk ke akun Anda"
 "common.link.opens_in_new_tab" = "(terbuka di tab baru)"
 "common.footer.need_help" = "Perlu bantuan?"
@@ -333,6 +335,7 @@
 "forgot_password.modal_body" = "Jika ada akun yang menggunakan alamat ini, kami telah mengirimkan tautan untuk mengatur ulang kata sandi ke:"
 "forgot_password.modal_detail" = "Tautan ini kedaluwarsa setelah 5 menit. Periksa folder spam Anda jika tidak menemukannya."
 "forgot_password.back_to_sign_in" = "Kembali ke halaman masuk"
+"forgot_password.identifier_body" = "Jika akun ini memiliki alamat email terverifikasi, kami akan mengirim tautan untuk mengatur ulang kata sandi ke alamat tersebut."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -747,6 +750,7 @@
 "adminconsole.refusal.user_new.email_required" = "Alamat email tidak boleh kosong."
 "adminconsole.refusal.user_delete.email_required" = "Ketik email pengguna untuk mengonfirmasi."
 "adminconsole.refusal.user_delete.email_mismatch" = "Itu bukan email pengguna ini. Ketik persis seperti yang tertera di atas."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Untuk mengonfirmasi, ketik {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Halaman tidak ditemukan"
 "adminconsole.not_found.title" = "Halaman tidak ditemukan"
@@ -2856,6 +2860,7 @@
 
 "validator.login.email_required" = "Email wajib diisi."
 "validator.login.password_required" = "Kata sandi wajib diisi."
+"validator.login.identifier_required" = "Masukkan identitas masuk Anda."
 "handler.login.auth_failed" = "Gagal masuk."
 "handler.login.account_disabled" = "Akun pengguna Anda dinonaktifkan."
 "handler.challenge.failed" = "Selesaikan pemeriksaan keamanan, lalu coba lagi. Pemeriksaan ini memerlukan JavaScript."
@@ -3416,3 +3421,20 @@
 "js.combobox.results.other" = "{{count}} hasil"
 "js.row_description.show_more" = "Tampilkan lebih banyak"
 "js.row_description.show_less" = "Tampilkan lebih sedikit"
+"handler.identifier.invalid" = "Pilih pengaturan masuk dan email yang sesuai."
+"handler.identifier.signup_needs_email" = "Untuk memverifikasi email saat mendaftar, wajibkan alamat email."
+"handler.identifier.missing" = "Lengkapi dahulu data masuk akun aktif ({{.count}})."
+"handler.identifier.emails_remain" = "Hapus dahulu email dari akun ({{.accounts}}), perubahan tertunda ({{.pending}}), dan pendaftaran ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Situs ini tidak mengumpulkan alamat email untuk akun."
+"adminconsole.identifier.label" = "Masuk dengan"
+"adminconsole.identifier.required" = "Nama pengguna (email wajib)"
+"adminconsole.identifier.optional" = "Nama pengguna (email opsional)"
+"adminconsole.identifier.none" = "Nama pengguna (tanpa mengumpulkan email)"
+"adminconsole.identifier.hint" = "Setiap akun aktif perlu identitas masuk. Tanpa alamat terverifikasi, pengguna perlu bantuan administrator untuk mengatur ulang kata sandi yang terlupa."
+"adminconsole.identifier.reuse" = "Setelah diubah, nama pengguna lama Anda dapat langsung diambil orang lain."
+"adminconsole.identifier.remove" = "Hapus email"
+"adminconsole.identifier.remove_hint" = "Menghapus alamat membatalkan perubahan tertunda dan menonaktifkan tautan pengaturan ulang kata sandi. Pemulihan melalui email tidak akan tersedia."
+"adminconsole.identifier.username_first" = "Tambahkan nama pengguna di profil sebelum menghapus email."
+"adminconsole.identifier.no_mail" = "Pengiriman email dinonaktifkan. Minta administrator menambahkan atau mengganti alamat."
+"adminconsole.email_templates.email.username_changed.name" = "Nama pengguna diubah"
+"adminconsole.email_templates.email.username_changed.sent" = "Dikirim saat nama pengguna untuk masuk berubah."

@@ -23,7 +23,7 @@ func roleHeldGroupsSQL(p3 string) string {
 func roleUserAndGroupHoldersUnionSQL(p1, p2, p3, groupsTable, emptyText, falseBool string) string {
 	return "SELECT 0 AS kind_rank, 'user' AS kind, users.id AS id, " +
 		"COALESCE(users.given_name, " + emptyText + ") AS sort_key, " +
-		"users.email AS email, users.username AS username, " +
+		"users.subject AS subject, users.email AS email, users.username AS username, " +
 		"users.given_name AS given_name, users.middle_name AS middle_name, users.family_name AS family_name, " +
 		emptyText + " AS group_identifier, " + emptyText + " AS description, " +
 		"users.enabled AS enabled " +
@@ -32,7 +32,7 @@ func roleUserAndGroupHoldersUnionSQL(p1, p2, p3, groupsTable, emptyText, falseBo
 		"UNION ALL " +
 		"SELECT 1 AS kind_rank, 'group' AS kind, " + groupsTable + ".id AS id, " +
 		groupsTable + ".group_identifier AS sort_key, " +
-		emptyText + " AS email, " + emptyText + " AS username, " +
+		emptyText + " AS subject, " + emptyText + " AS email, " + emptyText + " AS username, " +
 		emptyText + " AS given_name, " + emptyText + " AS middle_name, " + emptyText + " AS family_name, " +
 		groupsTable + ".group_identifier AS group_identifier, " + groupsTable + ".description AS description, " +
 		falseBool + " AS enabled " +
@@ -41,19 +41,19 @@ func roleUserAndGroupHoldersUnionSQL(p1, p2, p3, groupsTable, emptyText, falseBo
 }
 
 var selectRoleUserAndGroupHoldersPage = statement{
-	sqlite: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	sqlite: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		roleUserAndGroupHoldersUnionSQL("?", "?", "?", `"groups"`, "''", "0") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC LIMIT ? OFFSET ?",
-	mysql: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	mysql: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		roleUserAndGroupHoldersUnionSQL("?", "?", "?", "`groups`", "''", "0") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC LIMIT ? OFFSET ?",
-	postgres: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	postgres: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		roleUserAndGroupHoldersUnionSQL("$1", "$2", "$3", `"groups"`, "CAST('' AS TEXT)", "FALSE") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC LIMIT $4 OFFSET $5",
-	mssql: "SELECT h.kind, h.id, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
+	mssql: "SELECT h.kind, h.id, h.subject, h.email, h.username, h.given_name, h.middle_name, h.family_name, " +
 		"h.group_identifier, h.description, h.enabled FROM (" +
 		roleUserAndGroupHoldersUnionSQL("@p1", "@p2", "@p3", `"groups"`, "N''", "CAST(0 AS BIT)") +
 		") AS h ORDER BY h.kind_rank ASC, h.sort_key ASC, h.id ASC OFFSET @p5 ROWS FETCH NEXT @p4 ROWS ONLY",
@@ -156,12 +156,12 @@ var selectRoleClientRoutesWhere = statement{
 
 func scanUserAndGroupHolderHeader(row rowScanner, h *record.Holder) error {
 	var kind string
-	var email, username, givenName, middleName, familyName, groupIdentifier, description sql.NullString
+	var subject, email, username, givenName, middleName, familyName, groupIdentifier, description sql.NullString
 	var enabled bool
 	if err := row.Scan(
 		&kind,
 		&h.ID,
-		&email,
+		&subject, &email,
 		&username,
 		&givenName,
 		&middleName,
@@ -174,6 +174,7 @@ func scanUserAndGroupHolderHeader(row rowScanner, h *record.Holder) error {
 	}
 	h.Kind = record.HolderKind(kind)
 	if h.Kind == record.HolderKindUser {
+		h.Subject = subject.String
 		h.Email = email.String
 		h.Username = username.String
 		h.GivenName = givenName.String

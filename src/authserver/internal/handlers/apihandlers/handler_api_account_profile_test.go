@@ -42,7 +42,8 @@ func TestHandleAccountProfilePut_StoresTheGenderWordForEitherSpelling(t *testing
 			database.On("GetUserBySubject", mock.Anything, mock.Anything, profileTestSubject).
 				Return(&record.User{ID: profileTestUserID, Subject: profileTestSubject, Gender: "other"}, nil).Once()
 			var stored *record.User
-			database.On("SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			tx := expectIdentifierWrite(database, &record.User{ID: profileTestUserID, Subject: profileTestSubject})
+			database.On("SetUserProfile", mock.Anything, tx, mock.Anything, mock.Anything).
 				Run(func(args mock.Arguments) { stored = args.Get(2).(*record.User) }).
 				Return(nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnProfile, mock.Anything).Return().Once()

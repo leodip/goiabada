@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
@@ -88,7 +89,7 @@ func TestHandleUserProfilePut_StoresTheGenderWordForEitherSpelling(t *testing.T)
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
 
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).
 				ServeHTTP(rr, adminProfilePutRequest(t, tc.sent))
 
 			require.Equal(t, http.StatusOK, rr.Code)
@@ -114,10 +115,49 @@ func TestHandleUserProfilePut_RefusesAnyOtherGender(t *testing.T) {
 				Return(&record.User{ID: profileTestUserID, Subject: "sub-42", Gender: "other"}, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).
 				ServeHTTP(rr, adminProfilePutRequest(t, sent))
 
 			requireGenderRefused(t, rr)
+		})
+	}
+}
+
+// The name may have been added since the first read. Clearing it through a
+// profile save is then a credential change, even though the form sent no name.
+func TestHandleUserProfilePut_ProtectsSignInNameUnderLock(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		actor  int64
+		status int
+		code   string
+	}{
+		{"own account", profileTestUserID, http.StatusForbidden, "SELF_CHANGE_REQUIRES_ACCOUNT"},
+		{"another administrator", 7, http.StatusUnauthorized, "INSUFFICIENT_USER_AUTHENTICATION"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			tx := &sql.Tx{}
+			original := record.User{ID: profileTestUserID, Subject: "sub-42", Email: "ana@example.com"}
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), original.ID).Return(&original, nil).Once()
+			locked := original
+			locked.Username = "Ana23"
+			expectUserWriteTx(database, tx, &locked)
+			settings := &record.Settings{ID: 1, SignInIdentifier: "email_or_username", EmailCollection: "optional", AdminVerification: record.AdminSelective}
+			database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(settings, nil).Once()
+			if tc.actor != original.ID {
+				expectUserAdminDirectlyOn(database, tx, original.ID)
+			}
+			r := adminProfilePutRequest(t, "")
+			token, ok := reqctx.ValidatedTokenFrom(r.Context())
+			require.True(t, ok)
+			ctx := reqctx.WithBearerToken(r.Context(), token)
+			ctx = reqctx.WithSettings(ctx, settings)
+			ctx = reqctx.WithActingUserID(ctx, tc.actor)
+			rr := httptest.NewRecorder()
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), handlersmocks.NewAuditLogger(t), &recordingAccountNotifier{}).ServeHTTP(rr, r.WithContext(ctx))
+			require.Equal(t, tc.status, rr.Code, rr.Body.String())
+			assert.Contains(t, rr.Body.String(), tc.code)
 		})
 	}
 }

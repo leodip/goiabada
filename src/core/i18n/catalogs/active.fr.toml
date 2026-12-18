@@ -27,6 +27,8 @@
 "common.field.email" = "Adresse e-mail"
 "common.field.password" = "Mot de passe"
 "common.field.password_confirmation" = "Confirmer le mot de passe"
+"common.field.username" = "Nom d’utilisateur"
+"common.field.email_or_username" = "Adresse e-mail ou nom d’utilisateur"
 "common.link.sign_in_to_account" = "Vous connecter à votre compte"
 "common.link.opens_in_new_tab" = "(s’ouvre dans un nouvel onglet)"
 "common.footer.need_help" = "Besoin d’aide ?"
@@ -337,6 +339,7 @@
 "forgot_password.modal_body" = "Si un compte utilise cette adresse, nous y avons envoyé un lien pour réinitialiser votre mot de passe :"
 "forgot_password.modal_detail" = "Le lien expire après 5 minutes. Vérifiez votre dossier de courriers indésirables si vous ne le trouvez pas."
 "forgot_password.back_to_sign_in" = "Retour à la connexion"
+"forgot_password.identifier_body" = "Si une adresse e-mail vérifiée est associée à ce compte, nous y enverrons un lien de réinitialisation."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -751,6 +754,7 @@
 "adminconsole.refusal.user_new.email_required" = "L’adresse e-mail ne peut pas être vide."
 "adminconsole.refusal.user_delete.email_required" = "Saisissez l’adresse e-mail de l’utilisateur pour confirmer."
 "adminconsole.refusal.user_delete.email_mismatch" = "Ce n’est pas l’adresse e-mail de cet utilisateur. Saisissez-la telle qu’elle apparaît ci-dessus."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Pour confirmer, saisissez {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Page introuvable"
 "adminconsole.not_found.title" = "Page introuvable"
@@ -2880,6 +2884,7 @@
 
 "validator.login.email_required" = "L’adresse e-mail est obligatoire."
 "validator.login.password_required" = "Le mot de passe est obligatoire."
+"validator.login.identifier_required" = "Saisissez votre identifiant."
 "handler.login.auth_failed" = "Échec de l’authentification."
 "handler.login.account_disabled" = "Votre compte utilisateur est désactivé."
 "handler.challenge.failed" = "Effectuez la vérification de sécurité, puis réessayez. La vérification nécessite JavaScript."
@@ -3439,3 +3444,20 @@
 "js.combobox.results.other" = "{{count}} résultats"
 "js.row_description.show_more" = "Afficher plus"
 "js.row_description.show_less" = "Afficher moins"
+"handler.identifier.invalid" = "Choisissez des paramètres de connexion et d’e-mail compatibles."
+"handler.identifier.signup_needs_email" = "Pour vérifier l’adresse e-mail à l’inscription, rendez-la obligatoire."
+"handler.identifier.missing" = "Mettez d’abord à jour les comptes actifs dont les identifiants sont incomplets ({{.count}})."
+"handler.identifier.emails_remain" = "Supprimez d’abord les adresses e-mail des comptes ({{.accounts}}), des modifications en attente ({{.pending}}) et des inscriptions ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Ce site ne collecte pas d’adresses e-mail pour les comptes."
+"adminconsole.identifier.label" = "Se connecter avec"
+"adminconsole.identifier.required" = "Nom d’utilisateur (e-mail obligatoire)"
+"adminconsole.identifier.optional" = "Nom d’utilisateur (e-mail facultatif)"
+"adminconsole.identifier.none" = "Nom d’utilisateur (aucune collecte d’e-mails)"
+"adminconsole.identifier.hint" = "Chaque compte actif doit avoir un identifiant de connexion. Sans adresse vérifiée, un administrateur doit réinitialiser tout mot de passe oublié."
+"adminconsole.identifier.reuse" = "Après la modification, une autre personne pourra reprendre immédiatement votre ancien nom d’utilisateur."
+"adminconsole.identifier.remove" = "Supprimer l’adresse e-mail"
+"adminconsole.identifier.remove_hint" = "La suppression annule les modifications en attente et invalide les liens de réinitialisation du mot de passe. La récupération par e-mail sera indisponible."
+"adminconsole.identifier.username_first" = "Ajoutez un nom d’utilisateur dans votre profil avant de supprimer votre adresse e-mail."
+"adminconsole.identifier.no_mail" = "L’envoi d’e-mails est désactivé. Demandez à un administrateur d’ajouter ou de remplacer une adresse."
+"adminconsole.email_templates.email.username_changed.name" = "Nom d’utilisateur modifié"
+"adminconsole.email_templates.email.username_changed.sent" = "Envoyé lorsque le nom d’utilisateur de connexion change."

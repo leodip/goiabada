@@ -83,6 +83,7 @@ func TestArabic_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 			{emailtemplate.VerificationCode, "التحقق من البريد الإلكتروني - الرمز " + lri + "482915" + pdi, `تنتهي صلاحية الرمز خلال <span dir="rtl">5 دقائق</span>.`},
 			{emailtemplate.NewUserSetup, "إنشاء كلمة مرور لحسابك الجديد في " + appName, "يمكنك إنشاء كلمة المرور عبر الرابط أدناه:"},
 			{emailtemplate.TestEmail, "رسالة تجريبية من " + appName, `هذه رسالة تجريبية من <span dir="ltr">Acme Portal</span>.`},
+			{emailtemplate.UsernameChanged, "تغير اسم المستخدم الخاص بك", "فتواصل مع المسؤول فورا."},
 			{emailtemplate.EmailAddressChanged, "تم تغيير عنوان بريدك الإلكتروني", `تم تغيير عنوان البريد الإلكتروني لحسابك في <span dir="ltr">Acme Portal</span>، لذا لن تصل إلى هذا العنوان بعد الآن رسائل بشأنه`},
 			{emailtemplate.PasswordChanged, "تم تغيير كلمة المرور", `تم تغيير كلمة المرور لحسابك في <span dir="ltr">Acme Portal</span> من إعدادات حسابك.`},
 			{emailtemplate.PasswordChangedByAdministrator, "قام أحد المسؤولين بتغيير كلمة المرور الخاصة بك", `قام أحد المسؤولين بتغيير كلمة المرور لحسابك في <span dir="ltr">Acme Portal</span>.`},

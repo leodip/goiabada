@@ -55,6 +55,7 @@ func TestRussian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "Подтверждение адреса электронной почты — код 482915", "Срок действия кода истечет через 5 минут."},
 		{emailtemplate.NewUserSetup, "Acme Portal — создайте пароль для нового аккаунта", "Чтобы создать пароль, перейдите по ссылке ниже:"},
 		{emailtemplate.TestEmail, "Acme Portal — тестовое письмо", "Это тестовое письмо от Acme Portal."},
+		{emailtemplate.UsernameChanged, "Ваше имя пользователя изменено", "немедленно свяжитесь с администратором."},
 		{emailtemplate.EmailAddressChanged, "Ваш адрес электронной почты изменен", "Если нет, возможно, ваш пароль известен кому-то еще."},
 		{emailtemplate.PasswordChanged, "Ваш пароль изменен", "Если нет, возможно, вашим аккаунтом пользуется кто-то другой."},
 		{emailtemplate.PasswordChangedByAdministrator, "Администратор изменил ваш пароль", "Администратор изменил пароль вашего аккаунта в Acme Portal."},

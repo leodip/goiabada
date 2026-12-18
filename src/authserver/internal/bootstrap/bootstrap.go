@@ -21,11 +21,12 @@ import (
 // Config is what the first run needs from the configuration. main builds it, so this package reads
 // no environment and no global of its own.
 type Config struct {
-	AdminEmail          string
-	AdminPassword       string
-	AppName             string
-	AuthServerBaseURL   string
-	AdminConsoleBaseURL string
+	SignInIdentifier, EmailCollection, AdminUsername string
+	AdminEmail                                       string
+	AdminPassword                                    string
+	AppName                                          string
+	AuthServerBaseURL                                string
+	AdminConsoleBaseURL                              string
 
 	// OAuthClientSecret, when set, selects the single-step mode: goiabada-setup generated the
 	// credentials, so the seed stores this secret and startup continues.

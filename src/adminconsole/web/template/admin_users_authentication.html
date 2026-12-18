@@ -1,9 +1,9 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.authentication" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.authentication" }} – {{ Isolate $.ctx (UserLabel $.ctx .user.Email .user.Username .user.Subject) }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
-{{ template "user_header" (args "authentication" .user.ID .user.Email .page .query $.ctx) }}
+{{ template "user_header" (args "authentication" .user.ID (UserLabel $.ctx .user.Email .user.Username .user.Subject) .page .query $.ctx) }}
 
 {{- $hasSupport := Can $.ctx "users.support" }}
 {{- $canEdit := and $hasSupport .callerCan.Change }}
@@ -33,7 +33,7 @@
     {{ end }}
 
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_users.authentication.password_title" }}</h2>
-    <input type="email" dir="ltr" value="{{ .user.Email }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.admin_users.details.field.email" }}" hidden>
+    <input type="text" dir="ltr" value="{{ (UserLabel $.ctx .user.Email .user.Username .user.Subject) }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.admin_users.details.field.email" }}" hidden>
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="newPassword">{{ T $.ctx "adminconsole.admin_users.authentication.field.set_password" }}</label>

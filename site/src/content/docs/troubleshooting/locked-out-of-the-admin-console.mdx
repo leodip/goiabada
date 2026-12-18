@@ -70,7 +70,8 @@ When none of these is left, the auth server's `recover` subcommand restores sign
 
 | Flag | What it does |
 |---|---|
-| `--email <address>` | Names the user to recover, by their stored address. Required for the four user actions below. |
+| `--email <address>` | Name the account by its stored email address. For a user action choose exactly one of `--email` and `--username`, regardless of the site's sign-in setting. |
+| `--username <name>` | Name the account by its stored username, for example `recover --username ana23 --password-stdin`. |
 | `--grant-manage` | Grants the `authserver:manage` permission |
 | `--password-stdin` | Sets a new password, read from the first line of the command's input. It must meet your [password policy](/concepts/password-policy/). |
 | `--password <password>` | Sets a new password given on the command line. Use `--password-stdin` instead, as below. |

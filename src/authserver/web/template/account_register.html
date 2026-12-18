@@ -21,17 +21,25 @@
   </div>
   {{ end }}
 
+  {{ if .needUsername }}
   <div class="field">
-    <label class="field-label" for="email">{{ T $.ctx "common.field.email" }}</label>
-    <input class="control" id="email" type="email" dir="ltr" name="email" value="{{ .email }}" autocomplete="username" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="register-error" autofocus{{ end }}{{ else }} autofocus{{ end }}>
+    <label class="field-label" for="username">{{ T $.ctx "common.field.username" }}</label>
+    <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .username }}" autocomplete="username" autocapitalize="none" spellcheck="false"{{ if eq .errorField "username" }} aria-invalid="true" aria-describedby="register-error" autofocus{{ else if not .error }} autofocus{{ end }}>
+  </div>
+  {{ end }}
+  {{ if not .usernameOnly }}
+  <div class="field">
+    <label class="field-label" for="email">{{ if .mixed }}{{ T $.ctx "common.field.email_or_username" }}{{ else }}{{ T $.ctx "common.field.email" }}{{ end }}</label>
+    <input class="control" id="email" type="{{ if .mixed }}text{{ else }}email{{ end }}" dir="ltr" name="email" value="{{ .email }}" autocomplete="{{ if .needUsername }}email{{ else }}username{{ end }}" autocapitalize="none" spellcheck="false"{{ if .error }}{{ if eq .errorField "email" }} aria-invalid="true" aria-describedby="register-error" autofocus{{ end }}{{ else if not .needUsername }} autofocus{{ end }}>
   </div>
 
+  {{ end }}
   {{ if not .requiresEmailVerification }}
   <div class="field">
     <label class="field-label" for="password">{{ T $.ctx "common.field.password" }}</label>
     <div class="input-row">
       <input class="control" id="password" type="password" name="password" autocomplete="new-password" spellcheck="false" autocapitalize="none" autocorrect="off"
-        {{- if .error }}{{ if eq .errorField "password" }} aria-invalid="true"{{ end }}{{ if ne .errorField "email" }} autofocus{{ end }}{{ end }}
+        {{- if .error }}{{ if eq .errorField "password" }} aria-invalid="true"{{ end }}{{ if and (ne .errorField "email") (ne .errorField "username") }} autofocus{{ end }}{{ end }}
         {{- if .passwordRules }} aria-describedby="{{ if .error }}{{ if eq .errorField "password" }}register-error {{ end }}{{ end }}password-rules"
         {{- else if .error }}{{ if eq .errorField "password" }} aria-describedby="register-error"{{ end }}{{ end }}>
       <button class="button" type="button" data-password-toggle aria-controls="password" aria-label="{{ T $.ctx "common.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "common.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "common.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "common.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "common.password_toggle.hidden" }}" hidden>{{ T $.ctx "common.password_toggle.show" }}</button>

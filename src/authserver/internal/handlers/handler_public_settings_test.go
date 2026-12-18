@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/stretchr/testify/mock"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -20,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -512,6 +512,7 @@ func TestPublicSettings_EncodeFailure(t *testing.T) {
 // endpoint may expose. Adding anything here is a deliberate decision to make that
 // value world-readable, so the list is spelled out rather than derived.
 var publicSettingsAllowedFields = map[string]string{
+	"SignInIdentifier": "signInIdentifier", "EmailCollection": "emailCollection",
 	"AppName":     "appName",
 	"SMTPEnabled": "smtpEnabled",
 	// The appearance and stylesheet URL of the admin console's own client's brand, which the console

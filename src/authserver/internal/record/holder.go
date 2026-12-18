@@ -13,6 +13,7 @@ const (
 // display identity, applicable status flags, and every distinct route through which it is held
 // (#1121).
 type Holder struct {
+	Subject                  string
 	Kind                     HolderKind
 	ID                       int64
 	Email                    string

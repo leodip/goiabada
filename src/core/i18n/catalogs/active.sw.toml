@@ -44,6 +44,8 @@
 "common.field.email" = "Barua pepe"
 "common.field.password" = "Nenosiri"
 "common.field.password_confirmation" = "Thibitisha nenosiri"
+"common.field.username" = "Jina la mtumiaji"
+"common.field.email_or_username" = "Barua pepe au jina la mtumiaji"
 "common.link.sign_in_to_account" = "Ingia kwenye akaunti yako"
 "common.link.opens_in_new_tab" = "(inafunguka kwenye kichupo kipya)"
 "common.footer.need_help" = "Unahitaji msaada?"
@@ -367,6 +369,7 @@
 "forgot_password.modal_body" = "Ikiwa akaunti inatumia anwani hii, tumeitumia kiungo cha kuweka upya nenosiri lako:"
 "forgot_password.modal_detail" = "Muda wa kutumia kiungo hicho huisha ndani ya dakika 5. Angalia folda yako ya barua taka ikiwa hukioni."
 "forgot_password.back_to_sign_in" = "Rudi kwenye ukurasa wa kuingia"
+"forgot_password.identifier_body" = "Ikiwa akaunti hii ina anwani ya barua pepe iliyothibitishwa, tutatuma kiungo cha kuweka upya nenosiri huko."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -781,6 +784,7 @@
 "adminconsole.refusal.user_new.email_required" = "Anwani ya barua pepe haiwezi kuwa tupu."
 "adminconsole.refusal.user_delete.email_required" = "Andika barua pepe ya mtumiaji ili kuthibitisha."
 "adminconsole.refusal.user_delete.email_mismatch" = "Hiyo si barua pepe ya mtumiaji huyu. Iandike kama inavyoonyeshwa hapo juu."
+"adminconsole.refusal.user_delete.confirm_identifier" = "Ili kuthibitisha, andika {{.identifier}}"
 
 "adminconsole.not_found.page_title" = "Ukurasa haujapatikana"
 "adminconsole.not_found.title" = "Ukurasa haujapatikana"
@@ -2910,6 +2914,7 @@
 
 "validator.login.email_required" = "Barua pepe inahitajika."
 "validator.login.password_required" = "Nenosiri linahitajika."
+"validator.login.identifier_required" = "Weka kitambulisho chako cha kuingia."
 "handler.login.auth_failed" = "Uthibitishaji umeshindwa."
 "handler.login.account_disabled" = "Akaunti yako ya mtumiaji imezimwa."
 "handler.challenge.failed" = "Kamilisha ukaguzi wa usalama, kisha ujaribu tena. Ukaguzi huu unahitaji JavaScript."
@@ -3474,3 +3479,20 @@
 "js.combobox.results.other" = "matokeo {{count}}"
 "js.row_description.show_more" = "Onyesha zaidi"
 "js.row_description.show_less" = "Onyesha kidogo"
+"handler.identifier.invalid" = "Chagua mipangilio inayolingana ya kuingia na barua pepe."
+"handler.identifier.signup_needs_email" = "Ili kuthibitisha barua pepe wakati wa usajili, ihitajike."
+"handler.identifier.missing" = "Kamilisha kwanza taarifa za kuingia zinazokosekana kwenye akaunti hai ({{.count}})."
+"handler.identifier.emails_remain" = "Ondoa kwanza anwani za barua pepe kwenye akaunti ({{.accounts}}), mabadiliko yanayosubiri ({{.pending}}) na usajili ({{.registrations}})."
+"handler.identifier.email_collection_disabled" = "Tovuti hii haikusanyi anwani za barua pepe za akaunti."
+"adminconsole.identifier.label" = "Ingia kwa"
+"adminconsole.identifier.required" = "Jina la mtumiaji (barua pepe inahitajika)"
+"adminconsole.identifier.optional" = "Jina la mtumiaji (barua pepe ni hiari)"
+"adminconsole.identifier.none" = "Jina la mtumiaji (bila kukusanya barua pepe)"
+"adminconsole.identifier.hint" = "Kila akaunti iliyowezeshwa inahitaji jina la kuingia. Bila anwani iliyothibitishwa, msimamizi anahitajika kuweka upya nenosiri lililosahaulika."
+"adminconsole.identifier.reuse" = "Baada ya kubadilisha, mtu mwingine anaweza kuchukua jina lako la awali mara moja."
+"adminconsole.identifier.remove" = "Ondoa barua pepe"
+"adminconsole.identifier.remove_hint" = "Kuondoa anwani kunaghairi mabadiliko yanayosubiri na kubatilisha viungo vya kuweka upya nenosiri. Urejeshaji kwa barua pepe hautapatikana."
+"adminconsole.identifier.username_first" = "Ongeza jina la mtumiaji kwenye wasifu kabla ya kuondoa barua pepe."
+"adminconsole.identifier.no_mail" = "Utumaji wa barua pepe umezimwa. Mwombe msimamizi aongeze au abadilishe anwani."
+"adminconsole.email_templates.email.username_changed.name" = "Jina la mtumiaji limebadilishwa"
+"adminconsole.email_templates.email.username_changed.sent" = "Hutumwa jina la mtumiaji la kuingia linapobadilika."

@@ -139,6 +139,9 @@ func HandleSettingsGeneralPut(
 			// and on again got it back without email verification, which makes which addresses
 			// have an account discoverable, with nothing on the page saying it had changed.
 			stored.SelfRegistrationRequiresEmailVerification = req.SelfRegistrationRequiresEmailVerification
+			if !stored.SignupCompatible(stored.Identity()) {
+				return i18n.NewLocalizedError(i18n.ErrCodeSignupNeedsEmail, nil)
+			}
 			stored.DynamicClientRegistrationEnabled = req.DynamicClientRegistrationEnabled
 			stored.PasswordPolicy = passwordPolicy
 			stored.PKCERequired = req.PKCERequired

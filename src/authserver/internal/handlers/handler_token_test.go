@@ -342,7 +342,7 @@ func TestHandleTokenPost(t *testing.T) {
 		})).Return()
 		// SHA-256 of "victim@example.com", computed independently.
 		auditLogger.On("Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
-			"email_digest":      "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
 			"client_identifier": "test_client",
 		}).Return()
 
@@ -1618,7 +1618,7 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnAWrongGuessOnly(t *testing
 		assert.Equal(t, http.StatusOK, post(handler))
 		// Declared since the grant was written and never fired until now (#126).
 		auditLogger.AssertCalled(t, "Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
-			"email_digest":      usernameDigest,
+			"identifier_digest": usernameDigest,
 			"client_identifier": "app",
 		})
 	})
@@ -1637,7 +1637,7 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnAWrongGuessOnly(t *testing
 		req.RemoteAddr = "203.0.113.7:5000"
 		handler.ServeHTTP(httptest.NewRecorder(), req)
 		auditLogger.AssertCalled(t, "Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
-			"email_digest":      usernameDigest,
+			"identifier_digest": usernameDigest,
 			"client_identifier": "app",
 		})
 	})
@@ -1676,7 +1676,7 @@ func TestHandleTokenPost_ROPC_SpendsTheLimiterBudgetOnAWrongGuessOnly(t *testing
 			handler, auditLogger := newHandler(t, tc.err)
 			assert.Equal(t, http.StatusOK, post(handler))
 			auditLogger.AssertCalled(t, "Log", mock.Anything, audit.EventROPCAuthFailed, map[string]interface{}{
-				"email_digest":      usernameDigest,
+				"identifier_digest": usernameDigest,
 				"client_identifier": "app",
 			})
 		})

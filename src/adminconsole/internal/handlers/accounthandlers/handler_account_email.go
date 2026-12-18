@@ -34,6 +34,10 @@ func HandleEmailGet(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		if render.IdentifierPolicy(r.Context()).Collection == "none" {
+			httpHelper.NotFound(w, r)
+			return
+		}
 
 		// Get JWT info to extract access token
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
@@ -55,7 +59,9 @@ func HandleEmailGet(
 		}
 
 		_, emailChangeCancelled := sess.TakeFlash(r.URL.Path, "emailChangeCancelled")
-		if emailChangeCancelled {
+		identifierError, hasIdentifierError := sess.TakeFlash(r.URL.Path, "identifierError")
+		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
+		if hasIdentifierError || emailChangeCancelled || savedSuccessfully {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -70,7 +76,10 @@ func HandleEmailGet(
 		}
 
 		bind := map[string]interface{}{
+			"identifierError":      identifierError,
+			"savedSuccessfully":    savedSuccessfully,
 			"emailChangeCancelled": emailChangeCancelled,
+			"accountUsername":      user.Username,
 			"accountEmail":         user.Email,
 			"email":                user.Email,
 			"emailVerified":        user.EmailVerified,
@@ -106,6 +115,10 @@ func HandleEmailPost(
 	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if render.IdentifierPolicy(r.Context()).Collection == "none" {
+			httpHelper.NotFound(w, r)
+			return
+		}
 
 		// Get JWT info and current user for re-render on error
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
@@ -142,6 +155,7 @@ func HandleEmailPost(
 			}
 			bind := map[string]interface{}{
 				"user":              user,
+				"accountUsername":   user.Username,
 				"accountEmail":      user.Email,
 				"email":             email,
 				"emailVerified":     user.EmailVerified,
@@ -207,6 +221,10 @@ func HandleEmailPendingCancelPost(
 	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if render.IdentifierPolicy(r.Context()).Collection == "none" {
+			httpHelper.NotFound(w, r)
+			return
+		}
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 		if !ok {
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
@@ -255,6 +273,7 @@ func HandleEmailPendingCancelPost(
 					return
 				}
 				bind := map[string]interface{}{
+					"accountUsername":   user.Username,
 					"accountEmail":      user.Email,
 					"email":             user.Email,
 					"emailVerified":     user.EmailVerified,

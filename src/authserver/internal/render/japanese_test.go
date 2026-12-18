@@ -61,6 +61,7 @@ func TestJapanese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "メールアドレスの確認コード：482915", "このコードの有効期限は 5 分です。"},
 		{emailtemplate.NewUserSetup, "【Acme Portal】新しいアカウントのパスワードを作成してください", "以下のリンクから、パスワードを作成できます。"},
 		{emailtemplate.TestEmail, "【Acme Portal】テストメール", "これは Acme Portal からのテストメールです。"},
+		{emailtemplate.UsernameChanged, "ユーザー名が変更されました", "すぐに管理者に連絡してください。"},
 		{emailtemplate.EmailAddressChanged, "メールアドレスが変更されました", "Acme Portal のアカウントのメールアドレスが変更されました。"},
 		{emailtemplate.PasswordChanged, "パスワードが変更されました", "第三者があなたのアカウントを使用している可能性があります"},
 		{emailtemplate.PasswordChangedByAdministrator, "管理者があなたのパスワードを変更しました", "管理者が Acme Portal のアカウントのパスワードを変更しました。"},

@@ -37,6 +37,16 @@ import (
 // exists to remove. Drift between the two copies is the accepted price; a change worth making in
 // one is worth reading the other for (#385).
 
+// SignedInName labels the signed-in user on the home page and in the menu.
+func SignedInName(token *oauth.JWTToken) string {
+	for _, claim := range []string{"preferred_username", "name", "email", "sub"} {
+		if value := token.StringClaim(claim); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 // ReleaseChecker reports a newer Goiabada release available to the running console, if one is known.
 type ReleaseChecker interface {
 	AvailableRelease() (string, bool)
@@ -226,6 +236,8 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	}
 	data["appName"] = settings.AppName
 	data["urlPath"] = r.URL.Path
+	policy := IdentifierPolicy(r.Context())
+	data["identity"] = policy
 	data["smtpEnabled"] = settings.SMTPEnabled
 	// The account menu lists Delete account only while users may delete their own account (#783
 	// decision 6).
@@ -270,9 +282,12 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 			if familyName, ok := claims["family_name"].(string); ok {
 				loggedInUser["FamilyName"] = familyName
 			}
-			if username, ok := claims["name"].(string); ok {
-				loggedInUser["Username"] = username
-			}
+			username, _ := claims["preferred_username"].(string)
+			email, _ := claims["email"].(string)
+			sub, _ := claims["sub"].(string)
+			loggedInUser["Username"] = username
+			loggedInUser["Identifier"] = policy.Label(email, username, sub)
+			loggedInUser["MenuName"] = SignedInName(jwtInfo.IDToken)
 
 			// The menu label, written from the ID token's three name claims by core/personname, as
 			// every other name the console shows is, an absent claim reading as empty. An empty name

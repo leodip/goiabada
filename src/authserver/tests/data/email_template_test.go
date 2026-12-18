@@ -18,7 +18,7 @@ import (
 // is saved reads back unchanged, at the API's bounds; a second save of the same email and language
 // replaces the first, also when the two overlap; and a reset removes the row.
 //
-// The data layer stores any identifier it is given: holding one to the 19 emails and a language to
+// The data layer stores any identifier it is given: holding one to the built-in emails and a language to
 // the built-in ones is its caller's. The tests here use an identifier of their own, so they
 // share the tier's database with every other test.
 

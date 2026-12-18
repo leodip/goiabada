@@ -73,6 +73,7 @@ func TestSimplifiedChinese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "电子邮件地址验证码：482915", "该验证码将在5分钟后过期。"},
 		{emailtemplate.NewUserSetup, "【Acme Portal】为您的新账户创建密码", "您可以点击下面的链接创建密码："},
 		{emailtemplate.TestEmail, "【Acme Portal】测试邮件", "这是一封来自 Acme Portal 的测试邮件。"},
+		{emailtemplate.UsernameChanged, "您的用户名已更改", "请立即联系管理员。"},
 		{emailtemplate.EmailAddressChanged, "您的电子邮件地址已更改", "您的 Acme Portal 账户的电子邮件地址已更改"},
 		{emailtemplate.PasswordChanged, "您的密码已更改", "可能有其他人正在使用您的账户"},
 		{emailtemplate.PasswordChangedByAdministrator, "管理员更改了您的密码", "管理员更改了您的 Acme Portal 账户的密码。"},

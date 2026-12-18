@@ -75,6 +75,10 @@ var (
 	charUpdateGeneralSettings         = &api.UpdateSettingsGeneralRequest{AppName: "Goiabada"}
 	charRememberBrowserDays           = 30
 	charUpdateRememberBrowserSettings = &api.UpdateSettingsRememberBrowserRequest{Enabled: &charBoolFalse, LifetimeDays: &charRememberBrowserDays}
+	charRemoveEmail                   = &api.RemoveEmailRequest{CurrentPassword: "secret"}
+	charUsername                      = "Ana23"
+	charChangeUsername                = &api.ChangeUsernameRequest{Username: &charUsername, CurrentPassword: "secret"}
+	charSignInIdentifier              = &api.UpdateSettingsSignInIdentifierRequest{SignInIdentifier: "username", EmailCollection: "none"}
 	charUpdateSignInMethodsSettings   = &api.UpdateSettingsSignInMethodsRequest{Level1: []string{"pwd"}, Level2: []string{"otp"}}
 	charUpdateNewUserDefaults         = &api.UpdateSettingsNewUserDefaultsRequest{RoleIDs: []int64{4}, GroupIDs: []int64{7}, ExpectedRoleIDs: []int64{}, ExpectedGroupIDs: []int64{2}}
 	charUpdateSessionsSettings        = &api.UpdateSettingsSessionsRequest{UserSessionIdleTimeoutInSeconds: 900}
@@ -153,6 +157,18 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{"user":{"id":42}}`, want: int64(42),
 		},
 		{
+			name: "RemoveAccountEmail",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.RemoveAccountEmail(ctx, charAccessToken, charRemoveEmail)
+			},
+			verb: "DELETE", path: "/api/v1/account/email", contentType: charJSON, bodyOf: charRemoveEmail, successStatus: 200, reply: `{"user":{"email":""}}`,
+		}, {
+			name: "ChangeAccountUsername",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ChangeAccountUsername(ctx, charAccessToken, charChangeUsername)
+			},
+			verb: "PUT", path: "/api/v1/account/username", contentType: charJSON, bodyOf: charChangeUsername, successStatus: 200, reply: `{"user":{"username":"Ana23"}}`,
+		}, {
 			name: "UpdateAccountEmail",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				got, err := c.UpdateAccountEmail(ctx, charAccessToken, charUpdateAccountEmail)
@@ -1515,6 +1531,12 @@ func wireCharacterization() []wireCase {
 			},
 		},
 		{
+			name: "UpdateSettingsSignInIdentifier",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return c.UpdateSettingsSignInIdentifier(ctx, charAccessToken, charSignInIdentifier)
+			},
+			verb: "PUT", path: "/api/v1/admin/settings/sign-in-identifier", contentType: charJSON, bodyOf: charSignInIdentifier, successStatus: 200, reply: `{"signInIdentifier":"username","emailCollection":"none"}`, want: &api.SettingsSignInIdentifierResponse{SignInIdentifier: "username", EmailCollection: "none"},
+		}, {
 			name: "UpdateSettingsSignInMethods",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				got, err := c.UpdateSettingsSignInMethods(ctx, charAccessToken, charUpdateSignInMethodsSettings)

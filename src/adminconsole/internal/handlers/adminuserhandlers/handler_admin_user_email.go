@@ -33,6 +33,10 @@ func HandleEmailGet(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		if render.IdentifierPolicy(r.Context()).Collection == "none" {
+			httpHelper.NotFound(w, r)
+			return
+		}
 
 		idStr := r.PathValue("userId")
 		if len(idStr) == 0 {
@@ -108,6 +112,10 @@ func HandleEmailPost(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		if render.IdentifierPolicy(r.Context()).Collection == "none" {
+			httpHelper.NotFound(w, r)
+			return
+		}
 
 		idStr := r.PathValue("userId")
 		if len(idStr) == 0 {
@@ -142,11 +150,14 @@ func HandleEmailPost(
 
 		// Create update request
 		updateReq := &api.UpdateUserEmailRequest{
-			Email:         strings.ToLower(strings.TrimSpace(r.FormValue("email"))),
-			EmailVerified: r.FormValue("emailVerified") == "on",
+			Email:         strings.ToLower(strings.TrimSpace(r.PostFormValue("email"))),
+			EmailVerified: r.PostFormValue("emailVerified") == "on",
 		}
 
 		// Update user email via API
+		if r.PostFormValue("remove") == "yes" && r.PostFormValue("confirmRemoval") == "on" {
+			updateReq = &api.UpdateUserEmailRequest{Remove: true}
+		}
 		updatedUser, err := apiClient.UpdateUserEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
 			if render.IsStepUpRequired(err) {

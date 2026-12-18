@@ -803,7 +803,7 @@ func TestWireJSON_ListMapperNilShapes(t *testing.T) {
 //
 // The users element's exact key set, which is decision 12 of #373: this endpoint is reached
 // with the clients scopes alone -- admin-read, manage-clients or manage -- while every users
-// route needs the users scopes, so the five fields here are what the documented scope split
+// route needs the users scopes, so the six display fields here are what the documented scope split
 // allows a clients-only caller to learn about a person. Widening the element back to
 // UserResponse would hand it the subject, birth date, phone number, postal address, locale and
 // otpEnabled of everyone holding a live session on a client it manages, and it would fail here
@@ -841,7 +841,7 @@ func TestWireJSON_ClientSessionsEnvelope(t *testing.T) {
 				}}),
 			},
 			literal: `{"sessions":[{` + sessionFields + `}],` +
-				`"users":[{"id":7,"email":"jane@example.com","givenName":"Jane",` +
+				`"users":[{"username":"jdoe","id":7,"email":"jane@example.com","givenName":"Jane",` +
 				`"middleName":"Q","familyName":"Doe","callerCan":{"change":false}}]}`,
 		},
 		{

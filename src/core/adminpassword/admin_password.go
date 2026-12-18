@@ -41,7 +41,7 @@ const (
 // beside the bounds, a password on the list of commonly used passwords is refused, and so is the
 // admin email, its local part or the app name, or a simple derivative of them, the words the seed
 // writes beside it, which each caller hands in (#550 decisions 6 and 7).
-func Check(password, adminEmail, appName string) error {
+func Check(password, adminEmail, appName string, usernames ...string) error {
 	if password == "" {
 		return errs.Errorf("it is empty, and the first administrator needs a password of at least %d characters",
 			adminPasswordMinCharacters)
@@ -64,12 +64,12 @@ func Check(password, adminEmail, appName string) error {
 		return errs.New("it is on a list of commonly used passwords, which attackers try first: " +
 			"choose another, since a few unrelated words make a long password that is easy to remember")
 	}
-	words := []string{adminEmail, appName}
+	words := append([]string{adminEmail, appName}, usernames...)
 	if at := strings.LastIndex(adminEmail, "@"); at > 0 {
 		words = append(words, adminEmail[:at])
 	}
 	if passwordblocklist.IsTooClose(password, words...) {
-		return errs.Errorf("it is too close to the admin email, its local part or the app name %s: choose another", appName)
+		return errs.Errorf("it is too close to the admin email, its local part, username or the app name %s: choose another", appName)
 	}
 	return nil
 }

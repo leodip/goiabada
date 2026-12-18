@@ -195,8 +195,9 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"UpdateSettingsRememberBrowser": {abilities.SettingsWrite},
 
 	// settings_sign_in_methods.go
-	"GetSettingsSignInMethods":    {abilities.SettingsRead},
-	"UpdateSettingsSignInMethods": {abilities.SettingsWrite},
+	"GetSettingsSignInMethods":       {abilities.SettingsRead},
+	"UpdateSettingsSignInIdentifier": {abilities.SettingsWrite},
+	"UpdateSettingsSignInMethods":    {abilities.SettingsWrite},
 
 	// settings_new_user_defaults.go
 	"GetSettingsNewUserDefaults":    {abilities.SettingsRead},

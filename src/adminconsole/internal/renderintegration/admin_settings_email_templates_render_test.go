@@ -81,10 +81,10 @@ func summary(id string, statuses map[string]string) api.EmailTemplateSummaryResp
 	return s
 }
 
-// The nineteen emails as the API lists them.
+// The built-in emails as the API lists them.
 func allEmailSummaries() []api.EmailTemplateSummaryResponse {
 	ids := []string{"password_reset_link", "activation_link", "welcome", "registration_existing_account", "new_user_setup",
-		"verification_code", "test", "email_address_changed", "password_changed", "password_changed_by_administrator",
+		"verification_code", "test", "email_address_changed", "username_changed", "password_changed", "password_changed_by_administrator",
 		"password_reset", "otp_enabled", "otp_disabled", "otp_disabled_by_administrator", "otp_lockout",
 		"recovery_code_used", "recovery_codes_replaced", "account_deleted", "account_deleted_by_administrator"}
 	list := make([]api.EmailTemplateSummaryResponse, 0, len(ids))
@@ -111,7 +111,7 @@ func rowOf(t *testing.T, out, email string) string {
 }
 
 // The list is the third tab under Email: a sentence above it naming no count of the built-in
-// languages (#668 decision 3), the nineteen emails in their six groups, each named, with the sentence
+// languages (#668 decision 3), the built-in emails in their six groups, each named, with the sentence
 // saying when it is sent, a tag for each edited language and "Needs attention" for an invalid one,
 // and the link to Branding for how they look.
 func TestRender_AdminSettingsEmailTemplates(t *testing.T) {
@@ -130,7 +130,7 @@ func TestRender_AdminSettingsEmailTemplates(t *testing.T) {
 		headings = append(headings, m[1])
 	}
 	assert.Equal(t, []string{"Cadastro", "Senha", "Verificação de e-mail", "Autenticação de dois fatores", "Conta", "E-mail de teste"}, headings)
-	assert.Equal(t, 19, strings.Count(out, `<a class="text-link" href="/admin/settings/email/templates/`), "every email is listed once")
+	assert.Equal(t, 20, strings.Count(out, `<a class="text-link" href="/admin/settings/email/templates/`), "every email is listed once")
 
 	reset := rowOf(t, out, "password_reset_link")
 	assert.Contains(t, reset, ">Link de redefinição de senha</a>")

@@ -2,6 +2,8 @@ package record
 
 import (
 	"database/sql"
+
+	"github.com/leodip/goiabada/core/identity"
 )
 
 const (
@@ -64,6 +66,8 @@ type Settings struct {
 	// and reads never rewrite stored values.
 	SignInMethodsLevel1 string `db:"sign_in_methods_level_1"`
 	SignInMethodsLevel2 string `db:"sign_in_methods_level_2"`
+	SignInIdentifier    string `db:"sign_in_identifier"`
+	EmailCollection     string `db:"email_collection"`
 	// AccountDeletionEnabled is whether users may delete their own account from their account
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.
@@ -178,7 +182,7 @@ type Settings struct {
 // It governs registering only. An activation link already mailed needs no mail to follow, so the
 // activation pages ask for SelfRegistrationEnabled alone.
 func (s *Settings) IsSelfRegistrationAvailable() bool {
-	return s.SelfRegistrationEnabled && (!s.SelfRegistrationRequiresEmailVerification || s.SMTPEnabled)
+	return s.SelfRegistrationEnabled && s.SignupCompatible(s.Identity()) && (!s.SelfRegistrationRequiresEmailVerification || s.SMTPEnabled)
 }
 
 // SessionIsKept reports whether session currently uses the kept-signed-in lifetimes under s:
@@ -203,4 +207,35 @@ func (s *Settings) UserSessionLifetimes(session *UserSession) (idleTimeoutInSeco
 		return s.KeepSignedInIdleTimeoutInSeconds, s.KeepSignedInMaxLifetimeInSeconds
 	}
 	return s.UserSessionIdleTimeoutInSeconds, s.UserSessionMaxLifetimeInSeconds
+}
+
+func (s *Settings) Identity() identity.Policy {
+	return identity.Resolve(s.SignInIdentifier, s.EmailCollection)
+}
+
+func (s *Settings) CanResetByEmail() bool {
+	return s.SMTPEnabled && s.Identity().Collection != identity.None
+}
+
+// IdentifierCounts includes disabled accounts in the mailbox totals.
+type IdentifierCounts struct {
+	MissingEmail, MissingUsername, MissingBoth int64
+	Emails, Pending, Registrations             int64
+}
+
+func (c IdentifierCounts) Missing(p identity.Policy) int64 {
+	switch p.Mode {
+	case identity.Mixed:
+		return c.MissingBoth
+	case identity.Email:
+		return c.MissingEmail
+	}
+	if p.Collection == identity.Required {
+		return c.MissingUsername + c.MissingEmail - c.MissingBoth
+	}
+	return c.MissingUsername
+}
+
+func (s *Settings) SignupCompatible(p identity.Policy) bool {
+	return !s.SelfRegistrationEnabled || !s.SelfRegistrationRequiresEmailVerification || p.Collection == identity.Required
 }

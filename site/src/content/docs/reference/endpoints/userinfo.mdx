@@ -62,7 +62,7 @@ The answer is `200 OK` with the claims as a JSON object. `sub`, the user's [subj
 | Scope | Claims |
 |---|---|
 | `profile` | `name`, `given_name`, `middle_name`, `family_name`, `nickname`, `preferred_username`, `profile`, `picture`, `website`, `gender`, `birthdate`, `zoneinfo`, `locale` and `updated_at` |
-| `email` | `email` and `email_verified` |
+| `email` | `email` and `email_verified` when the account has an address. Both are absent otherwise. |
 | `address` | `address`, an object with `street_address`, `locality`, `region`, `postal_code`, `country` and, when the country is set, `formatted` |
 | `phone` | `phone_number` and `phone_number_verified` |
 | `groups` | `groups`, the identifiers of the user's groups set to be included in the ID token |

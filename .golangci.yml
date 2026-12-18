@@ -248,7 +248,7 @@ linters:
         # enumerations that every layer above data names (#387). Capabilities
         # (ciphers, parsers, claims, services) belong in the package that owns
         # them, so record's production files import only the standard library,
-        # core/builtin and core/errs.
+        # core/builtin, core/identity and core/errs.
         record:
           list-mode: strict
           files:
@@ -257,6 +257,7 @@ linters:
           allow:
             - $gostd
             - github.com/leodip/goiabada/core/builtin$
+            - github.com/leodip/goiabada/core/identity$
             - github.com/leodip/goiabada/core/errs$
         # core/adminpassword is linked by the setup wizard, which pulls in
         # whatever this package imports (#500, #550). Refusal rendering or any
@@ -315,6 +316,14 @@ linters:
           allow:
             - $gostd
             - github.com/leodip/goiabada/core/errs$
+        # Shared with the setup wizard.
+        identity:
+          list-mode: strict
+          files:
+            - "**/src/core/identity/*.go"
+            - "!$test"
+          allow:
+            - $gostd
         # core/emailaddress is linked by the setup wizard, which pulls in
         # whatever this package imports (#713). The shared email rule needs only
         # core/errs, core/dnslabel and the standard library.

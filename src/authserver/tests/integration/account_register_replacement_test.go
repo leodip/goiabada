@@ -36,6 +36,7 @@ func TestSelfRegister_WithVerificationADeadRegistrationIsReplaced(t *testing.T) 
 	useMailpitSMTP(t)
 	requireDatabaseAuditLogs(t)
 	setRegSettings(t, true, true, true)
+	adminToken, _ := createAdminClientWithToken(t)
 
 	browser := createHTTPClient(t)
 	loadRegisterPage(t, browser)
@@ -48,7 +49,7 @@ func TestSelfRegister_WithVerificationADeadRegistrationIsReplaced(t *testing.T) 
 	body := registerPage(t, browser, email)
 	assert.Contains(t, body, checkYourEmailTitle)
 
-	records := awaitRequestedRegistrationRecords(t, email, 2)
+	records := awaitRequestedRegistrationRecords(t, adminToken, email, 2)
 	require.Len(t, records, 2)
 	assert.Equal(t, []string{"link_issued", "link_issued"}, outcomesOf(records),
 		"a dead registration's replacement issues a link, as a new address's does")
@@ -97,6 +98,7 @@ func TestSelfRegister_WithVerificationARegistrationJustInsideTheWindowIsKept(t *
 	useMailpitSMTP(t)
 	requireDatabaseAuditLogs(t)
 	setRegSettings(t, true, true, true)
+	adminToken, _ := createAdminClientWithToken(t)
 
 	browser := createHTTPClient(t)
 	loadRegisterPage(t, browser)
@@ -108,7 +110,7 @@ func TestSelfRegister_WithVerificationARegistrationJustInsideTheWindowIsKept(t *
 
 	registerPage(t, browser, email)
 
-	records := awaitRequestedRegistrationRecords(t, email, 2)
+	records := awaitRequestedRegistrationRecords(t, adminToken, email, 2)
 	require.Len(t, records, 2)
 	assert.Equal(t, []string{"link_issued", "link_pending"}, outcomesOf(records))
 	assert.Equal(t, []string{firstLink}, emailedLinksMatching(t, email, activationLinkPattern))

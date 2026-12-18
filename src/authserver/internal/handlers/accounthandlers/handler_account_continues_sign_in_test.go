@@ -258,7 +258,7 @@ func TestHandleRegisterPost_WithVerificationTheLinkCarriesTheSignIn(t *testing.T
 			h.expectLookups(registerSomeoneEmail, nil, nil)
 			page := h.expectCheckEmailPage(rr, req)
 			var created *record.PreRegistration
-			h.database.On("CreatePreRegistration", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.PreRegistration")).
+			h.database.On("CreatePreRegistration", mock.Anything, h.expectRegistrationPolicy(), mock.AnythingOfType("*record.PreRegistration")).
 				Run(func(args mock.Arguments) { created = args.Get(2).(*record.PreRegistration) }).Return(nil).Once()
 			h.auditLogger.On("Log", mock.Anything, audit.EventRequestedRegistration, mock.Anything).Return().Once()
 			var mailValues emailtemplate.Values

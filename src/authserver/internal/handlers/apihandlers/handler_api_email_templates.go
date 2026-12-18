@@ -18,7 +18,7 @@ import (
 )
 
 // The admin API's email templates (#818 decisions 7 to 10, 13 and 17), in the settings domain: an
-// administrator's edit of the subject, the button label and the body of one of the 19 emails, in
+// administrator's edit of the subject, the button label and the body of one of the built-in emails, in
 // one of the built-in languages. One language of one email is what is saved and reset, so two
 // administrators working on different languages never overwrite each other.
 //
@@ -96,7 +96,7 @@ func writeEmailTemplateNotFound(w http.ResponseWriter) {
 	writeJSONError(w, "Email template not found", "NOT_FOUND", http.StatusNotFound)
 }
 
-// HandleEmailTemplatesGet lists the 19 emails, each with the status of each built-in language.
+// HandleEmailTemplatesGet lists the built-in emails, each with the status of each built-in language.
 func HandleEmailTemplatesGet(database emailTemplatesReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		edits, err := emailTemplateEdits(r.Context(), database)

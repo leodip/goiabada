@@ -868,8 +868,8 @@ func TestHandleAuthPwdPost(t *testing.T) {
 
 				// SHA-256 of "alice@example.com", computed outside this code.
 				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-					"email_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
-					"user_id":      int64(31),
+					"identifier_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
+					"user_id":           int64(31),
 				}).Return().Once()
 
 				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
@@ -1008,7 +1008,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 			// The address typed into the form is recorded only as its digest, and no account
 			// is named because none matched (#522 decision 10). The literal is SHA-256 of
 			// "test@example.com", computed outside this code.
-			"email_digest": "973dfe463ec85785f5f95af5ba3906eedb2d931c24e69824a89ea65dba4e813b",
+			"identifier_digest": "973dfe463ec85785f5f95af5ba3906eedb2d931c24e69824a89ea65dba4e813b",
 		}).Return()
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
@@ -1070,8 +1070,8 @@ func TestHandleAuthPwdPost(t *testing.T) {
 
 		// SHA-256 of "alice@example.com", computed outside this code.
 		auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-			"email_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
-			"user_id":      int64(31),
+			"identifier_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
+			"user_id":           int64(31),
 		}).Return().Once()
 
 		// The client block is loaded once the guess is refused, and the form shows it as before.
@@ -1128,8 +1128,8 @@ func TestHandleAuthPwdPost(t *testing.T) {
 
 		// SHA-256 of "alice@example.com", computed outside this code.
 		auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-			"email_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
-			"user_id":      int64(31),
+			"identifier_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
+			"user_id":           int64(31),
 		}).Return().Once()
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
@@ -1201,7 +1201,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 
 		// SHA-256 of "bob@example.com": the digest is of the address as the lookup normalized it.
 		auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-			"email_digest": "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2f9a47f7a0018",
+			"identifier_digest": "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2f9a47f7a0018",
 		}).Return()
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {

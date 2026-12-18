@@ -969,7 +969,7 @@ func TestProfileSave_RefusedWhenAdministratorGrantCommitsFirst_Concurrent(t *tes
 	profileDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		profileDone <- serveAdminAPI(ctx,
-			apihandlers.HandleUserProfilePut(profileDB, accountvalidation.NewProfileValidator(profileDB), profileAudit),
+			apihandlers.HandleUserProfilePut(profileDB, accountvalidation.NewProfileValidator(profileDB), profileAudit, nil),
 			http.MethodPut, "/api/v1/admin/users/"+userIDStr+"/profile",
 			map[string]string{"id": userIDStr}, profileBody, "granular-caller", manageUsersScope)
 	}()
@@ -1031,7 +1031,7 @@ func TestProfileSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t *tes
 
 	profileAudit := &recoveryAuditRecorder{}
 	profileRR := serveAdminAPI(ctx,
-		apihandlers.HandleUserProfilePut(profileDB, accountvalidation.NewProfileValidator(profileDB), profileAudit),
+		apihandlers.HandleUserProfilePut(profileDB, accountvalidation.NewProfileValidator(profileDB), profileAudit, nil),
 		http.MethodPut, "/api/v1/admin/users/"+userIDStr+"/profile",
 		map[string]string{"id": userIDStr}, profileBody, "granular-caller", manageUsersScope)
 

@@ -46,7 +46,7 @@ func HandleIndexGet(
 		if signedIn {
 			isAuthenticated = authHelper.IsAuthenticated(jwtInfo)
 			if isAuthenticated {
-				loggedInUser = jwtInfo.IDToken.StringClaim("email")
+				loggedInUser = render.SignedInName(jwtInfo.IDToken)
 				logoutLink = "/auth/logout"
 			}
 		}

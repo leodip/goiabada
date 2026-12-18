@@ -134,7 +134,7 @@ func narrowWrites() []narrowWrite {
 				"UPDATE users SET username = 'u-name', given_name = 'g-name', middle_name = 'm-name', " +
 					"family_name = 'f-name', nickname = 'n-name', website = 'w-site', gender = 'gen', " +
 					"birth_date = 2001-01-01T00:00:00Z, zone_info_country_name = 'z-country', zone_info = 'z-info', " +
-					"locale = 'loc', page_language = 'p-lang', updated_at = <now> WHERE id = 7",
+					"locale = 'loc', username_key = 'u-name', page_language = 'p-lang', updated_at = <now> WHERE id = 7",
 			},
 		},
 		{
@@ -148,7 +148,7 @@ func narrowWrites() []narrowWrite {
 				"UPDATE users SET username = 'u-name', given_name = 'g-name', middle_name = 'm-name', " +
 					"family_name = 'f-name', nickname = 'n-name', website = 'w-site', gender = 'gen', " +
 					"birth_date = 2001-01-01T00:00:00Z, zone_info_country_name = 'z-country', zone_info = 'z-info', " +
-					"locale = 'loc', updated_at = <now> WHERE id = 7",
+					"locale = 'loc', username_key = 'u-name', updated_at = <now> WHERE id = 7",
 			},
 		},
 		{
@@ -210,7 +210,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
 					"AND pending_email IS NULL AND email_verification_code_encrypted IS NULL",
 			},
 		},
@@ -225,7 +225,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = false AND password_hash = 'pw-hash' " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'from@example.com' AND email_verified = false AND password_hash = 'pw-hash' " +
 					"AND pending_email IS NULL AND email_verification_code_encrypted = bytes(prior-cipher)",
 			},
 		},
@@ -241,7 +241,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
 					"AND pending_email = 'old-pending@example.com' AND email_verification_code_encrypted IS NULL",
 			},
 		},
@@ -257,7 +257,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET pending_email = 'pending@example.com', email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'from@example.com' AND email_verified = true AND password_hash = 'pw-hash' " +
 					"AND pending_email = 'old-pending@example.com' AND email_verification_code_encrypted = bytes(prior-cipher)",
 			},
 		},
@@ -271,7 +271,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'at@example.com' AND email_verified = false AND " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'at@example.com' AND email_verified = false AND " +
 					"(email_verification_code_issued_at IS NULL OR email_verification_code_issued_at <= 2002-02-02T00:00:00Z) " +
 					"AND (pending_email IS NULL OR pending_email = email OR email_verification_code_issued_at IS NULL " +
 					"OR email_verification_code_issued_at < 2000-12-31T00:00:00Z)",
@@ -287,7 +287,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'at@example.com' AND pending_email = 'pending@example.com' " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'at@example.com' AND pending_email = 'pending@example.com' " +
 					"AND email_verification_code_issued_at >= 2000-12-31T00:00:00Z " +
 					"AND email_verification_code_issued_at <= 2002-02-02T00:00:00Z",
 			},
@@ -301,7 +301,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET email_verified = false, pending_email = NULL, email_verification_code_encrypted = bytes(cipher), " +
 					"email_verification_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'at@example.com'",
+					"WHERE id = 7 AND COALESCE(email, '') = 'at@example.com'",
 			},
 		},
 		{
@@ -315,7 +315,7 @@ func narrowWrites() []narrowWrite {
 				"UPDATE users SET email_verified = true, email_verification_code_encrypted = NULL, " +
 					"pending_email = CASE WHEN pending_email = email THEN NULL ELSE pending_email END, " +
 					"updated_at = <now> " +
-					"WHERE id = 7 AND email = 'at@example.com' AND email_verified = false AND " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'at@example.com' AND email_verified = false AND " +
 					"email_verification_code_encrypted = bytes(cipher)",
 			},
 		},
@@ -331,7 +331,7 @@ func narrowWrites() []narrowWrite {
 				"UPDATE users SET email = 'pending@example.com', email_verified = true, pending_email = NULL, " +
 					"email_verification_code_encrypted = NULL, forgot_password_code_encrypted = NULL, " +
 					"forgot_password_code_issued_at = NULL, forgot_password_code_hash = '', updated_at = <now> " +
-					"WHERE id = 7 AND email = 'from@example.com' AND email_verified = true " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'from@example.com' AND email_verified = true " +
 					"AND pending_email = 'pending@example.com' AND email_verification_code_encrypted = bytes(cipher)",
 			},
 		},
@@ -356,7 +356,7 @@ func narrowWrites() []narrowWrite {
 			answer: true,
 			statements: []string{
 				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'at@example.com' AND pending_email = 'pending@example.com' " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'at@example.com' AND pending_email = 'pending@example.com' " +
 					"AND email_verification_code_encrypted = bytes(cipher) " +
 					"AND email_verification_code_issued_at >= 2003-03-03T00:00:00Z",
 			},
@@ -371,7 +371,7 @@ func narrowWrites() []narrowWrite {
 			answer: true,
 			statements: []string{
 				"UPDATE users SET pending_email = NULL, email_verification_code_encrypted = NULL, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'at@example.com' AND pending_email = 'pending@example.com' " +
+					"WHERE id = 7 AND COALESCE(email, '') = 'at@example.com' AND pending_email = 'pending@example.com' " +
 					"AND email_verification_code_encrypted IS NULL " +
 					"AND email_verification_code_issued_at >= 2003-03-03T00:00:00Z",
 			},
@@ -410,7 +410,7 @@ func narrowWrites() []narrowWrite {
 			statements: []string{
 				"UPDATE users SET forgot_password_code_encrypted = bytes(cipher), forgot_password_code_hash = 'code-hash', " +
 					"forgot_password_code_issued_at = 2001-01-01T00:00:00Z, updated_at = <now> " +
-					"WHERE id = 7 AND email = 'at@example.com' AND enabled = true AND email_verified = true",
+					"WHERE id = 7 AND COALESCE(email, '') = 'at@example.com' AND enabled = true AND email_verified = true",
 			},
 		},
 		{

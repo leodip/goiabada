@@ -29,6 +29,10 @@ import (
 // and built-in console client reads for user-bound administrator protection (#1110 decision 4).
 type settingsSignInMethodsDatabase interface {
 	GetAllClients(context.Context, *sql.Tx) ([]record.Client, error)
+	signInPolicyDatabase
+}
+
+type signInPolicyDatabase interface {
 	settingsSaveDatabase
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
@@ -316,7 +320,7 @@ func clientMethodRefusal(c *record.Client, level int, field string) error {
 // client row inside tx and revalidates its client_identifier on every attempt (#1110 decision 4).
 func lockAdminConsoleClientTx(
 	ctx context.Context,
-	database settingsSignInMethodsDatabase,
+	database signInPolicyDatabase,
 	tx *sql.Tx,
 	hintID int64,
 ) (*record.Client, error) {

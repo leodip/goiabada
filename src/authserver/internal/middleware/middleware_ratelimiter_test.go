@@ -585,9 +585,9 @@ func TestLimitPwd_AccountFailureBudget(t *testing.T) {
 		events := append([]auditEvent(nil), auditLog.events...)
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{
-			"limiter":      "pwd_account_net",
-			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
-			"ip":           "203.0.113.7",
+			"limiter":           "pwd_account_net",
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"ip":                "203.0.113.7",
 		}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
@@ -813,9 +813,9 @@ func TestLimitPwd_AccountFailureBudget(t *testing.T) {
 		events := append([]auditEvent(nil), auditLog.events...)
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{
-			"limiter":      "pwd_account",
-			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
-			"ip":           "203.0.113.7",
+			"limiter":           "pwd_account",
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"ip":                "203.0.113.7",
 		}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
@@ -882,7 +882,7 @@ func TestLimitForgotPwd_PerEmailAndPerIP(t *testing.T) {
 		events := append([]auditEvent(nil), auditLog.events...)
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{"limiter": "forgot_pwd_email",
-			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f"}
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f"}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
 		}
@@ -1008,7 +1008,7 @@ func TestLimitForgotPwd_PerEmailAndPerIP(t *testing.T) {
 		events := append([]auditEvent(nil), auditLog.events...)
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{"limiter": "forgot_pwd_email",
-			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f"}
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f"}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
 		}
@@ -1537,7 +1537,7 @@ func TestLimitRegister_PerAddress(t *testing.T) {
 		// The address typed into the form, as its digest only (#522 decision 10): SHA-256 of
 		// "holder@example.com", computed outside this code.
 		want := map[string]interface{}{"limiter": "register_email",
-			"email_digest": "1a4c5ee1a381a1003aee056aea6df0740ba8744e0493228e5d9c573d4090c9ec"}
+			"identifier_digest": "1a4c5ee1a381a1003aee056aea6df0740ba8744e0493228e5d9c573d4090c9ec"}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
 		}
@@ -1591,7 +1591,7 @@ func TestLimitRegister_PerAddress(t *testing.T) {
 		events := append([]auditEvent(nil), auditLog.events...)
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{"limiter": "register_email",
-			"email_digest": "1a4c5ee1a381a1003aee056aea6df0740ba8744e0493228e5d9c573d4090c9ec"}
+			"identifier_digest": "1a4c5ee1a381a1003aee056aea6df0740ba8744e0493228e5d9c573d4090c9ec"}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
 		}
@@ -2744,9 +2744,9 @@ func TestRejection_AuditedOncePerKeyPerWindow(t *testing.T) {
 		// which is half of this tier's key: an administrator reading the event needs to know
 		// which network spent the budget.
 		want := map[string]interface{}{
-			"limiter":      "pwd_account_net",
-			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
-			"ip":           "203.0.113.7",
+			"limiter":           "pwd_account_net",
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"ip":                "203.0.113.7",
 		}
 		if !reflect.DeepEqual(e.details, want) {
 			t.Errorf("details = %#v, want %#v", e.details, want)
@@ -3630,9 +3630,9 @@ func TestLimitROPC_AccountFailureBudget(t *testing.T) {
 		events := append([]auditEvent(nil), auditLog.events...)
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{
-			"limiter":      "pwd_account_net",
-			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
-			"ip":           "203.0.113.7",
+			"limiter":           "pwd_account_net",
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"ip":                "203.0.113.7",
 		}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
@@ -3819,9 +3819,9 @@ func TestLimitROPC_AccountFailureBudget(t *testing.T) {
 		events := append([]auditEvent(nil), auditLog.events...)
 		auditLog.mu.Unlock()
 		want := map[string]interface{}{
-			"limiter":      "pwd_account",
-			"email_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
-			"ip":           "203.0.113.7",
+			"limiter":           "pwd_account",
+			"identifier_digest": "ffbe8cff4f9f8d8b109460f975c343e942cd4c3ed191323eb83374ae2ea4de5f",
+			"ip":                "203.0.113.7",
 		}
 		if len(events) != 1 || !reflect.DeepEqual(events[0].details, want) {
 			t.Errorf("audited %v, want one event with details %v", events, want)
@@ -3833,4 +3833,35 @@ func TestLimitROPC_AccountFailureBudget(t *testing.T) {
 				code, reached, http.StatusTooManyRequests)
 		}
 	})
+}
+
+func TestLimitPwd_MixedNamesShareHiddenBudget(t *testing.T) {
+	m := newTestMiddleware(nil, true)
+	for attempt := 0; attempt < 12; attempt++ {
+		name := "ana23"
+		if attempt == 10 {
+			name = "ana@example.org"
+		}
+		req := limiterRequest(http.MethodPost, "/auth/pwd", strings.NewReader(url.Values{"email": {name}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "203.0.113.7:5000"
+		rr := httptest.NewRecorder()
+		m.LimitPwd(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ok, err := ReservePasswordSubject(r.Context(), "stable")
+			if err != nil || ok != (attempt < 10) {
+				t.Fatalf("attempt %d allowed %v, error %v", attempt, ok, err)
+			}
+			m.RecordCredentialFailure(r)
+			w.WriteHeader(http.StatusUnauthorized)
+		})).ServeHTTP(rr, req)
+		want := http.StatusUnauthorized
+		if attempt == 11 {
+			want = http.StatusTooManyRequests
+		} else if rr.Header().Get("Retry-After") != "" {
+			t.Fatal("disclosed hidden limit")
+		}
+		if rr.Code != want {
+			t.Fatalf("attempt %d status %d, want %d", attempt, rr.Code, want)
+		}
+	}
 }

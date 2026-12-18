@@ -75,6 +75,7 @@ func TestHindi_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "ईमेल पते की पुष्टि - कोड 482915", "यह कोड 5 मिनट में समाप्त हो जाएगा।"},
 		{emailtemplate.NewUserSetup, "Acme Portal - अपने नए खाते के लिए पासवर्ड बनाएं", "अपना पासवर्ड बनाने के लिए नीचे दिए गए लिंक पर क्लिक करें:"},
 		{emailtemplate.TestEmail, "Acme Portal - टेस्ट ईमेल", "यह Acme Portal से भेजा गया एक टेस्ट ईमेल है।"},
+		{emailtemplate.UsernameChanged, "आपका उपयोगकर्ता नाम बदल गया है", "तुरंत अपने एडमिन से संपर्क करें।"},
 		{emailtemplate.EmailAddressChanged, "आपका ईमेल पता बदल दिया गया है", "आपके Acme Portal खाते का ईमेल पता बदल दिया गया है"},
 		{emailtemplate.PasswordChanged, "आपका पासवर्ड बदल दिया गया है", "खाता सेटिंग से आपके Acme Portal खाते का पासवर्ड बदल दिया गया है।"},
 		{emailtemplate.PasswordChangedByAdministrator, "एक एडमिन ने आपका पासवर्ड बदल दिया है", "एक एडमिन ने आपके Acme Portal खाते का पासवर्ड बदल दिया है।"},

@@ -184,6 +184,7 @@ type Database interface {
 	// every later consistent read answers from (#498). A transaction is required.
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUsersByIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) (map[int64]record.User, error)
+	CountIdentifiers(ctx context.Context, tx *sql.Tx) (*record.IdentifierCounts, error)
 	GetUserByUsername(ctx context.Context, tx *sql.Tx, username string) (*record.User, error)
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
@@ -883,7 +884,7 @@ type Database interface {
 
 	// Email template edits (#818 decision 7): at most one row for an email and a language, holding
 	// only the fields that differ from the built-in text. The email and the language are matched
-	// exactly; holding them to the 19 emails and the built-in languages is the caller's.
+	// exactly; holding them to the built-in emails and the built-in languages is the caller's.
 	//
 	// SaveEmailTemplate stores the edit of its email and language in one statement, creating the
 	// row or replacing the fields of the one already there, so of two saves at once the last wins

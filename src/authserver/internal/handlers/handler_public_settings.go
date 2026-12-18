@@ -92,6 +92,7 @@ func HandlePublicSettingsGet(database publicSettingsDatabase, baseURL string) ht
 		// (#1131 decision 10, assumption 8). They are fixed built-in scope names and disclose no
 		// secret or data about any user or deployment.
 		response := api.PublicSettingsResponse{
+			SignInIdentifier: settings.Identity().Mode, EmailCollection: settings.Identity().Collection,
 			AppName:       settings.AppName,
 			SMTPEnabled:   settings.SMTPEnabled,
 			Issuer:        settings.Issuer,

@@ -207,7 +207,9 @@ paths:
       tags: [Users]
       summary: Create user
       description: |
-        Create a new user as admin. The new account receives `authserver:manage-account` and any
+        Supply the identifiers the site requires. A missing required username returns
+        USERNAME_REQUIRED. An invalid username returns USERNAME_INVALID. Setup by email
+        requires an address. The new account receives `authserver:manage-account` and any
         configured new-user default roles and groups when it is created. With email enabled and
         setPasswordType "email", the setup email is sent while the request waits; a setup email
         that cannot be sent still answers 201 with the user, and setupEmailSent says whether it
@@ -236,9 +238,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: |
-            The email address is already registered. error_code is
-            EMAIL_ALREADY_EXISTS. Answered both by the explicit duplicate check
-            and by the user creator, which derives the username from the email.
+            The email or username is already registered. The error code is
+            EMAIL_ALREADY_EXISTS or USERNAME_ALREADY_EXISTS.
           content:
             application/json:
               schema:
@@ -318,7 +319,8 @@ paths:
       tags: [Users]
       summary: Update user profile
       description: |
-        Update user profile information
+        Changing a sign-in username requires the same administrator verification as changing
+        an email address. Use the Account API to change your own sign-in name.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserProfile
@@ -353,7 +355,9 @@ paths:
       tags: [Users]
       summary: Update user email
       description: |
-        Update user email address and verification status. Clears any pending
+        Set the address and verification status, or send `remove: true` to clear an optional
+        address. Mixed mode requires a remaining username. Username mode allows clearing
+        the address of a disabled user before assigning a username. Clears any pending
         email change and any pending verification code. When the address changes,
         also clears any outstanding password reset code, so a reset link mailed
         to the previous address stops working.
@@ -564,7 +568,7 @@ paths:
       tags: [Users]
       summary: Enable/disable user
       description: |
-        Enable or disable a user account
+        Enabling a user requires the identifiers currently required for sign-in.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -4914,7 +4918,7 @@ paths:
       tags: [Email Templates]
       summary: List email templates
       description: |
-        The 19 emails, each with the status of each built-in language: `default` with no edit,
+        The built-in emails, each with the status of each built-in language: `default` with no edit,
         `edited` when its edit is sent, and `invalid` when its edit breaks a rule of the running
         release, so the email is sent with the built-in text of that language.
 
@@ -7341,6 +7345,61 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/settings/sign-in-identifier:
+    get:
+      tags: [Settings]
+      summary: Get sign-in and email requirements
+      description: |
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
+      operationId: getSettingsSignInIdentifier
+      responses:
+        '200':
+          description: Get sign-in and email requirements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsSignInIdentifierResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Settings]
+      summary: Replace sign-in and email requirements
+      description: |
+        Every enabled account must meet the proposed requirements. To stop collecting email,
+        first clear account addresses, pending changes and outstanding email registrations.
+        Email verification at signup requires mandatory email when signup is enabled.
+        The server checks that the administrator can sign back in. Selective verification requires a sign-in
+        within the last 30 minutes and a code if enrolled.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
+      operationId: updateSettingsSignInIdentifier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettingsSignInIdentifierRequest'
+      responses:
+        '200':
+          description: Replace sign-in and email requirements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsSignInIdentifierResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/settings/sign-in-methods:
     get:
       tags: [Settings]
@@ -8053,7 +8112,7 @@ paths:
     put:
       tags: [Account]
       summary: Update own profile
-      description: Update the authenticated user's profile
+      description: Preserve a sign-in username here. Use changeAccountUsername to change it.
       operationId: updateAccountProfile
       requestBody:
         required: true
@@ -8079,7 +8138,89 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/account/username:
+    put:
+      tags: [Account]
+      summary: Change your sign-in username
+      description: |
+        Available in username and mixed modes. The previous name is immediately available for reuse.
+        A verified mailbox receives a security notice when mail is available.
+        Confirm with the current password. A remembered-browser grant requires a fresh sign-in.
+        The account password and credential change limits apply.
+      operationId: changeAccountUsername
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeUsernameRequest'
+      responses:
+        '200':
+          description: Change your sign-in username
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateUserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Username already taken or account changed during the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/account/email:
+    delete:
+      tags: [Account]
+      summary: Remove your optional email address
+      description: |
+        Requires a username. Cancels pending changes and invalidates verification and password
+        reset codes. Available even when SMTP is off.
+        Confirm with the current password. A remembered-browser grant requires a fresh sign-in.
+        The account password and credential change limits apply.
+      operationId: removeAccountEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveEmailRequest'
+      responses:
+        '200':
+          description: Remove your optional email address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateUserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Username already taken or account changed during the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
     put:
       tags: [Account]
       summary: Update own email
@@ -8092,8 +8233,9 @@ paths:
         `verifyAccountEmail` moves the account to the new address and retires any outstanding reset
         link.
 
-        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
-        `SMTP_NOT_ENABLED`. Requires the current password, checked before the address: an empty
+        Sites that collect no account email addresses return 400
+        with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
+        Requires the current password, checked before the address: an empty
         one is a 400 with error_code `VALIDATION_ERROR`, a wrong one a 400 with error_code
         `AUTHENTICATION_FAILED` that counts against the `account_password` failure limit, shared
         with the password, two-factor and recovery-code changes and the account's deletion.
@@ -8214,8 +8356,9 @@ paths:
         verifying an address does not reset the cooldown, and of requests sent at the same moment
         at most one sends a code.
 
-        Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
-        `SMTP_NOT_ENABLED`. The operation is also limited to 5 requests per hour per account,
+        Sites that collect no account email addresses return 400
+        with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
+        The operation is also limited to 5 requests per hour per account,
         answered 429, whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED)
         is on.
 
@@ -8272,8 +8415,10 @@ paths:
 
         When no pending change is active, a matching code marks the account's current unverified
         address verified; if the current address is already verified, answers 200 with the user as
-        stored. Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
-        `SMTP_NOT_ENABLED`.
+        stored.
+
+        Sites that collect no account email addresses return 400
+        with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -10279,9 +10424,12 @@ components:
 
     CreateUserRequest:
       type: object
-      required:
-        - email
+      description: Supply the identifiers required by the active sign-in policy.
       properties:
+        username:
+          type: string
+          pattern: '^[A-Za-z][A-Za-z0-9_]{1,23}$'
+          description: Unique regardless of case. Required in username mode.
         email:
           type: string
           format: email
@@ -10377,6 +10525,9 @@ components:
     UpdateUserEmailRequest:
       type: object
       properties:
+        remove:
+          type: boolean
+          description: Set to true to remove an optional address. Omit email and emailVerified when removing it.
         email:
           type: string
           format: email
@@ -10780,11 +10931,13 @@ components:
 
     SessionOwnerResponse:
       description: |
-        Who a listed session belongs to: the user ID, the name parts, the email, and whether the
+        Who a listed session belongs to: the user ID, the name parts, email, username when present, and whether the
         administrative policy lets the caller change that user. Not a user profile, because the
         client sessions endpoint is reached with the clients scopes alone.
       type: object
       properties:
+        username:
+          type: string
         id:
           type: integer
           format: int64
@@ -11296,9 +11449,14 @@ components:
         - data
 
     UserExportIdentifiersResponse:
-      description: What the user is known by, to search the logs, and the audit entries that name the user only by subject, email address or its digest.
+      description: What the user is known by, to search the logs, and the audit entries that name the user only by subject, email address, username or digest.
       type: object
       properties:
+        username:
+          type: string
+        usernameDigest:
+          type: string
+          description: SHA-256 digest of the lowercase username in hexadecimal.
         id:
           type: integer
           format: int64
@@ -12733,6 +12891,9 @@ components:
         identity, applicable status flags (`enabled` for users and clients; `isPublic` and
         `clientCredentialsEnabled` for clients), and every distinct route.
       properties:
+        subject:
+          type: string
+          description: Permanent subject for user holders only.
         kind:
           type: string
           enum: [user, group, client]
@@ -13956,6 +14117,12 @@ components:
     PublicSettingsResponse:
       type: object
       properties:
+        signInIdentifier:
+          type: string
+          enum: [email, username, email_or_username]
+        emailCollection:
+          type: string
+          enum: [required, optional, none]
         appName:
           type: string
         smtpEnabled:
@@ -13981,6 +14148,8 @@ components:
             The sixteen `authserver` scope strings that open the Admin API, listed with the five
             wide scopes first and the eleven narrower scopes after.
       required:
+        - signInIdentifier
+        - emailCollection
         - appName
         - smtpEnabled
         - issuer
@@ -15910,6 +16079,53 @@ components:
     # =========================================================================
     # Account API Schemas
     # =========================================================================
+    UpdateSettingsSignInIdentifierRequest:
+      type: object
+      description: |
+        Email sign-in requires email. Username sign-in requires a username and allows any
+        email setting. Mixed sign-in uses optional email and requires at least one of the two.
+      required: [signInIdentifier, emailCollection]
+      properties:
+        signInIdentifier:
+          type: string
+          enum: [email, username, email_or_username]
+        emailCollection:
+          type: string
+          enum: [required, optional, none]
+
+    SettingsSignInIdentifierResponse:
+      type: object
+      description: |
+        Email sign-in requires email. Username sign-in requires a username and allows any
+        email setting. Mixed sign-in uses optional email and requires at least one of the two.
+      required: [signInIdentifier, emailCollection]
+      properties:
+        signInIdentifier:
+          type: string
+          enum: [email, username, email_or_username]
+        emailCollection:
+          type: string
+          enum: [required, optional, none]
+
+    ChangeUsernameRequest:
+      type: object
+      required: [username, currentPassword]
+      properties:
+        username:
+          type: string
+          description: An empty string removes the username in mixed mode if the user has an email address.
+        currentPassword:
+          type: string
+          format: password
+
+    RemoveEmailRequest:
+      type: object
+      required: [currentPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+
     UpdateAccountEmailRequest:
       type: object
       required:

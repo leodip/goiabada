@@ -70,6 +70,7 @@ func TestKorean_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.VerificationCode, "이메일 주소 확인 - 코드 482915", "이 코드는 5분 후에 만료됩니다."},
 		{emailtemplate.NewUserSetup, "Acme Portal - 새 계정의 비밀번호를 만드세요", "아래 링크를 클릭하여 비밀번호를 만들 수 있습니다."},
 		{emailtemplate.TestEmail, "Acme Portal - 테스트 이메일", "Acme Portal에서 보낸 테스트 이메일입니다."},
+		{emailtemplate.UsernameChanged, "사용자 이름이 변경되었습니다", "즉시 관리자에게 문의하세요."},
 		{emailtemplate.EmailAddressChanged, "이메일 주소가 변경되었습니다", "Acme Portal 계정의 이메일 주소가 변경되었습니다."},
 		{emailtemplate.PasswordChanged, "비밀번호가 변경되었습니다", "다른 사람이 계정을 사용하고 있을 수 있습니다."},
 		{emailtemplate.PasswordChangedByAdministrator, "관리자가 비밀번호를 변경했습니다", "관리자가 Acme Portal 계정의 비밀번호를 변경했습니다."},

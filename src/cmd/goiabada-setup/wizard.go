@@ -10,6 +10,7 @@ import (
 
 	"github.com/leodip/goiabada/core/adminpassword"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/issuerlength"
 	"github.com/leodip/goiabada/core/loopback"
 )
@@ -995,10 +996,10 @@ func (w *wizard) askRateLimiter() error {
 		return nil
 	}
 	w.out.println("The auth server always limits, per user, wrong one-time codes, password checks on the")
-	w.out.println("Account pages, email verification codes and verification mails, and, per email, wrong")
+	w.out.println("Account pages, email verification codes and verification mails, and, per sign-in name, wrong")
 	w.out.println("passwords (100 an hour), password-reset mails and registration notices. Its rate limiter")
 	w.out.println("adds limits per client address on sign-ins, password resets, self-registrations and")
-	w.out.println("client registrations, and on wrong passwords per email from one network (10 per 15")
+	w.out.println("client registrations, and on wrong passwords per sign-in name from one network (10 per 15")
 	w.out.println("minutes).")
 	if w.config.servedByEnvoyGateway() {
 		if defaultOn {
@@ -1013,7 +1014,7 @@ func (w *wizard) askRateLimiter() error {
 			w.out.println("minute and 20 forgot-password requests per 5 minutes per address). This can throttle")
 			w.out.println("sign-ins on a busy site, so the limiter is off by default here.")
 			w.out.println("With the limiter on, clients sharing that address count as one network for the limit of")
-			w.out.println("10 failed sign-ins per 15 minutes per email. That limit is shared across replicas on")
+			w.out.println("10 failed sign-ins per 15 minutes per sign-in name. That limit is shared across replicas on")
 			w.out.println("PostgreSQL, MySQL and SQL Server.")
 		}
 	} else if w.config.Deployment.asksRouting {
@@ -1111,11 +1112,72 @@ func (w *wizard) metricsFromFlags() error {
 }
 
 func (w *wizard) askAdmin() error {
+	mode, collection := w.flags.SignInIdentifier, w.flags.EmailCollection
+	username, adminEmail := strings.TrimSpace(w.flags.AdminUsername), strings.TrimSpace(w.flags.AdminEmail)
+	var err error
 	if w.interactive {
-		adminEmail, err := w.email("Admin email", w.defaultAdminEmail)
+		mode, err = w.choiceOffering("Sign in with (email, username, email_or_username)", []string{identity.Email, identity.Username, identity.Mixed}, identity.Email)
 		if err != nil {
 			return err
 		}
+		if mode == identity.Username {
+			collection, err = w.choiceOffering("Account email (required, optional, none)", []string{identity.Required, identity.Optional, identity.None}, identity.Optional)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	p := identity.Resolve(mode, collection)
+	if !p.Valid() {
+		return errs.New("incompatible --sign-in-identifier and --email-collection")
+	}
+	if w.interactive {
+		if p.Mode != identity.Email {
+			prompt, fallback := "Admin username", "admin"
+			if p.Mode == identity.Mixed {
+				prompt, fallback = "Admin username (leave blank to use email only)", ""
+			}
+			username, err = w.validated(prompt, fallback, "username", func(name string) error {
+				if name == "" && p.Mode == identity.Mixed {
+					return nil
+				}
+				if !identity.ValidUsername(name) {
+					return errs.New("use 2–24 ASCII letters, digits or underscores, starting with a letter")
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+		switch {
+		case p.Collection == identity.Required || (p.Mode == identity.Mixed && username == ""):
+			fallback := ""
+			if p.Mode == identity.Email {
+				fallback = w.defaultAdminEmail
+			}
+			adminEmail, err = w.email("Admin email", fallback)
+		case p.Collection == identity.Optional:
+			adminEmail, err = w.validated("Admin email (optional)", "", "email", func(email string) error {
+				if email == "" {
+					return nil
+				}
+				return validateEmail(email)
+			})
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if username != "" && !identity.ValidUsername(username) {
+		return errs.New("invalid --admin-username")
+	}
+	if p.Mode != identity.Email || username != "" {
+		w.config.SignInIdentifier = p.Mode
+		w.config.EmailCollection = p.Collection
+		w.config.AdminUsername = username
+	}
+	if w.interactive {
 		w.config.AdminEmail = adminEmail
 		if w.config.KeepSecrets {
 			return nil
@@ -1123,18 +1185,16 @@ func (w *wizard) askAdmin() error {
 		// A generated default, where the prompt offered changeme, the password the docs and the
 		// samples printed, to every operator who pressed Enter.
 		generated := generatePassword()
-		adminPassword, err := w.adminPassword("Admin password", generated, adminEmail)
-		if err != nil {
-			return err
+		adminPassword, passwordErr := w.adminPassword("Admin password", generated, adminEmail, username)
+		if passwordErr != nil {
+			return passwordErr
 		}
-		w.config.AdminEmail = adminEmail
 		w.config.AdminPassword = adminPassword
 		w.config.AdminPasswordGenerated = adminPassword == generated
 		return nil
 	}
 
-	adminEmail := w.flags.AdminEmail
-	if adminEmail == "" {
+	if adminEmail == "" && p.Mode == identity.Email {
 		if w.defaultAdminEmail == "" {
 			host := hostOf(w.config.AuthServerURL)
 			if _, ok := parentDomain(host); !ok {
@@ -1144,11 +1204,16 @@ func (w *wizard) askAdmin() error {
 		}
 		adminEmail = w.defaultAdminEmail
 	}
-	if err := validateEmail(adminEmail); err != nil {
-		return errs.Wrap(err, "invalid admin email")
+	if !p.Accepts(adminEmail, username) {
+		return errs.New("--admin-email and --admin-username do not meet the selected sign-in and email requirements")
+	}
+	if adminEmail != "" {
+		if emailErr := validateEmail(adminEmail); emailErr != nil {
+			return errs.Wrap(emailErr, "invalid admin email")
+		}
 	}
 	if w.config.KeepSecrets {
-		w.out.info("Admin email: %s", adminEmail)
+		w.out.info("Admin sign-in: %s", p.Label(adminEmail, username, ""))
 		w.config.AdminEmail = adminEmail
 		return nil
 	}
@@ -1168,7 +1233,7 @@ func (w *wizard) askAdmin() error {
 		// The first start refuses to seed what this refuses, so writing it would ship a deployment
 		// that cannot start (#500). It is compared with the admin email and the app name this run
 		// writes, which that start seeds beside it (#550 decision 7).
-		if err := adminpassword.Check(adminPassword, adminEmail, seededAppName); err != nil {
+		if err := adminpassword.Check(adminPassword, adminEmail, seededAppName, username); err != nil {
 			flag := "--admin-password"
 			if w.flags.AdminPasswordFile != "" {
 				flag = "--admin-password-file"
@@ -1177,7 +1242,7 @@ func (w *wizard) askAdmin() error {
 		}
 	}
 	w.reportPassword("Admin password", generated)
-	w.out.info("Admin email: %s", adminEmail)
+	w.out.info("Admin sign-in: %s", p.Label(adminEmail, username, ""))
 	w.config.AdminEmail = adminEmail
 	w.config.AdminPassword = adminPassword
 	w.config.AdminPasswordGenerated = generated

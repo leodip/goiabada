@@ -107,7 +107,7 @@ func TestAuthFailedPwd_TheTypedAddressIsStoredOnlyAsItsDigest(t *testing.T) {
 
 		requestID := reachPasswordForm(t).submit(t, typed, fake.Password(12))
 
-		assert.Equal(t, []map[string]any{{"email_digest": sha256Hex(local + "@example.com")}},
+		assert.Equal(t, []map[string]any{{"identifier_digest": sha256Hex(local + "@example.com")}},
 			auditRows(t, adminToken, "auth_failed_pwd", requestID))
 	})
 
@@ -125,8 +125,8 @@ func TestAuthFailedPwd_TheTypedAddressIsStoredOnlyAsItsDigest(t *testing.T) {
 		requestID := reachPasswordForm(t).submit(t, strings.ToUpper(user.Email), "not-"+fake.Password(12))
 
 		assert.Equal(t, []map[string]any{{
-			"email_digest": sha256Hex(user.Email),
-			"user_id":      float64(user.ID),
+			"identifier_digest": sha256Hex(user.Email),
+			"user_id":           float64(user.ID),
 		}}, auditRows(t, adminToken, "auth_failed_pwd", requestID))
 	})
 }

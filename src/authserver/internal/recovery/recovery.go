@@ -33,6 +33,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // Actor is what a recovery's audit events name as the actor, under the `command` key, where the
@@ -62,6 +63,7 @@ type Database interface {
 	GetPermissionsByResourceID(ctx context.Context, tx *sql.Tx, resourceID int64) ([]record.Permission, error)
 	GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error)
 	GetSettingsByID(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
+	GetUserByUsername(context.Context, *sql.Tx, string) (*record.User, error)
 	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserPermissionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserPermission, error)
@@ -76,6 +78,7 @@ type AuditLogger interface {
 
 // Request is what the command was asked to do. Each action is applied only as asked.
 type Request struct {
+	Username    string
 	Email       string // the stored address of the user to recover, empty when no user is
 	Password    string // a new password for the user, empty when none is asked
 	GrantManage bool   // grant authserver:manage
@@ -115,6 +118,7 @@ type AdminConsoleURIsOutcome struct {
 // produced it, and the revocation sweep's. UserID and Email are zero, and Revocation empty, when no
 // user was named.
 type Outcome struct {
+	Username           string
 	UserID             int64
 	Email              string // the address as Run looked it up, trimmed and lowercased
 	PasswordSet        bool
@@ -155,25 +159,35 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 		}
 	}
 
-	if strings.TrimSpace(req.Email) == "" {
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	username := strings.TrimSpace(req.Username)
+	if email == "" && username == "" {
 		return runWithoutUser(ctx, database, auditLogger, req)
 	}
-
-	// The address is trimmed and lowercased for the same reason the credential paths do it
-	// before GetUserByEmail: every write path stores one, and the engine-fold check in that
-	// read refuses an address that differs in anything the engine resolved away.
-	email := strings.ToLower(strings.TrimSpace(req.Email))
-
-	user, err := database.GetUserByEmail(ctx, nil, email)
+	if username != "" && (email != "" || !identity.ValidUsername(username)) {
+		return Outcome{}, refused("specify one valid email address or username")
+	}
+	var user *record.User
+	var err error
+	label := email
+	if username != "" {
+		label = username
+		user, err = database.GetUserByUsername(ctx, nil, strings.ToLower(username))
+	} else {
+		user, err = database.GetUserByEmail(ctx, nil, email)
+	}
 	if err != nil {
 		return Outcome{}, errs.Wrap(err, "unable to read the user")
 	}
 	if user == nil {
+		if username != "" {
+			return Outcome{}, refused("no user holds the username %s", username)
+		}
 		return Outcome{}, refused("no user holds the address %s", email)
 	}
 	if !user.Enabled {
 		return Outcome{}, refused("the user holding %s is disabled; enable the user first, in the "+
-			"admin console or through the Admin API", email)
+			"admin console or through the Admin API", label)
 	}
 
 	// The manage permission's id is read before the transaction: the permission row it names is
@@ -254,7 +268,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	// A recovery ends every session of the user and keeps none, a user-wide end, so the sweep
 	// collects a logout token for every app that knew the user (#784 decisions 3 and 11). A
 	// database with no settings row has no issuer to sign them as, and tells nobody.
-	outcome := Outcome{Email: email, UserID: user.ID}
+	outcome := Outcome{Email: email, Username: username, UserID: user.ID}
 	var notice revocation.LogoutNotice
 	if settings != nil {
 		outcome.Issuer = settings.Issuer
@@ -285,10 +299,13 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			return readErr
 		}
 		if current == nil {
-			return refused("the user holding %s was deleted while the command ran", email)
+			return refused("the user holding %s was deleted while the command ran", label)
+		}
+		if (email != "" && current.Email != email) || (username != "" && !strings.EqualFold(current.Username, username)) {
+			return refused("the account identifier changed while the command ran")
 		}
 		if !current.Enabled {
-			return refused("the user holding %s was disabled while the command ran", email)
+			return refused("the user holding %s was disabled while the command ran", label)
 		}
 
 		// The settings row is taken after the user's and the manage permission's: the user's row
@@ -326,7 +343,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			// asked to remove, so the whole recovery is refused and nothing commits.
 			if !removed.Removed && current.OTPEnabled {
 				return refused("the OTP authenticator of the user holding %s changed while the "+
-					"command ran, so nothing was written; run the command again", email)
+					"command ran, so nothing was written; run the command again", label)
 			}
 			outcome.OTPRemoved = removed.Removed
 			prePurgedBrowsers = removed.ForgottenRememberedBrowserCount

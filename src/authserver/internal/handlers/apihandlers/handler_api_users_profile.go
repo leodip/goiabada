@@ -10,13 +10,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // usersProfileDatabase is what the administrator's user profile and address endpoints need: the
@@ -24,6 +29,7 @@ import (
 // address columns. It embeds what the administrative policy reads to judge whether the user is an
 // administrator.
 type usersProfileDatabase interface {
+	GetSettingsByIDForShare(context.Context, *sql.Tx, int64) (*record.Settings, error)
 	userTargetPolicyDatabase
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
@@ -37,7 +43,7 @@ type usersProfileDatabase interface {
 func HandleUserProfilePut(
 	database usersProfileDatabase,
 	profileValidator *accountvalidation.ProfileValidator,
-	auditLogger AuditLogger,
+	auditLogger AuditLogger, notifier AccountNotifier,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Authentication and authorization handled by middleware
@@ -125,8 +131,11 @@ func HandleUserProfilePut(
 		}
 
 		var savedUser *record.User
+		var rename, verifyTarget bool
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			savedUser = nil
+			rename = false
+			verifyTarget = false
 			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 				return errs.Wrap(lockErr, "unable to take the administrators' lock")
 			}
@@ -140,6 +149,31 @@ func HandleUserProfilePut(
 			if !holdsManage {
 				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
 					return ceilingErr
+				}
+			}
+			if locked.Username != input.Username {
+				current, readErr := database.GetSettingsByIDForShare(r.Context(), tx, 1)
+				if readErr != nil {
+					return readErr
+				}
+				if current == nil {
+					return errs.New("missing identifier settings")
+				}
+				p := current.Identity()
+				if p.Mode != identity.Email {
+					rename = true
+					if id, ok := reqctx.ActingUserIDFrom(r.Context()); ok && id == locked.ID {
+						return errSelfUsername
+					}
+					verifyTarget = holdsManage && middleware.AdminVerificationDue(r, time.Now())
+					if verifyTarget {
+						if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, locked.ID); ceilingErr != nil {
+							return ceilingErr
+						}
+					}
+					if input.Username == "" && (p.Mode == identity.Username || locked.Email == "") {
+						return usercreation.ErrIdentifierPolicy
+					}
 				}
 			}
 
@@ -171,7 +205,19 @@ func HandleUserProfilePut(
 			savedUser = &updated
 			return nil
 		})
-		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+		if errors.Is(err, errSelfUsername) {
+			refuseSelfCredentialChange(w, r, userID)
+			return
+		}
+		if errors.Is(err, data.ErrUniqueViolation) {
+			writeUsernameTaken(w, r)
+			return
+		}
+		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
+			writeIdentifierPolicyError(w, r)
+			return
+		}
+		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {
 			return
 		}
 		if errors.Is(err, errAccountGone) {
@@ -183,6 +229,9 @@ func HandleUserProfilePut(
 			return
 		}
 
+		if rename {
+			defer notifier.Send(r, accountnotice.UsernameChanged, accountnotice.To(savedUser))
+		}
 		// Get logged in user from access token
 		jwtToken, ok := reqctx.ValidatedTokenFrom(r.Context())
 		var loggedInUser string

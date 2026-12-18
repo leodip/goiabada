@@ -147,6 +147,7 @@ func interactiveScript(d *deployment, e *engine) []scriptedStep {
 		defaultEmail = "admin@example.org"
 	}
 	steps = append(steps,
+		scriptedStep{prompt: "Sign in with (email, username, email_or_username) [email]: ", answer: ""},
 		scriptedStep{prompt: "Admin email [" + defaultEmail + "]: ", answer: ""},
 		scriptedStep{prompt: "Admin password [generated]: ", hidden: true, answer: "Str0ng-Passw0rd!"},
 	)
@@ -1346,7 +1347,7 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 			f.AdminEmail, f.AdminPasswordFile = "jane.doe@example.org", passwordFile("jane.doe2026!!!!!!\n")
 		}), "invalid --admin-password-file: it is too close to the admin email"},
 		"--admin-password the default admin email": {native(func(f *CLIFlags) { f.AdminPassword = "admin@example.org2026" }), "invalid --admin-password: it is too close to the admin email"},
-		"--admin-password the app name repeated":   {native(func(f *CLIFlags) { f.AdminPassword = "GoiabadaGoiabada" }), "invalid --admin-password: it is too close to the admin email, its local part or the app name Goiabada"},
+		"--admin-password the app name repeated":   {native(func(f *CLIFlags) { f.AdminPassword = "GoiabadaGoiabada" }), "invalid --admin-password: it is too close to the admin email, its local part, username or the app name Goiabada"},
 	}
 	// Every flag whose value is written into the file, refused by its name when it is not UTF-8 or
 	// holds NUL, before a step reads it (#430). Each would otherwise be refused, if at all, by a
@@ -2012,8 +2013,8 @@ func TestWizard_AsksWhetherToTurnTheRateLimiterOn(t *testing.T) {
 
 // Under the Cluster traffic policy, the question explains the default using two examples of
 // per-IP limits that clients sharing an observed address share on each replica (#396 decision 9).
-// It also explains the per-email and network rate and which databases share it across replicas.
-// Limits per user (#542) and per email (#503) apply either way.
+// It also explains the per-sign-in-name and network rate and which databases share it across replicas.
+// Limits per user (#542) and per sign-in name (#503) apply either way.
 func TestWizard_TheRateLimiterQuestionSaysWhyItIsOffUnderCluster(t *testing.T) {
 	w, in, out, _ := testWizard(t, &CLIFlags{}, withAnswers(t, deploymentKubernetes, nil))
 	if err := w.setup(); err != nil {
@@ -2028,7 +2029,7 @@ func TestWizard_TheRateLimiterQuestionSaysWhyItIsOffUnderCluster(t *testing.T) {
 		"20 forgot-password requests per 5 minutes per address",
 		"always limits, per user, wrong one-time codes",
 		"email verification codes and verification mails",
-		"clients sharing that address count as one network for the limit of 10 failed sign-ins per 15 minutes per email",
+		"clients sharing that address count as one network for the limit of 10 failed sign-ins per 15 minutes per sign-in name",
 		"That limit is shared across replicas on PostgreSQL, MySQL and SQL Server",
 		rateLimitsDocs,
 	} {
@@ -2042,9 +2043,9 @@ func TestWizard_TheRateLimiterQuestionSaysWhyItIsOffUnderCluster(t *testing.T) {
 }
 
 // Every deployment that asks says, before the question, which limits apply whatever the answer:
-// those per user and those per email, wrong passwords among them, which no edge layer can count
+// those per user and those per sign-in name, wrong passwords among them, which no edge layer can count
 // since only the auth server learns whether a password was wrong; and what the rate limiter adds,
-// the limits per client address and the tighter limit on wrong passwords per email from one network
+// the limits per client address and the tighter limit on wrong passwords per sign-in name from one network
 // (#503).
 func TestWizard_TheRateLimiterQuestionSaysWhatAppliesEitherWay(t *testing.T) {
 	cases := map[string][]scriptedStep{
@@ -2063,9 +2064,9 @@ func TestWizard_TheRateLimiterQuestionSaysWhatAppliesEitherWay(t *testing.T) {
 			said := strings.Join(strings.Fields(out.String()), " ")
 			for _, want := range []string{
 				"always limits, per user, wrong one-time codes",
-				"and, per email, wrong passwords (100 an hour), password-reset mails and registration notices",
+				"and, per sign-in name, wrong passwords (100 an hour), password-reset mails and registration notices",
 				"Its rate limiter adds limits per client address",
-				"wrong passwords per email from one network (10 per 15 minutes)",
+				"wrong passwords per sign-in name from one network (10 per 15 minutes)",
 			} {
 				if !strings.Contains(said, want) {
 					t.Errorf("the question does not say %q:\n%s", want, out)
@@ -2261,4 +2262,33 @@ func TestWizard_AsksBeforeOverwritingItsOutput(t *testing.T) {
 			t.Error("--overwrite did not write the secrets file")
 		}
 	})
+}
+
+func TestWizard_UsernameWithoutEmail(t *testing.T) {
+	flags := nonInteractiveFlags(deploymentNative, testEngine("sqlite"), false)
+	flags.AdminUsername = "Ana23"
+	flags.SignInIdentifier = "username"
+	flags.EmailCollection = "none"
+	flags.AdminEmail = ""
+	w, _, _, _ := testWizard(t, flags, nil)
+	if err := w.setup(); err != nil {
+		t.Fatal(err)
+	}
+	if w.config.AdminEmail != "" || w.config.adminSignIn() != "Ana23" {
+		t.Fatal("wrong bootstrap identifiers")
+	}
+}
+
+func TestAskAdminMixedModeAcceptsEmailAlone(t *testing.T) {
+	w, _, _, _ := testWizard(t, &CLIFlags{KeepSecrets: true}, []scriptedStep{
+		{prompt: "Sign in with (email, username, email_or_username) [email]: ", answer: "email_or_username"},
+		{prompt: "Admin username (leave blank to use email only): "},
+		{prompt: "Admin email: ", answer: "ana@example.org"},
+	})
+	if err := w.askAdmin(); err != nil {
+		t.Fatal(err)
+	}
+	if w.config.AdminUsername != "" || w.config.adminSignIn() != "ana@example.org" || w.config.SignInIdentifier != "email_or_username" {
+		t.Fatal("mixed sign-in must accept an email-only administrator")
+	}
 }

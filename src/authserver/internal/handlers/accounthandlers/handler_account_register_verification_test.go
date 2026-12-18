@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
@@ -276,7 +276,7 @@ func TestHandleRegisterPost_WithVerificationANewAddressIsGivenAPendingRegistrati
 
 	order := []string{}
 	var created *record.PreRegistration
-	h.database.On("CreatePreRegistration", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.PreRegistration")).
+	h.database.On("CreatePreRegistration", mock.Anything, h.expectRegistrationPolicy(), mock.AnythingOfType("*record.PreRegistration")).
 		Run(func(args mock.Arguments) {
 			created = args.Get(2).(*record.PreRegistration)
 			created.ID = 42
@@ -372,7 +372,7 @@ func TestHandleRegisterPost_WithVerificationTheActivationMailTakesThePageLanguag
 
 			h.expectLookups(registerSomeoneEmail, nil, nil)
 			h.expectCheckEmailPage(rr, req)
-			h.database.On("CreatePreRegistration", mock.Anything, (*sql.Tx)(nil),
+			h.database.On("CreatePreRegistration", mock.Anything, h.expectRegistrationPolicy(),
 				mock.AnythingOfType("*record.PreRegistration")).
 				Run(func(args mock.Arguments) {
 					args.Get(2).(*record.PreRegistration).ID = 42
@@ -605,7 +605,7 @@ func TestHandleRegisterPost_WithVerificationTheJobsFaultsAreErrorRecords(t *test
 
 		h.expectLookups(registerSomeoneEmail, nil, nil)
 		h.expectCheckEmailPage(rr, req)
-		h.database.On("CreatePreRegistration", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(assert.AnError).Once()
+		h.database.On("CreatePreRegistration", mock.Anything, h.expectRegistrationPolicy(), mock.Anything).Return(assert.AnError).Once()
 		details, _ := captureRequestedRegistration(h.auditLogger, nil)
 
 		h.handler.ServeHTTP(rr, req)
@@ -630,7 +630,7 @@ func TestHandleRegisterPost_WithVerificationTheJobsFaultsAreErrorRecords(t *test
 
 		h.expectLookups(registerSomeoneEmail, nil, nil)
 		h.expectCheckEmailPage(rr, req)
-		h.database.On("CreatePreRegistration", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+		h.database.On("CreatePreRegistration", mock.Anything, h.expectRegistrationPolicy(), mock.Anything).
 			Run(func(args mock.Arguments) { args.Get(2).(*record.PreRegistration).ID = 42 }).Return(nil).Once()
 		details, _ := captureRequestedRegistration(h.auditLogger, nil)
 		h.pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.ActivationLink, mock.Anything).
@@ -699,4 +699,11 @@ func TestHandleRegisterPost_WithoutVerificationRecordsNoRequestedRegistration(t 
 	assert.Equal(t, "Apologies, but this email address is already registered.", bound["error"])
 	assert.Empty(t, h.jobs.jobs)
 	h.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func (h *registerHarness) expectRegistrationPolicy() *sql.Tx {
+	tx := &sql.Tx{}
+	datamocks.ExpectRunInTransaction(h.database, tx)
+	h.database.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(verificationSettings(), nil).Once()
+	return tx
 }
