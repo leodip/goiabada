@@ -75,7 +75,7 @@ Once signalled, the auth server stops in three steps.
 2. up to 15 seconds for the work handlers hand off after answering, such as a forgot-password request's code, audit record and email,
 3. up to 20 seconds for the background cleanup worker.
 
-The admin console also gives requests in flight up to 60 seconds, then exits. This gives both servers time to finish sending email. A longer request, such as a user data export, can still be interrupted.
+The admin console also gives requests in flight up to 60 seconds, then exits. On both servers, the 60-second limit covers requests that wait for email to be sent. A longer request, such as a user data export, can still be interrupted.
 
 Both pods get the same grace period. The manifest sets `terminationGracePeriodSeconds` to 110 to cover the longer stop.
 

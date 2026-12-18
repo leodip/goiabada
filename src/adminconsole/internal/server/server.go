@@ -468,11 +468,17 @@ func serveAndDrain(ctx context.Context, listeners []listener) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownbudget.AdminConsoleListenerDrain)
 	defer cancel()
 
+	// Start all drains together so a slow request on one listener cannot delay closing the others.
+	// Otherwise later listeners can accept new requests with little of the shared deadline left.
+	var draining sync.WaitGroup
 	for _, l := range listeners {
-		if err := l.server.Shutdown(shutdownCtx); err != nil {
-			slog.ErrorContext(ctx, "unable to shut down a listener", "address", l.server.Addr, "error", err)
-		}
+		draining.Go(func() {
+			if shutdownErr := l.server.Shutdown(shutdownCtx); shutdownErr != nil {
+				slog.ErrorContext(ctx, "unable to shut down a listener", "address", l.server.Addr, "error", shutdownErr)
+			}
+		})
 	}
+	draining.Wait()
 	slog.InfoContext(ctx, "listeners drained")
 
 	// Every serve call has returned once its server is shut down, so this is short. It is what lets

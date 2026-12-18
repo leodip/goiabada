@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,17 +117,29 @@ func TestServeAndDrain_CancellationWaitsForTheHeldRequest(t *testing.T) {
 	logs := logtest.CaptureSlog(t)
 
 	held := newHeldHandler()
+	release := sync.OnceFunc(func() { close(held.release) })
+	defer release()
 	served := servedOnLoopback(t, held)
+
+	// The second listener must stop accepting requests even while the first is still answering.
+	second := servedOnLoopback(t, http.NotFoundHandler())
+	stopped := make(chan struct{})
+	serve := second.serve
+	second.serve = func() error {
+		defer close(stopped)
+		return serve()
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	returned := make(chan error, 1)
-	go func() { returned <- serveAndDrain(ctx, []listener{served}) }()
+	go func() { returned <- serveAndDrain(ctx, []listener{served, second}) }()
 
 	response := requestInBackground(served.server.Addr)
 	waitFor(t, held.entered, "the request to reach the handler")
 
 	cancel()
+	waitFor(t, stopped, "the second listener to stop accepting requests while the first drains")
 
 	select {
 	case err := <-returned:
@@ -134,7 +147,7 @@ func TestServeAndDrain_CancellationWaitsForTheHeldRequest(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 
-	close(held.release)
+	release()
 
 	got := waitFor(t, response, "the held response")
 	require.NoError(t, got.err, "the request in flight must be answered, not cut off")
