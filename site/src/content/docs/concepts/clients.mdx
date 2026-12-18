@@ -61,6 +61,7 @@ A client you create in the admin console starts:
 - enabled;
 - with **Ask users for consent** off;
 - with the default ACR level `urn:goiabada:level2_optional`;
+- following the deployment's sign-in methods;
 - with **Allow remembering a browser** on;
 - not allowed to request the administrative scopes;
 - on the default brand.
@@ -216,6 +217,14 @@ New clients start at `urn:goiabada:level2_optional`. The field shows only while 
 The default is a floor. An authorization request can ask for a stronger level with `acr_values`, but never a weaker one: the auth server uses the stronger of the two. A sign-in keeps the level it started with.
 
 `urn:goiabada:level2_optional` alone doesn't prove a second factor was entered: users without two-factor authentication sign in with a password alone, and a remembered-browser skip carries `["pwd", "remembered_browser"]`. Choose `urn:goiabada:level2_mandatory` when your client must always require a second factor, and check `acr` and `amr` as [ACR and AMR](/concepts/acr-and-amr/#methods) explains.
+
+## Sign-in methods
+
+New clients, including self-registered ones, follow the deployment's sign-in methods with no exclusions.
+
+On the client's **Settings** tab, **Sign-in methods** lets you exclude deployment primary methods for this client while keeping a usable method at each level and a setup route at level 2. A method whose removal would leave a level unusable is marked **Required** and can't be unticked. Changing exclusions ends no sessions and leaves tokens from existing grants as they are.
+
+Through the Admin API, read `disabledSignInMethods` and `globalSettings.signInMethods` on [`GET /api/v1/admin/clients/{id}`](/reference/api/admin/operations/getclient/), and update `disabledSignInMethods` on [`PUT /api/v1/admin/clients/{id}`](/reference/api/admin/operations/updateclientsettings/). Omit the field or send `null` to keep the current exclusions, send `[]` to follow the deployment, and include the previously read list in `expectedSettings.disabledSignInMethods` when replacing it.
 
 ## Remembered browsers
 

@@ -66,7 +66,7 @@ An authenticator that refuses every code, the right one included, was disabled a
 
 ### Recover the user with the auth server
 
-When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email`, it ends all of that user's sessions, removes their remembered browsers and revokes their refresh tokens. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
+When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email` or `--username`, it ends all of that user's sessions, removes their remembered browsers and revokes their refresh tokens. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
 
 | Flag | What it does |
 |---|---|
@@ -76,9 +76,9 @@ When none of these is left, the auth server's `recover` subcommand restores sign
 | `--password-stdin` | Sets a new password, read from the first line of the command's input. It must meet your [password policy](/concepts/password-policy/). |
 | `--password <password>` | Sets a new password given on the command line. Use `--password-stdin` instead, as below. |
 | `--remove-otp` | Turns off the user's two-factor authentication and removes their authenticator |
-| `--disable-turnstile` | Turns off the Turnstile challenge and keeps its keys. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
-| `--reset-sign-in-methods` | Restores both sign-in method levels to their defaults (`pwd` at level 1 and `otp` at level 2), repairing malformed stored values if needed. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
-| `--register-admin-console-uris` | Adds the configured admin console's redirect URI and sign-out redirect URI to `admin-console-client` when missing, leaving existing entries in place. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
+| `--disable-turnstile` | Turns off the Turnstile challenge and keeps its keys. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
+| `--reset-sign-in-methods` | Restores both sign-in method levels to their defaults (`pwd` at level 1 and `otp` at level 2), repairing malformed stored values if needed, and clears sign-in method exclusions on `admin-console-client`. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
+| `--register-admin-console-uris` | Adds the configured admin console's redirect URI and sign-out redirect URI to `admin-console-client` when missing, leaving existing entries in place. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
 
 One run can combine several flags. Type the new password at the first line, where nothing you type is shown. The second line hands it to the command's input, and since `printf` is built into the shell, the password never appears in a command line:
 
@@ -148,7 +148,7 @@ The forms stop asking for the challenge at the next request, on every replica. S
 
 If either authentication level has no usable sign-in method — for example, when stored sign-in method settings became invalid or a configured method's prerequisite is off — Goiabada refuses sign-in with a generic error instead of falling back to defaults. When stored entries are invalid, the auth server logs a warning naming the affected level and reason.
 
-Restore both levels to their defaults (`pwd` at level 1 and `otp` at level 2) with the auth server's `recover` command, where the auth server runs:
+Restore both levels to their defaults (`pwd` at level 1 and `otp` at level 2) and clear any sign-in method exclusions on `admin-console-client` with the auth server's `recover` command, where the auth server runs:
 
 <Tabs>
   <TabItem label="Docker Compose">
@@ -168,7 +168,7 @@ Restore both levels to their defaults (`pwd` at level 1 and `otp` at level 2) wi
   </TabItem>
 </Tabs>
 
-The reset repairs malformed values, preserves all other settings, touches no user or session, and takes effect on the next request across every replica. When audit logging is enabled and the change commits, the [audit log](/concepts/audit-log/) records `updated_sign_in_methods_settings` with `actor_source` `recovery_command`.
+The reset repairs malformed values, clears `admin-console-client`'s sign-in method exclusions, preserves all other settings and other clients' exclusions, touches no user or session, and takes effect on the next request across every replica.
 
 ## A brand made the pages unusable
 

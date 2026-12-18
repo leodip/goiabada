@@ -110,7 +110,7 @@ Every key is snake_case, and a key means the same thing in every event that carr
 
 Events are about people and clients, so details carry ids, not secrets. A refresh token appears only as its `jti`, and an authenticator code only as its time step.
 
-Search sign-in attempts by `identifier_digest`. Search mail delivery and verification by `email_digest`. Both use SHA-256 of the lowercase value with surrounding spaces removed. For example, run `printf '%s' 'ana23' | sha256sum`. Anyone who guesses a name can compute its digest, so protect these values as personal data.
+Search failed sign-in attempts, password resets and related rate limits by `identifier_digest`, mail delivery, verification and email account creation by `email_digest`, and username account creation by `username_digest`. All three use the SHA-256 hex digest of the lowercase value with surrounding spaces removed—for example, `printf '%s' 'ana23' | sha256sum`. Anyone who guesses a name can compute its digest, so protect these values as personal data.
 
 | Key | Meaning |
 |---|---|
@@ -119,6 +119,7 @@ Search sign-in attempts by `identifier_digest`. Search mail delivery and verific
 | `added_groups` | The groups (`id` and `group_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
 | `added_resource_ids` | The row ids of the resources a save of a client's introspection resources added. |
 | `added_roles` | The roles (`id` and `role_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
+| `admin_console_exclusions_cleared` | `true` on `updated_sign_in_methods_settings` when `recover --reset-sign-in-methods` cleared excluded sign-in methods on `admin-console-client`. Left out otherwise. |
 | `admin_verification` | Under `old` and `new`, the [administrator verification policy](/guides/require-two-factor-authentication/#administrator-verification) (`trust`, `entry` or `selective`). |
 | `affected_count` | How many remembered-browser entries a committed remembered-browser event created, used, forgot or shortened (always at least 1). |
 | `allow_remembered_browser` | The client's saved remembered-browser participation choice: directly on `created_client`, and under `old` and `new` on `updated_client_settings`. |
@@ -151,6 +152,7 @@ Search sign-in attempts by `identifier_digest`. Search mail delivery and verific
 | `dark_logo_asset_id` | The row id of the brand asset in a brand's dark logo slot after the save, left out when the slot is empty. |
 | `default_groups` | The direct default groups (`id` and `group_identifier`) a new user received at account creation on `created_user`. |
 | `default_roles` | The direct default roles (`id` and `role_identifier`) a new user received at account creation on `created_user`. |
+| `disabled_sign_in_methods` | Under `old` and `new` on `updated_client_settings`: the sign-in method identifiers excluded on the client, included only when that list changed. |
 | `dpop_bound_access_tokens` | Whether the client now requires DPoP for its token requests. |
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
 | `email_digest` | SHA-256 digest of an email address on mailbox events or account creation. |
@@ -201,9 +203,9 @@ Search sign-in attempts by `identifier_digest`. Search mail delivery and verific
 | `logo_asset_id` | The row id of the brand asset in a brand's logo slot after the save, left out when the slot is empty. |
 | `max_user_sessions_per_user` | Under `old` and `new`: the most sessions one user can hold, 0 for no limit. |
 | `method` | The HTTP method of a refused Admin API request. |
-| `new` | The default token settings, the session settings, the sign-in method settings, the remembered-browser settings, the Turnstile settings, or a client's remembered-browser choice, after the save, keyed as below. |
+| `new` | The default token settings, the session settings, the sign-in method settings, the remembered-browser settings, the Turnstile settings, or a client's remembered-browser choice and excluded sign-in methods, after the save, keyed as below. |
 | `new_generation` | The user's authentication generation after their sessions and tokens were revoked. |
-| `old` | The default token settings, the session settings, the sign-in method settings, the remembered-browser settings, the Turnstile settings, or a client's remembered-browser choice, before the save, keyed as below. |
+| `old` | The default token settings, the session settings, the sign-in method settings, the remembered-browser settings, the Turnstile settings, or a client's remembered-browser choice and excluded sign-in methods, before the save, keyed as below. |
 | `old_brand_id` | The row id of the brand that was the default before `updated_default_brand`. |
 | `old_brand_name` | The name of the brand that was the default before `updated_default_brand`. |
 | `old_generation` | The user's authentication generation before their sessions and tokens were revoked. |
@@ -224,6 +226,7 @@ Search sign-in attempts by `identifier_digest`. Search mail delivery and verific
 | `refresh_token_offline_max_lifetime_in_seconds` | Under `old` and `new`: the default maximum lifetime of an offline refresh token, in seconds. |
 | `regular_font_asset_id` | The row id of the brand asset in a brand's regular font slot after the save, left out when the slot is empty. |
 | `remaining` | How many of a user's recovery codes are left unused after one signed in. |
+| `removed` | `true` on `updated_own_email` when a user removed an optional email address. |
 | `removed_client_ids` | The row ids of the clients a save of a legal document's apps removed. |
 | `removed_groups` | The groups (`id` and `group_identifier`) removed from new-user defaults by `updated_new_user_defaults`. |
 | `removed_resource_ids` | The row ids of the resources a save of a client's introspection resources removed. |
@@ -298,7 +301,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | Event | Meaning |
 |---|---|
 | `auth_success_pwd` | A user's password was accepted on the sign-in page. |
-| `auth_failed_pwd` | A password was refused on the sign-in page, because the sign-in name or password was refused. It's also written, with `user_id` and `logged_in_user`, when an Account API operation refuses a wrong password: changing the password or email address, turning two-factor authentication on or off, replacing recovery codes, or deleting the account. |
+| `auth_failed_pwd` | A password was refused on the sign-in page, because no account matched the sign-in name or the password was wrong. It's also written, with `user_id` and `logged_in_user`, when an Account API operation refuses a wrong password: changing the password, email address or sign-in username, removing an optional email address, turning two-factor authentication on or off, replacing recovery codes, or deleting the account. |
 | `auth_success_otp` | A user's authenticator code was accepted at sign-in, including a first code that set up their authenticator. |
 | `auth_failed_otp` | An authenticator code was refused at sign-in, because it was wrong or had already been used. With `reason` `clock_ahead`, the code matched the next 30-second step (and no accepted step): this one is also written while turning on two-factor authentication and on account deletion. A fast device clock produces that code, and one guess in a million lands on it, so `clock_ahead` isn't proof of either. |
 | `otp_code_replay_detected` | An authenticator code that had already been used was sent again — at sign-in, while turning on two-factor authentication, or on account deletion — and was refused. |
@@ -307,7 +310,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `auth_failed_recovery_code` | A recovery code was refused at sign-in, because it was wrong, from a set that was replaced, or already used. |
 | `recovery_code_replay_detected` | A recovery code from the user's current set that had already been used was sent again, at sign-in or on account deletion, and was refused. At sign-in, it's written beside that refusal's `auth_failed_recovery_code`. |
 | `user_disabled` | A disabled user was refused: at sign-in, when reusing a session, before a code or tokens were issued, at the token endpoint or at `/userinfo`. |
-| `rate_limit_exceeded` | A rate limiter started refusing requests from an IP address block, for a sign-in name or for a user, written at most once per key per window on each instance. With `reason` `limiter_full`, `forgot_pwd_email` or `register_email` reached its 100,000-entry per-window cap and refused an address not yet counted in the current window; that entry carries `limiter` and `reason` with no `email_digest` or `ip`, written at most once per limiter per window on each instance. |
+| `rate_limit_exceeded` | A rate limiter started refusing requests from an IP address block, for a sign-in name or for a user, written at most once per key per window on each instance. With `reason` `limiter_full`, `forgot_pwd_email` or `register_email` reached its 100,000-entry per-window cap and refused a sign-in name not yet counted in the current window; that entry carries `limiter` and `reason` with no `identifier_digest` or `ip`, written at most once per limiter per window on each instance. |
 | `auth_ceremony_mismatch` | A sign-in step was refused because its page belonged to a sign-in the browser no longer holds, or named none. Its details describe the sign-in the browser most recently moved. |
 | `started_new_user_session` | A user signed in and a new session was created for them. |
 | `bumped_user_session` | A user's existing session was reused and kept alive, by single sign-on, a `prompt=none` request or a refresh token grant. |
@@ -469,7 +472,7 @@ These come from the Account API, which users reach through the admin console's a
 |---|---|
 | `created_client` | An administrator created a client, recording its `allow_remembered_browser` choice. |
 | `dynamic_client_registration` | A client registered itself through dynamic client registration. |
-| `updated_client_settings` | An administrator saved a client's settings: identifier, description, display options, enabled, consent required, default ACR level or remembered-browser choice. Holds the old and new `allow_remembered_browser` values. |
+| `updated_client_settings` | An administrator saved a client's settings: identifier, description, display options, enabled, consent required, default ACR level, remembered-browser choice or excluded sign-in methods. Holds the old and new `allow_remembered_browser` values, and `disabled_sign_in_methods` when that list changed. |
 | `updated_client_authentication` | An administrator saved a client's authentication: made it public, or made it confidential with a new or the same secret. |
 | `revoked_client_grants` | An administrator made a confidential client public, or changed a client's identifier, so its authorization codes and refresh tokens were revoked. Its `reason` says which: `client_became_public` or `client_identifier_changed`. |
 | `viewed_client_secret` | Someone read a client's secret. |
@@ -532,7 +535,7 @@ These come from the Account API, which users reach through the admin console's a
 |---|---|
 | `updated_general_settings` | An administrator saved the **General** settings. |
 | `updated_sign_in_identifier` | An administrator changed which names users can sign in with or whether accounts need an email address. |
-| `updated_sign_in_methods_settings` | An administrator saved a change, reorder or repair to the deployment sign-in methods, or `recover --reset-sign-in-methods` restored them to defaults. Carries `old` and `new` (each with ordered `level1` and `level2` arrays, plus `old.invalid_levels` only on a repair), `actor_source` (`administrator`, `client` or `recovery_command`), and `logged_in_user` or `command`. Unchanged saves and no-op resets write none. |
+| `updated_sign_in_methods_settings` | An administrator saved a change, reorder or repair to the deployment sign-in methods, or `recover --reset-sign-in-methods` restored them to defaults or cleared excluded sign-in methods on `admin-console-client`. Carries `old` and `new` (each with ordered `level1` and `level2` arrays, plus `old.invalid_levels` only on a repair), `actor_source` (`administrator`, `client` or `recovery_command`), `admin_console_exclusions_cleared` (`true`, when recovery cleared console exclusions), and `logged_in_user` or `command`. Unchanged saves and no-op resets write none. |
 | `updated_new_user_defaults` | An administrator saved the new-user default roles and groups. `added_roles`, `removed_roles`, `added_groups` and `removed_groups` list the IDs and identifiers of what was added and removed. |
 | `updated_sessions_settings` | An administrator changed the session settings: the idle timeout, the maximum lifetime, the most sessions one user can hold, whether users stay signed in after the browser closes, or the kept-signed-in lifetimes. The entry holds the old and the new values. |
 | `updated_remember_browser_settings` | An administrator saved the remembered-browser settings. The entry records the old and new values of `enabled`, `lifetime_days` and `admin_verification`. When the save deletes stored remembered browsers or caps their expiries, a global `remembered_browser_forgotten` or `remembered_browser_expiry_shortened` summary is written beside it. |

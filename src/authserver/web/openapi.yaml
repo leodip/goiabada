@@ -319,8 +319,10 @@ paths:
       tags: [Users]
       summary: Update user profile
       description: |
-        Changing a sign-in username requires the same administrator verification as changing
-        an email address. Use the Account API to change your own sign-in name.
+        Changing your own sign-in username returns `403 SELF_CHANGE_REQUIRES_ACCOUNT`; use
+        the Account API instead. Under selective verification, changing another
+        administrator's sign-in username requires a sign-in within the last 30 minutes and a
+        code if enrolled.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserProfile
@@ -347,6 +349,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another user took the username concurrently (`USERNAME_ALREADY_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -7281,8 +7289,9 @@ paths:
       summary: Get remembered-browser settings
       description: |
         Get the deployment's remembered-browser policy: the deployment switch (`enabled`, true on a
-        fresh deployment) and the maximum lifetime in whole 24-hour days (`lifetimeDays`, 1 to 90,
-        30 on a fresh deployment).
+        fresh deployment), the maximum lifetime in whole 24-hour days (`lifetimeDays`, 1 to 90,
+        30 on a fresh deployment), and the administrator verification policy (`adminVerification`,
+        `trust` on a fresh deployment).
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, or `authserver:read-settings`.
@@ -8132,6 +8141,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another user took the username concurrently (`USERNAME_ALREADY_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -8209,7 +8224,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Username already taken or account changed during the request.
+          description: Another request changed the account during password confirmation. The error code is `CONCURRENT_UPDATE`; nothing was saved.
           content:
             application/json:
               schema:
@@ -8235,7 +8250,8 @@ paths:
         Requires the current password, checked before the address: an empty
         one is a 400 with error_code `VALIDATION_ERROR`, a wrong one a 400 with error_code
         `AUTHENTICATION_FAILED` that counts against the `account_password` failure limit, shared
-        with the password, two-factor and recovery-code changes and the account's deletion.
+        with email removal, sign-in username, password, two-factor and recovery-code changes and
+        the account's deletion.
 
         Submitting the address the account already has changes nothing, leaves any pending change
         as it is, mails nothing, and answers 200 with the user as stored. Asking does not report
@@ -8526,10 +8542,11 @@ paths:
       description: |
         Change the password. Requires the current password: a wrong one is a 400 with error_code
         AUTHENTICATION_FAILED that counts against the `account_password` failure limit, shared with
-        the email, two-factor and recovery-code changes and the account's deletion. The new password
-        must meet the configured password policy. The operation is also
-        limited to 10 requests per hour per account, together with the OTP change and new sets of
-        recovery codes, answered 429, whether or not the password was right, and whether or not
+        email changes and removal, sign-in username, two-factor and recovery-code changes and the
+        account's deletion. The new password must meet the configured password policy. The operation
+        is also limited to 10 requests per hour per account, together with email removal, sign-in
+        username and OTP changes and new sets of recovery codes, answered 429, whether or not the
+        password was right, and whether or not
         the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
@@ -8621,9 +8638,10 @@ paths:
 
         A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`). A wrong password
         counts against the `account_password` rate limit, shared with the account's password,
-        email and recovery-code changes and its deletion. Every request counts against the
-        `account_credential_change` rate limit, 10 per hour per account, shared with the account's
-        password change and new sets of recovery codes.
+        sign-in username, email and recovery-code changes, email removal and its deletion. Every
+        request counts against the `account_credential_change` rate limit, 10 per hour per account,
+        shared with the account's password and sign-in username changes, email removal and new sets
+        of recovery codes.
 
         Enabling completes the enrollment issued by `GET /api/v1/account/otp/enrollment`: the code
         is verified against the seed the server issued and that seed is what gets enrolled. Call the
@@ -8745,9 +8763,10 @@ paths:
 
         A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`), and a user without
         an authenticator with 400 (`OTP_NOT_ENABLED`). A wrong password counts against the
-        `account_password` rate limit, shared with the account's password, two-factor and email
-        changes and its deletion. Every request counts against the `account_credential_change` rate limit, 10 per
-        hour per account, shared with the account's password and two-factor changes.
+        `account_password` rate limit, shared with the account's password, sign-in username,
+        two-factor and email changes, email removal and its deletion. Every request counts against
+        the `account_credential_change` rate limit, 10 per hour per account, shared with the
+        account's password, sign-in username and two-factor changes and email removal.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -8813,8 +8832,8 @@ paths:
         (`VALIDATION_ERROR`). A refused deletion spends no recovery code.
 
         A wrong password, authenticator code or recovery code counts against the `account_password`
-        rate limit, shared with the account's password, two-factor and email changes and new sets
-        of recovery codes.
+        rate limit, shared with the account's password, sign-in username, two-factor and email
+        changes, email removal and new sets of recovery codes.
 
         A console token whose `amr` claim carries `remembered_browser` or a malformed value is
         refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge
@@ -9744,6 +9763,7 @@ components:
           - verification_code
           - test
           - email_address_changed
+          - username_changed
           - password_changed
           - password_changed_by_administrator
           - password_reset
@@ -10354,7 +10374,7 @@ components:
       properties:
         credentialVerificationRequired:
           type: boolean
-          description: On a single user read, true if verification is required before changing this administrator's email, password or two-factor authentication.
+          description: On a single user read, true if verification is required before changing this administrator's sign-in username, email, password or two-factor authentication.
         change:
           type: boolean
           description: >-
@@ -10465,7 +10485,7 @@ components:
             Held to the passwordPolicy of the general settings, and refused with 400 and the
             refusal's catalog key as its error_code: under nist, validator.password.too_common for a
             commonly used password and validator.password.too_close_to_account for one too close to
-            the email address or the app name.
+            the email address, username or the app name.
 
     UpdateUserProfileRequest:
       type: object

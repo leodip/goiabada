@@ -70,7 +70,7 @@ The wizard asks only the questions that apply to your deployment, in this order,
 | Metrics | Kubernetes. None, pod annotations, or a PodMonitor for the Prometheus Operator. See [Monitoring](/deploy/monitoring/). | None |
 | Container images | Every deployment but native binaries: the repository both servers' images are pulled from, such as a mirror in a registry of your own. A release of the wizard asks whether to pin a mirror's images by digest, and on Kubernetes the wizard asks for an image pull secret. See [Images from your own registry](#images-from-your-own-registry). | `docker.io/leodip/goiabada`, pinned, and no pull secret |
 | Labels and annotations | Kubernetes: labels and annotations every object and both pod templates carry, beside the `app.kubernetes.io` labels, such as an admission policy requires. See [Labels and annotations](/deploy/kubernetes/overview/#labels-and-annotations). | None |
-| Admin credentials | Choose how users sign in, whether to collect email and the administrator's credentials. | `admin@example.com` for local testing, otherwise `admin@` and the auth server's domain when that address is valid. A generated password. |
+| Admin credentials | Every deployment: how users sign in (`email`, `username` or `email_or_username`), whether to collect email when using usernames, and the first administrator's username, email and password. | `email` sign-in, `optional` email with usernames, `admin` username for username sign-in (blank for `email_or_username`), `admin@example.com` for local testing or `admin@` and the auth server's domain for email sign-in when valid, and a generated password. |
 | Database connection | Kubernetes and native binaries, with any database but SQLite: host, port, name, user, password, and [the connection's TLS](#the-database-connections-tls): its mode, and the CA file, client certificate and host name each mode asks for. Then an optional connection test, which connects as the auth server will. If it fails, you can enter them all again. | The database's usual port and user, the name `goiabada`, the TLS mode `prefer`, the system's roots, no client certificate, and the database host as the name checked |
 | Database password | Local testing and production, with any database but SQLite. The wizard runs that database for you, and writes the TLS mode `prefer`. | A generated password |
 
@@ -89,11 +89,11 @@ The wizard warns you whenever the mode it writes checks no certificate.
 
 ## The rate limiter on Kubernetes
 
-The auth server's limits counted by a user or an email apply whether the rate limiter is on or off: wrong one-time codes, wrong passwords per account, and password-reset and registration mails per address among them. The rate limiter adds the limits counted by an IP address.
+The auth server's limits counted by a user or a sign-in name apply whether the rate limiter is on or off: wrong one-time codes, wrong passwords per account, and password-reset mails and registration notices per sign-in name among them. The rate limiter adds the limits counted by an IP address.
 
 Under Envoy Gateway's Cluster policy, Goiabada typically sees a node's address or a proxying load balancer's address for each client. On each auth server replica, clients sharing an observed address count toward the same per-IP limits. This can throttle sign-ins on a busy site, so the rate limiter is off by default there.
 
-With the rate limiter on, clients sharing that address also count as one network for the limit of 10 failed sign-ins per 15 minutes per email. See the [rate limits](/reference/environment-variables/#rate-limits) for which limits are shared across replicas.
+With the rate limiter on, clients sharing that address also count as one network for the limit of 10 failed sign-ins per 15 minutes per sign-in name. See the [rate limits](/reference/environment-variables/#rate-limits) for which limits are shared across replicas.
 
 Behind any other routing, the wizard can't tell which address Goiabada sees, so it's off by default too. Once Goiabada runs, read the `ip=` of your own request in the auth server's log. If it's your own address, turn the rate limiter on.
 
@@ -246,9 +246,9 @@ Production Compose and Kubernetes save `internal-transport` with the answers. Wi
 | `--namespace` | Kubernetes: the namespace. Default: `goiabada`. |
 | `--create-namespace` | Kubernetes: `true` or `false`. `false` is for a namespace that [already exists](/deploy/kubernetes/overview/#a-namespace-that-already-exists), which neither file then declares. Default: `true`. |
 | `--sign-in-identifier` | Choose `email` (default), `username` or `email_or_username` for the first start. |
-| `--email-collection` | Email sign-in requires `required`. With username sign-in, choose `optional` (default), `required` or `none`. With either sign-in name, use `optional`. |
-| `--admin-username` | First administrator's username. Required for username sign-in. In mixed mode supply at least one of `--admin-username` and `--admin-email`. |
-| `--admin-email` | The first administrator's email: at most 254 characters, with a local part of at most 64 characters and a domain of valid DNS labels ending in at least two ASCII letters. For email sign-in only, the default is `admin@example.com` for `local`, otherwise `admin@` and the auth server's domain when that address is valid. With required email, provide it when no valid address can be derived from the auth server's host (such as an IP address, a single word or a domain not ending in at least two ASCII letters). |
+| `--email-collection` | Whether accounts collect email. With `email` sign-in, always `required` (default). With `username`, choose `optional` (default), `required` or `none`. With `email_or_username`, always `optional` (default). |
+| `--admin-username` | The first administrator's [username](/concepts/users-and-groups/#sign-in-names): 2 to 24 ASCII letters, digits or underscores, starting with a letter. Required for `username` sign-in. With `email_or_username`, supply at least one of `--admin-username` and `--admin-email`. |
+| `--admin-email` | The first administrator's email: at most 254 characters, with a local part of at most 64 characters and a domain of valid DNS labels ending in at least two ASCII letters. For email sign-in only, the default is `admin@example.com` for `local`, otherwise `admin@` and the auth server's domain when that address is valid; provide it when no valid address can be derived from the auth server's host (such as an IP address, a single word or a domain not ending in at least two ASCII letters). Always required with `--sign-in-identifier=username` and `--email-collection=required`, and leave it out with `--email-collection=none`. |
 | `--admin-password` | The first administrator's password. Generated when you leave it out. |
 | `--admin-password-file` | Reads the admin password from a file, or from standard input with `-`. |
 | `--db-host` | Kubernetes and native: the database's host. Required unless the database is SQLite. |

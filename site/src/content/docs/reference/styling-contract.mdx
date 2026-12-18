@@ -7,7 +7,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 This page lists what a brand's [custom CSS](/guides/customize-the-pages-and-emails/#custom-css) can rely on: the CSS variables, a name on every page, and the classes on the parts every page shares. They stay the same from one release to the next. A release that removes or renames one says so in its release notes.
 
-The contract covers every page of the auth server, and the admin console's Account pages, its home page, and its error and sign-out pages. The console's admin pages aren't in it.
+The contract covers every page of the auth server, and the admin console's Account pages, its home page, and its verification, error and sign-out pages. The console's admin pages aren't in it.
 
 Anything this page doesn't list can change in any release: a class only one page draws, the markup's nesting, the Tailwind utility classes such as `mt-4` or `flex`, and every other variable.
 
@@ -62,7 +62,7 @@ Every name on the admin console begins with `account-` or `console-`, so `body[d
 
 | `data-page` | Page |
 |---|---|
-| `sign-in` | Sign in, with an email and a password |
+| `sign-in` | Sign in, with a sign-in name and a password |
 | `one-time-code` | The code from an authenticator app |
 | `authenticator-setup` | Setting up an authenticator app |
 | `recovery-code` | Signing in with a recovery code |

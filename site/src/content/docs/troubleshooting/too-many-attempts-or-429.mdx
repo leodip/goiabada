@@ -23,7 +23,7 @@ Most of the time it's the limiter doing its job: someone typed a wrong password 
 
 When **every user** sees "Too many attempts" at once, with `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` on, the auth server is almost certainly behind a proxy it doesn't trust. It then sees the proxy's address on every request, so all your users share one IP address's budget, and a handful of wrong passwords uses it up for everyone.
 
-When **new addresses on forgot-password or self-registration** see "Too many attempts" with `reason` `limiter_full` in the logs or [audit log](/concepts/audit-log/#sign-in), a flood of distinct addresses filled that limiter's 100,000-entry cap for the current 5-minute window on that replica. Addresses already counted in the window keep their own budget; others get `429` until the window rolls.
+When **new sign-in names on forgot-password or self-registration** see "Too many attempts" with `reason` `limiter_full` in the logs or [audit log](/concepts/audit-log/#sign-in), a flood of distinct names filled that limiter's 100,000-entry cap for the current 5-minute window on that replica. Names already counted in the window keep their own budget; others get `429` until the window rolls.
 
 ## Fix it
 
