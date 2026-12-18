@@ -250,9 +250,17 @@ func TestHandleUserEmailPut_IdentifierPolicyRefusals(t *testing.T) {
 		{
 			name:       "remove without username on enabled user",
 			body:       `{"remove":true}`,
-			mode:       "email_or_username",
+			mode:       "username",
 			collection: "optional",
 			user:       record.User{ID: 42, Subject: emailTestSubject, Email: "ana@example.org", Enabled: true},
+			wantCode:   i18n.ErrCodeEmailRemovalRequiresUsername,
+		},
+		{
+			name:       "remove without username in mixed mode",
+			body:       `{"remove":true}`,
+			mode:       "email_or_username",
+			collection: "optional",
+			user:       record.User{ID: 42, Subject: emailTestSubject, Email: "ana@example.org", Enabled: false},
 			wantCode:   i18n.ErrCodeEmailRemovalRequiresUsername,
 		},
 	} {
