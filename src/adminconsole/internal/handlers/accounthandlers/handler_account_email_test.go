@@ -483,3 +483,86 @@ func TestHandleEmailPendingCancelPost_StepUpDerivesDestinationFromServerSettings
 		})
 	}
 }
+
+type emailRemovalAPIClient struct {
+	removed   int
+	removeErr error
+}
+
+func (c *emailRemovalAPIClient) RemoveAccountEmail(context.Context, string, *api.RemoveEmailRequest) error {
+	c.removed++
+	return c.removeErr
+}
+
+func TestHandleEmailRemovePost_FlashesEmailRemovedOnceAndReportsRefusal(t *testing.T) {
+	t.Run("successful removal binds emailRemoved once on GET and clears on reload", func(t *testing.T) {
+		store := newFlashTestStore()
+		jar := seedAccountSession(t, store, nil)
+		removeAPI := &emailRemovalAPIClient{}
+		getAPI := &emailRecordingAPIClient{profile: &api.UserResponse{ID: 11, Username: "alice"}}
+
+		postReq := jar.send(handlertest.Request(http.MethodPost, "/account/email-remove",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(publicSettings(true)),
+			handlertest.WithForm(url.Values{"currentPassword": {accountEmailFormPassword}})))
+		postRR := httptest.NewRecorder()
+		HandleEmailRemovePost(handlersmocks.NewHTTPHelper(t), store, removeAPI, &signInRecorder{}, consoleBaseURL).ServeHTTP(postRR, postReq)
+		jar.keep(postRR)
+
+		require.Equal(t, http.StatusFound, postRR.Code)
+		assert.Equal(t, consoleBaseURL+"/account/email", postRR.Header().Get("Location"))
+		assert.Equal(t, 1, removeAPI.removed)
+
+		firstHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, firstHelper)
+		handlertest.ExpectRender(firstHelper, "/layouts/menu_layout.html", "/account_email.html").Once()
+		getReq := jar.send(handlertest.Request(http.MethodGet, "/account/email",
+			handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true))))
+		getRR := httptest.NewRecorder()
+		HandleEmailGet(firstHelper, store, getAPI).ServeHTTP(getRR, getReq)
+		jar.keep(getRR)
+
+		firstBind := handlertest.Bind(t, firstHelper)
+		assert.Equal(t, true, firstBind["emailRemoved"])
+		assert.Empty(t, firstBind["identifierError"])
+
+		secondHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, secondHelper)
+		handlertest.ExpectRender(secondHelper, "/layouts/menu_layout.html", "/account_email.html").Once()
+		reloadReq := jar.send(handlertest.Request(http.MethodGet, "/account/email",
+			handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true))))
+		HandleEmailGet(secondHelper, store, getAPI).ServeHTTP(httptest.NewRecorder(), reloadReq)
+
+		assert.Equal(t, false, handlertest.Bind(t, secondHelper)["emailRemoved"], "flash must be consumed on first GET")
+	})
+
+	t.Run("refusal flashes identifierError without emailRemoved", func(t *testing.T) {
+		store := newFlashTestStore()
+		jar := seedAccountSession(t, store, nil)
+		removeAPI := &emailRemovalAPIClient{
+			removeErr: &apiclient.APIError{StatusCode: http.StatusBadRequest, Code: "AUTHENTICATION_FAILED", Message: "That password isn't right."},
+		}
+		getAPI := &emailRecordingAPIClient{profile: &api.UserResponse{ID: 11, Username: "alice", Email: "alice@example.com"}}
+
+		postReq := jar.send(handlertest.Request(http.MethodPost, "/account/email-remove",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(publicSettings(true)),
+			handlertest.WithForm(url.Values{"currentPassword": {"wrong"}})))
+		postRR := httptest.NewRecorder()
+		HandleEmailRemovePost(handlersmocks.NewHTTPHelper(t), store, removeAPI, &signInRecorder{}, consoleBaseURL).ServeHTTP(postRR, postReq)
+		jar.keep(postRR)
+
+		require.Equal(t, http.StatusFound, postRR.Code)
+
+		helper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, helper)
+		handlertest.ExpectRender(helper, "/layouts/menu_layout.html", "/account_email.html").Once()
+		getReq := jar.send(handlertest.Request(http.MethodGet, "/account/email",
+			handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true))))
+		HandleEmailGet(helper, store, getAPI).ServeHTTP(httptest.NewRecorder(), getReq)
+
+		bind := handlertest.Bind(t, helper)
+		assert.Equal(t, "That password isn't right.", bind["identifierError"])
+		assert.Equal(t, false, bind["emailRemoved"])
+	})
+}

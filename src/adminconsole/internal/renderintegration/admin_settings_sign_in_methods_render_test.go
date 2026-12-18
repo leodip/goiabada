@@ -241,6 +241,17 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 		assert.Contains(t, out, `<strong class="font-semibold">Warning:</strong> Selected level 2 sign-in methods share a factor kind with level 1 (Knowledge).`)
 		assert.NotContains(t, out, `id="btnUpdateSelection"`, "redraw control stays hidden when ShowUpdateSelection is false")
 
+		outWithIdentifierErr := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", map[string]interface{}{
+				"view":            view,
+				"identifierError": "Enabled accounts missing a required sign-in name or email (1) must be updated first.",
+			}, nil, "openid authserver:manage-settings", "en", settings)
+		idFormPos := strings.Index(outWithIdentifierErr, `action="/admin/settings/sign-in-identifier"`)
+		idErrPos := strings.Index(outWithIdentifierErr, "Enabled accounts missing a required sign-in name or email (1) must be updated first.")
+		require.Greater(t, idFormPos, -1)
+		require.Greater(t, idErrPos, idFormPos, "identifierError must render inside the Sign in with panel")
+		assert.Contains(t, outWithIdentifierErr[idFormPos:idErrPos], `<svg`, "identifierError notice must include its standard icon")
+
 		viewWithPreview := view
 		viewWithPreview.ShowUpdateSelection = true
 		outWithPreview := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html",
@@ -255,6 +266,7 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 		text := html.UnescapeString(out)
 
 		assert.Contains(t, out, `<dl class="detail-list">`)
+		assert.Contains(t, out, `<div class="panel mt-6">`, "read-only Sign in with panel must have mt-6 spacing below Sign-in methods")
 		assert.Contains(t, text, "Password")
 		assert.Contains(t, out, `<bdi dir="ltr">future_magic</bdi>`)
 		assert.Contains(t, text, "Authenticator app")

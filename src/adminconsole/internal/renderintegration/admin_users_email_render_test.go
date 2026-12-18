@@ -24,6 +24,13 @@ func TestRender_AdminUsersEmail_SelfService(t *testing.T) {
 		assert.NotContains(t, out, `name="emailVerified"`)
 		assert.NotContains(t, out, `id="btnSave"`)
 	}
+
+	out := renderPageAt(t, "/admin/users/42/email", "/layouts/menu_layout.html", "/admin_users_email.html", map[string]any{
+		"user":      &api.UserResponse{ID: 42, Subject: "me", Username: "adminnomail", Email: ""},
+		"callerCan": api.UserCallerCanResponse{Change: true},
+	}, map[string]any{"sub": "me"}, "en", true)
+	assert.Contains(t, out, `<dd class="break-words"><span class="text-ink-muted">Not set</span></dd>`)
+	assert.NotContains(t, out, `<bdi dir="ltr"></bdi>`)
 }
 
 func TestRender_AdminUsersEmail_SelectiveWarning(t *testing.T) {

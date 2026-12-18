@@ -846,6 +846,7 @@
 "adminconsole.account.email.field.current_password" = "Contraseña actual"
 "adminconsole.account.email.update_button" = "Cambiar correo electrónico"
 "adminconsole.account.email.saved_successfully" = "Correo electrónico cambiado."
+"adminconsole.account.email.removed" = "Correo electrónico eliminado."
 
 # --- Account email verification ---------------------------------------------
 
@@ -1486,6 +1487,10 @@
 
 "adminconsole.admin_users.new.page_title" = "Nuevo usuario"
 "adminconsole.admin_users.new.lead" = "Crea la cuenta con una dirección de correo electrónico. Podrás completar el resto del perfil después."
+"adminconsole.admin_users.new.lead_username_email_required" = "Crea la cuenta con un nombre de usuario y una dirección de correo electrónico. Podrás completar el resto del perfil después."
+"adminconsole.admin_users.new.lead_username_email_optional" = "Crea la cuenta con un nombre de usuario y una dirección de correo electrónico opcional. Podrás completar el resto del perfil después."
+"adminconsole.admin_users.new.lead_username_only" = "Crea la cuenta con un nombre de usuario. Podrás completar el resto del perfil después."
+"adminconsole.admin_users.new.lead_email_or_username" = "Crea la cuenta con una dirección de correo electrónico, un nombre de usuario o ambos. Podrás completar el resto del perfil después."
 "adminconsole.admin_users.new.field.email" = "Correo electrónico"
 "adminconsole.admin_users.new.field.email_verified" = "Correo electrónico verificado"
 "adminconsole.admin_users.new.field.given_name" = "Nombre"

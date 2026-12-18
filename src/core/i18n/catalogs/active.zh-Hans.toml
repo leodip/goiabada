@@ -862,6 +862,7 @@
 "adminconsole.account.email.field.current_password" = "当前密码"
 "adminconsole.account.email.update_button" = "更改电子邮件地址"
 "adminconsole.account.email.saved_successfully" = "电子邮件地址已更改。"
+"adminconsole.account.email.removed" = "电子邮件地址已移除。"
 
 # --- Account email verification ---------------------------------------------
 
@@ -1501,6 +1502,10 @@
 
 "adminconsole.admin_users.new.page_title" = "新建用户"
 "adminconsole.admin_users.new.lead" = "使用电子邮件地址创建账户。创建后，您可以填写个人资料的其余部分。"
+"adminconsole.admin_users.new.lead_username_email_required" = "使用用户名和电子邮件地址创建账户。创建后，您可以填写个人资料的其余部分。"
+"adminconsole.admin_users.new.lead_username_email_optional" = "使用用户名和可选的电子邮件地址创建账户。创建后，您可以填写个人资料的其余部分。"
+"adminconsole.admin_users.new.lead_username_only" = "使用用户名创建账户。创建后，您可以填写个人资料的其余部分。"
+"adminconsole.admin_users.new.lead_email_or_username" = "使用电子邮件地址、用户名或两者创建账户。创建后，您可以填写个人资料的其余部分。"
 "adminconsole.admin_users.new.field.email" = "电子邮件地址"
 "adminconsole.admin_users.new.field.email_verified" = "电子邮件地址已验证"
 "adminconsole.admin_users.new.field.given_name" = "名"

@@ -894,6 +894,7 @@
 "adminconsole.account.email.field.current_password" = "मौजूदा पासवर्ड"
 "adminconsole.account.email.update_button" = "ईमेल पता बदलें"
 "adminconsole.account.email.saved_successfully" = "ईमेल पता बदल दिया गया है।"
+"adminconsole.account.email.removed" = "ईमेल पता हटा दिया गया है।"
 
 # --- Account email verification ---------------------------------------------
 
@@ -1534,6 +1535,10 @@
 
 "adminconsole.admin_users.new.page_title" = "नया उपयोगकर्ता"
 "adminconsole.admin_users.new.lead" = "ईमेल पते से खाता बनाएं। खाता बनने के बाद बाकी प्रोफ़ाइल भरी जा सकती है।"
+"adminconsole.admin_users.new.lead_username_email_required" = "उपयोगकर्ता नाम और ईमेल पते से खाता बनाएं। खाता बनने के बाद बाकी प्रोफ़ाइल भरी जा सकती है।"
+"adminconsole.admin_users.new.lead_username_email_optional" = "उपयोगकर्ता नाम और वैकल्पिक ईमेल पते से खाता बनाएं। खाता बनने के बाद बाकी प्रोफ़ाइल भरी जा सकती है।"
+"adminconsole.admin_users.new.lead_username_only" = "उपयोगकर्ता नाम से खाता बनाएं। खाता बनने के बाद बाकी प्रोफ़ाइल भरी जा सकती है।"
+"adminconsole.admin_users.new.lead_email_or_username" = "ईमेल पते, उपयोगकर्ता नाम या दोनों से खाता बनाएं। खाता बनने के बाद बाकी प्रोफ़ाइल भरी जा सकती है।"
 "adminconsole.admin_users.new.field.email" = "ईमेल"
 "adminconsole.admin_users.new.field.email_verified" = "ईमेल पते की पुष्टि हो चुकी है"
 "adminconsole.admin_users.new.field.given_name" = "पहला नाम"

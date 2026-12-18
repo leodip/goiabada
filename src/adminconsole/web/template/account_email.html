@@ -12,12 +12,7 @@
   </div>
 </div>
 
-{{ if .identifierError }}
-<div class="notice notice-danger" role="alert" tabindex="-1" autofocus><p>{{ .identifierError }}</p></div>
-{{ end }}
-{{ if .savedSuccessfully }}
-<div class="notice notice-positive" role="status"><p>{{ T $.ctx "adminconsole.account.email.saved_successfully" }}</p></div>
-{{ end }}
+{{- $showRemoveForm := and (eq .identity.Collection "optional") .accountEmail .accountUsername }}
 {{ if .smtpEnabled }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
@@ -34,6 +29,18 @@
       <p>{{ .error }}</p>
     </div>
     {{ end }}{{ end }}
+    {{ if and .identifierError (not $showRemoveForm) }}
+    <div class="notice notice-danger" role="alert" id="email-remove-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .identifierError }}</p>
+    </div>
+    {{ end }}
+    {{ if .emailRemoved }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.account.email.removed" }}</p>
+    </div>
+    {{ end }}
     {{ if .emailChangeCancelled }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -90,6 +97,18 @@
       <p>{{ .error }}</p>
     </div>
     {{ end }}
+    {{ if and .identifierError (not $showRemoveForm) }}
+    <div class="notice notice-danger" role="alert" id="email-remove-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .identifierError }}</p>
+    </div>
+    {{ end }}
+    {{ if .emailRemoved }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.account.email.removed" }}</p>
+    </div>
+    {{ end }}
     {{ if .emailChangeCancelled }}
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
@@ -132,6 +151,12 @@
 {{ else }}
 <form class="panel mt-6" method="post" action="/account/email-remove">
   <div class="panel-body stacked">
+    {{ if .identifierError }}
+    <div class="notice notice-danger" role="alert" id="email-remove-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .identifierError }}</p>
+    </div>
+    {{ end }}
     <p>{{ T $.ctx "adminconsole.identifier.remove_hint" }}</p>
     <div class="form-grid">
       <input type="text" dir="ltr" value="{{ .loggedInUser.Identifier }}" autocomplete="username" hidden>

@@ -60,8 +60,8 @@ func HandleEmailGet(
 
 		_, emailChangeCancelled := sess.TakeFlash(r.URL.Path, "emailChangeCancelled")
 		identifierError, hasIdentifierError := sess.TakeFlash(r.URL.Path, "identifierError")
-		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
-		if hasIdentifierError || emailChangeCancelled || savedSuccessfully {
+		_, emailRemoved := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
+		if hasIdentifierError || emailChangeCancelled || emailRemoved {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -77,7 +77,7 @@ func HandleEmailGet(
 
 		bind := map[string]interface{}{
 			"identifierError":      identifierError,
-			"savedSuccessfully":    savedSuccessfully,
+			"emailRemoved":         emailRemoved,
 			"emailChangeCancelled": emailChangeCancelled,
 			"accountUsername":      user.Username,
 			"accountEmail":         user.Email,

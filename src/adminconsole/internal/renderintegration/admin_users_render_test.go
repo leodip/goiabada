@@ -188,6 +188,90 @@ func TestRender_AdminUserDetailsWithNoTimestamps(t *testing.T) {
 	assert.NotContains(t, out, "0001", "an absent timestamp must render as nothing, not as the zero time")
 }
 
+// Users without an email address show muted "Not set" (matching Name and Username) rather than an
+// empty <dd> on Details (both writable and read-only) and Delete (#1243).
+func TestRender_AdminUserDetailsAndDelete_EmptyEmailShowsNotSet(t *testing.T) {
+	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true, SignInIdentifier: "username", EmailCollection: "optional"}
+	user := &api.UserResponse{ID: 7, Subject: "3f2a1c4e-5b6d-4e8f-9a0b-1c2d3e4f5a6b", Username: "AdminNoMail", Email: "", Enabled: true}
+
+	for _, tc := range []struct {
+		name  string
+		scope string
+	}{
+		{"details writable", "openid authserver:manage"},
+		{"details read-only", "openid authserver:read-users"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := renderPageWithScope(t, sharedRenderer, "/admin/users/7/details", "/layouts/menu_layout.html", "/admin_users_details.html", map[string]interface{}{
+				"user":      user,
+				"callerCan": api.UserCallerCanResponse{Change: tc.scope == "openid authserver:manage"},
+				"page":      "1",
+				"query":     "",
+			}, nil, tc.scope, "en", settings)
+			assert.Contains(t, out, `<dd class="break-words"><span class="text-ink-muted">Not set</span></dd>`)
+			assert.NotContains(t, out, `<bdi dir="ltr"></bdi>`)
+		})
+	}
+
+	t.Run("delete page", func(t *testing.T) {
+		out := renderPageWith(t, "/admin/users/7/delete", "/layouts/menu_layout.html", "/admin_users_delete.html", map[string]interface{}{
+			"user":      user,
+			"callerCan": api.UserCallerCanResponse{Change: true},
+			"groups":    []api.GroupResponse{},
+			"page":      "1",
+			"query":     "",
+		}, nil, "en", settings)
+		assert.Contains(t, out, `<dd class="break-words"><span class="text-ink-muted">Not set</span></dd>`)
+		assert.NotContains(t, out, `<bdi dir="ltr"></bdi>`)
+	})
+}
+
+// /admin/users/new displays a descriptive lead sentence for every identifier policy rather than a
+// raw dropdown option label (#1243).
+func TestRender_AdminUsersNew_LeadSentencePerIdentifierPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		mode       string
+		collection string
+		wantLead   string
+	}{
+		{
+			name: "email", mode: "email", collection: "required",
+			wantLead: "Create the account with an email address. You can fill in the rest of the profile once it's created.",
+		},
+		{
+			name: "username required", mode: "username", collection: "required",
+			wantLead: "Create the account with a username and an email address. You can fill in the rest of the profile once it's created.",
+		},
+		{
+			name: "username optional", mode: "username", collection: "optional",
+			wantLead: "Create the account with a username and an optional email address. You can fill in the rest of the profile once it's created.",
+		},
+		{
+			name: "username none", mode: "username", collection: "none",
+			wantLead: "Create the account with a username. You can fill in the rest of the profile once it's created.",
+		},
+		{
+			name: "email or username", mode: "email_or_username", collection: "optional",
+			wantLead: "Create the account with an email address, a username, or both. You can fill in the rest of the profile once it's created.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := &api.PublicSettingsResponse{
+				AppName: "Test", SMTPEnabled: true,
+				SignInIdentifier: tc.mode, EmailCollection: tc.collection,
+			}
+			out := html.UnescapeString(renderPageWith(t, "/admin/users/new", "/layouts/menu_layout.html", "/admin_users_new.html", map[string]interface{}{
+				"smtpEnabled":     true,
+				"setPasswordType": api.SetPasswordTypeNow,
+				"page":            "1",
+				"query":           "",
+			}, nil, "en", settings))
+			assert.Contains(t, out, `<p class="page-lead">`+tc.wantLead+`</p>`)
+		})
+	}
+}
+
 // The delete confirmation, which is the one page in this change whose output moves for a real
 // user: the memberships row listed "none" for everybody before, and lists what deleting the user
 // will discard now (#350, deferred decision 1).

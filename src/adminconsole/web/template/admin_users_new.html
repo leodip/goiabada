@@ -9,7 +9,7 @@
   <div>
     <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/users?page={{ .page }}{{ if .query }}&query={{ .query }}{{ end }}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.users" }}</a></p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_users.new.page_title" }}</h1>
-    <p class="page-lead">{{ if eq .identity.Mode "username" }}{{ if eq .identity.Collection "optional" }}{{ T $.ctx "adminconsole.identifier.optional" }}{{ else if eq .identity.Collection "required" }}{{ T $.ctx "adminconsole.identifier.required" }}{{ else }}{{ T $.ctx "adminconsole.identifier.none" }}{{ end }}{{ else if eq .identity.Mode "email_or_username" }}{{ T $.ctx "common.field.email_or_username" }}{{ else }}{{ T $.ctx "adminconsole.admin_users.new.lead" }}{{ end }}</p>
+    <p class="page-lead">{{ if eq .identity.Mode "username" }}{{ if eq .identity.Collection "optional" }}{{ T $.ctx "adminconsole.admin_users.new.lead_username_email_optional" }}{{ else if eq .identity.Collection "required" }}{{ T $.ctx "adminconsole.admin_users.new.lead_username_email_required" }}{{ else }}{{ T $.ctx "adminconsole.admin_users.new.lead_username_only" }}{{ end }}{{ else if eq .identity.Mode "email_or_username" }}{{ T $.ctx "adminconsole.admin_users.new.lead_email_or_username" }}{{ else }}{{ T $.ctx "adminconsole.admin_users.new.lead" }}{{ end }}</p>
   </div>
 </div>
 
