@@ -38,6 +38,10 @@ func TestAPIAccountEmailAndDeletion_RememberedBrowserChallengedBeforeEffects(t *
 
 		pending := strings.ToLower(fake.LetterN(8)) + "@example.com"
 
+		username := fake.Username()
+		assertAPIStepUpRefusal(t, makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/username", markedToken, api.ChangeUsernameRequest{Username: &username, CurrentPassword: deletionUserPassword}))
+		assertAPIStepUpRefusal(t, makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+"/api/v1/account/email", markedToken, api.RemoveEmailRequest{CurrentPassword: deletionUserPassword}))
+
 		// Right password is still challenged before storing pendingEmail, sending mail or auditing.
 		resp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/email", markedToken,
 			api.UpdateAccountEmailRequest{

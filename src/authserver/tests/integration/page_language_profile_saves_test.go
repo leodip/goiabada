@@ -83,7 +83,7 @@ func TestPageLanguage_AProfileSaveLeavingItOutCannotUndoAChoiceSavedMeanwhile(t 
 			req = req.WithContext(reqctx.WithValidatedToken(req.Context(),
 				oauth.JWTToken{Claims: map[string]interface{}{"sub": "an-administrator", "scope": "authserver:manage"}}))
 			rr := httptest.NewRecorder()
-			apihandlers.HandleUserProfilePut(db, accountvalidation.NewProfileValidator(database), discardAudit{}).
+			apihandlers.HandleUserProfilePut(db, accountvalidation.NewProfileValidator(database), discardAudit{}, nil).
 				ServeHTTP(rr, req)
 			return rr
 		}},
