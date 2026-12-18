@@ -801,26 +801,45 @@ func TestForgotPasswordRequiresEmail(t *testing.T) {
 		return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { *n++ })
 	}
 
-	t.Run("email off", func(t *testing.T) {
-		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			logs := logtest.CaptureSlog(t)
-			pageRenderer := handlersmocks.NewPageRenderer(t)
-			req := httptest.NewRequest(method, "/forgot-password", nil)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "TestApp", SMTPEnabled: false}))
-			rr := httptest.NewRecorder()
-			pageRenderer.On("NotFound", rr, req).Return().Once()
-			calls := 0
+	for _, tc := range []struct {
+		name     string
+		settings *record.Settings
+	}{
+		{
+			name:     "email off",
+			settings: &record.Settings{AppName: "TestApp", SMTPEnabled: false},
+		},
+		{
+			name: "username no email with SMTP on",
+			settings: &record.Settings{
+				AppName:          "TestApp",
+				SMTPEnabled:      true,
+				SignInIdentifier: "username",
+				EmailCollection:  "none",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, method := range []string{http.MethodGet, http.MethodPost} {
+				logs := logtest.CaptureSlog(t)
+				pageRenderer := handlersmocks.NewPageRenderer(t)
+				req := httptest.NewRequest(method, "/forgot-password", nil)
+				req = req.WithContext(reqctx.WithSettings(req.Context(), tc.settings))
+				rr := httptest.NewRecorder()
+				pageRenderer.On("NotFound", rr, req).Return().Once()
+				calls := 0
 
-			ForgotPasswordRequiresEmail(pageRenderer)(reached(&calls)).ServeHTTP(rr, req)
+				ForgotPasswordRequiresEmail(pageRenderer)(reached(&calls)).ServeHTTP(rr, req)
 
-			pageRenderer.AssertExpectations(t)
-			assert.Zero(t, calls, "%s: nothing behind it is reached", method)
-			records := logs.Records()
-			require.Len(t, records, 1)
-			assert.Equal(t, slog.LevelWarn, records[0].Level)
-			assert.Equal(t, "forgot-password request refused because email is not set up", records[0].Message)
-		}
-	})
+				pageRenderer.AssertExpectations(t)
+				assert.Zero(t, calls, "%s: nothing behind it is reached", method)
+				records := logs.Records()
+				require.Len(t, records, 1)
+				assert.Equal(t, slog.LevelWarn, records[0].Level)
+				assert.Equal(t, "forgot-password request refused because email is not set up", records[0].Message)
+			}
+		})
+	}
 
 	t.Run("email on", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
