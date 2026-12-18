@@ -31,6 +31,8 @@
 "common.field.email" = "Email"
 "common.field.password" = "Kata sandi"
 "common.field.password_confirmation" = "Konfirmasi kata sandi"
+"common.field.username" = "Nama pengguna"
+"common.field.email_or_username" = "Email atau nama pengguna"
 "common.link.sign_in_to_account" = "Masuk ke akun Anda"
 "common.link.opens_in_new_tab" = "(terbuka di tab baru)"
 "common.footer.need_help" = "Perlu bantuan?"
@@ -333,6 +335,7 @@
 "forgot_password.modal_body" = "Jika ada akun yang menggunakan alamat ini, kami telah mengirimkan tautan untuk mengatur ulang kata sandi ke:"
 "forgot_password.modal_detail" = "Tautan ini kedaluwarsa setelah 5 menit. Periksa folder spam Anda jika tidak menemukannya."
 "forgot_password.back_to_sign_in" = "Kembali ke halaman masuk"
+"forgot_password.identifier_body" = "Jika akun ini memiliki alamat email terverifikasi, kami akan mengirim tautan untuk mengatur ulang kata sandi ke alamat tersebut."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2856,6 +2859,7 @@
 
 "validator.login.email_required" = "Email wajib diisi."
 "validator.login.password_required" = "Kata sandi wajib diisi."
+"validator.login.identifier_required" = "Masukkan identitas masuk Anda."
 "handler.login.auth_failed" = "Gagal masuk."
 "handler.login.account_disabled" = "Akun pengguna Anda dinonaktifkan."
 "handler.challenge.failed" = "Selesaikan pemeriksaan keamanan, lalu coba lagi. Pemeriksaan ini memerlukan JavaScript."

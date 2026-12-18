@@ -133,7 +133,7 @@ func AccountKey(identifier string) string {
 	// bucket of whichever long identifier digests to it, no SHA-256 collision required.
 	// Digesting such a submission instead means the exact branch never emits a key
 	// carrying the prefix, so the two branches cannot meet (#276).
-	if len(normalized) > maxAccountIdentifierLen || strings.HasPrefix(normalized, oversizedAccountKeyPrefix) {
+	if len(normalized) > maxAccountIdentifierLen || strings.HasPrefix(normalized, oversizedAccountKeyPrefix) || strings.HasPrefix(normalized, subjectKeyPrefix) {
 		// Over a 10 MiB form value this copies and digests what net/http has already
 		// parsed and allocated; what matters is that nothing of that size is retained.
 		sum := sha256.Sum256([]byte(normalized))
@@ -159,3 +159,9 @@ const maxAccountIdentifierLen = 64 + 1 + 255
 // rate-limit budget by submitting its key straight back, never having known the identifier
 // behind it (#276).
 const oversizedAccountKeyPrefix = "<sha256>"
+
+// User submissions beginning with this prefix are hashed by AccountKey.
+// A typed identifier can never spend a subject reservation directly.
+const subjectKeyPrefix = "<subject>"
+
+func SubjectKey(subject string) string { return subjectKeyPrefix + subject }

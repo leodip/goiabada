@@ -206,7 +206,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	authContext.RememberBrowserOffer = nil
 	secret, err := otp.SecretFromKeyURL(authContext.OTPKeyURL)
 	if err != nil {
-		keyURL, genErr := o.keyGenerator.GenerateKeyURL(signinmethods.AccountLabel(user), settings.AppName)
+		keyURL, genErr := o.keyGenerator.GenerateKeyURL(signinmethods.AccountLabel(settings, user), settings.AppName)
 		if genErr != nil {
 			return OTPPromptResult{}, genErr
 		}

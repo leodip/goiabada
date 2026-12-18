@@ -49,6 +49,8 @@
 "common.field.email" = "Электронная почта"
 "common.field.password" = "Пароль"
 "common.field.password_confirmation" = "Подтверждение пароля"
+"common.field.username" = "Имя пользователя"
+"common.field.email_or_username" = "Электронная почта или имя пользователя"
 "common.link.sign_in_to_account" = "Войти в аккаунт"
 "common.link.opens_in_new_tab" = "(открывается в новой вкладке)"
 "common.footer.need_help" = "Нужна помощь?"
@@ -378,6 +380,7 @@
 "forgot_password.modal_body" = "Если этот адрес используется в аккаунте, мы отправили на него ссылку для сброса пароля:"
 "forgot_password.modal_detail" = "Ссылка истекает через 5 минут. Если вы не видите письмо, проверьте папку «Спам»."
 "forgot_password.back_to_sign_in" = "Вернуться ко входу"
+"forgot_password.identifier_body" = "Если у этой учётной записи есть подтверждённый адрес электронной почты, мы отправим на него ссылку для сброса пароля."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2961,6 +2964,7 @@
 
 "validator.login.email_required" = "Введите адрес электронной почты."
 "validator.login.password_required" = "Введите пароль."
+"validator.login.identifier_required" = "Введите данные для входа."
 "handler.login.auth_failed" = "Ошибка аутентификации."
 "handler.login.account_disabled" = "Ваш аккаунт отключен."
 "handler.challenge.failed" = "Пройдите проверку безопасности и повторите попытку. Для проверки нужен JavaScript."

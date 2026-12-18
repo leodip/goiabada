@@ -29,6 +29,8 @@
 "common.field.email" = "Email"
 "common.field.password" = "Password"
 "common.field.password_confirmation" = "Conferma password"
+"common.field.username" = "Nome utente"
+"common.field.email_or_username" = "Email o nome utente"
 "common.link.sign_in_to_account" = "Accedi al tuo account"
 "common.link.opens_in_new_tab" = "(si apre in una nuova scheda)"
 "common.footer.need_help" = "Serve aiuto?"
@@ -340,6 +342,7 @@
 "forgot_password.modal_body" = "Se esiste un account con questo indirizzo, abbiamo inviato un link per reimpostare la password a:"
 "forgot_password.modal_detail" = "Il link scade dopo 5 minuti. Se non trovi il messaggio, controlla la cartella spam."
 "forgot_password.back_to_sign_in" = "Torna all'accesso"
+"forgot_password.identifier_body" = "Se questo account ha un indirizzo email verificato, invieremo il link per reimpostare la password a quell’indirizzo."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2883,6 +2886,7 @@
 
 "validator.login.email_required" = "L'email è obbligatoria."
 "validator.login.password_required" = "La password è obbligatoria."
+"validator.login.identifier_required" = "Inserisci il tuo identificativo di accesso."
 "handler.login.auth_failed" = "Autenticazione non riuscita."
 "handler.login.account_disabled" = "Il tuo account utente è disabilitato."
 "handler.challenge.failed" = "Completa la verifica di sicurezza, poi riprova. La verifica richiede JavaScript."

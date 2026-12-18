@@ -41,6 +41,8 @@
 "common.field.email" = "Adres e-mail"
 "common.field.password" = "Hasło"
 "common.field.password_confirmation" = "Potwierdź hasło"
+"common.field.username" = "Nazwa użytkownika"
+"common.field.email_or_username" = "Adres e-mail lub nazwa użytkownika"
 "common.link.sign_in_to_account" = "Zaloguj się na swoje konto"
 "common.link.opens_in_new_tab" = "(otwiera się w nowej karcie)"
 "common.footer.need_help" = "Potrzebujesz pomocy?"
@@ -370,6 +372,7 @@
 "forgot_password.modal_body" = "Jeśli jakieś konto używa tego adresu, wysłaliśmy na nie link do zresetowania hasła:"
 "forgot_password.modal_detail" = "Link wygasa po 5 minutach. Jeśli go nie widzisz, sprawdź folder spamu."
 "forgot_password.back_to_sign_in" = "Wróć do logowania"
+"forgot_password.identifier_body" = "Jeśli konto ma zweryfikowany adres e-mail, wyślemy na niego link do zresetowania hasła."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2953,6 +2956,7 @@
 
 "validator.login.email_required" = "Podaj adres e-mail."
 "validator.login.password_required" = "Podaj hasło."
+"validator.login.identifier_required" = "Wpisz swój identyfikator logowania."
 "handler.login.auth_failed" = "Uwierzytelnianie nie powiodło się."
 "handler.login.account_disabled" = "Twoje konto użytkownika jest wyłączone."
 "handler.challenge.failed" = "Przejdź weryfikację bezpieczeństwa i spróbuj ponownie. Weryfikacja wymaga JavaScriptu."

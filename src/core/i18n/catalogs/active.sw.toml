@@ -44,6 +44,8 @@
 "common.field.email" = "Barua pepe"
 "common.field.password" = "Nenosiri"
 "common.field.password_confirmation" = "Thibitisha nenosiri"
+"common.field.username" = "Jina la mtumiaji"
+"common.field.email_or_username" = "Barua pepe au jina la mtumiaji"
 "common.link.sign_in_to_account" = "Ingia kwenye akaunti yako"
 "common.link.opens_in_new_tab" = "(inafunguka kwenye kichupo kipya)"
 "common.footer.need_help" = "Unahitaji msaada?"
@@ -367,6 +369,7 @@
 "forgot_password.modal_body" = "Ikiwa akaunti inatumia anwani hii, tumeitumia kiungo cha kuweka upya nenosiri lako:"
 "forgot_password.modal_detail" = "Muda wa kutumia kiungo hicho huisha ndani ya dakika 5. Angalia folda yako ya barua taka ikiwa hukioni."
 "forgot_password.back_to_sign_in" = "Rudi kwenye ukurasa wa kuingia"
+"forgot_password.identifier_body" = "Ikiwa akaunti hii ina anwani ya barua pepe iliyothibitishwa, tutatuma kiungo cha kuweka upya nenosiri huko."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2910,6 +2913,7 @@
 
 "validator.login.email_required" = "Barua pepe inahitajika."
 "validator.login.password_required" = "Nenosiri linahitajika."
+"validator.login.identifier_required" = "Weka kitambulisho chako cha kuingia."
 "handler.login.auth_failed" = "Uthibitishaji umeshindwa."
 "handler.login.account_disabled" = "Akaunti yako ya mtumiaji imezimwa."
 "handler.challenge.failed" = "Kamilisha ukaguzi wa usalama, kisha ujaribu tena. Ukaguzi huu unahitaji JavaScript."

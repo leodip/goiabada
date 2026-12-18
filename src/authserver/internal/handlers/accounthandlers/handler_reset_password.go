@@ -182,6 +182,7 @@ func continuationMatches(markerContinuationID string, submitted string) bool {
 func renderResetPasswordCodeInvalid(pageRenderer PageRenderer, w http.ResponseWriter, r *http.Request, httpStatus int) {
 	bind := map[string]interface{}{
 		"codeInvalidOrExpired": true,
+		"resetUnavailable":     resetUnavailable(r),
 		"ceremonyId":           registrationCeremonyID(r),
 	}
 	if httpStatus != 0 {
@@ -337,7 +338,7 @@ func HandleResetPasswordGet(
 		// The form carries the continuation id back, which is what ties this rendering to
 		// the marker that produced it once the session moves on.
 		bind := map[string]interface{}{
-			"email":          user.Email,
+			"email":          resetLabel(r, user),
 			"continuationId": marker.ContinuationID,
 			"passwordRules":  passwordRulesHint(r),
 		}
@@ -479,7 +480,7 @@ func HandleResetPasswordPost(
 		// invalid.
 		renderError := func(field, message string) {
 			bind := map[string]interface{}{
-				"email":         user.Email,
+				"email":         resetLabel(r, user),
 				"error":         message,
 				"errorField":    field,
 				"passwordRules": passwordRulesHint(r),
@@ -658,7 +659,7 @@ func HandleResetPasswordPost(
 		if !carryOnReset(w, r, ceremonies, database, proof, baseURL, ceremonyID, replaced, result.NewGeneration, passwordHash) {
 			bind := map[string]interface{}{
 				"passwordReset":       true,
-				"email":               user.Email,
+				"email":               resetLabel(r, user),
 				"adminConsoleBaseUrl": adminConsoleBaseURL,
 				// The reset came from an app's sign-in this browser does not hold at its password
 				// step: opened in another browser, after that sign-in ended or went on, or lost
@@ -705,4 +706,17 @@ func carryOnReset(w http.ResponseWriter, r *http.Request, ceremonies signInCerem
 	proven.PasswordHash = passwordHash
 	proven.AuthStateGeneration = newGeneration
 	return carryOnSignIn(w, r, ceremonies, database, proof, baseURL, ceremonyID, &proven)
+}
+
+func resetLabel(r *http.Request, user *record.User) string {
+	settings, ok := reqctx.SettingsFrom(r.Context())
+	if !ok {
+		return user.Email
+	}
+	return settings.Identity().Label(user.Email, user.Username, user.Subject)
+}
+
+func resetUnavailable(r *http.Request) bool {
+	settings, ok := reqctx.SettingsFrom(r.Context())
+	return ok && !settings.CanResetByEmail()
 }

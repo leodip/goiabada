@@ -212,3 +212,7 @@ func (s *Settings) UserSessionLifetimes(session *UserSession) (idleTimeoutInSeco
 func (s *Settings) Identity() identity.Policy {
 	return identity.Resolve(s.SignInIdentifier, s.EmailCollection)
 }
+
+func (s *Settings) CanResetByEmail() bool {
+	return s.SMTPEnabled && s.Identity().Collection != identity.None
+}

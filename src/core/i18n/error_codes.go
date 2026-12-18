@@ -19,6 +19,7 @@ package i18n
 // active.<other>.toml for every supported locale.
 const (
 	// Login flow — used by /auth/pwd POST.
+	ErrCodeIdentifierRequired    = "validator.login.identifier_required"
 	ErrCodeLoginEmailRequired    = "validator.login.email_required"
 	ErrCodeLoginPasswordRequired = "validator.login.password_required" //nolint:gosec // G101: a catalog key naming a message, not a credential
 	ErrCodeLoginAuthFailed       = "handler.login.auth_failed"

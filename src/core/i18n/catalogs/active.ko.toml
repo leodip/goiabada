@@ -64,6 +64,8 @@
 "common.field.email" = "이메일 주소"
 "common.field.password" = "비밀번호"
 "common.field.password_confirmation" = "비밀번호 확인"
+"common.field.username" = "사용자 이름"
+"common.field.email_or_username" = "이메일 또는 사용자 이름"
 "common.link.sign_in_to_account" = "계정에 로그인"
 "common.link.opens_in_new_tab" = "(새 탭에서 열림)"
 "common.footer.need_help" = "도움이 필요하십니까?"
@@ -366,6 +368,7 @@
 "forgot_password.modal_body" = "이 주소를 사용하는 계정이 있다면 비밀번호를 재설정할 수 있는 링크를 보냈습니다:"
 "forgot_password.modal_detail" = "링크는 5분 후에 만료됩니다. 이메일이 보이지 않으면 스팸 폴더를 확인하세요."
 "forgot_password.back_to_sign_in" = "로그인으로 돌아가기"
+"forgot_password.identifier_body" = "이 계정에 인증된 이메일 주소가 있으면 해당 주소로 비밀번호 재설정 링크를 보냅니다."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2889,6 +2892,7 @@
 
 "validator.login.email_required" = "이메일 주소를 입력하세요."
 "validator.login.password_required" = "비밀번호를 입력하세요."
+"validator.login.identifier_required" = "로그인에 사용하는 아이디를 입력하세요."
 "handler.login.auth_failed" = "인증에 실패했습니다."
 "handler.login.account_disabled" = "사용자 계정이 사용 중지되었습니다."
 "handler.challenge.failed" = "보안 확인을 완료한 후 다시 시도하세요. 보안 확인에는 JavaScript가 필요합니다."

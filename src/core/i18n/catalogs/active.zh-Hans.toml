@@ -51,6 +51,8 @@
 "common.field.email" = "电子邮件地址"
 "common.field.password" = "密码"
 "common.field.password_confirmation" = "确认密码"
+"common.field.username" = "用户名"
+"common.field.email_or_username" = "电子邮箱或用户名"
 "common.link.sign_in_to_account" = "登录您的账户"
 "common.link.opens_in_new_tab" = "（在新标签页中打开）"
 "common.footer.need_help" = "需要帮助？"
@@ -353,6 +355,7 @@
 "forgot_password.modal_body" = "如果有账户使用此地址，我们已向其发送了一个重置密码的链接："
 "forgot_password.modal_detail" = "该链接将在5分钟后过期。如果没有看到，请检查垃圾邮件文件夹。"
 "forgot_password.back_to_sign_in" = "返回登录"
+"forgot_password.identifier_body" = "如果此账号有已验证的邮箱，我们会向该邮箱发送密码重置链接。"
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2875,6 +2878,7 @@
 
 "validator.login.email_required" = "电子邮件地址为必填项。"
 "validator.login.password_required" = "密码为必填项。"
+"validator.login.identifier_required" = "请输入登录名。"
 "handler.login.auth_failed" = "认证失败。"
 "handler.login.account_disabled" = "您的用户账户已停用。"
 "handler.challenge.failed" = "请完成安全检查，然后重试。此检查需要 JavaScript。"

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,12 +57,12 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 	t.Run("normalizes identifier and resolves matching email account", func(t *testing.T) {
 		wantUser := &record.User{ID: 42, Email: "bob@example.com", Enabled: true}
 		db := &fakeAccountLookupDB{user: wantUser}
-		resolver := NewEmailAccountResolver(db)
+		resolver := NewAccountResolver(db)
 
 		type ctxKey struct{}
 		ctx := context.WithValue(context.Background(), ctxKey{}, "trace")
 
-		got, err := resolver.Resolve(ctx, " \tBob@Example.COM\n ")
+		got, err := resolver.ResolvePassword(ctx, identity.Resolve("", ""), " \tBob@Example.COM\n ")
 
 		require.NoError(t, err)
 		assert.Same(t, wantUser, got)
@@ -72,9 +73,9 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 
 	t.Run("returns nil when no account matches", func(t *testing.T) {
 		db := &fakeAccountLookupDB{}
-		resolver := NewEmailAccountResolver(db)
+		resolver := NewAccountResolver(db)
 
-		got, err := resolver.Resolve(context.Background(), "Missing@Example.com")
+		got, err := resolver.ResolvePassword(context.Background(), identity.Resolve("", ""), "Missing@Example.com")
 
 		require.NoError(t, err)
 		assert.Nil(t, got)
@@ -83,9 +84,9 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 
 	t.Run("whitespace-only identifier resolves empty email without short-circuiting", func(t *testing.T) {
 		db := &fakeAccountLookupDB{}
-		resolver := NewEmailAccountResolver(db)
+		resolver := NewAccountResolver(db)
 
-		got, err := resolver.Resolve(context.Background(), "   ")
+		got, err := resolver.ResolvePassword(context.Background(), identity.Resolve("", ""), "   ")
 
 		require.NoError(t, err)
 		assert.Nil(t, got)
@@ -96,9 +97,9 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 	t.Run("propagates lookup error", func(t *testing.T) {
 		dbErr := errors.New("database unavailable")
 		db := &fakeAccountLookupDB{err: dbErr}
-		resolver := NewEmailAccountResolver(db)
+		resolver := NewAccountResolver(db)
 
-		got, err := resolver.Resolve(context.Background(), "bob@example.com")
+		got, err := resolver.ResolvePassword(context.Background(), identity.Resolve("", ""), "bob@example.com")
 
 		require.ErrorIs(t, err, dbErr)
 		assert.Nil(t, got)
@@ -106,7 +107,38 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 }
 
 func TestAccountLabel(t *testing.T) {
-	assert.Equal(t, "alice@example.com", AccountLabel(&record.User{ID: 7, Email: "alice@example.com"}))
-	assert.Empty(t, AccountLabel(&record.User{ID: 7, Email: ""}))
-	assert.Empty(t, AccountLabel(nil))
+	assert.Equal(t, "alice@example.com", AccountLabel(&record.Settings{}, &record.User{ID: 7, Email: "alice@example.com"}))
+	assert.Empty(t, AccountLabel(&record.Settings{}, &record.User{ID: 7, Email: ""}))
+	assert.Empty(t, AccountLabel(&record.Settings{}, nil))
+}
+
+func (f *fakeAccountLookupDB) GetUserByUsername(ctx context.Context, tx *sql.Tx, username string) (*record.User, error) {
+	return f.GetUserByEmail(ctx, tx, "username:"+username)
+}
+
+func TestResolveIdentifierNamespaces(t *testing.T) {
+	ctx := context.Background()
+	db := &fakeAccountLookupDB{user: &record.User{Subject: "stable", Username: "Ana23", Email: "ana@example.org"}}
+	for _, raw := range []string{"ana@example.org", "Kate", "a", "ana.23"} {
+		got, err := Resolve(ctx, db, identity.Resolve(identity.Username, ""), raw)
+		require.NoError(t, err)
+		assert.Nil(t, got)
+	}
+	assert.Empty(t, db.calls)
+	r := NewAccountResolver(db)
+	policy := identity.Resolve(identity.Mixed, "")
+	calls := 0
+	r.Limit = func(_ context.Context, subject string) (bool, error) {
+		calls++
+		assert.Equal(t, "stable", subject)
+		return calls == 1, nil
+	}
+	user, err := r.ResolvePassword(ctx, policy, " Ana23 ")
+	require.NoError(t, err)
+	assert.Same(t, db.user, user)
+	user, err = r.ResolvePassword(ctx, policy, "Ana@Example.Org")
+	require.NoError(t, err)
+	assert.Nil(t, user)
+	assert.Equal(t, []string{"username:ana23", "ana@example.org"}, db.calls)
+	assert.Equal(t, 2, calls)
 }

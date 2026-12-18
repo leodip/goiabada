@@ -48,7 +48,7 @@ func (tr tokenResponder) respondPassword(w http.ResponseWriter, r *http.Request,
 	}
 	if refusal != nil {
 		tr.auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
-			"email_digest":      hashutil.HashString(signinmethods.NormalizeSignInIdentifier(grant.User.Email)),
+			"identifier_digest": hashutil.HashString(signinmethods.NormalizeSignInIdentifier(r.PostFormValue("username"))),
 			"client_identifier": grant.Client.ClientIdentifier,
 		})
 		tr.refuse(w, r, oidc.GrantTypePassword, refusal)

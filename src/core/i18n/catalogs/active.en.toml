@@ -18,6 +18,8 @@
 "common.field.email" = "Email"
 "common.field.password" = "Password"
 "common.field.password_confirmation" = "Confirm password"
+"common.field.username" = "Username"
+"common.field.email_or_username" = "Email or username"
 "common.link.sign_in_to_account" = "Sign in to your account"
 "common.link.opens_in_new_tab" = "(opens in a new tab)"
 "common.footer.need_help" = "Need help?"
@@ -341,6 +343,7 @@
 "forgot_password.modal_body" = "If an account uses this address, we've sent it a link to reset your password:"
 "forgot_password.modal_detail" = "The link expires after 5 minutes. Check your spam folder if you don't see it."
 "forgot_password.back_to_sign_in" = "Back to sign in"
+"forgot_password.identifier_body" = "If this account has a verified email address, we'll send a reset link there."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2884,6 +2887,7 @@
 
 "validator.login.email_required" = "Email is required."
 "validator.login.password_required" = "Password is required."
+"validator.login.identifier_required" = "Enter your sign-in name."
 "handler.login.auth_failed" = "Authentication failed."
 "handler.login.account_disabled" = "Your user account is disabled."
 "handler.challenge.failed" = "Complete the security check, then try again. The check needs JavaScript."

@@ -311,7 +311,10 @@ func newAccountTiers(tight, backstop *failureTier) *accountTiers {
 // configured addresses, while the hundred an hour bounds guessing with nothing configured.
 func (m *RateLimiter) reserveAccount(r *http.Request, a *accountTiers, account string) (heldReservation, *tier, string, error) {
 	// An account kind always has a bucket: the identifier may be empty, never absent.
-	backstopKey, _, _ := m.bucket(r, &a.backstop.tier, account)
+	return m.reserveAccountKey(r, a, ratelimit.AccountKey(account))
+}
+
+func (m *RateLimiter) reserveAccountKey(r *http.Request, a *accountTiers, backstopKey string) (heldReservation, *tier, string, error) {
 	if !m.applies(&a.tight.tier) {
 		held, err := a.backstop.limiter.Reserve(r.Context(), backstopKey)
 		if err != nil {
@@ -322,7 +325,7 @@ func (m *RateLimiter) reserveAccount(r *http.Request, a *accountTiers, account s
 		}
 		return held, nil, "", nil
 	}
-	tightKey, _, _ := m.bucket(r, &a.tight.tier, account)
+	tightKey := accountNetworkRateLimitKey(r, backstopKey)
 	reservation, refusal, err := a.limiter.Reserve(r.Context(), tightKey, backstopKey)
 	if err != nil {
 		return nil, nil, "", err
@@ -456,6 +459,7 @@ type RateLimiter struct {
 	registerEmail  *requestTier
 	resetPwd       *requestTier
 	forgotPwd      *requestTier
+	resetSubjects  *ratelimit.Limiter
 	forgotPwdIP    *requestTier
 	dcr            *requestTier
 	ropcIP         *failureTier // RFC 6749 §4.3.2 MUST protect against brute force
@@ -633,7 +637,8 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// per-email: mail-bomb protection, whatever the switch says (#503 decision 1). Capped
 		// at 100,000 distinct addresses per window so a flood of made-up addresses cannot grow
 		// process memory without bound (#950 decisions 3 and 4).
-		forgotPwd: capKeys(request("forgot_pwd_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
+		resetSubjects: ratelimit.NewCapped(5, 5*time.Minute, perEmailMaxKeysPerWindow),
+		forgotPwd:     capKeys(request("forgot_pwd_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
 		// per-IP: resource DoS protection
 		forgotPwdIP: request("forgot_pwd_ip", countedByIP, "ip", 20, 5*time.Minute),
 		// RFC 7591 §3 DoS protection
@@ -726,7 +731,7 @@ func (m *RateLimiter) refuseLimiterFull(w http.ResponseWriter, r *http.Request, 
 // reportLimiterFull records a refusal at a capped tier's entry cap: counts in
 // goiabada_rate_limit_refusals_total, logs the "rate limit reached" warning with
 // reason limiter_full on every refusal, and writes rate_limit_exceeded with limiter and
-// reason limiter_full (and no email_digest or ip) at most once per limiter per window on
+// reason limiter_full (and no identifier_digest or ip) at most once per limiter per window on
 // this instance, remembering nothing per refused address (#950 decision 5).
 func (m *RateLimiter) reportLimiterFull(ctx context.Context, t *requestTier) {
 	m.refusals.Inc(t.name)
@@ -890,7 +895,7 @@ func (m *RateLimiter) LimitPwd(next http.Handler) http.Handler {
 			return
 		}
 		ipKey, ipAudited, _ := m.bucket(r, &m.pwdIP.tier, "")
-		held, t, key, err := m.reservePassword(r, m.pwdIP, ipKey, m.pwdAccount, r.FormValue("email"))
+		held, t, key, err := m.reservePassword(r, m.pwdIP, ipKey, m.pwdAccount, r.PostFormValue("email"))
 		if err != nil {
 			m.fault(w, r, rejectBrowser, err)
 			return
@@ -901,8 +906,8 @@ func (m *RateLimiter) LimitPwd(next http.Handler) http.Handler {
 		}
 		if t != nil {
 			m.refuse(w, r, t, key, rejectBrowser, map[string]interface{}{
-				"email_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.FormValue("email"))),
-				"ip":           ipKey,
+				"identifier_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))),
+				"ip":                ipKey,
 			})
 			return
 		}
@@ -910,13 +915,7 @@ func (m *RateLimiter) LimitPwd(next http.Handler) http.Handler {
 		// The handler converts this reservation by calling RecordCredentialFailure; the
 		// defer charges it or drops it. A closure rather than a bare defer call, since the
 		// verdict is not known until the handler has returned.
-		reservation := &reqctx.CredentialReservation{}
-		r = withCredentialReservation(r, reservation)
-		defer func() {
-			releaseCredentialReservation(r.Context(), held, reservation.Failed())
-		}()
-
-		next.ServeHTTP(w, r)
+		m.checkPassword(w, r, held, next)
 	})
 }
 
@@ -1176,9 +1175,9 @@ func (m *RateLimiter) LimitRegister(next http.Handler) http.Handler {
 
 		// Normalized as the handler normalizes the address it looks up, so every spelling it
 		// treats as one address spends one budget. Applies whatever the switch says.
-		emailKey, _, _ := m.bucket(r, &m.registerEmail.tier, r.FormValue("email"))
+		emailKey, _, _ := m.bucket(r, &m.registerEmail.tier, r.PostFormValue("email"))
 		if m.applies(&m.registerEmail.tier) && m.tripped(w, r, m.registerEmail, emailKey, rejectBrowser, map[string]interface{}{
-			"email_digest": typedAddressDigest(strings.TrimSpace(strings.ToLower(r.FormValue("email")))),
+			"identifier_digest": typedAddressDigest(strings.TrimSpace(strings.ToLower(r.PostFormValue("email")))),
 		}) {
 			return
 		}
@@ -1217,14 +1216,17 @@ func (m *RateLimiter) LimitForgotPwd(next http.Handler) http.Handler {
 		}
 
 		// Per-email limit: prevents mail-bombing a specific address.
-		emailKey, _, _ := m.bucket(r, &m.forgotPwd.tier, r.FormValue("email"))
+		emailKey, _, _ := m.bucket(r, &m.forgotPwd.tier, r.PostFormValue("email"))
 		if m.applies(&m.forgotPwd.tier) && m.tripped(w, r, m.forgotPwd, emailKey, rejectBrowser, map[string]interface{}{
-			"email_digest": typedAddressDigest(strings.ToLower(r.FormValue("email"))),
+			"identifier_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))),
 		}) {
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		ctx := reqctx.WithResetAllowance(r.Context(), func(subject string) bool {
+			return m.resetSubjects.Check(subject) == ratelimit.VerdictAllowed
+		})
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -1425,8 +1427,8 @@ func (m *RateLimiter) LimitROPC(next http.Handler) http.Handler {
 		}
 		if t != nil {
 			m.refuse(w, r, t, key, rejectOAuth, map[string]interface{}{
-				"email_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.PostFormValue("username"))),
-				"ip":           ipKey,
+				"identifier_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.PostFormValue("username"))),
+				"ip":                ipKey,
 			})
 			return
 		}
@@ -1435,12 +1437,43 @@ func (m *RateLimiter) LimitROPC(next http.Handler) http.Handler {
 		// only where the validator refused a wrong guess (a wrong password, an address with no
 		// account, an account with no password yet), never a refusal after a right password
 		// (#908). The defer charges it or drops it.
-		reservation := &reqctx.CredentialReservation{}
-		r = withCredentialReservation(r, reservation)
-		defer func() {
-			releaseCredentialReservation(r.Context(), held, reservation.Failed())
-		}()
-
-		next.ServeHTTP(w, r)
+		m.checkPassword(w, r, held, next)
 	})
+}
+
+// ReservePasswordSubject connects the password resolver to the request's
+// reservation without importing HTTP or request context types into authflow.
+func ReservePasswordSubject(ctx context.Context, subject string) (bool, error) {
+	res, ok := reqctx.CredentialReservationFrom(ctx)
+	if !ok || res.ReserveSubject == nil {
+		return false, errs.New("missing password reservation")
+	}
+	return res.ReserveSubject(subject)
+}
+
+func (m *RateLimiter) checkPassword(w http.ResponseWriter, r *http.Request, typed heldReservation, next http.Handler) {
+	var shared heldReservation
+	res := &reqctx.CredentialReservation{}
+	res.ReserveSubject = func(subject string) (bool, error) {
+		if shared != nil {
+			return false, errs.New("duplicate password reservation")
+		}
+		slot, t, key, err := m.reserveAccountKey(r, m.pwdAccount, ratelimit.SubjectKey(subject))
+		if err != nil {
+			return false, err
+		}
+		if t != nil {
+			m.reportTrip(r.Context(), t, key, nil)
+			return false, nil
+		}
+		shared = slot
+		return true, nil
+	}
+	defer func() {
+		if shared != nil {
+			releaseCredentialReservation(r.Context(), shared, res.Failed())
+		}
+		releaseCredentialReservation(r.Context(), typed, res.Failed())
+	}()
+	next.ServeHTTP(w, withCredentialReservation(r, res))
 }

@@ -291,11 +291,9 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 			credentialFailures.RecordCredentialFailure(r)
 		}
 		auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
-			// The address the caller typed, recorded only as its digest, as every address
-			// typed into an unauthenticated form is (#522 decision 10). Normalized through the
-			// shared sign-in rule so the audit row, lookup and limiter budget name one account
-			// (#1109 decision 8).
-			"email_digest": hashutil.HashString(signinmethods.NormalizeSignInIdentifier(input.Username)),
+			// Digest only the submitted identifier, normalized as for lookup and
+			// the visible attempt limit (#522, #1109, #674).
+			"identifier_digest": hashutil.HashString(signinmethods.NormalizeSignInIdentifier(input.Username)),
 			// A public client's identifier only names the client the caller supplied.
 			"client_identifier": input.ClientID,
 		})

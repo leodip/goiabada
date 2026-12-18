@@ -185,9 +185,9 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 		// The error page is visibly different anyway, so its record is written with it rather than
 		// after it, and nothing is left to run.
 		assert.Equal(t, map[string]interface{}{
-			"ip":           testClientIP,
-			"email_digest": emptyAddressDigest,
-			"outcome":      "invalid_address",
+			"ip":                testClientIP,
+			"identifier_digest": emptyAddressDigest,
+			"outcome":           "invalid_address",
 		}, *details, "a malformed address is audited too, and no account is named")
 		assert.Empty(t, jobs.jobs, "a malformed address leaves no work for after the response")
 
@@ -214,7 +214,7 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 
 		handler.ServeHTTP(rr, req)
 		assert.Equal(t, http.StatusOK, rr.Code)
-		assert.Equal(t, map[string]interface{}{"linkSent": true, "email": "nonexistent@example.com", "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound)
+		assert.Equal(t, map[string]interface{}{"signInIdentifier": "email", "linkSent": true, "email": "nonexistent@example.com", "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound)
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 
 		auditLogger.On("Log", mock.Anything, audit.EventRequestedPasswordReset, mock.MatchedBy(func(details map[string]interface{}) bool {
@@ -251,7 +251,7 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 		handler.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusOK, rr.Code)
-		assert.Equal(t, map[string]interface{}{"linkSent": true, "email": "existing@example.com", "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound)
+		assert.Equal(t, map[string]interface{}{"signInIdentifier": "email", "linkSent": true, "email": "existing@example.com", "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound)
 
 		// The code is stored by the narrow conditional write, predicated on the address the
 		// lookup found, and never by writing the loaded row back (#404 decision 2).
@@ -343,9 +343,9 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 		// The request still leaves its one record, and names no account, since none was found
 		// (#404 decision 6).
 		assert.Equal(t, map[string]interface{}{
-			"ip":           testClientIP,
-			"email_digest": existingDigest,
-			"outcome":      "server_error",
+			"ip":                testClientIP,
+			"identifier_digest": existingDigest,
+			"outcome":           "server_error",
 		}, *details)
 	})
 
@@ -374,10 +374,10 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 		jobs.runAll(t, afterresponse.ClassRecovery)
 
 		assert.Equal(t, map[string]interface{}{
-			"ip":           testClientIP,
-			"email_digest": existingDigest,
-			"user_id":      int64(1),
-			"outcome":      "server_error",
+			"ip":                testClientIP,
+			"identifier_digest": existingDigest,
+			"user_id":           int64(1),
+			"outcome":           "server_error",
 		}, *details)
 		database.AssertNotCalled(t, "TryStoreForgotPasswordCode", mock.Anything, mock.Anything, mock.Anything,
 			mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -416,10 +416,10 @@ func TestHandleForgotPasswordPost(t *testing.T) {
 		// The store failed, which is the server's fault: the Error line says why, and the one
 		// record keeps the request in the catalog with its digest and account.
 		assert.Equal(t, map[string]interface{}{
-			"ip":           testClientIP,
-			"email_digest": existingDigest,
-			"user_id":      int64(1),
-			"outcome":      "server_error",
+			"ip":                testClientIP,
+			"identifier_digest": existingDigest,
+			"user_id":           int64(1),
+			"outcome":           "server_error",
 		}, *details)
 		assertOneErrorRecordOnTheRequest(t, capture)
 	})
@@ -524,29 +524,29 @@ func TestHandleForgotPasswordPost_SendsNothingUnlessTheAccountIsVerifiedAndEnabl
 	}{
 		{
 			name: "an address with no account", user: nil,
-			wantAudit: map[string]interface{}{"ip": testClientIP, "email_digest": someoneDigest, "outcome": "unknown_address"},
+			wantAudit: map[string]interface{}{"ip": testClientIP, "identifier_digest": someoneDigest, "outcome": "unknown_address"},
 		},
 		{
 			name: "an unverified address", user: &record.User{ID: 7, Enabled: true, Email: email, EmailVerified: false},
-			wantAudit: map[string]interface{}{"ip": testClientIP, "email_digest": someoneDigest, "user_id": int64(7),
+			wantAudit: map[string]interface{}{"ip": testClientIP, "identifier_digest": someoneDigest, "user_id": int64(7),
 				"outcome": "unverified_address"},
 		},
 		{
 			name: "a disabled account", user: &record.User{ID: 7, Enabled: false, Email: email, EmailVerified: true},
-			wantAudit: map[string]interface{}{"ip": testClientIP, "email_digest": someoneDigest, "user_id": int64(7),
+			wantAudit: map[string]interface{}{"ip": testClientIP, "identifier_digest": someoneDigest, "user_id": int64(7),
 				"outcome": "account_disabled"},
 		},
 		{
 			// Disabled is what an administrator did, and the reason re-verifying would not help.
 			name: "a disabled account with an unverified address", user: &record.User{ID: 7, Enabled: false, Email: email},
-			wantAudit: map[string]interface{}{"ip": testClientIP, "email_digest": someoneDigest, "user_id": int64(7),
+			wantAudit: map[string]interface{}{"ip": testClientIP, "identifier_digest": someoneDigest, "user_id": int64(7),
 				"outcome": "account_disabled"},
 		},
 		{
 			name:         "an account changed between the lookup and the store",
 			user:         &record.User{ID: 7, Enabled: true, Email: email, EmailVerified: true},
 			storeRefused: true,
-			wantAudit: map[string]interface{}{"ip": testClientIP, "email_digest": someoneDigest, "user_id": int64(7),
+			wantAudit: map[string]interface{}{"ip": testClientIP, "identifier_digest": someoneDigest, "user_id": int64(7),
 				"outcome": "account_changed"},
 		},
 	}
@@ -575,7 +575,7 @@ func TestHandleForgotPasswordPost_SendsNothingUnlessTheAccountIsVerifiedAndEnabl
 			jobs.runAll(t, afterresponse.ClassRecovery)
 
 			assert.Equal(t, http.StatusOK, rr.Code)
-			assert.Equal(t, map[string]interface{}{"linkSent": true, "email": email, "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound,
+			assert.Equal(t, map[string]interface{}{"signInIdentifier": "email", "linkSent": true, "email": email, "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound,
 				"the page must be exactly the one an address with no account gets")
 			assert.Equal(t, tc.wantAudit, *details)
 
@@ -626,7 +626,7 @@ func TestHandleForgotPasswordPost_AnswersAfterTheLookupAlone(t *testing.T) {
 			handler.ServeHTTP(rr, req)
 
 			assert.Equal(t, http.StatusOK, rr.Code)
-			assert.Equal(t, map[string]interface{}{"linkSent": true, "email": email, "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound)
+			assert.Equal(t, map[string]interface{}{"signInIdentifier": "email", "linkSent": true, "email": email, "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound)
 			pageRenderer.AssertExpectations(t)
 			database.AssertExpectations(t)
 
@@ -697,9 +697,9 @@ func TestHandleForgotPasswordPost_AuditsEveryRequestOnce(t *testing.T) {
 		handler.ServeHTTP(rr, req)
 
 		assert.Equal(t, map[string]interface{}{
-			"ip":           testClientIP,
-			"email_digest": notAnAddressDigest,
-			"outcome":      "invalid_address",
+			"ip":                testClientIP,
+			"identifier_digest": notAnAddressDigest,
+			"outcome":           "invalid_address",
 		}, *details, "lowercased as every other submission is, and no account looked up")
 		database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
 		assert.Empty(t, jobs.jobs)
@@ -740,10 +740,10 @@ func TestHandleForgotPasswordPost_AuditsEveryRequestOnce(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rr.Code)
 		assert.Equal(t, map[string]interface{}{
-			"ip":           testClientIP,
-			"email_digest": someoneDigest,
-			"user_id":      int64(7),
-			"outcome":      "code_issued",
+			"ip":                testClientIP,
+			"identifier_digest": someoneDigest,
+			"user_id":           int64(7),
+			"outcome":           "code_issued",
 		}, details)
 		assert.Equal(t, []string{"audit", "send"}, order,
 			"the record is written once the code is stored and before the mail is sent")
@@ -780,7 +780,7 @@ func TestHandleForgotPasswordPost_AuditsEveryRequestOnce(t *testing.T) {
 		jobs.runAll(t, afterresponse.ClassRecovery)
 
 		assert.Equal(t, http.StatusOK, rr.Code)
-		assert.Equal(t, map[string]interface{}{"linkSent": true, "email": "someone@example.com", "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound, "the requester is told a link was sent")
+		assert.Equal(t, map[string]interface{}{"signInIdentifier": "email", "linkSent": true, "email": "someone@example.com", "ceremonyId": "", "adminConsoleBaseUrl": testAdminConsoleBaseURL}, *bound, "the requester is told a link was sent")
 		assert.Equal(t, "code_issued", (*details)["outcome"])
 		pageRenderer.AssertNotCalled(t, "InternalServerError", mock.Anything, mock.Anything, mock.Anything)
 		assertOneErrorRecordOnTheRequest(t, capture)
@@ -937,4 +937,32 @@ func TestHandleForgotPasswordPost_TheLinkNamesTheSignInThePageNamed(t *testing.T
 			assert.NotEmpty(t, link.Query().Get("code"))
 		})
 	}
+}
+
+func TestHandleForgotPasswordPost_MixedLimitPreservesActiveCode(t *testing.T) {
+	renderer := handlersmocks.NewPageRenderer(t)
+	db := datamocks.NewDatabase(t)
+	sender := accounthandlersmocks.NewEmailSender(t)
+	logger := handlersmocks.NewAuditLogger(t)
+	jobs := &heldJobs{}
+	req := forgotPasswordRequest(" Ana23 ")
+	settings, _ := reqctx.SettingsFrom(req.Context())
+	settings.SignInIdentifier = "email_or_username"
+	checked := false
+	req = req.WithContext(reqctx.WithResetAllowance(req.Context(), func(subject string) bool {
+		assert.Equal(t, "stable", subject)
+		checked = true
+		return false
+	}))
+	rr := httptest.NewRecorder()
+	bound := expectLinkSentPage(renderer, rr, req)
+	db.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), "ana23").Return(&record.User{ID: 1, Subject: "stable", Enabled: true, Email: "ana@example.org", EmailVerified: true}, nil).Once()
+	logger.On("Log", mock.Anything, audit.EventRequestedPasswordReset, mock.MatchedBy(func(d map[string]interface{}) bool { return d["outcome"] == "rate_limited" })).Return().Once()
+	HandleForgotPasswordPost(renderer, db, sender, logger, jobs, testDataCipher, testBaseURL, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+	assert.False(t, checked)
+	assert.Equal(t, true, (*bound)["linkSent"])
+	assert.Equal(t, "ana23", (*bound)["email"])
+	// No store or send is expected. Either would fail on the mocks.
+	jobs.runAll(t, afterresponse.ClassRecovery)
+	assert.True(t, checked)
 }

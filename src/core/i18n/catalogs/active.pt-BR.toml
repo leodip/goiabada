@@ -25,6 +25,8 @@
 "common.field.email" = "E-mail"
 "common.field.password" = "Senha"
 "common.field.password_confirmation" = "Confirme a senha"
+"common.field.username" = "Nome de usuário"
+"common.field.email_or_username" = "E-mail ou nome de usuário"
 "common.link.sign_in_to_account" = "Entrar na sua conta"
 "common.link.opens_in_new_tab" = "(abre em uma nova aba)"
 "common.footer.need_help" = "Precisa de ajuda?"
@@ -325,6 +327,7 @@
 "forgot_password.modal_body" = "Se houver uma conta com este endereço, enviamos para ele um link para redefinir sua senha:"
 "forgot_password.modal_detail" = "O link expira em 5 minutos. Verifique a pasta de spam se não encontrá-lo."
 "forgot_password.back_to_sign_in" = "Voltar para entrar"
+"forgot_password.identifier_body" = "Se esta conta tiver um e-mail verificado, enviaremos um link para redefinir a senha nesse endereço."
 
 # --- Redefinir senha (reset-password) ----------------------------------------
 
@@ -2815,6 +2818,7 @@
 
 "validator.login.email_required" = "O e-mail é obrigatório."
 "validator.login.password_required" = "A senha é obrigatória."
+"validator.login.identifier_required" = "Digite seu identificador de acesso."
 "handler.login.auth_failed" = "Falha na autenticação."
 "handler.login.account_disabled" = "Sua conta de usuário está desativada."
 "handler.challenge.failed" = "Conclua a verificação de segurança e tente novamente. A verificação precisa de JavaScript."

@@ -176,7 +176,7 @@ func (n *Notifier) send(r *http.Request, notice Notice, to Recipient, codesLeft 
 			"notice", string(notice), "user_id", to.UserID, "error", reqctx.ErrNoSettings)
 		return
 	}
-	if !settings.SMTPEnabled || !to.EmailVerified {
+	if !settings.SMTPEnabled || to.Email == "" || !to.EmailVerified {
 		return
 	}
 

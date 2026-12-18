@@ -27,6 +27,8 @@
 "common.field.email" = "Adresse e-mail"
 "common.field.password" = "Mot de passe"
 "common.field.password_confirmation" = "Confirmer le mot de passe"
+"common.field.username" = "Nom d’utilisateur"
+"common.field.email_or_username" = "Adresse e-mail ou nom d’utilisateur"
 "common.link.sign_in_to_account" = "Vous connecter à votre compte"
 "common.link.opens_in_new_tab" = "(s’ouvre dans un nouvel onglet)"
 "common.footer.need_help" = "Besoin d’aide ?"
@@ -337,6 +339,7 @@
 "forgot_password.modal_body" = "Si un compte utilise cette adresse, nous y avons envoyé un lien pour réinitialiser votre mot de passe :"
 "forgot_password.modal_detail" = "Le lien expire après 5 minutes. Vérifiez votre dossier de courriers indésirables si vous ne le trouvez pas."
 "forgot_password.back_to_sign_in" = "Retour à la connexion"
+"forgot_password.identifier_body" = "Si une adresse e-mail vérifiée est associée à ce compte, nous y enverrons un lien de réinitialisation."
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2880,6 +2883,7 @@
 
 "validator.login.email_required" = "L’adresse e-mail est obligatoire."
 "validator.login.password_required" = "Le mot de passe est obligatoire."
+"validator.login.identifier_required" = "Saisissez votre identifiant."
 "handler.login.auth_failed" = "Échec de l’authentification."
 "handler.login.account_disabled" = "Votre compte utilisateur est désactivé."
 "handler.challenge.failed" = "Effectuez la vérification de sécurité, puis réessayez. La vérification nécessite JavaScript."

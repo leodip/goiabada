@@ -73,6 +73,8 @@
 "common.field.email" = "ईमेल पता"
 "common.field.password" = "पासवर्ड"
 "common.field.password_confirmation" = "पासवर्ड की पुष्टि करें"
+"common.field.username" = "उपयोगकर्ता नाम"
+"common.field.email_or_username" = "ईमेल या उपयोगकर्ता नाम"
 "common.link.sign_in_to_account" = "अपने खाते में लॉग इन करें"
 "common.link.opens_in_new_tab" = "(नए टैब में खुलता है)"
 "common.footer.need_help" = "मदद चाहिए?"
@@ -384,6 +386,7 @@
 "forgot_password.modal_body" = "अगर कोई खाता इस पते का उपयोग करता है, तो उस पर पासवर्ड रीसेट करने का लिंक भेज दिया गया है:"
 "forgot_password.modal_detail" = "लिंक 5 मिनट बाद समाप्त हो जाता है। अगर यह न दिखे, तो स्पैम फ़ोल्डर देखें।"
 "forgot_password.back_to_sign_in" = "लॉग इन पर वापस जाएं"
+"forgot_password.identifier_body" = "अगर इस खाते का ईमेल पता सत्यापित है, तो हम उस पर पासवर्ड रीसेट करने का लिंक भेजेंगे।"
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2927,6 +2930,7 @@
 
 "validator.login.email_required" = "ईमेल पता ज़रूरी है।"
 "validator.login.password_required" = "पासवर्ड ज़रूरी है।"
+"validator.login.identifier_required" = "साइन इन करने के लिए अपना पहचानकर्ता डालें।"
 "handler.login.auth_failed" = "ऑथेंटिकेशन विफल रहा।"
 "handler.login.account_disabled" = "आपका उपयोगकर्ता खाता बंद है।"
 "handler.challenge.failed" = "सुरक्षा जांच पूरी करें, फिर से कोशिश करें। इस जांच के लिए JavaScript ज़रूरी है।"

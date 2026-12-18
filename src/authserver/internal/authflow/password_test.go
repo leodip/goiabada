@@ -96,7 +96,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 		// user is the account the address names, nil for none.
 		user *record.User
 		// email is the submitted sign-in identifier; PasswordSubmission normalizes it through the
-		// shared sign-in resolver so lookup and email_digest stay aligned even on raw input.
+		// shared sign-in resolver so lookup and identifier_digest stay aligned even on raw input.
 		email      string
 		wantLookup string
 		password   string
@@ -117,7 +117,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			wantAudit: auditEntry{event: audit.EventAuthFailedPwd, details: map[string]interface{}{
 				// SHA-256 of "test@example.com", computed outside this code. No account is named,
 				// because none matched.
-				"email_digest": "973dfe463ec85785f5f95af5ba3906eedb2d931c24e69824a89ea65dba4e813b",
+				"identifier_digest": "973dfe463ec85785f5f95af5ba3906eedb2d931c24e69824a89ea65dba4e813b",
 			}},
 		},
 		{
@@ -130,7 +130,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			wantComparison: passwordComparison{hashedPassword: testDummyHash, password: "a-guessed-password"},
 			wantAudit: auditEntry{event: audit.EventAuthFailedPwd, details: map[string]interface{}{
 				// SHA-256 of "bob@example.com", computed outside this code.
-				"email_digest": "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2f9a47f7a0018",
+				"identifier_digest": "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2f9a47f7a0018",
 			}},
 		},
 		{
@@ -146,8 +146,8 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			wantComparison: passwordComparison{hashedPassword: testDummyHash, password: "a-guessed-password"},
 			wantAudit: auditEntry{event: audit.EventAuthFailedPwd, details: map[string]interface{}{
 				// SHA-256 of "alice@example.com", computed outside this code.
-				"email_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
-				"user_id":      int64(31),
+				"identifier_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
+				"user_id":           int64(31),
 			}},
 		},
 		{
@@ -163,8 +163,8 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 				password:       "a-wrong-password",
 			},
 			wantAudit: auditEntry{event: audit.EventAuthFailedPwd, details: map[string]interface{}{
-				"email_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
-				"user_id":      int64(31),
+				"identifier_digest": "ff8d9819fc0e12bf0d24892e45987e249a28dce836a85cad60e28eaaa8c6d976",
+				"user_id":           int64(31),
 			}},
 		},
 	}
@@ -393,4 +393,8 @@ func TestPasswordPromptAndSubmission_ActivePolicyEnforcement(t *testing.T) {
 		assert.Zero(t, browser.rotations)
 		assert.Empty(t, browser.saves)
 	})
+}
+
+func (f *fakePasswordSubmissionDatabase) GetUserByUsername(ctx context.Context, tx *sql.Tx, username string) (*record.User, error) {
+	return f.GetUserByEmail(ctx, tx, "username:"+username)
 }

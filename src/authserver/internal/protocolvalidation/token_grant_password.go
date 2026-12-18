@@ -144,7 +144,7 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 
 	// Validate resource owner credentials.
 	//
-	// Resolved through the shared email-backed sign-in resolver (trimmed and lowercased via
+	// Resolved through the shared policy-aware sign-in resolver (trimmed and lowercased via
 	// signinmethods.NormalizeSignInIdentifier), matching /auth/pwd, the shared rate limiter's
 	// account key and audit digests (#219, #1109 decision 8).
 	//
@@ -152,7 +152,7 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	// raw value: normalizing first would turn a whitespace-only username from
 	// a wrong guess into invalid_request, and only a wrong guess is charged to the account's
 	// rate-limit budget.
-	user, err := val.accountResolver.Resolve(ctx, input.Username)
+	user, err := val.accountResolver.ResolvePassword(ctx, settings.Identity(), input.Username)
 	if err != nil {
 		return nil, err
 	}

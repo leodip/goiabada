@@ -46,6 +46,8 @@
 "common.field.email" = "メールアドレス"
 "common.field.password" = "パスワード"
 "common.field.password_confirmation" = "パスワード（確認）"
+"common.field.username" = "ユーザー名"
+"common.field.email_or_username" = "メールアドレスまたはユーザー名"
 "common.link.sign_in_to_account" = "アカウントにログイン"
 "common.link.opens_in_new_tab" = "（新しいタブで開きます）"
 "common.footer.need_help" = "お困りですか？"
@@ -348,6 +350,7 @@
 "forgot_password.modal_body" = "このアドレスを使用しているアカウントがある場合は、パスワードをリセットするためのリンクを送信しました："
 "forgot_password.modal_detail" = "リンクの有効期限は 5 分です。メールが見当たらない場合は、迷惑メールフォルダーを確認してください。"
 "forgot_password.back_to_sign_in" = "ログインに戻る"
+"forgot_password.identifier_body" = "このアカウントに確認済みのメールアドレスがある場合、そのアドレスにパスワードの再設定用リンクを送信します。"
 
 # --- Reset password (reset-password) ----------------------------------------
 
@@ -2867,6 +2870,7 @@
 
 "validator.login.email_required" = "メールアドレスは必須です。"
 "validator.login.password_required" = "パスワードは必須です。"
+"validator.login.identifier_required" = "サインインに使う情報を入力してください。"
 "handler.login.auth_failed" = "認証に失敗しました。"
 "handler.login.account_disabled" = "お使いのユーザーアカウントは無効になっています。"
 "handler.challenge.failed" = "セキュリティチェックを完了してから、もう一度お試しください。このチェックには JavaScript が必要です。"

@@ -6,48 +6,67 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
-// NormalizeSignInIdentifier normalizes a user-supplied sign-in identifier (email on the password
-// form, username on the password grant) by trimming surrounding whitespace and folding to lower
-// case. Both password lookup paths, rate-limit account keys and sign-in audit digests share this
-// rule so bucket keys, database lookups and email_digest records agree on the same account
-// (#219, #522 decision 10, #1109 decision 8).
+// NormalizeSignInIdentifier keeps lookup, the visible attempt budget and audit digests aligned.
 func NormalizeSignInIdentifier(identifier string) string {
 	return strings.ToLower(strings.TrimSpace(identifier))
 }
 
-// AccountLookupDatabase is the narrow read the email-backed sign-in resolver makes.
-// data.Database satisfies it.
 type AccountLookupDatabase interface {
-	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
+	GetUserByEmail(context.Context, *sql.Tx, string) (*record.User, error)
+	GetUserByUsername(context.Context, *sql.Tx, string) (*record.User, error)
 }
 
-// AccountResolver resolves a user-supplied sign-in identifier to the stored account.
-// Today only email addresses are resolved (#1109 decision 8); usernames belong to #674.
-// Address-specific registration, recovery, verification and mail delivery stay outside this
-// resolver and look up addresses directly.
+// Resolve chooses one namespace. Check the original spelling before folding so
+// a non-ASCII input cannot become an accepted username through lowercasing.
+func Resolve(ctx context.Context, db AccountLookupDatabase, policy identity.Policy, identifier string) (*record.User, error) {
+	if !policy.Valid() {
+		return nil, errs.New("invalid sign-in identifier settings")
+	}
+	if policy.UsesUsername(identifier) {
+		if !identity.ValidUsername(strings.TrimSpace(identifier)) {
+			return nil, nil
+		}
+		return db.GetUserByUsername(ctx, nil, NormalizeSignInIdentifier(identifier))
+	}
+	return db.GetUserByEmail(ctx, nil, NormalizeSignInIdentifier(identifier))
+}
+
+// SubjectLimit reserves the account's shared attempt budget for the duration of a password check.
+type SubjectLimit func(context.Context, string) (bool, error)
+
 type AccountResolver struct {
 	database AccountLookupDatabase
+	Limit    SubjectLimit
 }
 
-// NewEmailAccountResolver builds the email-backed sign-in account resolver over database.
-func NewEmailAccountResolver(database AccountLookupDatabase) *AccountResolver {
+func NewAccountResolver(database AccountLookupDatabase) *AccountResolver {
 	return &AccountResolver{database: database}
 }
 
-// Resolve normalizes identifier with NormalizeSignInIdentifier and resolves the matching account
-// by email, returning (nil, nil) when no account matches.
-func (r *AccountResolver) Resolve(ctx context.Context, identifier string) (*record.User, error) {
-	return r.database.GetUserByEmail(ctx, nil, NormalizeSignInIdentifier(identifier))
+// ResolvePassword hides a shared refusal behind the missing-account path.
+// The caller still performs one dummy comparison and charges the submitted name.
+func (r *AccountResolver) ResolvePassword(ctx context.Context, policy identity.Policy, identifier string) (*record.User, error) {
+	user, err := Resolve(ctx, r.database, policy, identifier)
+	if err != nil || user == nil || policy.Mode != identity.Mixed {
+		return user, err
+	}
+	if r.Limit == nil || user.Subject == "" {
+		return nil, errs.New("missing shared password limit or subject")
+	}
+	ok, err := r.Limit(ctx, user.Subject)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return user, nil
 }
 
-// AccountLabel returns the human-readable account label shown when enrolling an authenticator.
-// Today every account is labeled by its saved email address (#1109 decision 8); usernames belong
-// to #674.
-func AccountLabel(user *record.User) string {
+func AccountLabel(settings *record.Settings, user *record.User) string {
 	if user == nil {
 		return ""
 	}
-	return user.Email
+	return settings.Identity().Label(user.Email, user.Username, user.Subject)
 }
