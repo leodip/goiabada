@@ -9,12 +9,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -146,7 +149,7 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
 			_, hasEmail := data["email"]
-			return !hasEmail && data["smtpEnabled"] == true &&
+			return !hasEmail && data["passwordResetAvailable"] == true &&
 				data["layoutShowClientSection"] == true &&
 				data["layoutClientName"] == "my-app" && data["layoutHasClientLogo"] == false &&
 				data["layoutClientLogoUrl"] == "" && data["layoutClientDescription"] == "" &&
@@ -208,7 +211,7 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
 			_, hasEmail := data["email"]
-			return !hasEmail && data["smtpEnabled"] == false &&
+			return !hasEmail && data["passwordResetAvailable"] == false &&
 				data["layoutShowClientSection"] == true &&
 				data["layoutClientName"] == "another-app" && data["layoutHasClientLogo"] == false &&
 				data["layoutClientLogoUrl"] == "" && data["layoutClientDescription"] == "" &&
@@ -378,6 +381,173 @@ func TestHandleAuthPwd_OffersRegisterOnlyWhileRegistrationIsAvailable(t *testing
 			assert.Equal(t, "Email is required.", rendered["error"], "the refusal this case drives")
 			assert.Equal(t, tc.want, rendered["registrationAvailable"],
 				"a mistyped address must not bring back a link the form left out")
+		})
+	}
+}
+
+// TestHandleAuthPwd_OffersForgotPasswordOnlyWhileEmailResetIsAvailable renders auth_pwd.html
+// through the real render.Renderer so layout-level bindings (such as smtpEnabled) cannot override
+// the handler's CanResetByEmail decision (#1244). Both GET and a refused POST re-render must omit
+// the forgot-password link whenever CanResetByEmail is false, including under username:none with
+// SMTP enabled, matching GET /forgot-password answering 404.
+func TestHandleAuthPwd_OffersForgotPasswordOnlyWhileEmailResetIsAvailable(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings *record.Settings
+		want     bool
+	}{
+		{
+			name: "email required with SMTP on",
+			settings: &record.Settings{
+				AppName:             "TestApp",
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+				SignInIdentifier:    "email",
+				EmailCollection:     "required",
+				SMTPEnabled:         true,
+			},
+			want: true,
+		},
+		{
+			name: "email required with SMTP off",
+			settings: &record.Settings{
+				AppName:             "TestApp",
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+				SignInIdentifier:    "email",
+				EmailCollection:     "required",
+				SMTPEnabled:         false,
+			},
+			want: false,
+		},
+		{
+			name: "username optional email with SMTP on",
+			settings: &record.Settings{
+				AppName:             "TestApp",
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+				SignInIdentifier:    "username",
+				EmailCollection:     "optional",
+				SMTPEnabled:         true,
+			},
+			want: true,
+		},
+		{
+			name: "email or username optional email with SMTP on",
+			settings: &record.Settings{
+				AppName:             "TestApp",
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+				SignInIdentifier:    "email_or_username",
+				EmailCollection:     "optional",
+				SMTPEnabled:         true,
+			},
+			want: true,
+		},
+		{
+			name: "username no email with SMTP on",
+			settings: &record.Settings{
+				AppName:             "TestApp",
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+				SignInIdentifier:    "username",
+				EmailCollection:     "none",
+				SMTPEnabled:         true,
+			},
+			want: false,
+		},
+		{
+			name: "username no email with SMTP off",
+			settings: &record.Settings{
+				AppName:             "TestApp",
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+				SignInIdentifier:    "username",
+				EmailCollection:     "none",
+				SMTPEnabled:         false,
+			},
+			want: false,
+		},
+	} {
+		authContext := func() *ceremony.AuthContext {
+			ac := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "my-app",
+			})
+			ac.AuthState = ceremony.AuthStateLevel1Password
+			return ac
+		}
+		assertRendered := func(t *testing.T, rr *httptest.ResponseRecorder, wantRefusal string) {
+			t.Helper()
+			require.Equal(t, http.StatusOK, rr.Code)
+			doc, err := goquery.NewDocumentFromReader(strings.NewReader(rr.Body.String()))
+			require.NoError(t, err)
+			require.Equal(t, 1, doc.Find("input#password").Length(), "password form rendered")
+			assert.Equal(t, testCeremonyID, doc.Find(`form input[type="hidden"][name="ceremonyId"]`).AttrOr("value", ""))
+			if wantRefusal != "" {
+				alert := doc.Find(`div.notice.notice-danger#pwd-error[role="alert"]`)
+				require.Equal(t, 1, alert.Length(), "refusal alert rendered")
+				assert.Contains(t, alert.Text(), wantRefusal)
+			}
+			links := doc.Find(`a[href^="/forgot-password"]`)
+			if tc.want {
+				require.Equal(t, 1, links.Length(), "forgot-password link shown")
+				assert.Equal(t, "/forgot-password?ceremony="+testCeremonyID, links.AttrOr("href", ""))
+			} else {
+				assert.Zero(t, links.Length(), "forgot-password link hidden")
+			}
+		}
+
+		t.Run("the form, "+tc.name, func(t *testing.T) {
+			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			database := datamocks.NewDatabase(t)
+			handler := buildAuthPwdGet(authPwdGetDeps{
+				pageRenderer:  render.New(web.TemplateFS(), web.StaticFS(), nil),
+				ceremonyStore: ceremonyStore,
+				database:      database,
+				auditLogger:   handlersmocks.NewAuditLogger(t),
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
+			req = req.WithContext(reqctx.WithSettings(req.Context(), tc.settings))
+			req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+			rr := httptest.NewRecorder()
+
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext(), nil).Once()
+			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").
+				Return(&record.Client{ClientIdentifier: "my-app"}, nil).Once()
+
+			handler.ServeHTTP(rr, req)
+
+			assertRendered(t, rr, "")
+		})
+
+		t.Run("the re-render after a refusal, "+tc.name, func(t *testing.T) {
+			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			database := datamocks.NewDatabase(t)
+			handler := buildAuthPwdPost(authPwdPostDeps{
+				pageRenderer:  render.New(web.TemplateFS(), web.StaticFS(), nil),
+				ceremonyStore: ceremonyStore,
+				database:      database,
+				auditLogger:   handlersmocks.NewAuditLogger(t),
+			})
+
+			form := url.Values{}
+			form.Add(ceremony.IDField, testCeremonyID)
+			form.Add("email", "alice")
+			req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
+			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+			req = req.WithContext(reqctx.WithSettings(req.Context(), tc.settings))
+			req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+			rr := httptest.NewRecorder()
+
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext(), nil).Once()
+			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").
+				Return(&record.Client{ClientIdentifier: "my-app"}, nil).Once()
+
+			handler.ServeHTTP(rr, req)
+
+			assertRendered(t, rr, "Password is required.")
 		})
 	}
 }

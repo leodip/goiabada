@@ -147,10 +147,13 @@ func renderPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 	refusal *i18n.LocalizedError, errorField, email string) {
 
 	bind := map[string]interface{}{
-		"error":            nil,
-		"ceremonyId":       authContext.Request().CeremonyID,
-		"smtpEnabled":      settings.CanResetByEmail(),
-		"signInIdentifier": settings.Identity().Mode,
+		"error":      nil,
+		"ceremonyId": authContext.Request().CeremonyID,
+		// The Forgot your password? link goes to a page that answers not-found unless email reset
+		// is available, so the form offers it only then (#1244). Using its own key avoids colliding
+		// with the renderer's layout-level smtpEnabled binding.
+		"passwordResetAvailable": settings.CanResetByEmail(),
+		"signInIdentifier":       settings.Identity().Mode,
 		// The Register link goes to a page that answers not-found unless registration is available,
 		// so the form offers it only then (#526 decision 2).
 		"registrationAvailable":   settings.IsSelfRegistrationAvailable(),
