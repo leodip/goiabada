@@ -22,6 +22,12 @@ func TestErrorField(t *testing.T) {
 	assert.Equal(t, "website", ErrorField(errs.Wrap(refusal(i18n.ErrCodeProfileWebsiteInvalid), "updating the profile"), ProfileErrorFields),
 		"a wrapped refusal names its field too")
 	for _, code := range []string{
+		i18n.ErrCodeProfileUsernameInvalid, i18n.ErrCodeProfileUsernameTaken,
+		i18n.ErrCodeUsernameRequired, i18n.ErrCodeUsernameRequiredWithoutEmail,
+	} {
+		assert.Equal(t, "username", ErrorField(refusal(code), ProfileErrorFields), code)
+	}
+	for _, code := range []string{
 		i18n.ErrCodeProfileNicknameInvalid, i18n.ErrCodeProfileNicknameTooLong, i18n.ErrCodeProfileNicknameAngleBrackets,
 	} {
 		assert.Equal(t, "nickname", ErrorField(refusal(code), ProfileErrorFields), code)

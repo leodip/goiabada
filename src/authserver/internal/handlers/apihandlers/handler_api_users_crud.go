@@ -537,16 +537,7 @@ func HandleUserCreatePost(
 		p := settings.Identity()
 		req.Username = strings.TrimSpace(req.Username)
 		req.Email = strings.ToLower(strings.TrimSpace(req.Email))
-		if p.Mode == identity.Username && req.Username == "" {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(i18n.ErrCodeIdentifierRequired, nil), "USERNAME_REQUIRED", http.StatusBadRequest)
-			return
-		}
-		if req.Email == "" && (p.Collection == identity.Required || req.SetPasswordType == api.SetPasswordTypeEmail || req.Username == "") {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeUserEmailRequired, nil))
-			return
-		}
-		if !p.Accepts(req.Email, req.Username) {
-			writeIdentifierPolicyError(w, r)
+		if writeCreateIdentifierRefusal(w, r, p, req.Email, req.Username, req.SetPasswordType) {
 			return
 		}
 		if req.Username != "" {
@@ -718,7 +709,11 @@ func HandleUserCreatePost(
 		created, err := userCreator.CreateUser(r.Context(), input)
 		if err != nil {
 			if errors.Is(err, usercreation.ErrIdentifierPolicy) {
-				writeIdentifierPolicyError(w, r)
+				var policyErr *usercreation.IdentifierPolicyError
+				if errors.As(err, &policyErr) && writeCreateIdentifierRefusal(w, r, policyErr.Policy, req.Email, req.Username, req.SetPasswordType) {
+					return
+				}
+				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil))
 				return
 			}
 			// Recheck after rollback. PostgreSQL cannot read a transaction
@@ -988,8 +983,11 @@ func HandleUserEnabledPut(
 				if readErr != nil {
 					return readErr
 				}
-				if current == nil || !current.Identity().Accepts(locked.Email, locked.Username) {
-					return usercreation.ErrIdentifierPolicy
+				if current == nil {
+					return errs.New("missing identifier settings")
+				}
+				if refusal := enableIdentifierRefusal(current.Identity(), locked.Email, locked.Username); refusal != nil {
+					return refusal
 				}
 				_, setErr := database.TrySetUserEnabled(r.Context(), tx, userID, false, true)
 				return setErr
@@ -997,8 +995,9 @@ func HandleUserEnabledPut(
 		} else {
 			result, transitioned, err = disableWithRevocation()
 		}
-		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
-			writeIdentifierPolicyError(w, r)
+		var localizedErr *i18n.LocalizedError
+		if errors.As(err, &localizedErr) {
+			writeValidationError(w, r, localizedErr)
 			return
 		}
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
@@ -1247,8 +1246,52 @@ func userWideNotice(settings *record.Settings, user *record.User) revocation.Log
 	return revocation.LogoutNotice{Subject: user.Subject, UserWide: true, Live: sessionLive(settings)}
 }
 
-func writeIdentifierPolicyError(w http.ResponseWriter, r *http.Request) {
-	writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeIdentifierInvalid, nil))
+func writeCreateIdentifierRefusal(w http.ResponseWriter, r *http.Request, p identity.Policy, email, username, setPasswordType string) bool {
+	if p.Mode == identity.Username && username == "" {
+		writeLocalizedError(w, r, i18n.NewLocalizedError(i18n.ErrCodeUsernameRequired, nil), "USERNAME_REQUIRED", http.StatusBadRequest)
+		return true
+	}
+	if p.Collection == identity.None && setPasswordType == api.SetPasswordTypeEmail {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSetupEmailUnavailable, nil))
+		return true
+	}
+	if p.Collection == identity.None && email != "" {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil))
+		return true
+	}
+	if email == "" && (p.Collection == identity.Required || setPasswordType == api.SetPasswordTypeEmail) {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeUserEmailRequired, nil))
+		return true
+	}
+	if email == "" && username == "" {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSignInIdentifierRequired, nil))
+		return true
+	}
+	if !p.Accepts(email, username) {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil))
+		return true
+	}
+	return false
+}
+
+func enableIdentifierRefusal(p identity.Policy, email, username string) *i18n.LocalizedError {
+	if p.Accepts(email, username) {
+		return nil
+	}
+	switch {
+	case p.Mode == identity.Username && username == "" && p.Collection == identity.Required && email == "":
+		return i18n.NewLocalizedError(i18n.ErrCodeEnableUsernameAndEmailRequired, nil)
+	case p.Mode == identity.Username && username == "":
+		return i18n.NewLocalizedError(i18n.ErrCodeEnableUsernameRequired, nil)
+	case p.Collection == identity.Required && email == "":
+		return i18n.NewLocalizedError(i18n.ErrCodeEnableEmailRequired, nil)
+	case p.Collection == identity.None && email != "":
+		return i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)
+	case p.Mode == identity.Mixed && email == "" && username == "":
+		return i18n.NewLocalizedError(i18n.ErrCodeEnableSignInIdentifierRequired, nil)
+	default:
+		return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
+	}
 }
 
 func writeUsernameInvalid(w http.ResponseWriter, r *http.Request) {

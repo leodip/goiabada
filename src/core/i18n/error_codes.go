@@ -18,11 +18,29 @@ package i18n
 // catalog entry under the same key in active.en.toml, (3) add the same key to
 // active.<other>.toml for every supported locale.
 const (
+	// Sign-in identifier settings and account/user identifier-policy refusals.
+	ErrCodeSignupNeedsEmail               = "handler.identifier.signup_needs_email"
+	ErrCodeIdentifierInvalid              = "handler.identifier.invalid"
+	ErrCodeIdentifiersMissing             = "handler.identifier.missing"
+	ErrCodeEmailsRemain                   = "handler.identifier.emails_remain"
+	ErrCodeEmailCollectionDisabled        = "handler.identifier.email_collection_disabled"
+	ErrCodeSignInIdentifierRequired       = "handler.identifier.sign_in_identifier_required"
+	ErrCodeSetupEmailUnavailable          = "handler.identifier.setup_email_unavailable"
+	ErrCodeEnableUsernameRequired         = "handler.identifier.enable_username_required"
+	ErrCodeEnableEmailRequired            = "handler.identifier.enable_email_required"
+	ErrCodeEnableUsernameAndEmailRequired = "handler.identifier.enable_username_and_email_required"
+	ErrCodeEnableSignInIdentifierRequired = "handler.identifier.enable_sign_in_identifier_required"
+	ErrCodeUsernameRequired               = "handler.identifier.username_required"
+	ErrCodeUsernameRequiredWithoutEmail   = "handler.identifier.username_required_without_email"
+	ErrCodeEmailRequiredToRemove          = "handler.identifier.email_required"
+	ErrCodeEmailRemovalRequiresUsername   = "handler.identifier.email_removal_requires_username"
+	ErrCodeRemoveEmailConflicts           = "handler.identifier.remove_email_conflicts"
+	ErrCodeUsernameChangeRequiresPassword = "handler.identifier.username_change_requires_password"
+	ErrCodeUsernameSignInDisabled         = "handler.identifier.username_sign_in_disabled"
+	ErrCodeEmailNotSet                    = "handler.identifier.email_not_set"
+	ErrCodeIdentifierPolicyNotMet         = "handler.identifier.policy_not_met"
+
 	// Login flow — used by /auth/pwd POST.
-	ErrCodeSignupNeedsEmail      = "handler.identifier.signup_needs_email"
-	ErrCodeIdentifierInvalid     = "handler.identifier.invalid"
-	ErrCodeIdentifiersMissing    = "handler.identifier.missing"
-	ErrCodeEmailsRemain          = "handler.identifier.emails_remain"
 	ErrCodeIdentifierRequired    = "validator.login.identifier_required"
 	ErrCodeLoginEmailRequired    = "validator.login.email_required"
 	ErrCodeLoginPasswordRequired = "validator.login.password_required" //nolint:gosec // G101: a catalog key naming a message, not a credential

@@ -49,6 +49,7 @@ type PageResult struct {
 // when no setup email is sent and holds to the password policy.
 var userNewErrorFields = map[string]string{
 	"USERNAME_INVALID": "username", "USERNAME_REQUIRED": "username", "USERNAME_ALREADY_EXISTS": "username",
+	i18n.ErrCodeEmailCollectionDisabled:     "email",
 	i18n.ErrCodeUserEmailRequired:           "email",
 	i18n.ErrCodeEmailRequired:               "email",
 	i18n.ErrCodeEmailInvalidFormat:          "email",

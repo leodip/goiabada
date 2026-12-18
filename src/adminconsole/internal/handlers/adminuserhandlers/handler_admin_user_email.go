@@ -169,14 +169,20 @@ func HandleEmailPost(
 			// and a 403 access refusal (#1127 decision 18).
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				errorField := "email"
-				if render.IsAccessRefused(err) {
+				formEmail := updateReq.Email
+				formEmailVerified := updateReq.EmailVerified
+				if updateReq.Remove {
+					errorField = ""
+					formEmail = user.Email
+					formEmailVerified = user.EmailVerified
+				} else if render.IsAccessRefused(err) {
 					errorField = ""
 				}
 				bind := map[string]interface{}{
 					"user":          user,
 					"callerCan":     userResp.CallerCan,
-					"email":         updateReq.Email,
-					"emailVerified": updateReq.EmailVerified,
+					"email":         formEmail,
+					"emailVerified": formEmailVerified,
 					"pendingEmail":  user.PendingEmail,
 					"page":          r.URL.Query().Get("page"),
 					"query":         r.URL.Query().Get("query"),

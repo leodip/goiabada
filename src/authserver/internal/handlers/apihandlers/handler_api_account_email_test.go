@@ -732,20 +732,27 @@ func TestHandleAccountEmailPut_AChangeThatLostTheRowAnswers409AndSendsNothing(t 
 func TestAccountIdentifierChanges(t *testing.T) {
 	base := accountEmailTestUser(t)
 	for _, c := range []struct {
-		name, username, newName string
-		remove                  bool
-		want                    int
+		name, mode, collection, email, username, newName string
+		remove                                           bool
+		want                                             int
+		wantCode                                         string
 	}{
-		{"remove without SMTP", "Ana23", "", true, 200},
-		{"keep last email", "", "", true, 400},
-		{"add username", "", "Ana23", false, 200},
-		{"rename", "Ana23", "Ana24", false, 200},
+		{name: "remove without SMTP", mode: "email_or_username", collection: "optional", email: base.Email, username: "Ana23", remove: true, want: 200},
+		{name: "keep last email", mode: "email_or_username", collection: "optional", email: base.Email, remove: true, want: 400, wantCode: i18n.ErrCodeEmailRemovalRequiresUsername},
+		{name: "remove when email required", mode: "username", collection: "required", email: base.Email, username: "Ana23", remove: true, want: 400, wantCode: i18n.ErrCodeEmailRequiredToRemove},
+		{name: "remove when email collection disabled", mode: "username", collection: "none", username: "Ana23", remove: true, want: 400, wantCode: i18n.ErrCodeEmailCollectionDisabled},
+		{name: "add username", mode: "email_or_username", collection: "optional", email: base.Email, newName: "Ana23", want: 200},
+		{name: "rename", mode: "email_or_username", collection: "optional", email: base.Email, username: "Ana23", newName: "Ana24", want: 200},
+		{name: "username change under email-only mode", mode: "email", collection: "required", email: base.Email, username: "Ana23", newName: "Ana24", want: 400, wantCode: i18n.ErrCodeUsernameSignInDisabled},
+		{name: "clear username under username mode", mode: "username", collection: "optional", email: base.Email, username: "Ana23", newName: "", want: 400, wantCode: i18n.ErrCodeUsernameRequired},
+		{name: "clear only identifier under mixed mode", mode: "email_or_username", collection: "optional", email: "", username: "Ana23", newName: "", want: 400, wantCode: i18n.ErrCodeUsernameRequiredWithoutEmail},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			db := datamocks.NewDatabase(t)
 			logger := handlersmocks.NewAuditLogger(t)
 			notifier := &recordingAccountNotifier{}
 			u := *base
+			u.Email = c.email
 			u.Username = c.username
 			u.PendingEmail = sql.NullString{String: "next@example.org", Valid: true}
 			u.ForgotPasswordCodeHash = "reset"
@@ -758,7 +765,7 @@ func TestAccountIdentifierChanges(t *testing.T) {
 			tx := &sql.Tx{}
 			datamocks.ExpectRunInTransaction(db, tx)
 			db.On("GetUserByIDForUpdate", mock.Anything, tx, u.ID).Return(&u, nil).Once()
-			db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(&record.Settings{SignInIdentifier: "email_or_username"}, nil).Once()
+			db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(&record.Settings{SignInIdentifier: c.mode, EmailCollection: c.collection}, nil).Once()
 			if c.want == 200 {
 				event := audit.EventUpdatedOwnUsername
 				if c.remove {
@@ -779,6 +786,8 @@ func TestAccountIdentifierChanges(t *testing.T) {
 				require.Equal(t, base.Email, notifier.sent[0].to.Email)
 			} else {
 				require.Empty(t, notifier.sent)
+				assert.Equal(t, c.wantCode, errorCodeOf(t, rr))
+				assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", descriptionOf(t, rr))
 			}
 		})
 	}

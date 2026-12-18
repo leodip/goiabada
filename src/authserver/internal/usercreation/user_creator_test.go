@@ -12,6 +12,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -535,4 +536,20 @@ func TestCreator_DirectSignupRechecksVerificationUnderLock(t *testing.T) {
 
 	_, err := New(db).CreateUser(context.Background(), &Input{Email: "ana@example.org", SelfRegistration: true})
 	require.ErrorIs(t, err, ErrIdentifierPolicy)
+}
+
+func TestCreator_IdentifierPolicyErrorCarriesCommittedPolicy(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	expectAccountPermissionLookup(db, accountPermissions())
+	datamocks.ExpectRunInTransaction(db, txSentinel)
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{
+		SignInIdentifier: identity.Username, EmailCollection: identity.None,
+	}, nil).Once()
+
+	_, err := New(db).CreateUser(context.Background(), &Input{Email: "ana@example.org", Username: "Ana23"})
+	require.ErrorIs(t, err, ErrIdentifierPolicy)
+	var policyErr *IdentifierPolicyError
+	require.ErrorAs(t, err, &policyErr)
+	assert.Equal(t, identity.Resolve(identity.Username, identity.None), policyErr.Policy)
 }

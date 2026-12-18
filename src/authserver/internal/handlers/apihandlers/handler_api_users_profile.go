@@ -18,9 +18,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
-	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/identity"
 )
 
@@ -171,8 +171,13 @@ func HandleUserProfilePut(
 							return ceilingErr
 						}
 					}
-					if input.Username == "" && (p.Mode == identity.Username || locked.Email == "") {
-						return usercreation.ErrIdentifierPolicy
+					if input.Username == "" {
+						if p.Mode == identity.Username {
+							return i18n.NewLocalizedError(i18n.ErrCodeUsernameRequired, nil)
+						}
+						if locked.Email == "" {
+							return i18n.NewLocalizedError(i18n.ErrCodeUsernameRequiredWithoutEmail, nil)
+						}
 					}
 				}
 			}
@@ -213,8 +218,9 @@ func HandleUserProfilePut(
 			writeUsernameTaken(w, r)
 			return
 		}
-		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
-			writeIdentifierPolicyError(w, r)
+		var localizedErr *i18n.LocalizedError
+		if errors.As(err, &localizedErr) {
+			writeValidationError(w, r, localizedErr)
 			return
 		}
 		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {

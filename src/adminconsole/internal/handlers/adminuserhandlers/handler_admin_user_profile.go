@@ -161,6 +161,7 @@ func HandleProfilePost(
 					httpHelper.NotFound(w, r)
 					return
 				}
+				savedUser := userResp.User
 				formUser := &userResp.User
 
 				// Update user fields with form values for display
@@ -168,6 +169,7 @@ func HandleProfilePost(
 
 				bind := map[string]interface{}{
 					"user":                 formUser,
+					"savedUser":            &savedUser,
 					"callerCan":            userResp.CallerCan,
 					"submittedDateOfBirth": render.SubmittedDateOfBirth(r),
 					"timezones":            timezones,

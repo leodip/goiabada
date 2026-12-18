@@ -150,6 +150,7 @@ func TestHandleProfilePost_ARefusalRedrawsThePageWithTheSubmittedValues(t *testi
 		Locale:              "pt-BR",
 		PageLanguage:        "fr",
 	}, bind["user"], "the page redraws what is stored instead of what the administrator typed")
+	assert.Equal(t, storedUserProfile(7), bind["savedUser"], "savedUser keeps the stored profile so the page header and title do not mutate on refusal")
 	submittedDateOfBirth := "1990-05-17"
 	assert.Equal(t, &submittedDateOfBirth, bind["submittedDateOfBirth"],
 		"the date of birth as typed, beside the user, which keeps the stored date (#562 decision 3)")

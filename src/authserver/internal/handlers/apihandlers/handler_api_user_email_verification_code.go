@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // errEmailVerificationAccountChanged signals that the account disappeared or changed its email
@@ -78,8 +79,12 @@ func HandleUserEmailVerificationCodePost(
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		if settings, ok := reqctx.SettingsFrom(r.Context()); ok && settings.Identity().Collection == identity.None {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil))
+			return
+		}
 		if user.Email == "" {
-			writeIdentifierPolicyError(w, r)
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeEmailNotSet, nil))
 			return
 		}
 		holdsManage := callerHoldsManage(r)

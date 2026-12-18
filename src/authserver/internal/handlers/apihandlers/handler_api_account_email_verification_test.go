@@ -1668,3 +1668,48 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		assert.Empty(t, notifier.sent)
 	})
 }
+
+func TestHandleAccountEmailVerification_NoEmailAddressReturnsEmailNotSet(t *testing.T) {
+	noEmailUser := func() *record.User {
+		return &record.User{
+			ID:       7,
+			Subject:  verificationSubject,
+			Enabled:  true,
+			Username: "NoMailUser",
+		}
+	}
+
+	t.Run("send", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(noEmailUser(), nil).Once()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/email/verification/send", nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true, SignInIdentifier: "username", EmailCollection: "optional"}))
+		req = setTokenContextWithClaims(req, map[string]any{"sub": verificationSubject})
+
+		rr := httptest.NewRecorder()
+		HandleAccountEmailVerificationSendPost(handlersmocks.NewPageRenderer(t), database, accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), testDataCipher, "https://console.example").ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var resp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Equal(t, i18n.ErrCodeEmailNotSet, resp.ErrorCode)
+		assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+	})
+
+	t.Run("verify", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(noEmailUser(), nil).Once()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/email/verification", bytes.NewBufferString(`{"verificationCode":"ABCD1234"}`))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true, SignInIdentifier: "username", EmailCollection: "optional"}))
+		req = setTokenContextWithClaims(req, map[string]any{"sub": verificationSubject})
+
+		rr := httptest.NewRecorder()
+		HandleAccountEmailVerificationPost(database, handlersmocks.NewAuditLogger(t), &countingCredentials{}, testDataCipher, &recordingAccountNotifier{}).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var resp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Equal(t, i18n.ErrCodeEmailNotSet, resp.ErrorCode)
+		assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+	})
+}

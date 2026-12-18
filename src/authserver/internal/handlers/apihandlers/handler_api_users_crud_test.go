@@ -30,6 +30,7 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -2094,4 +2095,221 @@ func TestHandleUserDelete_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		assert.Empty(t, jobs.jobs)
 		assert.Empty(t, logoutTokens.sent)
 	})
+}
+
+func TestHandleUserEnabledPut_IdentifierPolicyRefusals(t *testing.T) {
+	const userID = int64(42)
+
+	for _, tc := range []struct {
+		name       string
+		mode       string
+		collection string
+		email      string
+		username   string
+		wantCode   string
+	}{
+		{
+			name:       "username required missing username",
+			mode:       "username",
+			collection: "required",
+			email:      "user@example.org",
+			wantCode:   i18n.ErrCodeEnableUsernameRequired,
+		},
+		{
+			name:       "username required missing email",
+			mode:       "username",
+			collection: "required",
+			username:   "NoMailUser",
+			wantCode:   i18n.ErrCodeEnableEmailRequired,
+		},
+		{
+			name:       "username required missing both",
+			mode:       "username",
+			collection: "required",
+			wantCode:   i18n.ErrCodeEnableUsernameAndEmailRequired,
+		},
+		{
+			name:       "username optional missing username",
+			mode:       "username",
+			collection: "optional",
+			email:      "user@example.org",
+			wantCode:   i18n.ErrCodeEnableUsernameRequired,
+		},
+		{
+			name:       "username none missing username",
+			mode:       "username",
+			collection: "none",
+			wantCode:   i18n.ErrCodeEnableUsernameRequired,
+		},
+		{
+			name:       "username none with email still present",
+			mode:       "username",
+			collection: "none",
+			email:      "user@example.org",
+			username:   "Ana23",
+			wantCode:   i18n.ErrCodeEmailCollectionDisabled,
+		},
+		{
+			name:       "email required missing email",
+			mode:       "email",
+			collection: "required",
+			username:   "Ana23",
+			wantCode:   i18n.ErrCodeEnableEmailRequired,
+		},
+		{
+			name:       "mixed mode missing both identifiers",
+			mode:       "email_or_username",
+			collection: "optional",
+			wantCode:   i18n.ErrCodeEnableSignInIdentifierRequired,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			user := &record.User{ID: userID, Subject: "sub-42", Email: tc.email, Username: tc.username, Enabled: false}
+
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(user, nil).Once()
+			datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+			expectUserRowTaken(database, apiRevokeTx, user)
+			database.On("GetSettingsByIDForShare", mock.Anything, apiRevokeTx, int64(1)).
+				Return(&record.Settings{ID: 1, SignInIdentifier: tc.mode, EmailCollection: tc.collection}, nil).Once()
+
+			rr := httptest.NewRecorder()
+			HandleUserEnabledPut(database, auditLogger, &recordingLogoutTokens{}).ServeHTTP(rr, enabledRequest(t, "42", true))
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var body api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, tc.wantCode, body.ErrorCode)
+			assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", body.ErrorDescription)
+			database.AssertNotCalled(t, "TrySetUserEnabled", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestHandleUserCreatePost_IdentifierPolicyRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		mode            string
+		collection      string
+		req             api.CreateUserAdminRequest
+		createErr       error
+		wantCode        string
+		wantDescription string
+	}{
+		{
+			name:            "username required omits login-specific prompt",
+			mode:            identity.Username,
+			collection:      identity.Required,
+			req:             api.CreateUserAdminRequest{Email: "user@example.org", Password: "a-very-good-password"},
+			wantCode:        "USERNAME_REQUIRED",
+			wantDescription: "A username is required under the current sign-in settings.",
+		},
+		{
+			name:       "email supplied under no collection",
+			mode:       identity.Username,
+			collection: identity.None,
+			req:        api.CreateUserAdminRequest{Username: "Ana23", Email: "user@example.org", SetPasswordType: api.SetPasswordTypeNow, Password: "a-very-good-password"},
+			wantCode:   i18n.ErrCodeEmailCollectionDisabled,
+		},
+		{
+			name:       "setup by email under no collection without email",
+			mode:       identity.Username,
+			collection: identity.None,
+			req:        api.CreateUserAdminRequest{Username: "Ana23", SetPasswordType: api.SetPasswordTypeEmail},
+			wantCode:   i18n.ErrCodeSetupEmailUnavailable,
+		},
+		{
+			name:       "mixed mode neither identifier with password now",
+			mode:       identity.Mixed,
+			collection: identity.Optional,
+			req:        api.CreateUserAdminRequest{SetPasswordType: api.SetPasswordTypeNow, Password: "a-very-good-password"},
+			wantCode:   i18n.ErrCodeSignInIdentifierRequired,
+		},
+		{
+			name:       "mixed mode neither identifier with setup by email keeps email required",
+			mode:       identity.Mixed,
+			collection: identity.Optional,
+			req:        api.CreateUserAdminRequest{SetPasswordType: api.SetPasswordTypeEmail},
+			wantCode:   i18n.ErrCodeUserEmailRequired,
+		},
+		{
+			name:       "concurrent switch to no collection during setup-email create directs caller to set password now",
+			mode:       identity.Username,
+			collection: identity.Optional,
+			req:        api.CreateUserAdminRequest{Username: "Ana23", Email: "user@example.org", SetPasswordType: api.SetPasswordTypeEmail},
+			createErr:  &usercreation.IdentifierPolicyError{Policy: identity.Resolve(identity.Username, identity.None)},
+			wantCode:   i18n.ErrCodeSetupEmailUnavailable,
+		},
+		{
+			name:       "concurrent switch bare sentinel falls back to generic policy refusal",
+			mode:       identity.Username,
+			collection: identity.Optional,
+			req:        api.CreateUserAdminRequest{Username: "Ana23", Password: "a-very-good-password"},
+			createErr:  usercreation.ErrIdentifierPolicy,
+			wantCode:   i18n.ErrCodeIdentifierPolicyNotMet,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			userCreator := accounthandlersmocks.NewUserCreator(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			emailSender := accounthandlersmocks.NewEmailSender(t)
+
+			if tc.createErr != nil {
+				if tc.req.Username != "" {
+					database.On("GetUserByUsername", mock.Anything, (*sql.Tx)(nil), tc.req.Username).Return(nil, nil).Once()
+				}
+				if tc.req.Email != "" {
+					database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), tc.req.Email).Return(nil, nil).Once()
+				}
+				if tc.req.SetPasswordType == api.SetPasswordTypeEmail {
+					pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.NewUserSetup, mock.Anything).
+						Return(emailtemplate.Message{Subject: "Setup", HTML: "<p>Setup</p>"}, nil).Once()
+				}
+				userCreator.On("CreateUser", mock.Anything, mock.Anything).Return(nil, tc.createErr).Once()
+			}
+
+			bodyBytes, err := json.Marshal(tc.req)
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/create", bytes.NewReader(bodyBytes))
+			req.Header.Set("Content-Type", "application/json")
+			settings := &record.Settings{
+				ID:               1,
+				AppName:          "Goiabada",
+				SMTPEnabled:      tc.req.SetPasswordType == api.SetPasswordTypeEmail && tc.createErr != nil,
+				SignInIdentifier: tc.mode,
+				EmailCollection:  tc.collection,
+				PasswordPolicy:   record.PasswordPolicyLow,
+			}
+			req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
+			req = setTokenContextWithClaims(req, map[string]any{"scope": "authserver:manage", "sub": adminSubject})
+
+			rr := httptest.NewRecorder()
+			HandleUserCreatePost(
+				pageRenderer,
+				database,
+				userCreator,
+				accountvalidation.NewEmailValidator(database),
+				accountvalidation.NewProfileValidator(database),
+				accountvalidation.NewPasswordValidator(),
+				auditLogger,
+				emailSender,
+				testDataCipher,
+				"https://auth.example.com",
+			).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var resp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, tc.wantCode, resp.ErrorCode)
+			if tc.wantDescription != "" {
+				assert.Equal(t, tc.wantDescription, resp.ErrorDescription)
+			}
+			assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }

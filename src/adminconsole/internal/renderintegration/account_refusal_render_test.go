@@ -3,6 +3,7 @@ package renderintegration
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
 
 	"github.com/stretchr/testify/assert"
@@ -134,6 +136,59 @@ func TestRender_AccountProfile_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.NotContains(t, out, `autofocus`)
+	})
+
+	t.Run("stale username refusal under username mode shows in #profile-error and keeps saved username", func(t *testing.T) {
+		saved := &api.UserResponse{ID: 7, Email: "ada@example.com", Username: "saved_ada"}
+		out := serveRefusal(t,
+			accounthandlers.HandleProfilePost(render.New(web.TemplateFS(), web.StaticFS()), nil, &accountProfileRefusalAPI{
+				stored: saved,
+				err: &apiclient.APIError{
+					Code: i18n.ErrCodeProfileUsernameTaken, Message: "Username is already taken.", StatusCode: http.StatusBadRequest,
+				},
+			}, "https://console.example"),
+			"/account/profile",
+			url.Values{"username": {"taken_draft"}, "nickname": {"Ada"}},
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SignInIdentifier: "username", EmailCollection: "optional"}),
+		)
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="profile-error">`)
+		assert.Contains(t, out, `<p>Username is already taken.</p>`)
+		assert.Equal(t, 1, strings.Count(out, "Username is already taken."))
+		assert.Contains(t, out, `<input type="hidden" name="username" value="saved_ada">`)
+		assert.NotContains(t, out, `value="taken_draft"`)
+	})
+
+	t.Run("flashed identifierError renders once in email-only and username modes", func(t *testing.T) {
+		const msg = "Sign-in usernames are not enabled. Update your username in your profile instead."
+		for _, mode := range []string{"email", "username"} {
+			t.Run(mode, func(t *testing.T) {
+				store := newRenderSessionStore(t)
+				seedRec := httptest.NewRecorder()
+				seedReq := handlertest.Request(http.MethodGet, "/account/profile")
+				sess, err := store.Get(seedReq, builtin.AdminConsoleSessionName)
+				require.NoError(t, err)
+				sess.SetFlash("/account/profile", "identifierError", msg)
+				require.NoError(t, store.Save(seedReq, seedRec, sess))
+
+				cookies := seedRec.Result().Cookies()
+				require.NotEmpty(t, cookies)
+				req := handlertest.Request(http.MethodGet, "/account/profile",
+					handlertest.WithAccessToken(),
+					handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SignInIdentifier: mode, EmailCollection: "required"}),
+				)
+				req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+				for _, c := range cookies {
+					req.AddCookie(c)
+				}
+				rec := httptest.NewRecorder()
+				accounthandlers.HandleProfileGet(render.New(web.TemplateFS(), web.StaticFS()), store, &accountProfileRefusalAPI{stored: stored}).ServeHTTP(rec, req)
+				require.Equal(t, http.StatusOK, rec.Code)
+				out := rec.Body.String()
+
+				assert.Equal(t, 1, strings.Count(out, msg), "identifierError must render once in %s mode", mode)
+			})
+		}
 	})
 }
 

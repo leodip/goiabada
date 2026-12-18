@@ -12,8 +12,11 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -116,6 +119,46 @@ func TestHandleUserEmailVerificationCodePost_TheAddressMovedUnderTheRequestAnswe
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertExpectations(t)
+}
+
+func TestHandleUserEmailVerificationCodePost_NoEmailAddressReturnsSpecificRefusal(t *testing.T) {
+	cases := []struct {
+		name     string
+		settings *record.Settings
+		wantCode string
+	}{
+		{
+			name:     "email collection allowed without address",
+			settings: &record.Settings{SignInIdentifier: string(identity.Username), EmailCollection: string(identity.Optional)},
+			wantCode: i18n.ErrCodeEmailNotSet,
+		},
+		{
+			name:     "email collection disabled",
+			settings: &record.Settings{SignInIdentifier: string(identity.Username), EmailCollection: string(identity.None)},
+			wantCode: i18n.ErrCodeEmailCollectionDisabled,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), codeGenUserID).
+				Return(&record.User{ID: codeGenUserID, Subject: "sub-73", Username: "NoMailUser", Enabled: true}, nil).Once()
+
+			req := codeGenRequest()
+			req = req.WithContext(reqctx.WithSettings(req.Context(), tc.settings))
+			rr := httptest.NewRecorder()
+			HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var resp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, tc.wantCode, resp.ErrorCode)
+			assert.NotEqual(t, "Choose a compatible sign-in method and email requirement.", resp.ErrorDescription)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 func TestHandleUserEmailVerificationCodePost_AWriteFailureAnswers500(t *testing.T) {
