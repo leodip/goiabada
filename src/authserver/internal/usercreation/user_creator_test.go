@@ -383,7 +383,10 @@ func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t
 	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).
 		Run(func(mock.Arguments) { calls = append(calls, "shared lock") }).
 		Return(managePermissionID, nil).Once()
-	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{}, nil).Once()
+	// The link was issued before signup switched to optional email.
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{
+		SelfRegistrationEnabled: true, SMTPEnabled: true, SignInIdentifier: "email_or_username", EmailCollection: "optional",
+	}, nil).Once()
 	db.On("GetResourceByResourceIdentifier", mock.Anything, txSentinel, builtin.AuthServerResourceIdentifier).
 		Run(func(mock.Arguments) { calls = append(calls, "resource lookup") }).
 		Return(&record.Resource{ID: 3}, nil).Once()
@@ -402,9 +405,10 @@ func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t
 		Return(wantDefaults, nil).Once()
 
 	result, err := New(db).CreateUserInTransaction(context.Background(), txSentinel, &Input{
-		Email:         "ada@example.com",
-		EmailVerified: true,
-		PasswordHash:  "hash",
+		Email:            "ada@example.com",
+		SelfRegistration: true,
+		EmailVerified:    true,
+		PasswordHash:     "hash",
 	})
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -516,4 +520,19 @@ func TestCreator_CreateUser_InsertsTheResetCodeTheInputCarries(t *testing.T) {
 	assert.Equal(t, "the-code-hash", inserted.ForgotPasswordCodeHash)
 	assert.Equal(t, sql.NullTime{Time: issuedAt, Valid: true}, inserted.ForgotPasswordCodeIssuedAt)
 	assert.Equal(t, "the-code-hash", result.User.ForgotPasswordCodeHash, "the returned user is the row inserted")
+}
+
+// A form accepted when verification was optional must not create an unverified
+// account after an administrator requires verification while the form is in flight.
+func TestCreator_DirectSignupRechecksVerificationUnderLock(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	expectAccountPermissionLookup(db, accountPermissions())
+	datamocks.ExpectRunInTransaction(db, txSentinel)
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("GetSettingsByIDForShare", mock.Anything, txSentinel, int64(1)).Return(&record.Settings{
+		SelfRegistrationEnabled: true, SMTPEnabled: true, SelfRegistrationRequiresEmailVerification: true,
+	}, nil).Once()
+
+	_, err := New(db).CreateUser(context.Background(), &Input{Email: "ana@example.org", SelfRegistration: true})
+	require.ErrorIs(t, err, ErrIdentifierPolicy)
 }

@@ -144,7 +144,8 @@ func TestHandleActivatePost_OnSQLite(t *testing.T) {
 		t.Helper()
 		ctx := context.Background()
 		settings := &record.Settings{
-			AppName: "TestApp", SelfRegistrationEnabled: true, SelfRegistrationRequiresEmailVerification: true, SMTPEnabled: true,
+			// Delivery was turned off after the link was mailed (#526).
+			AppName: "TestApp", SelfRegistrationEnabled: true, SelfRegistrationRequiresEmailVerification: true,
 			Issuer:                 "https://auth.example.com",
 			AESEncryptionKeyLegacy: []byte{},
 		}

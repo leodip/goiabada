@@ -266,7 +266,10 @@ func (uc *Creator) checkPolicy(ctx context.Context, tx *sql.Tx, input *Input) er
 	if !s.Identity().Accepts(input.Email, input.Username) || (input.Username != "" && !identity.ValidUsername(input.Username)) {
 		return ErrIdentifierPolicy
 	}
-	if input.SelfRegistration && (!s.IsSelfRegistrationAvailable() || s.SelfRegistrationRequiresEmailVerification != input.EmailVerified) {
+	// Activation has already proved control of the address. Neither a working
+	// mail server nor a new verification requirement is needed to use a link
+	// already sent (#526). A direct signup still needs to meet today's rule.
+	if input.SelfRegistration && (!s.SelfRegistrationEnabled || (s.SelfRegistrationRequiresEmailVerification && !input.EmailVerified)) {
 		return ErrIdentifierPolicy
 	}
 	return nil
