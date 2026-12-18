@@ -429,9 +429,9 @@ func (s *Server) initRoutes(branches appBranches) {
 			apihandlers.HandleUsersSearchGet(s.database))
 		admin.read("/users/{id}", abilities.UsersFind, apihandlers.HandleUserGet(s.database))
 		admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserEnabledPut(s.database, auditLogger, logoutTokens))
-		admin.route(http.MethodPut, "/users/{id}/profile", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePut(s.database, profileValidator, auditLogger))
+		admin.route(http.MethodPut, "/users/{id}/profile", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePut(s.database, profileValidator, auditLogger, notifier))
 		admin.route(http.MethodPut, "/users/{id}/address", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserAddressPut(s.database, addressValidator, auditLogger))
-		admin.route(http.MethodPut, "/users/{id}/email", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailPut(s.database, emailValidator, auditLogger))
+		admin.route(http.MethodPut, "/users/{id}/email", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailPut(s.database, emailValidator, auditLogger, notifier))
 		admin.route(http.MethodPost, "/users/{id}/email/verification-code", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailVerificationCodePost(s.database, auditLogger, s.dataCipher))
 		admin.route(http.MethodPut, "/users/{id}/phone", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserPhonePut(s.database, phoneValidator, auditLogger))
 		admin.route(http.MethodPut, "/users/{id}/password", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserPasswordPut(s.database, passwordValidator, auditLogger, notifier, logoutTokens))
@@ -787,6 +787,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword,
 			apiBearer.RequireNoRememberedBrowser()).Put("/email",
 			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Delete("/email",
+			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, rateLimiter, notifier))
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Put("/username",
+			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, rateLimiter, notifier))
 		// Cancelling a pending email change asks for no password, mails nothing and works even
 		// while email is off (#947 decisions 5 and 16), but still requires an unmarked grant
 		// (#1171 decision 3).

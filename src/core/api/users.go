@@ -65,6 +65,7 @@ type GetUserResponse struct {
 }
 
 type CreateUserAdminRequest struct {
+	Username      string `json:"username,omitempty"`
 	Email         string `json:"email"`
 	EmailVerified bool   `json:"emailVerified"`
 	GivenName     string `json:"givenName"`
@@ -143,6 +144,7 @@ type UpdateUserPhoneRequest struct {
 }
 
 type UpdateUserEmailRequest struct {
+	Remove        bool   `json:"remove,omitempty"`
 	Email         string `json:"email"`
 	EmailVerified bool   `json:"emailVerified"`
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 
 // accountEmailDatabase is what the account email endpoints need: the caller's own user row.
 type accountEmailDatabase interface {
+	identifierLocks
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	TryStorePendingEmailChange(ctx context.Context, tx *sql.Tx, userID int64, fromEmail string,
 		fromVerified bool, fromPasswordHash string, fromPendingEmail sql.NullString, fromCodeEncrypted []byte,
@@ -61,7 +63,7 @@ func HandleAccountEmailPut(
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		if !settings.SMTPEnabled {
+		if !settings.CanResetByEmail() {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil), "SMTP_NOT_ENABLED", http.StatusBadRequest)
 			return
 		}
@@ -135,9 +137,23 @@ func HandleAccountEmailPut(
 		// verified above, so a concurrent password reset invalidates this snapshot), leaving
 		// email, email_verified and any password reset link untouched (#947 decisions 1, 3, 7 and 14).
 		issuedAt := time.Now().UTC().Truncate(time.Microsecond)
-		stored, updatedAt, err := database.TryStorePendingEmailChange(r.Context(), nil, user.ID,
-			user.Email, user.EmailVerified, user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted,
-			email, encrypted, issuedAt)
+		var stored bool
+		var updatedAt time.Time
+		err = withLockedIdentifiers(r.Context(), database, user.ID, func(tx *sql.Tx, _ *record.User, current *record.Settings) error {
+			if !current.CanResetByEmail() {
+				return errStaleIdentifier
+			}
+			var err error
+			stored, updatedAt, err = database.TryStorePendingEmailChange(r.Context(), tx, user.ID,
+				user.Email, user.EmailVerified, user.PasswordHash, user.PendingEmail, user.EmailVerificationCodeEncrypted,
+				email, encrypted, issuedAt)
+
+			return err
+		})
+		if errors.Is(err, errStaleIdentifier) {
+			writeIdentifierPolicyError(w, r)
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "Failed to store pending email change"), "user_id", user.ID)
 			return

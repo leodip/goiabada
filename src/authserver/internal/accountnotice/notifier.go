@@ -67,6 +67,7 @@ const (
 	// link. It keeps ClassAccountNotice, a budget of its own: once an attacker changes the address,
 	// every later notice goes to their own unverified address, so this one is the victim's only
 	// warning (#394 review, #724 decision 4).
+	UsernameChanged     Notice = "username_changed"
 	EmailAddressChanged Notice = "email_address_changed"
 	// PasswordChanged tells a user their password was changed on the Account pages (#724).
 	PasswordChanged Notice = "password_changed"
@@ -189,6 +190,8 @@ func (n *Notifier) send(r *http.Request, notice Notice, to Recipient, codesLeft 
 // emailOf answers the built-in definition notice is sent from, nil for none.
 func emailOf(notice Notice) *emailtemplate.Email {
 	switch notice {
+	case UsernameChanged:
+		return emailtemplate.UsernameChanged
 	case EmailAddressChanged:
 		return emailtemplate.EmailAddressChanged
 	case PasswordChanged:

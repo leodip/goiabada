@@ -88,7 +88,7 @@ func TestHandleUserProfilePut_StoresTheGenderWordForEitherSpelling(t *testing.T)
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
 
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).
 				ServeHTTP(rr, adminProfilePutRequest(t, tc.sent))
 
 			require.Equal(t, http.StatusOK, rr.Code)
@@ -114,7 +114,7 @@ func TestHandleUserProfilePut_RefusesAnyOtherGender(t *testing.T) {
 				Return(&record.User{ID: profileTestUserID, Subject: "sub-42", Gender: "other"}, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).
 				ServeHTTP(rr, adminProfilePutRequest(t, sent))
 
 			requireGenderRefused(t, rr)

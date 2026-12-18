@@ -143,3 +143,12 @@ type AccountLogoutFormPostResponse struct {
 type AccountLogoutRedirectResponse struct {
 	LogoutURL string `json:"logoutUrl"`
 }
+
+// ChangeUsernameRequest requires an explicit new value, including for removal.
+type ChangeUsernameRequest struct {
+	Username        *string `json:"username"`
+	CurrentPassword string  `json:"currentPassword"`
+}
+type RemoveEmailRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+}

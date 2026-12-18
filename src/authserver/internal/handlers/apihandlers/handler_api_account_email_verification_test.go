@@ -1261,7 +1261,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 
 		persistedUpdatedAt := time.Date(2026, 12, 3, 15, 15, 0, 333444000, time.UTC)
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", compared).Return(true, persistedUpdatedAt, nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything).Return().Once()
 		auditLogger.On("Log", mock.Anything, audit.EventVerifiedEmail, mock.Anything).Return().Once()
@@ -1296,7 +1296,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		user := pendingChangeUser(t, false, testDataCipher)
 		compared := user.EmailVerificationCodeEncrypted
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", false, "pending@example.com", compared).Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything).Return().Once()
 		auditLogger.On("Log", mock.Anything, audit.EventVerifiedEmail, mock.Anything).Return().Once()
@@ -1358,7 +1358,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		compared := user.EmailVerificationCodeEncrypted
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", compared).
 			Return(false, time.Time{}, errs.Wrap(data.ErrUniqueViolation, "duplicate email")).Once()
 		database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
@@ -1384,7 +1384,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		compared := user.EmailVerificationCodeEncrypted
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", compared).
 			Return(false, time.Time{}, data.ErrUniqueViolation).Once()
 		database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
@@ -1408,7 +1408,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		resealedRow.EmailVerificationCodeEncrypted = resealed
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", compared).
 			Return(false, time.Time{}, data.ErrUniqueViolation).Once()
 		database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
@@ -1441,7 +1441,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		replacementRow.EmailVerificationCodeIssuedAt = sql.NullTime{Time: user.EmailVerificationCodeIssuedAt.Time.Add(time.Second), Valid: true}
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", compared).
 			Return(false, time.Time{}, data.ErrUniqueViolation).Once()
 		database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
@@ -1507,7 +1507,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 				reread := tc.reread(user)
 
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-				database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+				database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 					"current@example.com", true, "pending@example.com", compared).Return(false, time.Time{}, nil).Once()
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(reread, nil).Once()
 				credentials := &countingCredentials{}
@@ -1547,10 +1547,10 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		resealedRow.EmailVerificationCodeEncrypted = resealed
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", compared).Return(false, time.Time{}, nil).Once()
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(&resealedRow, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", resealed).Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnEmail, mock.Anything).Return().Once()
 		auditLogger.On("Log", mock.Anything, audit.EventVerifiedEmail, mock.Anything).Return().Once()
@@ -1585,7 +1585,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingEmailChange(t *testing
 		row2.EmailVerificationCodeEncrypted = resealed2
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-		database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+		database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 			"current@example.com", true, "pending@example.com", compared).
 			Return(false, time.Time{}, data.ErrUniqueViolation).Once()
 		database.On("TryDropPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),

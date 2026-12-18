@@ -193,7 +193,7 @@ func TestHandleAccountEmailVerificationPost_ConfirmPendingChangeAuditsNewAddress
 
 	user := pendingChangeUser(t, true, testDataCipher)
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil).Once()
-	database.On("TryConfirmPendingEmailChange", mock.Anything, (*sql.Tx)(nil), int64(7),
+	database.On("TryConfirmPendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: int64(7)}), int64(7),
 		"current@example.com", true, "pending@example.com", user.EmailVerificationCodeEncrypted).
 		Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 	updatedDetails := captureAuditDetails(auditLogger, audit.EventUpdatedOwnEmail)
@@ -229,7 +229,7 @@ func TestHandleAccountEmailPut_AuditsThePendingAddressDigest(t *testing.T) {
 		PasswordHash:  accountEmailTestPasswordHash(t),
 	}
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), emailTestSubject).Return(user, nil).Once()
-	database.On("TryStorePendingEmailChange", mock.Anything, (*sql.Tx)(nil), emailTestUserID,
+	database.On("TryStorePendingEmailChange", mock.Anything, expectIdentifierWrite(database, &record.User{ID: emailTestUserID}), emailTestUserID,
 		"old@example.com", true, user.PasswordHash, sql.NullString{}, []byte(nil), "pending@example.com",
 		mock.Anything, mock.Anything).Return(true, time.Now().UTC().Truncate(time.Microsecond), nil).Once()
 	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.VerificationCode, mock.Anything).

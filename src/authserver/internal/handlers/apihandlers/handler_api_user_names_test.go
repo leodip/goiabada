@@ -132,7 +132,7 @@ func TestHandleUserProfilePut_StoresAndAnswersOneSpellingPerName(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
 
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).
 				ServeHTTP(rr, adminNamesRequest(t, allThreeNames(tc.sent)))
 
 			requireNamesStored(t, rr, http.StatusOK, stored, tc.stored)
@@ -152,7 +152,7 @@ func TestHandleUserProfilePut_RefusesANameThatComposesToARefusedOne(t *testing.T
 				Return(&record.User{ID: profileTestUserID, Subject: "sub-42"}, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).
 				ServeHTTP(rr, adminNamesRequest(t, tc.req))
 
 			requireNameRefused(t, rr, tc.code)
@@ -175,7 +175,8 @@ func TestHandleAccountProfilePut_StoresAndAnswersOneSpellingPerName(t *testing.T
 			database.On("GetUserBySubject", mock.Anything, mock.Anything, profileTestSubject).
 				Return(&record.User{ID: profileTestUserID, Subject: profileTestSubject}, nil).Once()
 			var stored *record.User
-			database.On("SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			tx := expectIdentifierWrite(database, &record.User{ID: profileTestUserID, Subject: profileTestSubject})
+			database.On("SetUserProfile", mock.Anything, tx, mock.Anything, mock.Anything).
 				Run(func(args mock.Arguments) { stored = args.Get(2).(*record.User) }).
 				Return(nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedOwnProfile, mock.Anything).Return().Once()

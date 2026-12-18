@@ -1,6 +1,10 @@
 package apihandlers
 
 import (
+	"github.com/leodip/goiabada/authserver/internal/accountnotice"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
+	"github.com/leodip/goiabada/core/identity"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -23,6 +27,7 @@ import (
 // the narrow write of its address.
 // It embeds what the administrative policy reads to judge whether the user is an administrator.
 type usersEmailDatabase interface {
+	GetSettingsByIDForShare(context.Context, *sql.Tx, int64) (*record.Settings, error)
 	userTargetPolicyDatabase
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
@@ -41,7 +46,7 @@ type usersEmailValidator interface {
 func HandleUserEmailPut(
 	database usersEmailDatabase,
 	emailValidator usersEmailValidator,
-	auditLogger AuditLogger,
+	auditLogger AuditLogger, notifier AccountNotifier,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Authentication and authorization handled by middleware
@@ -85,12 +90,19 @@ func HandleUserEmailPut(
 		// Validate email data
 		email := strings.ToLower(strings.TrimSpace(req.Email))
 
-		err = emailValidator.ValidateEmailChange(r.Context(), email, user.Subject)
-		if err != nil {
-			writeValidationError(w, r, err)
-			return
-		}
+		if req.Remove {
+			if email != "" || req.EmailVerified {
+				writeIdentifierPolicyError(w, r)
+				return
+			}
+		} else {
+			err = emailValidator.ValidateEmailChange(r.Context(), email, user.Subject)
+			if err != nil {
+				writeValidationError(w, r, err)
+				return
+			}
 
+		}
 		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
 		// the transaction under the administrators' lock (#1116 decision 15).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
@@ -101,38 +113,51 @@ func HandleUserEmailPut(
 		// administrators' lock whenever changing an administrator would need proof.
 		verifyTarget := holdsManage && middleware.AdminVerificationDue(r, time.Now())
 
-		// The address group alone, never the row as read: writing that back would undo a disable, a
-		// password change or an OTP change made while this request was in flight (#471). The write
-		// also clears any pending email change and verification code, and any reset code when the
-		// address changes (#947 decision 3).
-		user.Email = email
-		user.EmailVerified = req.EmailVerified
-		user.PendingEmail = sql.NullString{}
-		user.EmailVerificationCodeEncrypted = nil
-		user.EmailVerificationCodeIssuedAt = sql.NullTime{Valid: false}
-		user.ForgotPasswordCodeEncrypted = nil
-		user.ForgotPasswordCodeIssuedAt = sql.NullTime{Valid: false}
-		user.ForgotPasswordCodeHash = ""
-
-		if holdsManage && !verifyTarget {
-			err = database.SetUserEmail(r.Context(), nil, user)
-		} else {
-			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+		var prior *record.User
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if !holdsManage || verifyTarget {
 				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 					return errs.Wrap(lockErr, "unable to take the administrators' lock")
 				}
-				locked, lockedErr := database.GetUserByIDForUpdate(r.Context(), tx, user.ID)
-				if lockedErr != nil {
-					return errs.Wrap(lockedErr, "unable to read the user under its lock")
+			}
+			locked, err := database.GetUserByIDForUpdate(r.Context(), tx, userID)
+			if err != nil {
+				return err
+			}
+			if locked == nil {
+				return errAccountGone
+			}
+			if !holdsManage || verifyTarget {
+				if err := checkUserTargetCeilingTx(r.Context(), database, tx, userID); err != nil {
+					return err
 				}
-				if locked == nil {
-					return errAccountGone
+			}
+			settings, err := database.GetSettingsByIDForShare(r.Context(), tx, 1)
+			if err != nil {
+				return err
+			}
+			if settings == nil {
+				return errs.New("missing identifier settings")
+			}
+			p := settings.Identity()
+			if req.Remove {
+				// An already disabled account may retain just its permanent
+				// subject while the site prepares for no email collection.
+				if p.Collection != identity.Optional || (locked.Username == "" && (locked.Enabled || p.Mode != identity.Username)) {
+					return usercreation.ErrIdentifierPolicy
 				}
-				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
-					return ceilingErr
-				}
-				return database.SetUserEmail(r.Context(), tx, user)
-			})
+			} else if p.Collection == identity.None {
+				return usercreation.ErrIdentifierPolicy
+			}
+			prior = locked
+			updated := *locked
+			setAddress(&updated, email, req.EmailVerified)
+			user = &updated
+			return database.SetUserEmail(r.Context(), tx, user)
+		})
+		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
+			writeIdentifierPolicyError(w, r)
+			return
 		}
 		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {
 			return
@@ -146,6 +171,9 @@ func HandleUserEmailPut(
 			return
 		}
 
+		if req.Remove && prior.Email != "" {
+			defer notifier.Send(r, accountnotice.EmailAddressChanged, accountnotice.To(prior))
+		}
 		// Get logged in user from access token
 		jwtToken, ok := reqctx.ValidatedTokenFrom(r.Context())
 		var loggedInUser string

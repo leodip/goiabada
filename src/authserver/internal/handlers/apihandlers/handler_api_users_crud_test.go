@@ -116,7 +116,8 @@ func TestHandleUserEnabledPut_RevocationConditionality(t *testing.T) {
 				// already enabled from one who is gone (#796 decision 3), with no sweep after it.
 				// Both directions go through it, so neither stays on the full-row UpdateUser that
 				// decision 14 rules out.
-				expectUserRowTaken(database, apiRevokeTx, &record.User{ID: userID, Enabled: !tc.transitioned})
+				expectUserRowTaken(database, apiRevokeTx, &record.User{ID: userID, Email: "user@example.org", Enabled: !tc.transitioned})
+				database.On("GetSettingsByIDForShare", mock.Anything, apiRevokeTx, int64(1)).Return(&record.Settings{}, nil).Once()
 				database.On("TrySetUserEnabled", mock.Anything, apiRevokeTx, userID, false, true).
 					Return(tc.transitioned, nil).Once()
 			} else {
@@ -242,7 +243,7 @@ func TestHandleUserEnabledPut_AUserDeletedMeanwhile(t *testing.T) {
 			direction = "enabling"
 		}
 		// The user as the endpoint first reads them: in the state the request changes.
-		user := &record.User{ID: userID, Subject: "sub-42", Enabled: !enabled}
+		user := &record.User{ID: userID, Subject: "sub-42", Email: "user@example.org", Enabled: !enabled}
 
 		t.Run(direction+" a user deleted before the write", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -279,6 +280,7 @@ func TestHandleUserEnabledPut_AUserDeletedMeanwhile(t *testing.T) {
 			stub := datamocks.ExpectRunInTransaction(database, apiRevokeTx)
 			if enabled {
 				expectUserRowTaken(database, apiRevokeTx, user)
+				database.On("GetSettingsByIDForShare", mock.Anything, apiRevokeTx, int64(1)).Return(&record.Settings{}, nil).Once()
 				database.On("TrySetUserEnabled", mock.Anything, apiRevokeTx, userID, false, true).Return(true, nil).Once()
 			} else {
 				expectGuardOfOrdinaryUser(database, apiRevokeTx, userID)

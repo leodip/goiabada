@@ -361,6 +361,7 @@ const (
 	EventUpdatedOwnProfile            = "updated_own_profile"
 	EventRequestedOwnEmailChange      = "requested_own_email_change"
 	EventCancelledOwnEmailChange      = "cancelled_own_email_change"
+	EventUpdatedOwnUsername           = "updated_own_username"
 	EventUpdatedOwnEmail              = "updated_own_email"
 	EventUpdatedOwnPhone              = "updated_own_phone"
 	EventUpdatedOwnAddress            = "updated_own_address"
@@ -1093,6 +1094,7 @@ var auditEventTypes = []string{
 	EventUpdatedDefaultBrand,
 	EventUpdatedEmailTemplate,
 	EventUpdatedGeneralSettings,
+	EventUpdatedSignInIdentifier,
 	EventUpdatedGroup,
 	EventUpdatedGroupAttribute,
 	EventUpdatedLegalDocumentApps,
@@ -1100,6 +1102,7 @@ var auditEventTypes = []string{
 	EventUpdatedNewUserDefaults,
 	EventUpdatedOwnAddress,
 	EventUpdatedOwnEmail,
+	EventUpdatedOwnUsername,
 	EventUpdatedOwnPhone,
 	EventUpdatedOwnProfile,
 	EventUpdatedOwnProfilePicture,

@@ -311,7 +311,7 @@ var userTargetWrites = []targetWrite{
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile", `{"givenName":"Ann"}`, scope, map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
@@ -338,7 +338,7 @@ var userTargetWrites = []targetWrite{
 			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/email", `{"email":"taken-over@example.com","emailVerified":true}`, scope,
 				map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
-			HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger).ServeHTTP(rr, r)
+			HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 			return rr
 		},
 		expectReads: func(database *datamocks.Database, _ bool) {
@@ -348,7 +348,7 @@ var userTargetWrites = []targetWrite{
 			database.On("GetUserByEmail", mock.Anything, mock.Anything, "taken-over@example.com").Return(nil, nil).Once()
 		},
 		writes:                   []string{"RunInTransaction", "SetUserEmail"},
-		expectFirstWrite:         failingWrite("SetUserEmail", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		expectFirstWrite:         failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 		expectFirstGranularWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{

@@ -508,7 +508,7 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/email",
 					`{"email":"taken-over@example.com","emailVerified":true}`, granularScopeOfTarget, map[string]string{"id": "52"})
 				rr := httptest.NewRecorder()
-				HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger).ServeHTTP(rr, r)
+				HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 				return rr
 			},
 			expectPreReads: func(database *datamocks.Database) {
@@ -565,7 +565,7 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
 					`{"givenName":"Ann","familyName":"Lovelace"}`, granularScopeOfTarget, map[string]string{"id": "52"})
 				rr := httptest.NewRecorder()
-				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 				return rr
 			},
 			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
@@ -1369,7 +1369,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
 					`{"givenName":"Ann","familyName":"Lovelace"}`, scope, map[string]string{"id": "52"})
 				rr := httptest.NewRecorder()
-				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 				return rr
 			},
 		},
@@ -1609,7 +1609,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
 				`{"givenName":"Ann","familyName":"Lovelace"}`, granularScopeOfTarget, map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 
 			code, description := decodeErrorEnvelope(t, rr)
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
@@ -1652,7 +1652,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
 				`{"givenName":"Ann","familyName":"Lovelace"}`, "authserver:manage", map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
-			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			var body api.UpdateUserResponse

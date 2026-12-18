@@ -143,7 +143,7 @@ func RecipientName(fullName, address string) string {
 // builtIns are every email's built-in definition.
 var builtIns = []*Email{
 	PasswordResetLink, ActivationLink, Welcome, RegistrationExistingAccount, NewUserSetup, VerificationCode, TestEmail,
-	EmailAddressChanged, PasswordChanged, PasswordChangedByAdministrator, PasswordReset,
+	EmailAddressChanged, UsernameChanged, PasswordChanged, PasswordChangedByAdministrator, PasswordReset,
 	OTPEnabled, OTPDisabled, OTPDisabledByAdministrator, OTPLockout, RecoveryCodeUsed, RecoveryCodesReplaced,
 	AccountDeleted, AccountDeletedByAdministrator,
 }

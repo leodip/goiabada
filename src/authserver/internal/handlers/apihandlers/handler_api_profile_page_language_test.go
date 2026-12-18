@@ -59,7 +59,7 @@ func profilePageLanguageRoutes() []profilePageLanguageRoute {
 		{
 			name: "admin",
 			handler: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
-				return HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger)
+				return HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{})
 			},
 			expectRead: func(database *datamocks.Database, stored *record.User) {
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), profileTestUserID).Return(stored, nil).Once()
@@ -123,6 +123,8 @@ func TestProfilePuts_ApplyThePageLanguage(t *testing.T) {
 				var tx *sql.Tx
 				if route.expectTx != nil {
 					tx = route.expectTx(database, pageLanguageStoredUser())
+				} else {
+					tx = expectIdentifierWrite(database, pageLanguageStoredUser())
 				}
 				saved, withPageLanguage := expectProfileSaveOn(database, tx)
 				auditLogger.On("Log", mock.Anything, route.event, mock.Anything).Return().Once()

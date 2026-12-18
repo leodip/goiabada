@@ -1,6 +1,11 @@
 package apihandlers
 
 import (
+	"errors"
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
+	"github.com/leodip/goiabada/core/identity"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -49,7 +54,7 @@ func HandleAccountProfileGet(
 
 // HandleAccountProfilePut - PUT /api/v1/account/profile
 func HandleAccountProfilePut(
-	database accountProfileDatabase,
+	database accountProfileWriter,
 	profileValidator *accountvalidation.ProfileValidator,
 	auditLogger AuditLogger,
 ) http.HandlerFunc {
@@ -136,7 +141,21 @@ func HandleAccountProfilePut(
 
 		// Only the profile columns: writing back the row read above would undo a disable, a
 		// password change or an OTP change made since (#471).
-		if err := database.SetUserProfile(r.Context(), nil, user, input.PageLanguage != nil); err != nil {
+		err = withLockedIdentifiers(r.Context(), database, user.ID, func(tx *sql.Tx, locked *record.User, s *record.Settings) error {
+			if s.Identity().Mode != identity.Email && locked.Username != input.Username {
+				return usercreation.ErrIdentifierPolicy
+			}
+			return database.SetUserProfile(r.Context(), tx, user, input.PageLanguage != nil)
+		})
+		if errors.Is(err, data.ErrUniqueViolation) {
+			writeUsernameTaken(w, r)
+			return
+		}
+		if errors.Is(err, usercreation.ErrIdentifierPolicy) {
+			writeIdentifierPolicyError(w, r)
+			return
+		}
+		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
 		}

@@ -70,7 +70,8 @@ func stubAdminEmailUpdate(database *datamocks.Database, updateErr error) {
 	database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
 		Return(&record.User{ID: emailTestUserID, Subject: emailTestSubject}, nil).Once()
 	database.On("GetUserByEmail", mock.Anything, mock.Anything, emailTestAddress).Return(nil, nil).Once()
-	database.On("SetUserEmail", mock.Anything, mock.Anything, mock.Anything).Return(updateErr).Once()
+	tx := expectIdentifierWrite(database, &record.User{ID: emailTestUserID, Subject: emailTestSubject, Email: "old@example.com"})
+	database.On("SetUserEmail", mock.Anything, tx, mock.Anything).Return(updateErr).Once()
 }
 
 func TestHandleUserEmailPut_ALostRaceForTheAddressAnswers409(t *testing.T) {
@@ -79,7 +80,7 @@ func TestHandleUserEmailPut_ALostRaceForTheAddressAnswers409(t *testing.T) {
 	stubAdminEmailUpdate(database, uniqueViolationOnUpdate)
 
 	rr := httptest.NewRecorder()
-	HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger).
+	HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger, &recordingAccountNotifier{}).
 		ServeHTTP(rr, adminEmailPutRequest(t))
 
 	requireEmailTaken(t, rr)
@@ -96,7 +97,7 @@ func TestHandleUserEmailPut_AnyOtherWriteFailureAnswers500(t *testing.T) {
 	stubAdminEmailUpdate(database, errs.New("the connection was reset"))
 
 	rr := httptest.NewRecorder()
-	HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger).
+	HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger, &recordingAccountNotifier{}).
 		ServeHTTP(rr, adminEmailPutRequest(t))
 
 	require.Equal(t, http.StatusInternalServerError, rr.Code)
@@ -130,7 +131,8 @@ func TestHandleUserEmailPut_SavesTheEmailNarrowly(t *testing.T) {
 			database.On("GetUserBySubject", mock.Anything, mock.Anything, emailTestSubject).
 				Return(&record.User{ID: emailTestUserID, Subject: emailTestSubject}, nil).Once()
 			database.On("GetUserByEmail", mock.Anything, mock.Anything, emailTestAddress).Return(nil, nil).Once()
-			saved := expectNarrowSave(database, "SetUserEmail")
+			tx := expectIdentifierWrite(database, &record.User{ID: emailTestUserID, Subject: emailTestSubject, Email: "old@example.com", Enabled: true, PasswordHash: "the-hash-as-read", PendingEmail: sql.NullString{String: "pending@example.com", Valid: true}, EmailVerificationCodeEncrypted: []byte("code")})
+			saved := expectNarrowSaveOn(database, tx, "SetUserEmail")
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserEmail, mock.Anything).Return().Once()
 
 			body, err := json.Marshal(api.UpdateUserEmailRequest{Email: emailTestAddress, EmailVerified: verified})
@@ -140,7 +142,7 @@ func TestHandleUserEmailPut_SavesTheEmailNarrowly(t *testing.T) {
 			req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject})
 
 			rr := httptest.NewRecorder()
-			HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger).ServeHTTP(rr, req)
+			HandleUserEmailPut(database, accountvalidation.NewEmailValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, req)
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
@@ -157,6 +159,35 @@ func TestHandleUserEmailPut_SavesTheEmailNarrowly(t *testing.T) {
 			assert.Equal(t, emailTestAddress, resp.User.Email)
 			assert.Equal(t, verified, resp.User.EmailVerified)
 			assert.Empty(t, resp.User.PendingEmail)
+		})
+	}
+}
+
+func TestHandleUserEmailPut_DisabledAccountKeepsSubject(t *testing.T) {
+	for _, mode := range []string{"username", "email_or_username"} {
+		t.Run(mode, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			logger := handlersmocks.NewAuditLogger(t)
+			u := &record.User{ID: 42, Subject: emailTestSubject, Email: "ana@example.org", EmailVerified: true}
+			tx := &sql.Tx{}
+			db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), u.ID).Return(u, nil).Once()
+			datamocks.ExpectRunInTransaction(db, tx)
+			db.On("GetUserByIDForUpdate", mock.Anything, tx, u.ID).Return(u, nil).Once()
+			db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(&record.Settings{SignInIdentifier: mode, EmailCollection: "optional"}, nil).Once()
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/42/email", bytes.NewBufferString(`{"remove":true}`))
+			req.SetPathValue("id", "42")
+			req = setTokenContextWithClaims(req, map[string]any{"scope": "authserver:manage", "sub": adminSubject})
+			want := 400
+			if mode == "username" {
+				want = 200
+				db.On("SetUserEmail", mock.Anything, tx, mock.MatchedBy(func(saved *record.User) bool {
+					return !saved.Enabled && saved.ID == u.ID && saved.Subject == u.Subject && saved.Username == "" && saved.Email == "" && !saved.EmailVerified
+				})).Return(nil).Once()
+				logger.On("Log", mock.Anything, audit.EventUpdatedUserEmail, mock.Anything).Return().Once()
+			}
+			rr := httptest.NewRecorder()
+			HandleUserEmailPut(db, accountvalidation.NewEmailValidator(db), logger, &recordingAccountNotifier{}).ServeHTTP(rr, req)
+			require.Equal(t, want, rr.Code, rr.Body.String())
 		})
 	}
 }

@@ -32,6 +32,7 @@ import (
 // accountEmailVerificationDatabase is what the account email verification endpoints need: the
 // caller's own user row.
 type accountEmailVerificationDatabase interface {
+	identifierLocks
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	TryStoreEmailVerificationCode(ctx context.Context, tx *sql.Tx, userID int64, email string, codeEncrypted []byte,
 		issuedAt time.Time, issuedNotAfter time.Time) (bool, error)
@@ -72,7 +73,7 @@ func HandleAccountEmailVerificationSendPost(
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		if !settings.SMTPEnabled {
+		if !settings.CanResetByEmail() {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil), "SMTP_NOT_ENABLED", http.StatusBadRequest)
 			return
 		}
@@ -93,6 +94,10 @@ func HandleAccountEmailVerificationSendPost(
 		}
 
 		pendingEmail := user.ActivePendingEmail(now)
+		if pendingEmail == "" && user.Email == "" {
+			writeIdentifierPolicyError(w, r)
+			return
+		}
 
 		// Generate code and seal it for the address awaiting verification: sealed together with the
 		// pending address when a change is pending, or bare for the current address (#947
@@ -234,7 +239,7 @@ func HandleAccountEmailVerificationPost(
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		if !settings.SMTPEnabled {
+		if !settings.CanResetByEmail() {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil), "SMTP_NOT_ENABLED", http.StatusBadRequest)
 			return
 		}
@@ -260,6 +265,10 @@ func HandleAccountEmailVerificationPost(
 
 		now := time.Now().UTC()
 		pendingEmail := user.ActivePendingEmail(now)
+		if pendingEmail == "" && user.Email == "" {
+			writeIdentifierPolicyError(w, r)
+			return
+		}
 		if pendingEmail == "" && user.EmailVerified {
 			// Already verified and no pending email change; return current state.
 			resp := api.UpdateUserResponse{User: *apimapping.ToUserResponse(user)}
@@ -316,8 +325,20 @@ func HandleAccountEmailVerificationPost(
 			var updatedAt time.Time
 			for attempt := 1; ; attempt++ {
 				var confirmed bool
-				confirmed, updatedAt, err = database.TryConfirmPendingEmailChange(r.Context(), nil, user.ID,
-					user.Email, user.EmailVerified, pendingEmail, codeEncrypted)
+				err = withLockedIdentifiers(r.Context(), database, user.ID, func(tx *sql.Tx, _ *record.User, current *record.Settings) error {
+					if !current.CanResetByEmail() {
+						return errStaleIdentifier
+					}
+					var err error
+					confirmed, updatedAt, err = database.TryConfirmPendingEmailChange(r.Context(), tx, user.ID,
+						user.Email, user.EmailVerified, pendingEmail, codeEncrypted)
+
+					return err
+				})
+				if errors.Is(err, errStaleIdentifier) {
+					writeIdentifierPolicyError(w, r)
+					return
+				}
 				if err != nil {
 					if errors.Is(err, data.ErrUniqueViolation) {
 						// Another account holds the pending address: retire exactly the pending
