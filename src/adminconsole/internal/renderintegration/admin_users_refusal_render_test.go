@@ -146,6 +146,40 @@ func TestRender_AdminUserNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.Contains(t, inputRe("email").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
+
+	t.Run("stale policy email refusal falls back to top alert when email input is omitted", func(t *testing.T) {
+		out := post(&apiclient.APIError{
+			Code:       i18n.ErrCodeEmailCollectionDisabled,
+			Message:    "This site does not collect account email addresses.",
+			StatusCode: http.StatusBadRequest,
+		}, url.Values{"username": {"Ana23"}, "email": {"ada@example.com"}, "password": {"a-good-password"}},
+			handlertest.WithSettings(&api.PublicSettingsResponse{
+				AppName:          "Test",
+				SignInIdentifier: "username",
+				EmailCollection:  "none",
+			}))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="user-error">`)
+		assert.Contains(t, out, `<p>This site does not collect account email addresses.</p>`)
+		assert.NotContains(t, out, `id="email-error"`)
+	})
+
+	t.Run("stale policy username refusal falls back to top alert when username input is omitted", func(t *testing.T) {
+		out := post(&apiclient.APIError{
+			Code:       "USERNAME_REQUIRED",
+			Message:    "A username is required under the current sign-in settings.",
+			StatusCode: http.StatusBadRequest,
+		}, url.Values{"email": {"ada@example.com"}, "password": {"a-good-password"}},
+			handlertest.WithSettings(&api.PublicSettingsResponse{
+				AppName:          "Test",
+				SignInIdentifier: "email",
+				EmailCollection:  "required",
+			}))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="user-error">`)
+		assert.Contains(t, out, `<p>A username is required under the current sign-in settings.</p>`)
+		assert.NotContains(t, out, `id="username-error"`)
+	})
 }
 
 // ---- Users > Profile ----
@@ -261,6 +295,31 @@ func TestRender_AdminUserProfile_RefusedFieldsAndNoField(t *testing.T) {
 		assert.Contains(t, out, `<p>Erro geral.</p>`)
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
+	})
+
+	t.Run("cleared required username keeps saved username in header and title", func(t *testing.T) {
+		usernameOnly := &api.UserResponse{ID: 7, Subject: "sub-uuid-7", Username: "NoMailUser"}
+		out := serveRefusal(t,
+			adminuserhandlers.HandleProfilePost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userProfileRefusalAPI{
+				stored: usernameOnly,
+				err: &apiclient.APIError{
+					Code:       i18n.ErrCodeUsernameRequiredWithoutEmail,
+					Message:    "Cannot remove the username because this account has no email address. Add an email address first.",
+					StatusCode: http.StatusBadRequest,
+				},
+			}, nil, "https://console.example"),
+			"/admin/users/7/profile",
+			url.Values{"username": {""}},
+			handlertest.WithPathValue("userId", "7"),
+			handlertest.WithLocale("en"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SignInIdentifier: "email_or_username", EmailCollection: "optional"}),
+		)
+
+		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">NoMailUser</bdi></h1>`)
+		assert.Contains(t, out, `<title>Perfil – NoMailUser – Test</title>`)
+		assert.NotContains(t, out, `sub-uuid-7`)
+		assert.NotContains(t, out, `id="profile-error"`)
+		assert.Regexp(t, `<input [^>]*id="username"[^>]* value=""[^>]* aria-invalid="true" aria-describedby="username-error" autofocus>\s*<p class="field-error" id="username-error">Cannot remove the username because this account has no email address\. Add an email address first\.</p>`, out)
 	})
 }
 
@@ -430,6 +489,27 @@ func TestRender_AdminUserEmail_Refusal(t *testing.T) {
 	assert.Regexp(t, `<input [^>]*id="email"[^>]* aria-invalid="true" aria-describedby="email-error" autofocus>\s*<p class="field-error" id="email-error">Email already registered\.</p>`, out)
 	assert.Equal(t, 1, strings.Count(out, "Email already registered."))
 	assert.Equal(t, 1, strings.Count(out, `autofocus`))
+
+	t.Run("refused remove email keeps stored email and shows top form alert", func(t *testing.T) {
+		out := serveRefusal(t,
+			adminuserhandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
+				&userEmailRefusalAPI{stored: &api.UserResponse{ID: 7, Email: "ada@example.com", EmailVerified: true}, err: &apiclient.APIError{
+					Code:       i18n.ErrCodeEmailRemovalRequiresUsername,
+					Message:    "Add a username before removing the email address.",
+					StatusCode: http.StatusBadRequest,
+				}}, nil, "https://console.example"),
+			"/admin/users/7/email",
+			url.Values{"remove": {"yes"}, "confirmRemoval": {"on"}},
+			handlertest.WithPathValue("userId", "7"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SignInIdentifier: "email_or_username", EmailCollection: "optional"}),
+		)
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="email-form-error">`)
+		assert.Contains(t, out, `<p>Add a username before removing the email address.</p>`)
+		assert.NotContains(t, out, `id="email-error"`)
+		assert.Contains(t, inputRe("email").FindString(out), `value="ada@example.com"`)
+		assert.Contains(t, inputRe("emailVerified").FindString(out), `checked`)
+	})
 }
 
 // ---- Users > Details ----

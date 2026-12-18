@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
@@ -70,6 +71,14 @@ func HandleNewPost(
 			// set-password-now state so #passwordField stays visible and focusable (#845).
 			if errorField == "password" {
 				setPasswordType = api.SetPasswordTypeNow
+			}
+			// If the sign-in identifier policy changed since the form was opened and the mapped
+			// input is no longer rendered, fall back to the top #user-error alert so the refusal
+			// is never hidden.
+			policy := render.IdentifierPolicy(r.Context())
+			if (errorField == "email" && policy.Collection == identity.None) ||
+				(errorField == "username" && policy.Mode == identity.Email) {
+				errorField = ""
 			}
 			bind := map[string]interface{}{
 				"error":           message,

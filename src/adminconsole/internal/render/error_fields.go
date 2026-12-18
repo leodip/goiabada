@@ -49,13 +49,15 @@ func ErrorFieldOrBlank(err error, fields map[string]string, required ...Required
 // ProfileErrorFields are the profile form's, which the account profile page and the admin user
 // profile page both post.
 var ProfileErrorFields = map[string]string{
-	i18n.ErrCodeProfileUsernameInvalid:   "username",
-	i18n.ErrCodeProfileUsernameTaken:     "username",
-	i18n.ErrCodeProfileGivenNameInvalid:  "givenName",
-	i18n.ErrCodeProfileMiddleNameInvalid: "middleName",
-	i18n.ErrCodeProfileFamilyNameInvalid: "familyName",
-	i18n.ErrCodeProfileNicknameInvalid:   "nickname",
-	i18n.ErrCodeProfileNicknameTooLong:   "nickname",
+	i18n.ErrCodeProfileUsernameInvalid:       "username",
+	i18n.ErrCodeProfileUsernameTaken:         "username",
+	i18n.ErrCodeUsernameRequired:             "username",
+	i18n.ErrCodeUsernameRequiredWithoutEmail: "username",
+	i18n.ErrCodeProfileGivenNameInvalid:      "givenName",
+	i18n.ErrCodeProfileMiddleNameInvalid:     "middleName",
+	i18n.ErrCodeProfileFamilyNameInvalid:     "familyName",
+	i18n.ErrCodeProfileNicknameInvalid:       "nickname",
+	i18n.ErrCodeProfileNicknameTooLong:       "nickname",
 	// The nickname is the profile form's one field the angle-bracket rule guards, so
 	// its refusal names it, unlike the address family's shared code.
 	i18n.ErrCodeProfileNicknameAngleBrackets: "nickname",

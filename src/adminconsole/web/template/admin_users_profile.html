@@ -1,9 +1,10 @@
-{{define "title"}}{{ T $.ctx "adminconsole.user_tabs.profile" }} – {{ Isolate $.ctx (UserLabel $.ctx .user.Email .user.Username .user.Subject) }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "title"}}{{- $h := .user }}{{- with .savedUser }}{{- $h = . }}{{- end }}{{ T $.ctx "adminconsole.user_tabs.profile" }} – {{ Isolate $.ctx (UserLabel $.ctx $h.Email $h.Username $h.Subject) }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}{{end}}
 
 {{define "page"}}
-{{ template "user_header" (args "profile" .user.ID (UserLabel $.ctx .user.Email .user.Username .user.Subject) .page .query $.ctx) }}
+{{- $h := .user }}{{- with .savedUser }}{{- $h = . }}{{- end }}
+{{ template "user_header" (args "profile" $h.ID (UserLabel $.ctx $h.Email $h.Username $h.Subject) .page .query $.ctx) }}
 
 {{- $hasWrite := Can $.ctx "users.write" }}
 {{- $canEdit := and $hasWrite .callerCan.Change }}
