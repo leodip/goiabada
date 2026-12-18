@@ -49,9 +49,10 @@ func (val *TokenValidator) validateClientCredentialsGrant(ctx context.Context, c
 		// (direct grants, direct roles, and groups' own grants and roles), so a client holding
 		// none has nothing to grant.
 		if len(heldScopes) == 0 {
-			return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
+			detail := oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
 				"The client holds no permissions, so a request without a scope has nothing to grant.",
 				http.StatusBadRequest)
+			return nil, tokenScopeRefusal(detail, client.ID, 0)
 		}
 		return &ClientCredentialsGrant{
 			Client: client,
@@ -60,7 +61,7 @@ func (val *TokenValidator) validateClientCredentialsGrant(ctx context.Context, c
 	}
 
 	if err := val.validateClientCredentialsScopes(ctx, input.Scope, heldScopes); err != nil {
-		return nil, err
+		return nil, tokenScopeRefusal(err, client.ID, 0)
 	}
 
 	return &ClientCredentialsGrant{

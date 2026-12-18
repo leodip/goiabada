@@ -80,16 +80,13 @@ const (
 	// is NOT the whole token endpoint: it also emits user_disabled, bumped_user_session and
 	// auth_code_reuse_detected, none of which carry the prefix.
 	//
-	// The payload carries client_identifier, the string from the request, and no client_id, the
-	// client's row id: the validator returns (nil, err) on failure and discards the client model it
-	// resolved. What that string attests to varies by grant. Client
-	// credentials authenticates the client itself, so the row does attest to the named client.
-	// ROPC authenticates the USER, and the client only when it is confidential, so for a public
-	// ROPC client the identifier is caller-supplied request context rather than proof that the
-	// named client made the request. The row is still worth having, because the user behind it
-	// did authenticate. A refresh authenticates a confidential client, and for a public one the
-	// row follows the presentation of a refresh token issued to the named client, because the
-	// refresh arm checks the token's owner before it compares scopes.
+	// The payload names the requested client_identifier and the resolved client_id. The
+	// password and refresh grants also record user_id. Client credentials authenticates
+	// the client itself and has no user. The password grant authenticates the user, but
+	// only a confidential client proves its identity. For a public password client both
+	// client fields name the registration the caller supplied. A refresh authenticates
+	// confidential clients. For both public and confidential clients, it checks the
+	// token belongs to the named client before comparing scopes.
 	EventTokenScopeDenied = "token_scope_denied"
 	// EventROPCAuthFailed is logged when ROPC authentication fails.
 	// This includes invalid credentials, disabled users, 2FA-blocked users and users who owe a
@@ -706,7 +703,8 @@ const (
 	// arm, and writes no row: this event means the registration was withdrawn, not that the
 	// caller sent the wrong value.
 	//
-	// A row here is worth looking at. The check sits below client authentication and PKCE, so
+	// The row carries the code's user_id and client_id alongside the request's
+	// client_identifier. The check sits below client authentication and PKCE, so
 	// whoever produced it had proved possession, which makes it either an administrator
 	// rotating a callback inside the window or a grant being redeemed after its destination
 	// was deliberately pulled.

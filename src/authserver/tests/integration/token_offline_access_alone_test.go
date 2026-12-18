@@ -62,14 +62,32 @@ func assertNoAuditEvent(t *testing.T, event, requestID string) {
 	assert.Equal(t, 0, total, "expected no %s audit row for request %s", event, requestID)
 }
 
-func assertTokenScopeDeniedAudit(t *testing.T, requestID, wantClientID, wantGrantType, wantScope string) {
+type tokenRefusalAudit struct {
+	ClientIdentifier string `json:"client_identifier"`
+	ClientID         int64  `json:"client_id"`
+	UserID           int64  `json:"user_id"`
+	GrantType        string `json:"grant_type"`
+	Scope            string `json:"scope"`
+}
+
+func assertTokenRefusalIDs(t *testing.T, row record.AuditLog, clientIdentifier string, clientID, userID int64) tokenRefusalAudit {
+	t.Helper()
+	var details tokenRefusalAudit
+	require.NoError(t, json.Unmarshal([]byte(row.Details), &details))
+	assert.Equal(t, clientIdentifier, details.ClientIdentifier)
+	assert.Equal(t, clientID, details.ClientID)
+	assert.Equal(t, userID, details.UserID)
+	require.True(t, row.UserID.Valid)
+	assert.Equal(t, userID, row.UserID.Int64)
+	return details
+}
+
+func assertTokenScopeDeniedAudit(t *testing.T, requestID, clientIdentifier, wantGrantType, wantScope string, clientID, userID int64) {
 	t.Helper()
 	row := storedRow(t, audit.EventTokenScopeDenied, requestID)
-	var details map[string]any
-	require.NoError(t, json.Unmarshal([]byte(row.Details), &details))
-	assert.Equal(t, wantClientID, details["client_identifier"])
-	assert.Equal(t, wantGrantType, details["grant_type"])
-	assert.Equal(t, wantScope, details["scope"])
+	details := assertTokenRefusalIDs(t, row, clientIdentifier, clientID, userID)
+	assert.Equal(t, wantGrantType, details.GrantType)
+	assert.Equal(t, wantScope, details.Scope)
 }
 
 // issueOfflineAuthCodeGrant runs a full sign-in with consent for "openid offline_access" and
@@ -160,7 +178,7 @@ func TestROPC_OfflineAccessAlone_RefusedWithInvalidScope(t *testing.T) {
 		assert.Nil(t, body["refresh_token"])
 		assert.Nil(t, body["id_token"])
 
-		assertTokenScopeDeniedAudit(t, reqID, client.ClientIdentifier, "password", "offline_access")
+		assertTokenScopeDeniedAudit(t, reqID, client.ClientIdentifier, "password", "offline_access", client.ID, user.ID)
 	})
 
 	t.Run("wrong password with offline_access alone stays invalid_grant", func(t *testing.T) {
@@ -234,7 +252,7 @@ func TestROPC_OfflineAccessAlone_RefusedWithInvalidScope(t *testing.T) {
 func TestToken_Refresh_NarrowedToOfflineAccessAlone_RefusedAndRetried(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 
-	verify := func(t *testing.T, httpClient *http.Client, clientIdentifier, clientSecret, rt string) {
+	verify := func(t *testing.T, httpClient *http.Client, clientIdentifier, clientSecret, rt string, code *record.Code) {
 		t.Helper()
 
 		status, body, reqID := postTokenWithRequestID(t, httpClient, url.Values{
@@ -251,9 +269,12 @@ func TestToken_Refresh_NarrowedToOfflineAccessAlone_RefusedAndRetried(t *testing
 		assert.Nil(t, body["access_token"])
 		assert.Nil(t, body["refresh_token"])
 
-		assertTokenScopeDeniedAudit(t, reqID, clientIdentifier, "refresh_token", "offline_access")
-
 		row := refreshTokenRowByJTI(t, rt)
+		clientID, userID := row.ClientID.Int64, row.UserID.Int64
+		if code != nil {
+			clientID, userID = code.ClientID, code.UserID
+		}
+		assertTokenScopeDeniedAudit(t, reqID, clientIdentifier, "refresh_token", "offline_access", clientID, userID)
 		assert.False(t, row.Revoked, "a narrowed-scope refusal must not spend the refresh token")
 
 		// Retry the same refresh token with a scope the grant holds: it must succeed.
@@ -274,12 +295,12 @@ func TestToken_Refresh_NarrowedToOfflineAccessAlone_RefusedAndRetried(t *testing
 
 	t.Run("authorization code grant", func(t *testing.T) {
 		clientSecret, httpClient, code, rt := issueOfflineAuthCodeGrant(t)
-		verify(t, httpClient, code.Client.ClientIdentifier, clientSecret, rt)
+		verify(t, httpClient, code.Client.ClientIdentifier, clientSecret, rt, code)
 	})
 
 	t.Run("password grant", func(t *testing.T) {
 		client, clientSecret, httpClient, rt := issueROPCGrantWithOfflineAccess(t)
-		verify(t, httpClient, client.ClientIdentifier, clientSecret, rt)
+		verify(t, httpClient, client.ClientIdentifier, clientSecret, rt, nil)
 	})
 }
 

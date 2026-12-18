@@ -320,7 +320,11 @@ func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, c
 		registered = append(registered, redirectURI.URI)
 	}
 	if !urlmatch.RedirectURIIsRegistered(registered, codeEntity.RedirectURI, true) {
-		return nil, ErrCodeRedirectURIDeregistered
+		return nil, &TokenRefusalError{
+			Err:      ErrCodeRedirectURIDeregistered,
+			ClientID: codeEntity.ClientID,
+			UserID:   codeEntity.UserID,
+		}
 	}
 
 	return &AuthorizationCodeGrant{Code: codeEntity}, nil

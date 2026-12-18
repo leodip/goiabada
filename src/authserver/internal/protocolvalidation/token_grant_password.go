@@ -213,7 +213,7 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	// Note: consent_required is BYPASSED for ROPC (user providing credentials = implicit consent)
 	validatedScope, err := val.validateROPCScopes(ctx, input.Scope, client, user)
 	if err != nil {
-		return nil, err
+		return nil, tokenScopeRefusal(err, client.ID, user.ID)
 	}
 
 	return &PasswordGrant{

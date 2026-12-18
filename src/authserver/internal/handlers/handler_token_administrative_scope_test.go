@@ -73,11 +73,14 @@ func TestHandleTokenPost_AdministrativeScopeRefusalIsAudited(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
 
-			refusal := &protocolvalidation.AdministrativeScopeRefusedError{
+			var refusal error = &protocolvalidation.AdministrativeScopeRefusedError{
 				Detail: tc.detail,
 				Client: client,
 				Scopes: []string{"authserver:manage"},
 				UserID: 7,
+			}
+			if tc.scopeDenied {
+				refusal = &protocolvalidation.TokenRefusalError{Err: refusal, ClientID: client.ID, UserID: 7}
 			}
 			tokenValidator.On("ValidateTokenRequest", mock.Anything, mock.Anything,
 				mock.AnythingOfType("*protocolvalidation.ValidateTokenRequestInput")).
@@ -91,7 +94,13 @@ func TestHandleTokenPost_AdministrativeScopeRefusalIsAudited(t *testing.T) {
 				"user_id":           int64(7),
 			}).Return().Once()
 			if tc.scopeDenied {
-				auditLogger.On("Log", mock.Anything, audit.EventTokenScopeDenied, mock.Anything).Return().Once()
+				auditLogger.On("Log", mock.Anything, audit.EventTokenScopeDenied, map[string]interface{}{
+					"client_identifier": "app",
+					"client_id":         int64(3),
+					"user_id":           int64(7),
+					"grant_type":        "password",
+					"scope":             "openid authserver:manage",
+				}).Return().Once()
 			}
 			captured := expectJSONErrorWithDetail(jsonWriter)
 

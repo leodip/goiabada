@@ -632,6 +632,10 @@ func TestValidateTokenRequest_ClientCredentials(t *testing.T) {
 		if !assert.True(t, ok, "expected *oauth.ErrorDetail, got %T: %v", err, err) {
 			return
 		}
+		var refusal *TokenRefusalError
+		require.ErrorAs(t, err, &refusal)
+		assert.Equal(t, int64(1), refusal.ClientID)
+		assert.Equal(t, int64(0), refusal.UserID)
 		assert.Equal(t, wantCode, customErr.Code())
 		assert.Contains(t, customErr.Description(), wantDesc)
 	}
@@ -874,6 +878,8 @@ func TestValidateTokenRequest_ClientCredentials(t *testing.T) {
 
 			assert.Nil(t, result)
 			require.EqualError(t, err, "database is down")
+			var refusal *TokenRefusalError
+			assert.NotErrorAs(t, err, &refusal)
 			var errorDetail *oauth.ErrorDetail
 			isErrorDetail := errors.As(err, &errorDetail)
 			assert.False(t, isErrorDetail, "a database failure must not be reported as an OAuth error")
@@ -941,6 +947,10 @@ func TestValidateTokenRequest_ClientCredentials_NoScopeGiven(t *testing.T) {
 				assert.Nil(t, result)
 				var detail *oauth.ErrorDetail
 				require.ErrorAs(t, err, &detail)
+				var refusal *TokenRefusalError
+				require.ErrorAs(t, err, &refusal)
+				assert.Equal(t, int64(1), refusal.ClientID)
+				assert.Equal(t, int64(0), refusal.UserID)
 				assert.Equal(t, "invalid_scope", detail.Code())
 				assert.Equal(t, tc.wantErr, detail.Description())
 				assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())

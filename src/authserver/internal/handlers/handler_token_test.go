@@ -1210,7 +1210,7 @@ func TestHandleTokenPost_ScopeReachesTheValidatorAsGiven(t *testing.T) {
 // the cross-resource escalation therefore cannot be reconstructed for any period before the fix.
 //
 // Deliberately thin on WHICH requests are denied, since stage 1's validator table owns that. What
-// these four cases pin is that a denial reaches the audit logger, that the predicate is not gated on
+// these cases pin is that a denial reaches the audit logger, that the predicate is not gated on
 // grant type, and that there is exactly one call site.
 func TestHandleTokenPost_ScopeDenialAudit(t *testing.T) {
 	newHandler := func(t *testing.T) (*handlersmocks.JSONWriter, *handlersmocks.TokenValidator,
@@ -1225,11 +1225,8 @@ func TestHandleTokenPost_ScopeDenialAudit(t *testing.T) {
 			HandleTokenPost(jsonWriter, database, tokenIssuer, tokenValidator, auditLogger, noCredentialFailures{}, testTokenMetrics(), testTokenProofs())
 	}
 
-	// Rows 1 and 2 differ ONLY in grant type. Row 2 fails if a GrantType check is ever added to the
-	// predicate, which would leave ROPC scope probing unlogged despite being the identical signal.
-	// Row 3 is the refresh arm's request for a scope beyond its grant, which answered invalid_grant
-	// and went unaudited until #425 gave it invalid_scope; the audited scope is the request's, not
-	// the grant's.
+	// The password and refresh grants identify a user. Client credentials has no user.
+	// A refresh denial records the requested scope even when it exceeds the grant.
 	for _, tc := range []struct {
 		name        string
 		grantType   string
@@ -1283,26 +1280,34 @@ func TestHandleTokenPost_ScopeDenialAudit(t *testing.T) {
 
 			denial := oauth.NewErrorDetailWithHTTPStatus("invalid_scope", tc.description,
 				http.StatusBadRequest)
+			refusal := &protocolvalidation.TokenRefusalError{Err: denial, ClientID: 3}
+			want := map[string]interface{}{
+				"client_identifier": "test_client",
+				"client_id":         int64(3),
+				"grant_type":        tc.grantType,
+				"scope":             tc.wantScope,
+			}
+			if tc.grantType != "client_credentials" {
+				refusal.UserID = 7
+				want["user_id"] = int64(7)
+			}
 			tokenValidator.On("ValidateTokenRequest", req.Context(), mock.Anything,
-				mock.AnythingOfType("*protocolvalidation.ValidateTokenRequestInput")).Return(nil, denial)
+				mock.AnythingOfType("*protocolvalidation.ValidateTokenRequestInput")).Return(nil, refusal)
 
-			auditLogger.On("Log", mock.Anything, audit.EventTokenScopeDenied, mock.MatchedBy(
-				func(details map[string]interface{}) bool {
-					return details["client_identifier"] == "test_client" &&
-						details["grant_type"] == tc.grantType &&
-						details["scope"] == tc.wantScope
-				})).Return()
-
-			jsonWriter.On("JSONError", rr, req, denial).Return()
+			auditLogger.On("Log", mock.Anything, audit.EventTokenScopeDenied, want).Return().Once()
+			captured := expectJSONErrorWithDetail(jsonWriter)
 
 			handler.ServeHTTP(rr, req)
 
+			var detail *oauth.ErrorDetail
+			require.ErrorAs(t, *captured, &detail)
+			assert.Same(t, denial, detail)
 			auditLogger.AssertExpectations(t)
 			jsonWriter.AssertExpectations(t)
 		})
 	}
 
-	// Row 3 asserts the ABSENCE of an event, which looks like an oversight and is not. A malformed
+	// This row asserts the absence of an event. A malformed
 	// scope is refused before the grant authenticates its principal: on the password grant before the
 	// user's password, on the refresh grant before the token, so a public client's row would record
 	// a caller-chosen client_id that nothing proved. It was refused before the client was known until
@@ -1822,22 +1827,26 @@ func TestHandleTokenPost_RedemptionRegistrationRefusalAudit(t *testing.T) {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		refusal := protocolvalidation.ErrCodeRedirectURIDeregistered
+		refusal := &protocolvalidation.TokenRefusalError{
+			Err:      protocolvalidation.ErrCodeRedirectURIDeregistered,
+			ClientID: 3,
+			UserID:   7,
+		}
 		tokenValidator.On("ValidateTokenRequest", req.Context(), mock.Anything,
 			mock.AnythingOfType("*protocolvalidation.ValidateTokenRequestInput")).Return(nil, refusal)
 
-		auditLogger.On("Log", mock.Anything, audit.EventRedemptionRefusedRedirectURI, mock.MatchedBy(
-			func(details map[string]interface{}) bool {
-				// client_identifier, the request's string, matching the neighbouring events.
-				// Unlike EventTokenScopeDenied's it has been PROVED rather than asserted: this
-				// refusal is reachable only below client authentication and PKCE.
-				return details["client_identifier"] == "test_client"
-			})).Return()
-
-		jsonWriter.On("JSONError", rr, req, mock.Anything).Return()
+		auditLogger.On("Log", mock.Anything, audit.EventRedemptionRefusedRedirectURI, map[string]interface{}{
+			"client_identifier": "test_client",
+			"client_id":         int64(3),
+			"user_id":           int64(7),
+		}).Return().Once()
+		captured := expectJSONErrorWithDetail(jsonWriter)
 
 		handler.ServeHTTP(rr, req)
 
+		var detail *oauth.ErrorDetail
+		require.ErrorAs(t, *captured, &detail)
+		assert.Same(t, protocolvalidation.ErrCodeRedirectURIDeregistered, detail)
 		auditLogger.AssertExpectations(t)
 	})
 

@@ -322,9 +322,10 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 			// reference has always documented. It answered invalid_grant until #425. The
 			// token is not spent, so the client can ask again within its grant.
 			if !slices.Contains(scopesFromOriginal, inputScopeStr) {
-				return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
+				detail := oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
 					fmt.Sprintf("Scope '%v' is not recognized. The original access token does not grant the '%v' permission.", inputScopeStr, inputScopeStr),
 					http.StatusBadRequest)
+				return nil, tokenScopeRefusal(detail, tokenClientID, tokenUserID)
 			}
 		}
 
@@ -336,8 +337,9 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 		// refusal as token_scope_denied (decision 7). A retired token has already been handed to
 		// replay containment above (#910).
 		if oidc.ScopeGrantsNothing(input.Scope) {
-			return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
+			detail := oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
 				offlineAccessOnlyScopeMessage, http.StatusBadRequest)
+			return nil, tokenScopeRefusal(detail, tokenClientID, tokenUserID)
 		}
 	}
 
