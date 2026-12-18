@@ -203,8 +203,7 @@ func parseTokenRequest(r *http.Request) (*protocolvalidation.ValidateTokenReques
 // password-guess charge and the reuse revocation, and returns the error the client is answered
 // with: the validator's own, or the revocation's failure when it could not commit.
 //
-// input is the validator's input as the validator left it, so the scope an audit row records for a
-// client credentials request is the scope the validator expanded an omitted one to.
+// The scope on a denial is the requested scope after normalization, empty if omitted.
 func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogger AuditLogger,
 	credentialFailures CredentialFailureRecorder,
 	input *protocolvalidation.ValidateTokenRequestInput, err error) error {
@@ -242,9 +241,8 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 
 	// Administrative scopes refused on the authorization code, refresh token or password grant to a
 	// client that may not request one (#499 decision 9). Matched by type, as a disabled user is: the
-	// code and refresh grants' answer is invalid_grant, which their other refusals share. The validator returns it only once
-	// the client has authenticated, so the client recorded is the one that called; the grant is the
-	// checkpoint.
+	// code and refresh grants' answer is invalid_grant, which their other refusals share.
+	// The grant is the checkpoint.
 	var administrativeScopeRefused *protocolvalidation.AdministrativeScopeRefusedError
 	if errors.As(err, &administrativeScopeRefused) {
 		protocolvalidation.LogAdministrativeScopeRefused(r.Context(), auditLogger, administrativeScopeRefused.Client,
@@ -258,16 +256,8 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 	// (decision 10). Matched by value against the sentinel, because the code is
 	// invalid_grant, which 22 unrelated failures also carry, so a bare code test would
 	// name the wrong ones; the value is unique to this refusal.
-	//
-	// client_identifier, the string from the request, and no client_id, the client's row
-	// id, for the reason EventTokenScopeDenied gives: the validator discards the client
-	// model on failure. Unlike that event, this one is reached only below client
-	// authentication and PKCE, so the identifier here has been proved rather than merely
-	// asserted.
 	if errors.Is(err, protocolvalidation.ErrCodeRedirectURIDeregistered) {
-		auditLogger.Log(r.Context(), audit.EventRedemptionRefusedRedirectURI, map[string]interface{}{
-			"client_identifier": input.ClientID,
-		})
+		auditLogger.Log(r.Context(), audit.EventRedemptionRefusedRedirectURI, tokenRefusalDetails(input.ClientID, err))
 	}
 
 	// A password grant refused invalid_grant: record the event RFC 6749 Section 4.3.2
@@ -306,10 +296,7 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 			// shared sign-in rule so the audit row, lookup and limiter budget name one account
 			// (#1109 decision 8).
 			"email_digest": hashutil.HashString(signinmethods.NormalizeSignInIdentifier(input.Username)),
-			// client_identifier, the string from the request, for the reason
-			// EventTokenScopeDenied gives: the validator discards the client model on
-			// failure. A public client's identifier is caller-supplied, so read it as
-			// the client the caller named rather than as proof of who called.
+			// A public client's identifier only names the client the caller supplied.
 			"client_identifier": input.ClientID,
 		})
 	}
@@ -355,14 +342,10 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 	// the ABSENCE of an event there; if it fails, do not "fix" it by dropping the exclusion.
 	if errors.As(err, &errDetail) && errDetail.Code() == "invalid_scope" &&
 		!errors.Is(err, protocolvalidation.ErrMalformedScope) {
-		auditLogger.Log(r.Context(), audit.EventTokenScopeDenied, map[string]interface{}{
-			// client_identifier, the string from the request, and no client_id, the client's
-			// row id: the validator discards the client model on failure. See the constant's
-			// doc comment for what this attests to per grant type.
-			"client_identifier": input.ClientID,
-			"grant_type":        input.GrantType.String(),
-			"scope":             input.Scope,
-		})
+		details := tokenRefusalDetails(input.ClientID, err)
+		details["grant_type"] = input.GrantType.String()
+		details["scope"] = input.Scope
+		auditLogger.Log(r.Context(), audit.EventTokenScopeDenied, details)
 	}
 
 	// A client that could not be authenticated: a Warn record, and no audit event, for the reason
@@ -370,6 +353,20 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 	atTokenEndpoint.logClientAuthenticationRefusal(r, input.ClientID, err)
 
 	return err
+}
+
+// Keep the identifier from the request alongside the row IDs resolved by the grant.
+// A public password client is named by the caller. Only the user proved a credential.
+func tokenRefusalDetails(clientIdentifier string, err error) map[string]interface{} {
+	details := map[string]interface{}{"client_identifier": clientIdentifier}
+	var refusal *protocolvalidation.TokenRefusalError
+	if errors.As(err, &refusal) {
+		details["client_id"] = refusal.ClientID
+		if refusal.UserID != 0 {
+			details["user_id"] = refusal.UserID
+		}
+	}
+	return details
 }
 
 // tokenResponder answers a validated grant: one method per grant, each in handler_token_<grant>.go,

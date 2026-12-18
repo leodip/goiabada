@@ -87,6 +87,29 @@ func TestToken_AuthCode_RedirectURIIsInvalid(t *testing.T) {
 	assert.Equal(t, "Invalid redirect_uri.", data["error_description"])
 }
 
+func TestToken_AuthCode_RedirectURINoLongerRegistered(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	client, secret := createClientWithSecret(t, func(*record.Client) {})
+	user := createUserToChange(t)
+	const redirectURI = "https://app.example.com/removed"
+	code := insertCode(t, client, user, redirectURI)
+
+	status, body, requestID := postTokenWithRequestID(t, createHTTPClient(t), url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {secret},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "invalid_grant", body["error"])
+	assert.Equal(t, "The redirect URI recorded on this authorization code is no longer registered on the client, so the code can no longer be redeemed.", body["error_description"])
+
+	row := storedRow(t, audit.EventRedemptionRefusedRedirectURI, requestID)
+	assertTokenRefusalIDs(t, row, client.ClientIdentifier, client.ID, user.ID)
+}
+
 func TestToken_AuthCode_WrongClient(t *testing.T) {
 	clientSecret := fake.LetterN(32)
 	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")

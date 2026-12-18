@@ -1871,6 +1871,10 @@ func TestValidateTokenRequest_RefreshToken_RequestedScopeBeyondTheGrant(t *testi
 			assert.Nil(t, result)
 			var customErr *oauth.ErrorDetail
 			require.ErrorAs(t, err, &customErr)
+			var refusal *TokenRefusalError
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, int64(1), refusal.ClientID)
+			assert.Equal(t, int64(1), refusal.UserID)
 			assert.Equal(t, "invalid_scope", customErr.Code())
 			assert.Equal(t,
 				fmt.Sprintf("Scope '%v' is not recognized. The original access token does not grant the '%v' permission.",

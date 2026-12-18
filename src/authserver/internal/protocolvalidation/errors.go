@@ -1,6 +1,32 @@
 package protocolvalidation
 
-import "github.com/leodip/goiabada/core/oauth"
+import (
+	"errors"
+
+	"github.com/leodip/goiabada/core/oauth"
+)
+
+// TokenRefusalError carries the row IDs for a scope denial or a deregistered redirect URI.
+// UserID is zero for client credentials. The cause retains both the OAuth answer and any
+// more specific refusal, such as AdministrativeScopeRefusedError on the password grant.
+type TokenRefusalError struct {
+	Err      error
+	ClientID int64
+	UserID   int64
+}
+
+func (e *TokenRefusalError) Error() string { return e.Err.Error() }
+
+func (e *TokenRefusalError) Unwrap() error { return e.Err }
+
+// Scope checks can also fail while reading permissions. Pass those faults through unchanged.
+func tokenScopeRefusal(err error, clientID, userID int64) error {
+	var detail *oauth.ErrorDetail
+	if !errors.As(err, &detail) || detail.Code() != "invalid_scope" {
+		return err
+	}
+	return &TokenRefusalError{Err: err, ClientID: clientID, UserID: userID}
+}
 
 // The comparison targets the token validator constructs at the point of failure. Only this server
 // issues or redeems a grant, so #385 moved it out of core/customerrors and beside the validator

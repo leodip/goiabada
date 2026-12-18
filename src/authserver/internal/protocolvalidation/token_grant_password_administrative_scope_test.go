@@ -108,6 +108,10 @@ func TestValidateTokenRequest_ROPC_AdministrativeScope(t *testing.T) {
 			}
 
 			assert.Nil(t, result)
+			var refusal *TokenRefusalError
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, int64(3), refusal.ClientID)
+			assert.Equal(t, int64(7), refusal.UserID)
 			var refused *AdministrativeScopeRefusedError
 			require.ErrorAs(t, err, &refused)
 			assert.Equal(t, tc.wantRefused, refused.Scopes)
