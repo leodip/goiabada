@@ -32,12 +32,13 @@ type userProfileRecorder struct {
 	// field out keeps.
 	pageLanguage string
 	// subject is the subject of the user an update saves.
-	subject   string
-	updateErr error
-	updates   []*api.UpdateUserProfileRequest
-	updateIDs []int64
-	reads     []int64
-	tokens    []string
+	subject                        string
+	credentialVerificationRequired bool
+	updateErr                      error
+	updates                        []*api.UpdateUserProfileRequest
+	updateIDs                      []int64
+	reads                          []int64
+	tokens                         []string
 }
 
 func storedUserProfile(userID int64) *api.UserResponse {
@@ -63,7 +64,13 @@ func (c *userProfileRecorder) GetUser(_ context.Context, _ string, userID int64)
 	c.reads = append(c.reads, userID)
 	user := storedUserProfile(userID)
 	user.PageLanguage = c.pageLanguage
-	return &api.GetUserResponse{User: *user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
+	return &api.GetUserResponse{
+		User: *user,
+		CallerCan: api.UserCallerCanResponse{
+			Change:                         true,
+			CredentialVerificationRequired: c.credentialVerificationRequired,
+		},
+	}, nil
 }
 
 func (c *userProfileRecorder) UpdateUserProfile(_ context.Context, accessToken string, userID int64,
@@ -232,6 +239,30 @@ func TestHandleProfileGet_OffersTheLoadedCatalogsAndSelectsTheStoredPageLanguage
 				{Tag: "sw", Name: "Swahili"},
 				{Tag: "zh-Hans", Name: "Chinese (Simplified)"},
 			}, bind["pageLanguages"])
+		})
+	}
+}
+
+func TestHandleProfileGet_BindsVerifyCredentials(t *testing.T) {
+	for _, due := range []bool{true, false} {
+		name := "not required"
+		if due {
+			name = "required"
+		}
+		t.Run(name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_profile.html").Once()
+
+			HandleProfileGet(httpHelper, newFlashTestStore(), &userProfileRecorder{
+				credentialVerificationRequired: due,
+			}).ServeHTTP(httptest.NewRecorder(), handlertest.Request(http.MethodGet, "/admin/users/7/profile",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7")))
+
+			bind := handlertest.Bind(t, httpHelper)
+			verifyCredentials, bound := bind["verifyCredentials"].(bool)
+			require.True(t, bound, "verifyCredentials must be bound")
+			assert.Equal(t, due, verifyCredentials)
 		})
 	}
 }

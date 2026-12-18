@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/requestid"
@@ -58,6 +59,129 @@ func TestVerificationHint_SelectiveEditors(t *testing.T) {
 		req := newRequest(http.MethodGet, tc.path, nil)
 		assert.True(t, verificationHint(req, "selective", token, abilities.FromScope(tc.scope), true), tc.path)
 		assert.False(t, verificationHint(req, "selective", token, abilities.FromScope("authserver:admin-read"), true), tc.path)
+	}
+}
+
+func TestVerificationHint_ProfilePages(t *testing.T) {
+	recentAuth := float64(time.Now().Add(-time.Minute).Unix())
+	expiredAuth := float64(time.Now().Add(-oauth.AdminVerificationWindow - time.Minute).Unix())
+
+	skippedRecent := &oauth.JWTToken{Claims: map[string]any{
+		"amr":       []string{"pwd", "remembered_browser"},
+		"auth_time": recentAuth,
+	}}
+	verifiedRecent := &oauth.JWTToken{Claims: map[string]any{
+		"amr":       []string{"pwd", "otp", "mfa"},
+		"auth_time": recentAuth,
+	}}
+	verifiedAged := &oauth.JWTToken{Claims: map[string]any{
+		"amr":       []string{"pwd", "otp", "mfa"},
+		"auth_time": expiredAuth,
+	}}
+	heldManage := abilities.FromScope("authserver:manage")
+
+	profileReq := func(method, path, mode, collection string) *http.Request {
+		req := httptest.NewRequest(method, path, nil)
+		return req.WithContext(reqctx.WithSettings(req.Context(), &api.PublicSettingsResponse{
+			SignInIdentifier: mode,
+			EmailCollection:  collection,
+		}))
+	}
+
+	for _, tc := range []struct {
+		name              string
+		method            string
+		path              string
+		mode              string
+		collection        string
+		policy            string
+		token             *oauth.JWTToken
+		verifyCredentials bool
+		want              bool
+	}{
+		{
+			name:   "account profile shows banner for skipped session under email_or_username",
+			method: http.MethodGet, path: "/account/profile",
+			mode: identity.Mixed, collection: identity.Optional,
+			policy: "trust", token: skippedRecent, want: true,
+		},
+		{
+			name:   "account profile shows banner for skipped session under username",
+			method: http.MethodGet, path: "/account/profile",
+			mode: identity.Username, collection: identity.None,
+			policy: "trust", token: skippedRecent, want: true,
+		},
+		{
+			name:   "account profile omits banner under email-only mode",
+			method: http.MethodGet, path: "/account/profile",
+			mode: identity.Email, collection: identity.Required,
+			policy: "selective", token: skippedRecent, want: false,
+		},
+		{
+			name:   "account profile omits banner for non-skipped aged session",
+			method: http.MethodGet, path: "/account/profile",
+			mode: identity.Username, collection: identity.Optional,
+			policy: "selective", token: verifiedAged, want: false,
+		},
+		{
+			name:   "account profile omits banner on POST",
+			method: http.MethodPost, path: "/account/profile",
+			mode: identity.Username, collection: identity.Optional,
+			policy: "selective", token: skippedRecent, want: false,
+		},
+		{
+			name:   "admin user profile shows banner for recently skipped session under email_or_username",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Mixed, collection: identity.Optional,
+			policy: "selective", token: skippedRecent, verifyCredentials: true, want: true,
+		},
+		{
+			name:   "admin user profile shows banner for recently skipped session under username",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Username, collection: identity.None,
+			policy: "selective", token: skippedRecent, verifyCredentials: true, want: true,
+		},
+		{
+			name:   "admin user profile shows banner for aged non-skipped session under selective",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Username, collection: identity.Optional,
+			policy: "selective", token: verifiedAged, verifyCredentials: true, want: true,
+		},
+		{
+			name:   "admin user profile omits banner for recent verified session",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Username, collection: identity.Optional,
+			policy: "selective", token: verifiedRecent, verifyCredentials: true, want: false,
+		},
+		{
+			name:   "admin user profile omits banner under email-only mode",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Email, collection: identity.Required,
+			policy: "selective", token: skippedRecent, verifyCredentials: true, want: false,
+		},
+		{
+			name:   "admin user profile omits banner when credential verification is not required",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Username, collection: identity.Optional,
+			policy: "selective", token: skippedRecent, verifyCredentials: false, want: false,
+		},
+		{
+			name:   "admin user profile omits banner under trust policy",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Username, collection: identity.Optional,
+			policy: "trust", token: skippedRecent, verifyCredentials: true, want: false,
+		},
+		{
+			name:   "admin user profile omits banner under entry policy",
+			method: http.MethodGet, path: "/admin/users/42/profile",
+			mode: identity.Username, collection: identity.Optional,
+			policy: "entry", token: skippedRecent, verifyCredentials: true, want: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := profileReq(tc.method, tc.path, tc.mode, tc.collection)
+			assert.Equal(t, tc.want, verificationHint(req, tc.policy, tc.token, heldManage, tc.verifyCredentials))
+		})
 	}
 }
 
