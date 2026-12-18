@@ -16,6 +16,7 @@ func TestRender_AdminLegalDocuments_Abilities(t *testing.T) {
 	t.Run("list gates New legal document and per-row Delete on legal-documents.write", func(t *testing.T) {
 		bind := func() map[string]interface{} {
 			return map[string]interface{}{
+				"hasRetired": true,
 				"legalDocuments": []api.LegalDocumentResponse{
 					legalDocumentAt(7, "terms-of-use", "must_accept", "Terms of use", 1),
 					legalDocumentAt(8, "privacy", "for_information", "Privacy notice", 0),
@@ -25,6 +26,7 @@ func TestRender_AdminLegalDocuments_Abilities(t *testing.T) {
 
 		reader := renderPageWithScope(t, renderer, "/admin/legal-documents", "/layouts/menu_layout.html", "/admin_legal_documents.html",
 			bind(), nil, "openid authserver:read-settings", "en", settings)
+		assert.Contains(t, reader, `href="/admin/legal-documents?showRetired=true">Show retired documents</a>`)
 		assert.Contains(t, reader, `/admin/legal-documents/7/draft`)
 		assert.Contains(t, reader, `/admin/legal-documents/8/draft`)
 		assert.NotContains(t, reader, `/admin/legal-documents/new`)

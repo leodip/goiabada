@@ -202,13 +202,31 @@ func withCookies(req *http.Request, from *httptest.ResponseRecorder) *http.Reque
 }
 
 func TestHandleListGet_ListsTheDocuments(t *testing.T) {
-	httpHelper := pageHelper(t, "/admin_legal_documents.html")
-	fake := &fakeLegalDocumentsAPI{docs: []api.LegalDocumentResponse{{ID: 7, ShortName: "terms-of-use"}, {ID: 8, ShortName: "privacy"}}}
+	draft := api.LegalDocumentResponse{ID: 7, HasDraft: true}
+	retired := api.LegalDocumentResponse{ID: 8, CurrentVersion: 1, Retired: true}
+	published := api.LegalDocumentResponse{ID: 9, CurrentVersion: 2, HasDraft: true}
+	for _, tc := range []struct {
+		query       string
+		want        []api.LegalDocumentResponse
+		showRetired bool
+	}{
+		{"", []api.LegalDocumentResponse{draft, published}, false},
+		{"?showRetired=true", []api.LegalDocumentResponse{draft, retired, published}, true},
+		{"?showRetired=1", []api.LegalDocumentResponse{draft, published}, false},
+	} {
+		t.Run("list"+tc.query, func(t *testing.T) {
+			httpHelper := pageHelper(t, "/admin_legal_documents.html")
+			fake := &fakeLegalDocumentsAPI{docs: []api.LegalDocumentResponse{draft, retired, published}}
 
-	HandleListGet(httpHelper, fake).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodGet, "/admin/legal-documents", handlertest.WithAccessToken()))
+			HandleListGet(httpHelper, fake).ServeHTTP(httptest.NewRecorder(),
+				handlertest.Request(http.MethodGet, "/admin/legal-documents"+tc.query, handlertest.WithAccessToken()))
 
-	assert.Equal(t, fake.docs, handlertest.Bind(t, httpHelper)["legalDocuments"])
+			bind := handlertest.Bind(t, httpHelper)
+			assert.Equal(t, tc.want, bind["legalDocuments"])
+			assert.Equal(t, true, bind["hasRetired"])
+			assert.Equal(t, tc.showRetired, bind["showRetired"])
+		})
+	}
 }
 
 // A new document is created with the kind chosen and its title and short name trimmed, holding an

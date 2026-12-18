@@ -32,6 +32,8 @@ func TestRender_AdminLegalDocuments(t *testing.T) {
 	withDraft := legalDocumentAt(7, "terms-of-use", "must_accept", "Termos de uso", 2)
 	withDraft.HasDraft = true
 	out := renderMenuPageAt(t, "/admin/legal-documents", "/admin_legal_documents.html", map[string]interface{}{
+		"hasRetired":  true,
+		"showRetired": true,
 		"legalDocuments": []api.LegalDocumentResponse{
 			withDraft,
 			legalDocumentAt(8, "privacy", "for_information", "Aviso de privacidade", 0),
@@ -46,6 +48,7 @@ func TestRender_AdminLegalDocuments(t *testing.T) {
 		"a published document with a draft shows both")
 	//nolint:misspell // the pt-BR catalog's text: "Informativo" is Portuguese, not a misspelling of "Information"
 	assert.Contains(t, out, `<span class="tag">Informativo</span><span class="tag">Não publicado</span>`)
+	assert.Contains(t, out, `href="/admin/legal-documents">Ocultar documentos retirados</a>`)
 	assert.Contains(t, out, `<span class="tag tag-caution">Retirado</span>`)
 	assert.Contains(t, out, `href="/admin/legal-documents/8/delete"`)
 	assert.NotContains(t, out, `href="/admin/legal-documents/7/delete"`, "a published document is never deleted")
@@ -59,7 +62,19 @@ func TestRender_AdminLegalDocumentsEmpty(t *testing.T) {
 	})
 
 	assert.Contains(t, out, "Nenhum documento legal ainda.")
+	assert.NotContains(t, out, "showRetired")
 	assert.Contains(t, out, `href="/admin/legal-documents/new"`)
+}
+
+func TestRender_AdminLegalDocumentsAllRetired(t *testing.T) {
+	out := renderMenuPage(t, "/admin_legal_documents.html", map[string]interface{}{
+		"hasRetired":     true,
+		"legalDocuments": []api.LegalDocumentResponse{},
+	})
+
+	assert.Contains(t, out, "Os documentos retirados estão ocultos.")
+	assert.Contains(t, out, `href="/admin/legal-documents?showRetired=true">Mostrar documentos retirados</a>`)
+	assert.NotContains(t, out, "Nenhum documento legal ainda.")
 }
 
 // The new document form offers both kinds and chooses neither; a refusal marks the field it is

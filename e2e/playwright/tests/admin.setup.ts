@@ -57,14 +57,13 @@ setup("sweep what earlier runs left", async ({ page }, testInfo) => {
     for (const identifier of identifiers) await deleteRole(page, await idFromListLink(page, roles, identifier));
   }
   // A legal document is listed by its title, with its short name beneath, which is what the tests
-  // name with the prefix. One never published is deleted and a published one retired; a retired one
-  // stays as it is, since a published document is never deleted.
+  // name with the prefix. Delete drafts that were never published and retire published documents.
+  // The default list already leaves out retired documents.
   await page.goto(`${env.adminUrl}/admin/legal-documents`);
   const legalDocumentIds = (
     await page
       .locator("#legalDocumentsTable tbody tr")
       .filter({ has: page.locator(".cell-secondary", { hasText: new RegExp(`^${testPrefix}`) }) })
-      .filter({ hasNot: page.locator(".tag-caution") })
       .locator("td:first-child a")
       .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""))
   ).map(legalDocumentIdFrom);

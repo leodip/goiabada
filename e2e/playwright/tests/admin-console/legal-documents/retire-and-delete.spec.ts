@@ -69,7 +69,13 @@ test("a published document is retired and restored, and is never deleted", async
   await expect(page.locator("#btnSave")).toHaveCount(0);
   await expect(page.locator("#btnPublish")).toHaveCount(0);
   await page.goto(list);
-  await expect(rowWithCell(page, doc.title).getByRole("cell").nth(1)).toHaveText(/For information\s*Retired/);
+  const row = rowWithCell(page, doc.title);
+  await expect(row).toHaveCount(0);
+  await page.getByRole("link", { name: "Show retired documents", exact: true }).click();
+  await expect(row.getByRole("cell").nth(1)).toHaveText(/For information\s*Retired/);
+  await page.getByRole("link", { name: "Hide retired documents", exact: true }).click();
+  await expect(page).toHaveURL(list);
+  await expect(row).toHaveCount(0);
 
   await page.goto(legalDocumentUrl(doc.id, "versions"));
   await page.getByRole("button", { name: "Restore", exact: true }).click();
@@ -77,4 +83,6 @@ test("a published document is retired and restored, and is never deleted", async
   await expect(page.getByText("Document restored.", { exact: true })).toBeVisible();
   await expect(page.locator(".page-header .tag")).toHaveText(["For information", "Version 1"]);
   await expect(page.getByRole("button", { name: "Retire", exact: true })).toBeVisible();
+  await page.goto(list);
+  await expect(row.getByRole("cell").nth(1)).toHaveText(/For information\s*Version 1/);
 });
