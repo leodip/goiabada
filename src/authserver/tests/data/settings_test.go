@@ -29,8 +29,10 @@ func TestCreateSettings(t *testing.T) {
 		// insert wrote both columns.
 		RememberBrowserEnabled:      false,
 		RememberBrowserLifetimeDays: 14,
-		SignInMethodsLevel1:         `["passkey","pwd"]`,
-		SignInMethodsLevel2:         `["webauthn","otp"]`,
+		// Non-default against the column's default of "trust".
+		AdminVerification:   record.AdminSelective,
+		SignInMethodsLevel1: `["passkey","pwd"]`,
+		SignInMethodsLevel2: `["webauthn","otp"]`,
 		// Off, against the column's default of on, so reading it back shows the insert wrote it.
 		AccountDeletionEnabled:                  false,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
@@ -98,6 +100,7 @@ func TestUpdateSettings(t *testing.T) {
 	// Flip from off/14 to on/60: reading back shows both the update and the read carry both columns.
 	settings.RememberBrowserEnabled = true
 	settings.RememberBrowserLifetimeDays = 60
+	settings.AdminVerification = record.AdminVerifyAtEntry
 	settings.SignInMethodsLevel1 = `["pwd","passkey"]`
 	settings.SignInMethodsLevel2 = `["otp","webauthn"]`
 	// From off to on: read back as on, it shows both the update and the read carry the column.
@@ -185,6 +188,7 @@ func createTestSettingsOn(t *testing.T, db data.Database) *record.Settings {
 		KeepSignedInMaxLifetimeInSeconds:          604800,
 		RememberBrowserEnabled:                    false,
 		RememberBrowserLifetimeDays:               14,
+		AdminVerification:                         record.AdminSelective,
 		SignInMethodsLevel1:                       `["passkey","pwd"]`,
 		SignInMethodsLevel2:                       `["webauthn","otp"]`,
 		AccountDeletionEnabled:                    false,
@@ -262,6 +266,9 @@ func compareSettings(t *testing.T, expected, actual *record.Settings) {
 	}
 	if actual.RememberBrowserLifetimeDays != expected.RememberBrowserLifetimeDays {
 		t.Errorf("Expected RememberBrowserLifetimeDays %d, got %d", expected.RememberBrowserLifetimeDays, actual.RememberBrowserLifetimeDays)
+	}
+	if actual.AdminVerification != expected.AdminVerification {
+		t.Errorf("Expected AdminVerification %q, got %q", expected.AdminVerification, actual.AdminVerification)
 	}
 	if actual.SignInMethodsLevel1 != expected.SignInMethodsLevel1 {
 		t.Errorf("Expected SignInMethodsLevel1 %q, got %q", expected.SignInMethodsLevel1, actual.SignInMethodsLevel1)

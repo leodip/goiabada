@@ -2,20 +2,24 @@ package adminclienthandlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -34,6 +38,12 @@ func withTestScope(scope string) handlertest.Option {
 type stubAuthenticationAPIClient struct {
 	client *api.ClientResponse
 	secret string
+	// getErr is returned by GetClient when non-nil.
+	getErr error
+	// secretErr is returned by GetClientSecret when non-nil.
+	secretErr error
+	// forbidReadOrReplaceSecret sets CallerCan.ReadOrReplaceSecret to false when true.
+	forbidReadOrReplaceSecret bool
 	// secretReadFor is every client id the secret was read for.
 	secretReadFor []int64
 	// updates is every authentication write the handler asked for.
@@ -43,6 +53,9 @@ type stubAuthenticationAPIClient struct {
 }
 
 func (s *stubAuthenticationAPIClient) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
 	if s.client == nil {
 		return nil, nil
 	}
@@ -50,13 +63,16 @@ func (s *stubAuthenticationAPIClient) GetClient(_ context.Context, _ string, _ i
 		Client: *s.client,
 		CallerCan: api.ClientCallerCanResponse{
 			Change:              true,
-			ReadOrReplaceSecret: true,
+			ReadOrReplaceSecret: !s.forbidReadOrReplaceSecret,
 		},
 	}, nil
 }
 
 func (s *stubAuthenticationAPIClient) GetClientSecret(_ context.Context, _ string, clientID int64) (string, error) {
 	s.secretReadFor = append(s.secretReadFor, clientID)
+	if s.secretErr != nil {
+		return "", s.secretErr
+	}
 	return s.secret, nil
 }
 
@@ -398,5 +414,192 @@ func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing
 			IsPublic:     false,
 			ClientSecret: "a-newly-generated-secret",
 		}, apiClient.updates[0])
+	})
+}
+
+func TestHandleSecretPost(t *testing.T) {
+	stepUpErr := &apiclient.APIError{
+		StatusCode: http.StatusUnauthorized,
+		Code:       "INSUFFICIENT_USER_AUTHENTICATION",
+		Message:    "Fresh sign-in required",
+	}
+
+	secretRequest := func(clientID, scope string, claims jwt.MapClaims) *http.Request {
+		jwtInfo := oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       scope,
+			},
+		}
+		if claims != nil {
+			jwtInfo.IDToken = &oauth.JWTToken{Claims: claims}
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/clients/"+clientID+"/authentication/secret",
+			handlertest.WithJWTInfo(jwtInfo),
+			handlertest.WithPathValue("clientId", clientID))
+		return req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+	}
+
+	t.Run("authorized confidential client returns 200 JSON with clientSecret", func(t *testing.T) {
+		apiClient := &stubAuthenticationAPIClient{
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", IsPublic: false},
+			secret: "revealed-secret-value",
+		}
+		rec := httptest.NewRecorder()
+
+		HandleSecretPost(render.New(nil, nil), apiClient, &clientStepUpStub{}, consoleBaseURL).
+			ServeHTTP(rec, secretRequest("7", "openid authserver:manage", jwt.MapClaims{"sub": "admin-sub"}))
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		var got api.GetClientSecretResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		assert.Equal(t, "revealed-secret-value", got.ClientSecret)
+		assert.Equal(t, []int64{7}, apiClient.secretReadFor)
+	})
+
+	t.Run("forbidden cases answer 403 JSON without calling GetClientSecret", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			scope     string
+			apiClient *stubAuthenticationAPIClient
+		}{
+			{
+				name:  "public client",
+				scope: "openid authserver:manage",
+				apiClient: &stubAuthenticationAPIClient{
+					client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa", IsPublic: true},
+					secret: "never-read",
+				},
+			},
+			{
+				name:  "missing ClientsSecret ability",
+				scope: "openid authserver:read-clients",
+				apiClient: &stubAuthenticationAPIClient{
+					client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", IsPublic: false},
+					secret: "never-read",
+				},
+			},
+			{
+				name:  "CallerCan.ReadOrReplaceSecret is false",
+				scope: "openid authserver:manage",
+				apiClient: &stubAuthenticationAPIClient{
+					client:                    &api.ClientResponse{ID: 7, ClientIdentifier: "portal", IsPublic: false},
+					secret:                    "never-read",
+					forbidReadOrReplaceSecret: true,
+				},
+			},
+			{
+				name:  "nil client",
+				scope: "openid authserver:manage",
+				apiClient: &stubAuthenticationAPIClient{
+					client: nil,
+					secret: "never-read",
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				HandleSecretPost(render.New(nil, nil), tc.apiClient, &clientStepUpStub{}, consoleBaseURL).
+					ServeHTTP(rec, secretRequest("7", tc.scope, jwt.MapClaims{"sub": "admin-sub"}))
+
+				require.Equal(t, http.StatusForbidden, rec.Code)
+				assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+				assert.Empty(t, tc.apiClient.secretReadFor, "forbidden request must never call GetClientSecret")
+				var body map[string]string
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+				assert.Equal(t, "insufficient_scope", body["error"])
+				assert.NotEmpty(t, body["error_description"])
+			})
+		}
+	})
+
+	t.Run("invalid clientId returns 404", func(t *testing.T) {
+		apiClient := &stubAuthenticationAPIClient{
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", IsPublic: false},
+			secret: "never-read",
+		}
+		rec := httptest.NewRecorder()
+
+		HandleSecretPost(&stubHTTPHelper{}, apiClient, &clientStepUpStub{}, consoleBaseURL).
+			ServeHTTP(rec, secretRequest("not-an-id", "openid authserver:manage", jwt.MapClaims{"sub": "admin-sub"}))
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Empty(t, apiClient.secretReadFor)
+	})
+
+	t.Run("GetClient 401 step-up returns 403 step_up_required JSON", func(t *testing.T) {
+		apiClient := &stubAuthenticationAPIClient{getErr: stepUpErr}
+		signIn := &clientStepUpStub{}
+		rec := httptest.NewRecorder()
+
+		HandleSecretPost(render.New(nil, nil), apiClient, signIn, consoleBaseURL).
+			ServeHTTP(rec, secretRequest("7", "openid authserver:manage", jwt.MapClaims{
+				"sub": "admin-sub",
+				"amr": []any{"pwd", "remembered_browser"},
+			}))
+
+		require.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		assert.Empty(t, apiClient.secretReadFor)
+		assert.Equal(t, consoleBaseURL+"/admin/clients/7/authentication?signed_in_again=1", signIn.returnTo)
+		var body map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, render.StepUpScriptErrorCode, body["error"])
+		assert.Equal(t, "https://auth.example/authorize?prompt=login", body["redirectUrl"])
+		assert.Equal(t, "You skipped the code on this browser. Verify your identity to continue.", body["error_description"])
+	})
+
+	t.Run("GetClientSecret 401 step-up uses secret reason for confidential client and skipped reason for system client", func(t *testing.T) {
+		cases := []struct {
+			name            string
+			systemClient    bool
+			wantDescription string
+		}{
+			{
+				name:            "confidential client uses adminconsole.step_up.secret",
+				systemClient:    false,
+				wantDescription: "You skipped the code on this browser. Verify your identity to view or replace the client secret.",
+			},
+			{
+				name:            "system client uses adminconsole.step_up.skipped",
+				systemClient:    true,
+				wantDescription: "You skipped the code on this browser. Verify your identity to continue.",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &stubAuthenticationAPIClient{
+					client: &api.ClientResponse{
+						ID:                  7,
+						ClientIdentifier:    "portal",
+						IsPublic:            false,
+						IsSystemLevelClient: tc.systemClient,
+					},
+					secretErr: stepUpErr,
+				}
+				signIn := &clientStepUpStub{}
+				rec := httptest.NewRecorder()
+
+				HandleSecretPost(render.New(nil, nil), apiClient, signIn, consoleBaseURL).
+					ServeHTTP(rec, secretRequest("7", "openid authserver:manage", jwt.MapClaims{
+						"sub": "admin-sub",
+						"amr": []any{"pwd", "remembered_browser"},
+					}))
+
+				require.Equal(t, http.StatusForbidden, rec.Code)
+				assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+				assert.Equal(t, []int64{7}, apiClient.secretReadFor)
+				assert.Equal(t, consoleBaseURL+"/admin/clients/7/authentication?signed_in_again=1", signIn.returnTo)
+				var body map[string]string
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+				assert.Equal(t, render.StepUpScriptErrorCode, body["error"])
+				assert.Equal(t, tc.wantDescription, body["error_description"])
+				assert.Equal(t, "https://auth.example/authorize?prompt=login", body["redirectUrl"])
+			})
+		}
 	})
 }

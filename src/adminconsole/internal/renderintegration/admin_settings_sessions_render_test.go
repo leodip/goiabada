@@ -25,10 +25,16 @@ var keepSignedInValueRe = regexp.MustCompile(` value="([^"]*)"`)
 func TestRender_AdminSettingsSessionsOffersAdvanceVerification(t *testing.T) {
 	out := renderPageWithPolicy(t, sharedRenderer, "/admin/settings/sessions", "/layouts/menu_layout.html", "/admin_settings_sessions.html",
 		map[string]any{"settings": adminsettingshandlers.SettingsSessionGet{KeepSignedIn: "ask"}},
-		map[string]any{"sub": "me", "amr": []string{"pwd", "otp"}, "auth_time": time.Now().Add(-time.Hour).Unix()},
+		map[string]any{"sub": "me", "amr": []string{"pwd", "otp"}, "auth_time": float64(time.Now().Add(-time.Hour).Unix())},
 		"openid authserver:manage", "en", &api.PublicSettingsResponse{AppName: "Test"}, "selective")
 	assert.Contains(t, out, "You can sign in again now or when prompted.")
 	assert.NotContains(t, out, "This action requires a recent sign-in.")
+
+	recentOut := renderPageWithPolicy(t, sharedRenderer, "/admin/settings/sessions", "/layouts/menu_layout.html", "/admin_settings_sessions.html",
+		map[string]any{"settings": adminsettingshandlers.SettingsSessionGet{KeepSignedIn: "ask"}},
+		map[string]any{"sub": "me", "amr": []string{"pwd", "otp"}, "auth_time": float64(time.Now().Add(-time.Minute).Unix())},
+		"openid authserver:manage", "en", &api.PublicSettingsResponse{AppName: "Test"}, "selective")
+	assert.NotContains(t, recentOut, "You can sign in again now or when prompted.")
 }
 
 // The Sessions page offers "Keep users signed in after the browser closes" first as three radio

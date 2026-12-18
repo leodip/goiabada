@@ -125,6 +125,60 @@ func TestPrepareStepUp_RejectsMissingSubjectAndUnsafeOrOversizeReturn(t *testing
 	})
 }
 
+func TestPrepareStepUp_CodeOnlyForRecentRememberedExceptAccountData(t *testing.T) {
+	recentAuthTime := float64(time.Now().Add(-time.Minute).Unix())
+	expiredAuthTime := float64(time.Now().Add(-30 * time.Minute).Unix())
+
+	tests := []struct {
+		name       string
+		returnPath string
+		authTime   float64
+		wantPrompt string
+	}{
+		{
+			name:       "recent remembered browser on admin settings uses code-only prompt",
+			returnPath: "/admin/settings/remember-browser",
+			authTime:   recentAuthTime,
+			wantPrompt: "",
+		},
+		{
+			name:       "recent remembered browser on account otp uses code-only prompt",
+			returnPath: "/account/otp",
+			authTime:   recentAuthTime,
+			wantPrompt: "",
+		},
+		{
+			name:       "recent remembered browser on account data forces login",
+			returnPath: "/account/data",
+			authTime:   recentAuthTime,
+			wantPrompt: "login",
+		},
+		{
+			name:       "expired remembered browser on admin settings forces login",
+			returnPath: "/admin/settings/remember-browser",
+			authTime:   expiredAuthTime,
+			wantPrompt: "login",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			preparer := &recordingStepUpPreparer{}
+			req := stepUpRequest(http.MethodPost, tc.returnPath, "sub-123", nil, false)
+			info, _ := reqctx.JWTInfoFrom(req.Context())
+			info.IDToken.Claims["amr"] = []any{"pwd", "remembered_browser"}
+			info.IDToken.Claims["auth_time"] = tc.authTime
+
+			_, err := render.PrepareStepUp(req, preparer, "https://console.example.test", tc.returnPath)
+			require.NoError(t, err)
+			assert.Equal(t, 1, preparer.calls)
+			assert.Equal(t, tc.wantPrompt, preparer.options.Prompt)
+			assert.Equal(t, render.StepUpACRValues, preparer.options.ACRValues)
+			assert.Equal(t, "sub-123", preparer.options.ExpectedSubject)
+		})
+	}
+}
+
 func TestHandleStepUpRedirect_StopsRepeatedAutomaticGETChallengeWithManualRetry(t *testing.T) {
 	logs := logtest.CaptureSlog(t)
 	httpHelper := handlersmocks.NewHTTPHelper(t)
@@ -317,19 +371,49 @@ func TestCheckConsoleEntry_OffersVerificationAfterPolicyChange(t *testing.T) {
 }
 
 func TestCheckConsoleEntry_RecentSignInMissingCode(t *testing.T) {
-	h := handlersmocks.NewHTTPHelper(t)
-	req := stepUpRequest(http.MethodGet, "/admin/settings/sessions", "user1", &api.PublicSettingsResponse{}, false)
-	req = req.WithContext(reqctx.WithAdminVerification(req.Context(), "entry"))
-	info, _ := reqctx.JWTInfoFrom(req.Context())
-	info.IDToken.Claims["amr"] = []string{"pwd"}
-	info.IDToken.Claims["auth_time"] = time.Now().Unix()
-	h.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/verify.html", mock.MatchedBy(func(data map[string]interface{}) bool {
-		return data["verificationReason"] == "adminconsole.step_up.admin"
-	})).Return(nil).Once()
-	next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		assert.True(t, reqctx.AnswerAdminChallenge(r.Context(), false))
-	})
-	render.CheckConsoleEntry(h, &recordingStepUpPreparer{}, "https://console.example.test")(next).ServeHTTP(httptest.NewRecorder(), req)
+	tests := []struct {
+		name       string
+		policy     string
+		authTime   float64
+		wantReason string
+	}{
+		{
+			name:       "entry policy recent password-only sign-in",
+			policy:     "entry",
+			authTime:   float64(time.Now().Unix()),
+			wantReason: "adminconsole.step_up.admin",
+		},
+		{
+			name:       "selective policy recent password-only sign-in",
+			policy:     "selective",
+			authTime:   float64(time.Now().Add(-time.Minute).Unix()),
+			wantReason: "adminconsole.step_up.admin",
+		},
+		{
+			name:       "selective policy expired password-only sign-in",
+			policy:     "selective",
+			authTime:   float64(time.Now().Add(-31 * time.Minute).Unix()),
+			wantReason: "adminconsole.step_up.fresh",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := handlersmocks.NewHTTPHelper(t)
+			req := stepUpRequest(http.MethodGet, "/admin/settings/sessions", "user1", &api.PublicSettingsResponse{}, false)
+			req = req.WithContext(reqctx.WithAdminVerification(req.Context(), tc.policy))
+			info, _ := reqctx.JWTInfoFrom(req.Context())
+			info.IDToken.Claims["amr"] = []string{"pwd"}
+			info.IDToken.Claims["auth_time"] = tc.authTime
+			h.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/verify.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+				return data["verificationReason"] == tc.wantReason
+			})).Return(nil).Once()
+			next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				assert.True(t, reqctx.AnswerAdminChallenge(r.Context(), false))
+			})
+			render.CheckConsoleEntry(h, &recordingStepUpPreparer{}, "https://console.example.test")(next).ServeHTTP(httptest.NewRecorder(), req)
+		})
+	}
 }
 
 func TestCheckConsoleEntry_ScriptReceivesJSON(t *testing.T) {
@@ -377,4 +461,59 @@ func TestHandleVerifyPost_RefusesQueryAndActionTargets(t *testing.T) {
 		assert.Equal(t, 0, preparer.calls, path)
 		assert.Equal(t, "/", rec.Header().Get("Location"), path)
 	}
+}
+
+func TestHandleVerifyPost_ValidReturnMissingSubjectAndPreparerError(t *testing.T) {
+	t.Run("valid return_to sets handshake cookie and redirects 303 to AuthorizeURL", func(t *testing.T) {
+		req := stepUpRequest(http.MethodPost, "/auth/verify", "user1", nil, false)
+		req.PostForm = map[string][]string{"return_to": {"/admin/settings/sessions"}}
+		preparer := &recordingStepUpPreparer{}
+		rec := httptest.NewRecorder()
+
+		render.HandleVerifyPost(handlersmocks.NewHTTPHelper(t), preparer, "https://console.example.test").ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusSeeOther, rec.Code)
+		assert.Equal(t, "https://auth.example.test/auth/authorize?state=prepared", rec.Header().Get("Location"))
+		assert.Equal(t, 1, preparer.calls)
+		assert.Equal(t, "https://console.example.test/admin/settings/sessions?signed_in_again=1", preparer.redirectBack)
+		cookies := rec.Result().Cookies()
+		require.Len(t, cookies, 1)
+		assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
+	})
+
+	t.Run("missing subject redirects 303 to home without calling preparer", func(t *testing.T) {
+		req := stepUpRequest(http.MethodPost, "/auth/verify", "", nil, false)
+		req.PostForm = map[string][]string{"return_to": {"/admin/settings/sessions"}}
+		preparer := &recordingStepUpPreparer{}
+		rec := httptest.NewRecorder()
+
+		render.HandleVerifyPost(handlersmocks.NewHTTPHelper(t), preparer, "https://console.example.test").ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusSeeOther, rec.Code)
+		assert.Equal(t, "/", rec.Header().Get("Location"))
+		assert.Zero(t, preparer.calls)
+		assert.Empty(t, rec.Result().Cookies())
+	})
+
+	t.Run("preparer error answers 500 without redirecting or setting cookie", func(t *testing.T) {
+		sealErr := errs.New("seal failed")
+		preparer := &recordingStepUpPreparer{err: sealErr}
+		h := handlersmocks.NewHTTPHelper(t)
+		var answered error
+		h.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) {
+				answered = args.Error(2)
+				args.Get(0).(http.ResponseWriter).WriteHeader(http.StatusInternalServerError)
+			}).Return().Once()
+		req := stepUpRequest(http.MethodPost, "/auth/verify", "user1", nil, false)
+		req.PostForm = map[string][]string{"return_to": {"/admin/settings/sessions"}}
+		rec := httptest.NewRecorder()
+
+		render.HandleVerifyPost(h, preparer, "https://console.example.test").ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.ErrorIs(t, answered, sealErr)
+		assert.Empty(t, rec.Header().Get("Location"))
+		assert.Empty(t, rec.Result().Cookies())
+	})
 }

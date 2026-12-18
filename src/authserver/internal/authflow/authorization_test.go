@@ -2,6 +2,7 @@ package authflow
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -18,10 +19,14 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/usersession"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -299,5 +304,101 @@ func TestAuthorizeRequestParameters_EveryReadIsListed(t *testing.T) {
 	}
 	for _, name := range authorizeRequestParameters {
 		assert.True(t, slices.Contains(reads, name), "%q is listed but nothing reads it", name)
+	}
+}
+
+func TestAuthorization_VerifyAtEntryElevatesConsoleTargetACR(t *testing.T) {
+	testCases := []struct {
+		name              string
+		clientID          string
+		defaultACR        record.ACRLevel
+		adminVerification string
+		wantTargetACR     record.ACRLevel
+	}{
+		{
+			name:              "admin console level1 elevated to level2_optional under verify-at-entry",
+			clientID:          builtin.AdminConsoleClientIdentifier,
+			defaultACR:        record.ACRLevel1,
+			adminVerification: record.AdminVerifyAtEntry,
+			wantTargetACR:     record.ACRLevel2Optional,
+		},
+		{
+			name:              "admin console level1 stays level1 under trust",
+			clientID:          builtin.AdminConsoleClientIdentifier,
+			defaultACR:        record.ACRLevel1,
+			adminVerification: record.AdminTrust,
+			wantTargetACR:     record.ACRLevel1,
+		},
+		{
+			name:              "admin console level1 stays level1 under selective",
+			clientID:          builtin.AdminConsoleClientIdentifier,
+			defaultACR:        record.ACRLevel1,
+			adminVerification: record.AdminSelective,
+			wantTargetACR:     record.ACRLevel1,
+		},
+		{
+			name:              "admin console level2_mandatory stays level2_mandatory under verify-at-entry",
+			clientID:          builtin.AdminConsoleClientIdentifier,
+			defaultACR:        record.ACRLevel2Mandatory,
+			adminVerification: record.AdminVerifyAtEntry,
+			wantTargetACR:     record.ACRLevel2Mandatory,
+		},
+		{
+			name:              "non-console client level1 stays level1 under verify-at-entry",
+			clientID:          "app-client",
+			defaultACR:        record.ACRLevel1,
+			adminVerification: record.AdminVerifyAtEntry,
+			wantTargetACR:     record.ACRLevel1,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			client := &record.Client{
+				ID:                       1,
+				ClientIdentifier:         tc.clientID,
+				Enabled:                  true,
+				AuthorizationCodeEnabled: true,
+				DefaultACRLevel:          tc.defaultACR,
+				RedirectURIs:             []record.RedirectURI{{URI: "https://console.example/callback"}},
+			}
+			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), tc.clientID).Return(client, nil).Once()
+			db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), "").Return(nil, nil).Once()
+			db.EXPECT().UserSessionLoadUser(mock.Anything, (*sql.Tx)(nil), (*record.UserSession)(nil)).Return(nil).Once()
+
+			validator := acceptingAddressValidator(t)
+			validator.On("ValidateUnsupportedRequestParameters", mock.Anything).Return(nil).Once()
+			validator.On("ValidateRequest", mock.Anything).Return(nil).Once()
+			validator.On("ValidateScopes", mock.Anything, "openid").Return(nil).Once()
+			validator.On("ValidatePrompt", "").Return("", nil).Once()
+
+			op := NewAuthorization(
+				db,
+				usersession.NewManager(db),
+				validator,
+				nil,
+				allowRedirect{},
+				&fakeAuditLogger{},
+				nil,
+				rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)),
+			)
+			params := formPostParams("code", "", "https://console.example/callback")
+			params.Set("client_id", tc.clientID)
+			settings := &record.Settings{
+				Issuer:            "https://auth.example",
+				AdminVerification: tc.adminVerification,
+			}
+
+			res, err := op.Run(context.Background(), &activePolicyBrowserStub{}, settings, params, AuthorizeArrival{})
+
+			require.NoError(t, err)
+			assert.Nil(t, res.PageRefusal)
+			assert.Nil(t, res.ClientRefusal)
+			require.NotNil(t, res.AuthContext)
+			assert.Equal(t, "/auth/level1", res.NextStep)
+			assert.Equal(t, tc.wantTargetACR.String(), res.AuthContext.Request().TargetACRLevel)
+			assert.Equal(t, tc.wantTargetACR, res.AuthContext.GetTargetACRLevel(tc.defaultACR))
+		})
 	}
 }

@@ -4336,3 +4336,180 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestClientSettingsSave_ChangesPolicy(t *testing.T) {
+	t.Parallel()
+
+	boolPtr := func(v bool) *bool { return &v }
+	acrPtr := func(v record.ACRLevel) *record.ACRLevel { return &v }
+
+	baseExpected := func(isPublic, rememberConsent bool) *api.ExpectedClientSettings {
+		return &api.ExpectedClientSettings{
+			ClientIdentifier:         "portal",
+			Description:              "Initial description",
+			WebsiteURL:               "https://portal.example",
+			PrivacyPolicyURL:         "https://portal.example/privacy",
+			TermsOfServiceURL:        "https://portal.example/terms",
+			DisplayName:              "Portal",
+			Enabled:                  true,
+			ConsentRequired:          true,
+			RememberConsent:          rememberConsent,
+			ShowLogo:                 true,
+			ShowDisplayName:          true,
+			ShowDescription:          false,
+			ShowWebsiteURL:           false,
+			DefaultACRLevel:          record.ACRLevel1.String(),
+			AllowRememberedBrowser:   true,
+			IsPublic:                 isPublic,
+			AuthorizationCodeEnabled: true,
+		}
+	}
+
+	baseSave := func(isPublic, rememberConsent bool) clientSettingsSave {
+		return clientSettingsSave{
+			identifier:        "portal",
+			description:       "Initial description",
+			websiteURL:        "https://portal.example",
+			privacyPolicyURL:  "https://portal.example/privacy",
+			termsOfServiceURL: "https://portal.example/terms",
+			displayName:       "Portal",
+			enabled:           true,
+			consentRequired:   true,
+			showLogo:          true,
+			showDisplayName:   true,
+			showDescription:   false,
+			showWebsiteURL:    false,
+			expected:          baseExpected(isPublic, rememberConsent),
+		}
+	}
+
+	cases := []struct {
+		name string
+		save func() clientSettingsSave
+		want bool
+	}{
+		{
+			name: "no changes returns false",
+			save: func() clientSettingsSave { return baseSave(true, false) },
+			want: false,
+		},
+		{
+			name: "presentation-only changes return false",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.description = "Updated description"
+				s.displayName = "Updated Portal"
+				s.websiteURL = "https://updated.example"
+				s.privacyPolicyURL = "https://updated.example/privacy"
+				s.termsOfServiceURL = "https://updated.example/terms"
+				s.showLogo = false
+				s.showDisplayName = false
+				s.showDescription = true
+				s.showWebsiteURL = true
+				s.rememberConsent = boolPtr(false)
+				s.defaultACRLevel = acrPtr(record.ACRLevel1)
+				s.allowRememberedBrowser = boolPtr(true)
+				return s
+			},
+			want: false,
+		},
+		{
+			name: "identifier change returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.identifier = "portal-renamed"
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "enabled change returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.enabled = false
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "consentRequired change returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.consentRequired = false
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "public baseline rememberConsent false to true returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.rememberConsent = boolPtr(true)
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "public baseline rememberConsent true to false returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, true)
+				s.rememberConsent = boolPtr(false)
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "confidential baseline rememberConsent true with false submitted stays true and returns false",
+			save: func() clientSettingsSave {
+				s := baseSave(false, true)
+				s.rememberConsent = boolPtr(false)
+				return s
+			},
+			want: false,
+		},
+		{
+			name: "confidential baseline rememberConsent false repaired to true returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(false, false)
+				s.rememberConsent = boolPtr(false)
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "defaultACRLevel change returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.defaultACRLevel = acrPtr(record.ACRLevel2Optional)
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "allowRememberedBrowser change returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.allowRememberedBrowser = boolPtr(false)
+				return s
+			},
+			want: true,
+		},
+		{
+			name: "checkMethods true returns true",
+			save: func() clientSettingsSave {
+				s := baseSave(true, false)
+				s.checkMethods = true
+				return s
+			},
+			want: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := tc.save()
+			assert.Equal(t, tc.want, s.changesPolicy())
+		})
+	}
+}

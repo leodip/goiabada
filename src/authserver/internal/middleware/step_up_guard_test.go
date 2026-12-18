@@ -457,4 +457,27 @@ func TestSelectiveAdminVerificationWindow(t *testing.T) {
 			}
 		})
 	}
+
+	for _, tc := range []struct {
+		name     string
+		policy   string
+		enrolled bool
+		methods  []string
+		wantDue  bool
+	}{
+		{"entry enrolled password only", record.AdminVerifyAtEntry, true, []string{"pwd"}, true},
+		{"entry non-enrolled password only", record.AdminVerifyAtEntry, false, []string{"pwd"}, false},
+		{"trust enrolled password only", record.AdminTrust, true, []string{"pwd"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := reqctx.WithSettings(t.Context(), &record.Settings{AdminVerification: tc.policy})
+			ctx = reqctx.WithActingUserID(ctx, 42)
+			ctx = reqctx.WithActingUserOTP(ctx, tc.enrolled)
+			ctx = reqctx.WithBearerToken(ctx, stepUpToken(map[string]any{"amr": tc.methods, "auth_time": signedInAgo(0)}))
+			for _, elapsed := range []time.Duration{0, 30 * time.Minute} {
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/clients/1/secret", nil)
+				assert.Equal(t, tc.wantDue, AdminVerificationDue(r, stepUpNow.Add(elapsed)), "elapsed=%s", elapsed)
+			}
+		})
+	}
 }

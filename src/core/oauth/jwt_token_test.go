@@ -125,3 +125,56 @@ func TestIntClaim(t *testing.T) {
 		})
 	}
 }
+
+func TestHasAuthMethod(t *testing.T) {
+	tests := []struct {
+		name   string
+		claims jwt.MapClaims
+		method string
+		want   bool
+	}{
+		{"[]any contains method", jwt.MapClaims{"amr": []any{"pwd", "otp"}}, "otp", true},
+		{"[]any missing method", jwt.MapClaims{"amr": []any{"pwd", "otp"}}, "remembered_browser", false},
+		{"[]string contains method", jwt.MapClaims{"amr": []string{"pwd", "remembered_browser"}}, "remembered_browser", true},
+		{"[]string missing method", jwt.MapClaims{"amr": []string{"pwd", "remembered_browser"}}, "otp", false},
+		{"[]any with non-string elements matches string member", jwt.MapClaims{"amr": []any{float64(1), nil, true, "otp"}}, "otp", true},
+		{"[]any with non-string elements ignores non-string match", jwt.MapClaims{"amr": []any{float64(1), nil, true}}, "1", false},
+		{"nil amr", jwt.MapClaims{"amr": nil}, "pwd", false},
+		{"absent amr", jwt.MapClaims{}, "pwd", false},
+		{"nil claims", nil, "pwd", false},
+		{"string amr instead of array", jwt.MapClaims{"amr": "pwd"}, "pwd", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			token := JWTToken{Claims: tc.claims}
+			assert.Equal(t, tc.want, token.HasAuthMethod(tc.method))
+		})
+	}
+}
+
+func TestWithinAdminVerificationWindow(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name   string
+		claims jwt.MapClaims
+		want   bool
+	}{
+		{"future auth_time -1s is false", jwt.MapClaims{"auth_time": float64(now.Add(time.Second).Unix())}, false},
+		{"elapsed 0s is true", jwt.MapClaims{"auth_time": float64(now.Unix())}, true},
+		{"elapsed 29m59s is true", jwt.MapClaims{"auth_time": float64(now.Add(-(29*time.Minute + 59*time.Second)).Unix())}, true},
+		{"elapsed 30m0s is false", jwt.MapClaims{"auth_time": float64(now.Add(-30 * time.Minute).Unix())}, false},
+		{"absent auth_time is false", jwt.MapClaims{}, false},
+		{"string auth_time is false", jwt.MapClaims{"auth_time": "1766059200"}, false},
+		{"Go int64 auth_time is false", jwt.MapClaims{"auth_time": now.Unix()}, false},
+		{"nil auth_time is false", jwt.MapClaims{"auth_time": nil}, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			token := JWTToken{Claims: tc.claims}
+			assert.Equal(t, tc.want, token.WithinAdminVerificationWindow(now))
+		})
+	}
+}

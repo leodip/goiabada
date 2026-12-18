@@ -31,13 +31,14 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 		// noToken presents no bearer token at all.
 		noToken  bool
 		wantUser bool
+		wantOTP  bool
 	}{
 		{
-			label: "a user's token with a live session",
+			label: "a user's token with a live session and OTP disabled",
 			arm: func(mockDB *datamocks.Database) {
 				now := time.Now().UTC()
 				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-42").
-					Return(&record.User{ID: actingUserID, Subject: "user-42", Enabled: true}, nil).Once()
+					Return(&record.User{ID: actingUserID, Subject: "user-42", Enabled: true, OTPEnabled: false}, nil).Once()
 				mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sid-42").
 					Return(&record.UserSession{
 						SessionIdentifier: "sid-42",
@@ -48,17 +49,37 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 			},
 			token:    map[string]interface{}{"auth_time": float64(1), "sub": "user-42", "sid": "sid-42"},
 			wantUser: true,
+			wantOTP:  false,
+		},
+		{
+			label: "a user's token with a live session and OTP enabled",
+			arm: func(mockDB *datamocks.Database) {
+				now := time.Now().UTC()
+				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-42").
+					Return(&record.User{ID: actingUserID, Subject: "user-42", Enabled: true, OTPEnabled: true}, nil).Once()
+				mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sid-42").
+					Return(&record.UserSession{
+						SessionIdentifier: "sid-42",
+						UserID:            actingUserID,
+						Started:           now.Add(-time.Hour),
+						LastAccessed:      now.Add(-time.Minute),
+					}, nil).Once()
+			},
+			token:    map[string]interface{}{"auth_time": float64(1), "sub": "user-42", "sid": "sid-42"},
+			wantUser: true,
+			wantOTP:  true,
 		},
 		{
 			label: "a user's token of a live grant, with no session",
 			arm: func(mockDB *datamocks.Database) {
 				mockDB.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "user-42").
-					Return(&record.User{ID: actingUserID, Subject: "user-42", Enabled: true}, nil).Once()
+					Return(&record.User{ID: actingUserID, Subject: "user-42", Enabled: true, OTPEnabled: true}, nil).Once()
 				mockDB.On("GetRefreshTokenFamilyLiveness", mock.Anything, (*sql.Tx)(nil), "grant-42").
 					Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
 			},
 			token:    map[string]interface{}{"auth_time": float64(1), "sub": "user-42", "grant_id": "grant-42"},
 			wantUser: true,
+			wantOTP:  true,
 		},
 		{
 			label: "a client credentials token",
@@ -68,12 +89,14 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 			},
 			token:    map[string]interface{}{"sub": guardClientIdentifier, "scope": "authserver:manage"},
 			wantUser: false,
+			wantOTP:  false,
 		},
 		{
 			label:    "no token",
 			arm:      func(mockDB *datamocks.Database) {},
 			noToken:  true,
 			wantUser: false,
+			wantOTP:  false,
 		},
 	}
 
@@ -106,6 +129,7 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 			if tc.wantUser {
 				assert.Equal(t, actingUserID, got, "the acting user is the user the check found")
 			}
+			assert.Equal(t, tc.wantOTP, reqctx.ActingUserOTP(reached), "whether the handler's context records OTP enrollment for the acting user")
 
 			gotClientID, hasClientID := reqctx.ValidatedClientIDFrom(reached)
 			assert.Equal(t, !tc.noToken, hasClientID, "whether the handler's context names the validated client")
