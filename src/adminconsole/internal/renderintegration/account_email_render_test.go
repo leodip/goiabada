@@ -2,9 +2,12 @@ package renderintegration
 
 import (
 	"html"
+	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Account > Email draws its form while SMTP is on, shows a pending change above its form with a
@@ -73,6 +76,77 @@ func TestRender_AccountEmail_States(t *testing.T) {
 		}, "en", false))
 
 		assert.Contains(t, out, "Email change cancelled.")
+	})
+
+	t.Run("email removal confirmation renders inside the panel with its icon and removal wording", func(t *testing.T) {
+		for _, smtp := range []bool{true, false} {
+			settings := &api.PublicSettingsResponse{
+				AppName: "Test", SMTPEnabled: smtp,
+				SignInIdentifier: "username", EmailCollection: "optional",
+			}
+			out := html.UnescapeString(renderPageWith(t, "/account/email", "/layouts/menu_layout.html", "/account_email.html", map[string]interface{}{
+				"accountUsername": "alice",
+				"accountEmail":    "",
+				"email":           "",
+				"emailRemoved":    true,
+				"smtpEnabled":     smtp,
+			}, nil, "en", settings))
+
+			panelPos := strings.Index(out, `class="panel-body stacked"`)
+			noticePos := strings.Index(out, "Email removed.")
+			require.Greater(t, panelPos, -1)
+			require.Greater(t, noticePos, panelPos, "removal notice must sit inside .panel-body stacked (smtp=%v)", smtp)
+			assert.Contains(t, out[panelPos:noticePos], `<svg`, "removal notice must include its standard icon (smtp=%v)", smtp)
+			assert.NotContains(t, out, "Email changed.")
+		}
+	})
+
+	t.Run("identifier error renders inside the remove-email panel with icon, or main panel when form is absent", func(t *testing.T) {
+		settings := &api.PublicSettingsResponse{
+			AppName: "Test", SMTPEnabled: true,
+			SignInIdentifier: "username", EmailCollection: "optional",
+		}
+		withForm := html.UnescapeString(renderPageWith(t, "/account/email", "/layouts/menu_layout.html", "/account_email.html", map[string]interface{}{
+			"accountUsername": "alice",
+			"accountEmail":    "alice@example.com",
+			"email":           "alice@example.com",
+			"identifierError": "That password isn't right.",
+			"smtpEnabled":     true,
+		}, nil, "en", settings))
+		removeFormPos := strings.Index(withForm, `action="/account/email-remove"`)
+		errPos := strings.Index(withForm, "That password isn't right.")
+		require.Greater(t, removeFormPos, -1)
+		require.Greater(t, errPos, removeFormPos, "identifierError must sit inside the remove-email panel")
+		assert.Contains(t, withForm[removeFormPos:errPos], `<svg`, "identifierError must include its standard icon")
+
+		withoutForm := html.UnescapeString(renderPageWith(t, "/account/email", "/layouts/menu_layout.html", "/account_email.html", map[string]interface{}{
+			"accountUsername": "alice",
+			"accountEmail":    "",
+			"email":           "",
+			"identifierError": "Your email address was already removed.",
+			"smtpEnabled":     true,
+		}, nil, "en", settings))
+		mainPanelPos := strings.Index(withoutForm, `class="panel-body stacked"`)
+		fallbackErrPos := strings.Index(withoutForm, "Your email address was already removed.")
+		require.Greater(t, mainPanelPos, -1)
+		require.Greater(t, fallbackErrPos, mainPanelPos, "fallback identifierError must sit inside main .panel-body stacked")
+		assert.Contains(t, withoutForm[mainPanelPos:fallbackErrPos], `<svg`)
+	})
+
+	t.Run("account profile username identifierError includes its standard danger icon", func(t *testing.T) {
+		settings := &api.PublicSettingsResponse{
+			AppName: "Test", SMTPEnabled: true,
+			SignInIdentifier: "username", EmailCollection: "optional",
+		}
+		out := html.UnescapeString(renderPageWith(t, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", map[string]interface{}{
+			"user":            &api.UserResponse{ID: 7, Username: "alice"},
+			"identifierError": "That username is already in use.",
+		}, nil, "en", settings))
+		usernameFormPos := strings.Index(out, `action="/account/username"`)
+		errPos := strings.Index(out, "That username is already in use.")
+		require.Greater(t, usernameFormPos, -1)
+		require.Greater(t, errPos, usernameFormPos)
+		assert.Contains(t, out[usernameFormPos:errPos], `<svg`, "account profile identifierError must include its standard icon")
 	})
 }
 

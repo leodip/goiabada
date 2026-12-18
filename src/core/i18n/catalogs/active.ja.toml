@@ -857,6 +857,7 @@
 "adminconsole.account.email.field.current_password" = "現在のパスワード"
 "adminconsole.account.email.update_button" = "メールアドレスを変更"
 "adminconsole.account.email.saved_successfully" = "メールアドレスを変更しました。"
+"adminconsole.account.email.removed" = "メールアドレスを削除しました。"
 
 # --- Account email verification ---------------------------------------------
 
@@ -1496,6 +1497,10 @@
 
 "adminconsole.admin_users.new.page_title" = "新規ユーザー"
 "adminconsole.admin_users.new.lead" = "メールアドレスでアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
+"adminconsole.admin_users.new.lead_username_email_required" = "ユーザー名とメールアドレスでアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
+"adminconsole.admin_users.new.lead_username_email_optional" = "ユーザー名と任意のメールアドレスでアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
+"adminconsole.admin_users.new.lead_username_only" = "ユーザー名でアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
+"adminconsole.admin_users.new.lead_email_or_username" = "メールアドレス、ユーザー名、またはその両方でアカウントを作成します。プロフィールの残りの項目は、作成後に入力できます。"
 "adminconsole.admin_users.new.field.email" = "メールアドレス"
 "adminconsole.admin_users.new.field.email_verified" = "メールアドレス確認済み"
 "adminconsole.admin_users.new.field.given_name" = "名"

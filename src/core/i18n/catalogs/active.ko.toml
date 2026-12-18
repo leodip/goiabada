@@ -876,6 +876,7 @@
 "adminconsole.account.email.field.current_password" = "현재 비밀번호"
 "adminconsole.account.email.update_button" = "이메일 주소 변경"
 "adminconsole.account.email.saved_successfully" = "이메일 주소를 변경했습니다."
+"adminconsole.account.email.removed" = "이메일 주소를 삭제했습니다."
 
 # --- Account email verification ---------------------------------------------
 
@@ -1515,6 +1516,10 @@
 
 "adminconsole.admin_users.new.page_title" = "새 사용자"
 "adminconsole.admin_users.new.lead" = "이메일 주소로 계정을 만드세요. 나머지 프로필은 만든 후에 입력할 수 있습니다."
+"adminconsole.admin_users.new.lead_username_email_required" = "사용자 이름과 이메일 주소로 계정을 만드세요. 나머지 프로필은 만든 후에 입력할 수 있습니다."
+"adminconsole.admin_users.new.lead_username_email_optional" = "사용자 이름과 선택 사항인 이메일 주소로 계정을 만드세요. 나머지 프로필은 만든 후에 입력할 수 있습니다."
+"adminconsole.admin_users.new.lead_username_only" = "사용자 이름으로 계정을 만드세요. 나머지 프로필은 만든 후에 입력할 수 있습니다."
+"adminconsole.admin_users.new.lead_email_or_username" = "이메일 주소, 사용자 이름 또는 둘 다로 계정을 만드세요. 나머지 프로필은 만든 후에 입력할 수 있습니다."
 "adminconsole.admin_users.new.field.email" = "이메일 주소"
 "adminconsole.admin_users.new.field.email_verified" = "이메일 주소 확인됨"
 "adminconsole.admin_users.new.field.given_name" = "이름"

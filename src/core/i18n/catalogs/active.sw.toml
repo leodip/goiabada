@@ -877,6 +877,7 @@
 "adminconsole.account.email.field.current_password" = "Nenosiri la sasa"
 "adminconsole.account.email.update_button" = "Badilisha barua pepe"
 "adminconsole.account.email.saved_successfully" = "Barua pepe imebadilishwa."
+"adminconsole.account.email.removed" = "Barua pepe imeondolewa."
 
 # --- Account email verification ---------------------------------------------
 
@@ -1517,6 +1518,10 @@
 
 "adminconsole.admin_users.new.page_title" = "Mtumiaji mpya"
 "adminconsole.admin_users.new.lead" = "Unda akaunti ukitumia anwani ya barua pepe. Unaweza kujaza sehemu nyingine za wasifu baada ya kuiunda."
+"adminconsole.admin_users.new.lead_username_email_required" = "Unda akaunti ukitumia jina la mtumiaji na anwani ya barua pepe. Unaweza kujaza sehemu nyingine za wasifu baada ya kuiunda."
+"adminconsole.admin_users.new.lead_username_email_optional" = "Unda akaunti ukitumia jina la mtumiaji na anwani ya barua pepe ya hiari. Unaweza kujaza sehemu nyingine za wasifu baada ya kuiunda."
+"adminconsole.admin_users.new.lead_username_only" = "Unda akaunti ukitumia jina la mtumiaji. Unaweza kujaza sehemu nyingine za wasifu baada ya kuiunda."
+"adminconsole.admin_users.new.lead_email_or_username" = "Unda akaunti ukitumia anwani ya barua pepe, jina la mtumiaji, au vyote viwili. Unaweza kujaza sehemu nyingine za wasifu baada ya kuiunda."
 "adminconsole.admin_users.new.field.email" = "Barua pepe"
 "adminconsole.admin_users.new.field.email_verified" = "Barua pepe imethibitishwa"
 "adminconsole.admin_users.new.field.given_name" = "Jina la kwanza"

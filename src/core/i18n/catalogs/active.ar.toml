@@ -944,6 +944,7 @@
 "adminconsole.account.email.field.current_password" = "كلمة المرور الحالية"
 "adminconsole.account.email.update_button" = "تغيير البريد الإلكتروني"
 "adminconsole.account.email.saved_successfully" = "تم تغيير البريد الإلكتروني."
+"adminconsole.account.email.removed" = "تمت إزالة البريد الإلكتروني."
 
 # --- Account email verification ---------------------------------------------
 
@@ -1588,6 +1589,10 @@
 
 "adminconsole.admin_users.new.page_title" = "مستخدم جديد"
 "adminconsole.admin_users.new.lead" = "يتم إنشاء الحساب بعنوان بريد إلكتروني. يمكنك إكمال بقية الملف الشخصي بعد إنشائه."
+"adminconsole.admin_users.new.lead_username_email_required" = "يتم إنشاء الحساب باسم مستخدم وعنوان بريد إلكتروني. يمكنك إكمال بقية الملف الشخصي بعد إنشائه."
+"adminconsole.admin_users.new.lead_username_email_optional" = "يتم إنشاء الحساب باسم مستخدم وعنوان بريد إلكتروني اختياري. يمكنك إكمال بقية الملف الشخصي بعد إنشائه."
+"adminconsole.admin_users.new.lead_username_only" = "يتم إنشاء الحساب باسم مستخدم. يمكنك إكمال بقية الملف الشخصي بعد إنشائه."
+"adminconsole.admin_users.new.lead_email_or_username" = "يتم إنشاء الحساب بعنوان بريد إلكتروني أو اسم مستخدم أو كليهما. يمكنك إكمال بقية الملف الشخصي بعد إنشائه."
 "adminconsole.admin_users.new.field.email" = "البريد الإلكتروني"
 "adminconsole.admin_users.new.field.email_verified" = "تم التحقق من البريد الإلكتروني"
 "adminconsole.admin_users.new.field.given_name" = "الاسم الأول"

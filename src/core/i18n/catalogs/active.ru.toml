@@ -888,6 +888,7 @@
 "adminconsole.account.email.field.current_password" = "Текущий пароль"
 "adminconsole.account.email.update_button" = "Изменить адрес"
 "adminconsole.account.email.saved_successfully" = "Адрес электронной почты изменен."
+"adminconsole.account.email.removed" = "Адрес электронной почты удален."
 
 # --- Account email verification ---------------------------------------------
 
@@ -1530,6 +1531,10 @@
 
 "adminconsole.admin_users.new.page_title" = "Новый пользователь"
 "adminconsole.admin_users.new.lead" = "Создайте аккаунт с адресом электронной почты. Остальные данные профиля можно заполнить после создания."
+"adminconsole.admin_users.new.lead_username_email_required" = "Создайте аккаунт с именем пользователя и адресом электронной почты. Остальные данные профиля можно заполнить после создания."
+"adminconsole.admin_users.new.lead_username_email_optional" = "Создайте аккаунт с именем пользователя и необязательным адресом электронной почты. Остальные данные профиля можно заполнить после создания."
+"adminconsole.admin_users.new.lead_username_only" = "Создайте аккаунт с именем пользователя. Остальные данные профиля можно заполнить после создания."
+"adminconsole.admin_users.new.lead_email_or_username" = "Создайте аккаунт с адресом электронной почты, именем пользователя или с обоими. Остальные данные профиля можно заполнить после создания."
 "adminconsole.admin_users.new.field.email" = "Электронная почта"
 "adminconsole.admin_users.new.field.email_verified" = "Адрес электронной почты подтвержден"
 "adminconsole.admin_users.new.field.given_name" = "Имя"

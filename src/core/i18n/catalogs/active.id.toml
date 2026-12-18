@@ -843,6 +843,7 @@
 "adminconsole.account.email.field.current_password" = "Kata sandi saat ini"
 "adminconsole.account.email.update_button" = "Ubah email"
 "adminconsole.account.email.saved_successfully" = "Email diubah."
+"adminconsole.account.email.removed" = "Email dihapus."
 
 # --- Account email verification ---------------------------------------------
 
@@ -1482,6 +1483,10 @@
 
 "adminconsole.admin_users.new.page_title" = "Pengguna baru"
 "adminconsole.admin_users.new.lead" = "Buat akun dengan alamat email. Anda dapat mengisi bagian profil lainnya setelah akun dibuat."
+"adminconsole.admin_users.new.lead_username_email_required" = "Buat akun dengan nama pengguna dan alamat email. Anda dapat mengisi bagian profil lainnya setelah akun dibuat."
+"adminconsole.admin_users.new.lead_username_email_optional" = "Buat akun dengan nama pengguna dan alamat email opsional. Anda dapat mengisi bagian profil lainnya setelah akun dibuat."
+"adminconsole.admin_users.new.lead_username_only" = "Buat akun dengan nama pengguna. Anda dapat mengisi bagian profil lainnya setelah akun dibuat."
+"adminconsole.admin_users.new.lead_email_or_username" = "Buat akun dengan alamat email, nama pengguna, atau keduanya. Anda dapat mengisi bagian profil lainnya setelah akun dibuat."
 "adminconsole.admin_users.new.field.email" = "Email"
 "adminconsole.admin_users.new.field.email_verified" = "Email terverifikasi"
 "adminconsole.admin_users.new.field.given_name" = "Nama depan"
