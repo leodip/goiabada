@@ -406,10 +406,10 @@ func aesKeyComment() []string {
 func (c *Config) rateLimiterComment() []string {
 	lines := []string{
 		"The auth server's rate limiter: per-IP limits on sign-in, password reset,",
-		"self-registration and client registration, and a limit on wrong passwords per email from",
+		"self-registration and client registration, and a limit on wrong passwords per sign-in name from",
 		"one network. The server's own default is off. Its limits per user (wrong one-time codes,",
 		"Account-page password checks, email verification codes and verification mails) and per",
-		"email (wrong passwords, password-reset mails and registration notices) apply either way.",
+		"sign-in name (wrong passwords, password-reset mails and registration notices) apply either way.",
 		"The limits are listed at",
 		rateLimitsDocsURL,
 	}
@@ -420,7 +420,7 @@ func (c *Config) rateLimiterComment() []string {
 			"or a proxying load balancer's address for each client. On each auth server replica,",
 			"clients sharing an observed address count toward the same per-IP limits.",
 			"With the limiter on, clients sharing that address count as one network for the limit",
-			"of 10 failed sign-ins per 15 minutes per email. That limit is shared across replicas",
+			"of 10 failed sign-ins per 15 minutes per sign-in name. That limit is shared across replicas",
 			"on PostgreSQL, MySQL and SQL Server.",
 			"With it on, the auth server logs a warning at every start that it trusts one proxy hop",
 			"with no list; behind Envoy alone, that is expected.")

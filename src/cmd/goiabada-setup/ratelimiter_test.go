@@ -78,7 +78,7 @@ func TestEveryAskingOutput_WritesTheRateLimiterExplicitly(t *testing.T) {
 // Every comment above the switch names the limits per user and email that apply either way (#503).
 // Under the gateway's Cluster traffic policy, it also explains per-replica IP limits for clients
 // sharing a node's or a proxying load balancer's address and the separate rate limit that counts
-// failed sign-ins per email and network across replicas on server databases.
+// failed sign-ins per sign-in name and network across replicas on server databases.
 func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *testing.T) {
 	underCluster := 0
 	for _, testCase := range goldenCases() {
@@ -95,7 +95,7 @@ func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *test
 				comment := proseOf(commentAbove(lines, i))
 				for _, said := range []string{
 					"wrong one-time codes",
-					"per email (wrong passwords, password-reset mails and registration notices) apply either way",
+					"per sign-in name (wrong passwords, password-reset mails and registration notices) apply either way",
 				} {
 					if !strings.Contains(comment, said) {
 						t.Errorf("the comment above %s does not say %q: %q", rateLimiterVariable, said, comment)
@@ -108,7 +108,7 @@ func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *test
 				for _, said := range []string{
 					"a node's address or a proxying load balancer's address for each client",
 					"On each auth server replica, clients sharing an observed address count toward the same per-IP limits",
-					"clients sharing that address count as one network for the limit of 10 failed sign-ins per 15 minutes per email",
+					"clients sharing that address count as one network for the limit of 10 failed sign-ins per 15 minutes per sign-in name",
 					"That limit is shared across replicas on PostgreSQL, MySQL and SQL Server",
 				} {
 					if got := strings.Contains(comment, said); got != cluster {

@@ -996,10 +996,10 @@ func (w *wizard) askRateLimiter() error {
 		return nil
 	}
 	w.out.println("The auth server always limits, per user, wrong one-time codes, password checks on the")
-	w.out.println("Account pages, email verification codes and verification mails, and, per email, wrong")
+	w.out.println("Account pages, email verification codes and verification mails, and, per sign-in name, wrong")
 	w.out.println("passwords (100 an hour), password-reset mails and registration notices. Its rate limiter")
 	w.out.println("adds limits per client address on sign-ins, password resets, self-registrations and")
-	w.out.println("client registrations, and on wrong passwords per email from one network (10 per 15")
+	w.out.println("client registrations, and on wrong passwords per sign-in name from one network (10 per 15")
 	w.out.println("minutes).")
 	if w.config.servedByEnvoyGateway() {
 		if defaultOn {
@@ -1014,7 +1014,7 @@ func (w *wizard) askRateLimiter() error {
 			w.out.println("minute and 20 forgot-password requests per 5 minutes per address). This can throttle")
 			w.out.println("sign-ins on a busy site, so the limiter is off by default here.")
 			w.out.println("With the limiter on, clients sharing that address count as one network for the limit of")
-			w.out.println("10 failed sign-ins per 15 minutes per email. That limit is shared across replicas on")
+			w.out.println("10 failed sign-ins per 15 minutes per sign-in name. That limit is shared across replicas on")
 			w.out.println("PostgreSQL, MySQL and SQL Server.")
 		}
 	} else if w.config.Deployment.asksRouting {
@@ -1133,7 +1133,14 @@ func (w *wizard) askAdmin() error {
 	}
 	if w.interactive {
 		if p.Mode != identity.Email {
-			username, err = w.validated("Admin username", "admin", "username", func(name string) error {
+			prompt, fallback := "Admin username", "admin"
+			if p.Mode == identity.Mixed {
+				prompt, fallback = "Admin username (leave blank to use email only)", ""
+			}
+			username, err = w.validated(prompt, fallback, "username", func(name string) error {
+				if name == "" && p.Mode == identity.Mixed {
+					return nil
+				}
 				if !identity.ValidUsername(name) {
 					return errs.New("use 2–24 ASCII letters, digits or underscores, starting with a letter")
 				}
@@ -1143,14 +1150,14 @@ func (w *wizard) askAdmin() error {
 				return err
 			}
 		}
-		switch p.Collection {
-		case identity.Required:
+		switch {
+		case p.Collection == identity.Required || (p.Mode == identity.Mixed && username == ""):
 			fallback := ""
 			if p.Mode == identity.Email {
 				fallback = w.defaultAdminEmail
 			}
 			adminEmail, err = w.email("Admin email", fallback)
-		case identity.Optional:
+		case p.Collection == identity.Optional:
 			adminEmail, err = w.validated("Admin email (optional)", "", "email", func(email string) error {
 				if email == "" {
 					return nil
@@ -1178,11 +1185,10 @@ func (w *wizard) askAdmin() error {
 		// A generated default, where the prompt offered changeme, the password the docs and the
 		// samples printed, to every operator who pressed Enter.
 		generated := generatePassword()
-		adminPassword, err := w.adminPassword("Admin password", generated, adminEmail, username)
-		if err != nil {
-			return err
+		adminPassword, passwordErr := w.adminPassword("Admin password", generated, adminEmail, username)
+		if passwordErr != nil {
+			return passwordErr
 		}
-		w.config.AdminEmail = adminEmail
 		w.config.AdminPassword = adminPassword
 		w.config.AdminPasswordGenerated = adminPassword == generated
 		return nil
@@ -1202,8 +1208,8 @@ func (w *wizard) askAdmin() error {
 		return errs.New("--admin-email and --admin-username do not meet the selected sign-in and email requirements")
 	}
 	if adminEmail != "" {
-		if err := validateEmail(adminEmail); err != nil {
-			return errs.Wrap(err, "invalid admin email")
+		if emailErr := validateEmail(adminEmail); emailErr != nil {
+			return errs.Wrap(emailErr, "invalid admin email")
 		}
 	}
 	if w.config.KeepSecrets {
