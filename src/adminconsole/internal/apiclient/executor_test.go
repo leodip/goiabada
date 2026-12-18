@@ -3,6 +3,7 @@ package apiclient
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -163,39 +164,18 @@ func TestNewAuthServerClient_CarriesADeadline(t *testing.T) {
 // email, sending an email verification code, and updating an account email. Every other call keeps
 // the console's 10 seconds.
 //
-// The slow server answers each call 10.75 seconds after it arrives, a little past the general
-// deadline and far inside the long one. The cases run side by side, so the whole test waits that
-// long once. A mail-sending call gets the server's answer; every other call, creating a user who
-// is given a password among them, ends on its 10-second deadline before the answer comes.
+// Each call's deadline is read from r.Context().Deadline() at the transport rather than waited out:
+// TestExecutor_ARequestDeadlineStopsACallTheAuthServerNeverAnswers already proves the transport
+// honors context deadlines.
 func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
-	const generalDeadline = 10 * time.Second
-	const answersAfter = generalDeadline + 750*time.Millisecond
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-time.After(answersAfter):
-		case <-r.Context().Done():
-			return
-		}
-		if r.URL.Path == "/api/v1/admin/users/create" {
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"user":{"id":7,"email":"new@example.com"}}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	t.Cleanup(server.Close)
-
-	client := NewAuthServerClient(server.URL, nil, nil)
-
 	cases := []struct {
 		name      string
-		call      func(ctx context.Context) error
+		call      func(ctx context.Context, client *AuthServerClient) error
 		sendsMail bool
 	}{
 		{
 			name: "the test email",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.SendTestEmail(ctx, charAccessToken, &api.SendTestEmailRequest{To: "jane@example.com"})
 				return err
 			},
@@ -203,7 +183,7 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		},
 		{
 			name: "the test of an email template",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.SendTestEmailTemplate(ctx, charAccessToken, "welcome", "en",
 					&api.SendTestEmailTemplateRequest{To: "jane@example.com"})
 				return err
@@ -212,14 +192,14 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		},
 		{
 			name: "previewing an email template",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.PreviewEmailTemplate(ctx, charAccessToken, "welcome", "en", &api.PreviewEmailTemplateRequest{})
 				return err
 			},
 		},
 		{
 			name: "creating a user with a setup email",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.CreateUserAdmin(ctx, charAccessToken, &api.CreateUserAdminRequest{
 					Email:           "new@example.com",
 					SetPasswordType: api.SetPasswordTypeEmail,
@@ -230,7 +210,7 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		},
 		{
 			name: "sending an email verification code",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.SendAccountEmailVerification(ctx, charAccessToken)
 				return err
 			},
@@ -238,7 +218,7 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		},
 		{
 			name: "requesting a self-service email change",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.UpdateAccountEmail(ctx, charAccessToken, &api.UpdateAccountEmailRequest{
 					Email:           "new@example.com",
 					CurrentPassword: "a-long-enough-password",
@@ -249,7 +229,7 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		},
 		{
 			name: "creating a user with a password",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.CreateUserAdmin(ctx, charAccessToken, &api.CreateUserAdminRequest{
 					Email:           "new@example.com",
 					SetPasswordType: api.SetPasswordTypeNow,
@@ -260,7 +240,7 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		},
 		{
 			name: "creating a user without a password type",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.CreateUserAdmin(ctx, charAccessToken, &api.CreateUserAdminRequest{
 					Email:    "new@example.com",
 					Password: "a-long-enough-password",
@@ -270,21 +250,21 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		},
 		{
 			name: "saving the email settings",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.UpdateSettingsEmail(ctx, charAccessToken, &api.UpdateSettingsEmailRequest{})
 				return err
 			},
 		},
 		{
 			name: "verifying the email address",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.VerifyAccountEmail(ctx, charAccessToken, &api.VerifyAccountEmailRequest{})
 				return err
 			},
 		},
 		{
 			name: "reading the general settings",
-			call: func(ctx context.Context) error {
+			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.GetSettingsGeneral(ctx, charAccessToken)
 				return err
 			},
@@ -295,19 +275,37 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			started := time.Now()
-			err := tc.call(context.Background())
-			elapsed := time.Since(started)
-
-			if tc.sendsMail {
-				require.NoError(t, err, "a call that sends mail waits past 10 seconds for the answer")
-				assert.GreaterOrEqual(t, elapsed, answersAfter, "the answer came after the general deadline")
-				return
+			client := NewAuthServerClient("http://auth.example.com", nil, nil)
+			var deadline time.Time
+			var hasDeadline bool
+			client.httpClient = &http.Client{
+				Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					deadline, hasDeadline = r.Context().Deadline()
+					statusCode := http.StatusOK
+					body := `{}`
+					if r.URL.Path == "/api/v1/admin/users/create" {
+						statusCode = http.StatusCreated
+						body = `{"user":{"id":7,"email":"new@example.com"}}`
+					}
+					return &http.Response{
+						StatusCode: statusCode,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+						Request:    r,
+					}, nil
+				}),
 			}
-			require.Error(t, err, "every other call ends on the general deadline")
-			require.ErrorIs(t, err, context.DeadlineExceeded, "a deadline, not another failure")
-			assert.GreaterOrEqual(t, elapsed, generalDeadline, "not before 10 seconds")
-			assert.Less(t, elapsed, answersAfter, "before the slow server answers")
+
+			started := time.Now()
+			err := tc.call(context.Background(), client)
+
+			require.NoError(t, err)
+			require.True(t, hasDeadline, "the call carries a deadline")
+			wantTimeout := 10 * time.Second
+			if tc.sendsMail {
+				wantTimeout = 50 * time.Second
+			}
+			assert.WithinDuration(t, started.Add(wantTimeout), deadline, 2*time.Second)
 		})
 	}
 }

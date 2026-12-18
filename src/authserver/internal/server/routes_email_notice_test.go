@@ -20,7 +20,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/introspectionmetrics"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocationmetrics"
@@ -47,8 +46,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		password      = "the account's real password"
 	)
 
-	passwordHash, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, password)
 
 	newServer := noticeTestServer
 	request := noticeTestRequest
@@ -268,8 +266,7 @@ func TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode(t *test
 		previousEmail = "previous@example.com"
 		password      = "the account's real password"
 	)
-	passwordHash, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, password)
 
 	var mu sync.Mutex
 	row := record.User{ID: 1, Enabled: true, Subject: routesTestSubject, Email: previousEmail,

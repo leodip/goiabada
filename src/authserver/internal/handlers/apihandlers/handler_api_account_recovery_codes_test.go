@@ -12,7 +12,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/hashutil"
@@ -36,8 +35,7 @@ var recoveryCodesTx = &sql.Tx{}
 // recoveryCodesUser is a user with an authenticator, whose password is recoveryCodesPassword.
 func recoveryCodesUser(t *testing.T) *record.User {
 	t.Helper()
-	hash, err := passwordhash.Hash(recoveryCodesPassword)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, recoveryCodesPassword)
 	return &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
 }
 
@@ -214,8 +212,7 @@ func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.
 			t.Run(tc.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
-				hash, err := passwordhash.Hash(tc.password)
-				require.NoError(t, err)
+				hash := hashTestPassword(t, tc.password)
 				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 
@@ -255,8 +252,7 @@ func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.
 			t.Run(tc.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
-				hash, err := passwordhash.Hash(tc.stored)
-				require.NoError(t, err)
+				hash := hashTestPassword(t, tc.stored)
 				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{

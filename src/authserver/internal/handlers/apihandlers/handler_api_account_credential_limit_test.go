@@ -14,7 +14,6 @@ import (
 	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/middleware"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/metrics"
@@ -59,8 +58,7 @@ func newCredentialEnv(t *testing.T) *credentialEnv {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	hash, err := passwordhash.Hash(credentialPassword)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, credentialPassword)
 	// OTPEnabled false, so the OTP route's enable branch is the one reached past the password
 	// check, and part way through an enrolment, so a wrong code there is refused for being wrong
 	// rather than for there being nothing to enrol. Without the pending pair every OTP attempt

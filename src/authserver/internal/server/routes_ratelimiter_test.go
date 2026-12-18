@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"io/fs"
@@ -20,7 +22,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers"
 	"github.com/leodip/goiabada/authserver/internal/introspectionmetrics"
 	"github.com/leodip/goiabada/authserver/internal/otp"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocationmetrics"
@@ -37,6 +38,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes makes the claim neither the
@@ -197,14 +199,33 @@ func newRoutesTestServerRendering(t *testing.T, configure func(*config.Config), 
 	return newRoutesTestServerDrawnIn(t, configure, sessionStore, verifier, templateFS, nil)
 }
 
+// hashTestPassword hashes a fixture password with bcrypt at bcrypt.MinCost so tests exercise real
+// bcrypt verification without paying default-cost work for seeded fixtures.
+func hashTestPassword(t *testing.T, password string) string {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	require.NoError(t, err)
+	return string(hash)
+}
+
 // newRoutesTestServerDrawnIn is newRoutesTestServerRendering with defaultBrand as the default brand,
 // or none, which leaves pages automatic in the built-in colors.
 func newRoutesTestServerDrawnIn(t *testing.T, configure func(*config.Config), sessionStore *sessionstore.ConditionalStore,
 	verifier handlers.ChallengeVerifier, templateFS fs.FS, defaultBrand *record.Brand) *Server {
 	t.Helper()
+	return newRoutesTestServerBuilt(t, configure, sessionStore, verifier, templateFS, defaultBrand, nil)
+}
 
-	passwordHash, err := passwordhash.Hash("the account's real password")
-	require.NoError(t, err)
+// newRoutesTestServerBuilt is newRoutesTestServerDrawnIn with an optional matchKnownPasswordUser
+// predicate: when non-nil and matching an email, GetUserByEmail returns a known enabled user whose
+// password is hashed at bcrypt.MinCost so high-iteration wrong-password loops verify against that
+// cheap fixture instead of running cost-10 DummyHash comparisons.
+func newRoutesTestServerBuilt(t *testing.T, configure func(*config.Config), sessionStore *sessionstore.ConditionalStore,
+	verifier handlers.ChallengeVerifier, templateFS fs.FS, defaultBrand *record.Brand,
+	matchKnownPasswordUser func(email string) bool) *Server {
+	t.Helper()
+
+	passwordHash := hashTestPassword(t, "the account's real password")
 
 	database := datamocks.NewDatabase(t)
 	// A page reads the default brand; none leaves it automatic, in the built-in colors.
@@ -224,7 +245,23 @@ func newRoutesTestServerDrawnIn(t *testing.T, configure func(*config.Config), se
 	// render. No account and nothing pending means no mail is sent, and registration without
 	// verification then stops at the missing password, which keeps these cases about the
 	// limiter alone.
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, mock.Anything).Return((*record.User)(nil), nil).Maybe()
+	if matchKnownPasswordUser != nil {
+		database.EXPECT().GetUserByEmail(mock.Anything, mock.Anything, mock.Anything).
+			RunAndReturn(func(_ context.Context, _ *sql.Tx, email string) (*record.User, error) {
+				if matchKnownPasswordUser(email) {
+					return &record.User{
+						ID:           1,
+						Enabled:      true,
+						Subject:      routesTestSubject,
+						Email:        email,
+						PasswordHash: passwordHash,
+					}, nil
+				}
+				return nil, nil
+			}).Maybe()
+	} else {
+		database.On("GetUserByEmail", mock.Anything, mock.Anything, mock.Anything).Return((*record.User)(nil), nil).Maybe()
+	}
 	database.On("GetPreRegistrationByEmail", mock.Anything, mock.Anything, mock.Anything).
 		Return((*record.PreRegistration)(nil), nil).Maybe()
 	// The registration form links the legal documents in effect where it collects the data (#622):
@@ -1173,6 +1210,15 @@ func newDefaultRoutesTestServer(t *testing.T) *Server {
 	})
 }
 
+// newDefaultRoutesTestServerWithKnownPasswordUsers is newDefaultRoutesTestServer returning a known
+// enabled user (with a MinCost fixture password hash) for emails matching matchKnownPasswordUser.
+func newDefaultRoutesTestServerWithKnownPasswordUsers(t *testing.T, matchKnownPasswordUser func(email string) bool) *Server {
+	t.Helper()
+	return newRoutesTestServerBuilt(t, func(cfg *config.Config) {
+		cfg.AuthServer.RateLimiterEnabled = false
+	}, newTestSessionStore(), nil, web.TemplateFS(), nil, matchKnownPasswordUser)
+}
+
 // pwdGuess is a wrong password at the sign-in form, inside a ceremony at the password step, for a
 // distinct account per attempt. The database mock knows no account, so each takes the handler's
 // unknown-address branch, which charges the failure as a wrong password does.
@@ -1231,11 +1277,11 @@ func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T)
 
 	t.Run("100 wrong passwords for one email from one address reach the handler, the 101st is refused, and so is the password grant", func(t *testing.T) {
 		t.Parallel()
-		server := newDefaultRoutesTestServer(t)
+		server := newDefaultRoutesTestServerWithKnownPasswordUsers(t, func(string) bool { return true })
 		cookie := pwdCeremonyCookie(t, server)
 
-		// The account is unknown to the database mock, so each guess takes the handler's
-		// unknown-address branch, which charges the failure as a wrong password does.
+		// Each guess targets a known enabled account hashed at bcrypt.MinCost so the loop checks
+		// the account's failure budget without running 100 cost-10 DummyHash comparisons.
 		guess := func(int) *http.Request {
 			r := browserForm(http.MethodPost, "/auth/pwd",
 				"ceremonyId="+routesTestCeremonyID+"&email=victim%40example.com&password="+routesTestWrongPassword)
@@ -1303,10 +1349,12 @@ func TestInitRoutes_TheDefaultConfigurationLimitsWhatAnEmailCounts(t *testing.T)
 	// fresh account or address each time, so only a per-IP tier could refuse.
 	t.Run("the tiers counted by an address stay off", func(t *testing.T) {
 		t.Parallel()
-		server := newDefaultRoutesTestServer(t)
+		server := newDefaultRoutesTestServerWithKnownPasswordUsers(t, func(email string) bool {
+			return strings.HasPrefix(email, "user")
+		})
 		for i := 0; i < 2*forgotPwdIPBudget; i++ {
 			require.True(t, reachesHandler(server, browserForm(http.MethodPost, "/forgot-password",
-				"email=user"+strconv.Itoa(i)+"@example.com")), "forgot-password request %d", i+1)
+				"email=forgot"+strconv.Itoa(i)+"@example.com")), "forgot-password request %d", i+1)
 			require.True(t, reachesHandler(server, registrationOf(i)), "registration %d", i+1)
 		}
 		for i := 0; i < 2*activateBudget; i++ {

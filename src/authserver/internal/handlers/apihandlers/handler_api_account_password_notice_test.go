@@ -18,7 +18,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
 	"github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/i18n"
@@ -45,8 +44,7 @@ const (
 // passwordNoticeUser is the caller: a verified address and a name, with the current password.
 func passwordNoticeUser(t *testing.T) *record.User {
 	t.Helper()
-	hash, err := passwordhash.Hash(passwordNoticeCurrent)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, passwordNoticeCurrent)
 	return &record.User{
 		ID:            42,
 		Subject:       passwordNoticeSubject,

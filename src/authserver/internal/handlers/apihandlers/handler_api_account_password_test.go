@@ -77,8 +77,7 @@ func TestHandleAccountPasswordPut_ValidatesAgainstTheRequestsPolicy(t *testing.T
 	passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
 
 	const currentPassword = "0ldP4ss!word"
-	currentHash, err := passwordhash.Hash(currentPassword)
-	require.NoError(t, err)
+	currentHash := hashTestPassword(t, currentPassword)
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
 		Return(&record.User{ID: 42, Email: "jane.doe@example.com", Username: "janedoe", Enabled: true, PasswordHash: currentHash}, nil).Once()
 
@@ -112,8 +111,7 @@ func TestHandleAccountPasswordPut_PreservesTheCallersSession(t *testing.T) {
 	const subject = "the-subject"
 	const callerSid = "sid-caller"
 
-	currentHash, err := passwordhash.Hash(currentPassword)
-	require.NoError(t, err)
+	currentHash := hashTestPassword(t, currentPassword)
 	user := &record.User{ID: 42, Enabled: true, PasswordHash: currentHash}
 
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
@@ -205,8 +203,7 @@ func TestHandleAccountPasswordPut_SidlessBearerRevokesEverything(t *testing.T) {
 	const newPassword = "N3wP4ss!word"
 	const subject = "the-subject"
 
-	currentHash, err := passwordhash.Hash(currentPassword)
-	require.NoError(t, err)
+	currentHash := hashTestPassword(t, currentPassword)
 
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
 		Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
@@ -253,8 +250,7 @@ func TestHandleAccountPasswordPut_RevocationFailureIsA500(t *testing.T) {
 	passwordValidator := accountvalidation.NewPasswordValidator()
 
 	const currentPassword = "0ldP4ss!word"
-	currentHash, err := passwordhash.Hash(currentPassword)
-	require.NoError(t, err)
+	currentHash := hashTestPassword(t, currentPassword)
 
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
 		Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
@@ -329,8 +325,7 @@ func TestHandleAccountPasswordPut_WrongPasswordIsAudited(t *testing.T) {
 	credentials := &countingCredentials{}
 	settings := &record.Settings{AppName: "Goiabada", PasswordPolicy: record.PasswordPolicyNist}
 
-	storedHash, err := passwordhash.Hash("0ldP4ss!word")
-	require.NoError(t, err)
+	storedHash := hashTestPassword(t, "0ldP4ss!word")
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
 		Return(&record.User{ID: 42, Email: "jane.doe@example.com", Enabled: true, PasswordHash: storedHash}, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
@@ -376,8 +371,7 @@ func TestHandleAccountPasswordPut_WhitespaceCurrentPasswordIsCompared(t *testing
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				credentials := &countingCredentials{}
 
-				currentHash, err := passwordhash.Hash(tc.password)
-				require.NoError(t, err)
+				currentHash := hashTestPassword(t, tc.password)
 				user := &record.User{ID: 42, Enabled: true, PasswordHash: currentHash}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").Return(user, nil).Once()
 
@@ -421,8 +415,7 @@ func TestHandleAccountPasswordPut_WhitespaceCurrentPasswordIsCompared(t *testing
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				credentials := &countingCredentials{}
 
-				storedHash, err := passwordhash.Hash(tc.stored)
-				require.NoError(t, err)
+				storedHash := hashTestPassword(t, tc.stored)
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
 					Return(&record.User{ID: 42, Email: "jane.doe@example.com", Enabled: true, PasswordHash: storedHash}, nil).Once()
 				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
@@ -472,8 +465,7 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				credentials := &countingCredentials{}
 
-				currentHash, err := passwordhash.Hash(currentPassword)
-				require.NoError(t, err)
+				currentHash := hashTestPassword(t, currentPassword)
 				user := &record.User{ID: 42, Enabled: true, PasswordHash: currentHash}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").Return(user, nil).Once()
 
@@ -521,8 +513,7 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				credentials := &countingCredentials{}
 
-				currentHash, err := passwordhash.Hash(currentPassword)
-				require.NoError(t, err)
+				currentHash := hashTestPassword(t, currentPassword)
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
 					Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
 
@@ -555,8 +546,7 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 	t.Run("positive purged count emits one self password_change summary while preserving caller session", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
-		currentHash, err := passwordhash.Hash(currentPassword)
-		require.NoError(t, err)
+		currentHash := hashTestPassword(t, currentPassword)
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
 			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
@@ -598,8 +588,7 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 	t.Run("zero purged rows emits no remembered_browser_forgotten event", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
-		currentHash, err := passwordhash.Hash(currentPassword)
-		require.NoError(t, err)
+		currentHash := hashTestPassword(t, currentPassword)
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
 			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
@@ -629,8 +618,7 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 	t.Run("purge failure rolls back and emits no audit events", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
-		currentHash, err := passwordhash.Hash(currentPassword)
-		require.NoError(t, err)
+		currentHash := hashTestPassword(t, currentPassword)
 		purgeErr := errors.New("purge failed")
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
@@ -655,8 +643,7 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 	t.Run("commit failure emits no remembered_browser_forgotten event", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
-		currentHash, err := passwordhash.Hash(currentPassword)
-		require.NoError(t, err)
+		currentHash := hashTestPassword(t, currentPassword)
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
 			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
@@ -681,8 +668,7 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 	t.Run("deadlock retry reports only the committing attempt count", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
-		currentHash, err := passwordhash.Hash(currentPassword)
-		require.NoError(t, err)
+		currentHash := hashTestPassword(t, currentPassword)
 
 		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
 			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()

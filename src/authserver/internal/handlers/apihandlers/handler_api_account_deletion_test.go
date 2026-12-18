@@ -20,7 +20,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/requestid"
@@ -62,8 +61,7 @@ var (
 // deletionPassword, and no authenticator.
 func deletionUser(t *testing.T) *record.User {
 	t.Helper()
-	hash, err := passwordhash.Hash(deletionPassword)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, deletionPassword)
 	return &record.User{
 		ID: deletionUserID, Subject: deletionSubject, Enabled: true,
 		GivenName: "Rui", FamilyName: "Costa", Email: deletionAddress, EmailVerified: true,
@@ -870,9 +868,7 @@ func TestHandleAccountDeletionPost_APasswordReplacedMeanwhileIsRefused(t *testin
 	f.expectCaller(user)
 	f.expectEarlyCheck(false, 0)
 	current := *user
-	var err error
-	current.PasswordHash, err = passwordhash.Hash("A-different-current-password-123!")
-	require.NoError(t, err)
+	current.PasswordHash = hashTestPassword(t, "A-different-current-password-123!")
 	current.AuthStateGeneration++
 	stub := f.expectDeletionOpened(&current)
 
@@ -955,9 +951,7 @@ func TestHandleAccountDeletionPost_WhitespacePasswordIsCompared(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				f := newDeletionFixture(t)
 				user := deletionUser(t)
-				hash, err := passwordhash.Hash(tc.password)
-				require.NoError(t, err)
-				user.PasswordHash = hash
+				user.PasswordHash = hashTestPassword(t, tc.password)
 
 				f.expectCaller(user)
 				f.expectEarlyCheck(false, 0)
@@ -986,9 +980,7 @@ func TestHandleAccountDeletionPost_WhitespacePasswordIsCompared(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				f := newDeletionFixture(t)
 				user := deletionUser(t)
-				hash, err := passwordhash.Hash(tc.stored)
-				require.NoError(t, err)
-				user.PasswordHash = hash
+				user.PasswordHash = hashTestPassword(t, tc.stored)
 
 				f.expectCaller(user)
 				f.expectEarlyCheck(false, 0)

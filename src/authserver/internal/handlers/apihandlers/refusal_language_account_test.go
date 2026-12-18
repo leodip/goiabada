@@ -17,7 +17,6 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -51,8 +50,7 @@ func accountRefusalRequest(t *testing.T, method, target string, body any, settin
 // accountRefusalUser is the caller's row, holding password.
 func accountRefusalUser(t *testing.T, password string) *record.User {
 	t.Helper()
-	hash, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, password)
 	return &record.User{ID: 42, Subject: accountRefusalSubject, Enabled: true, Email: "old@example.com", PasswordHash: hash}
 }
 

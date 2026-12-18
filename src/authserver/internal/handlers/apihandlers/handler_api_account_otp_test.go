@@ -16,7 +16,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -109,8 +108,7 @@ func currentOTPCode(t *testing.T) string {
 // pending pair every case here would stop at OTP_ENROLLMENT_NOT_PENDING before reaching the claim.
 func otpTestUser(t *testing.T, password string) *record.User {
 	t.Helper()
-	hash, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	hash := hashTestPassword(t, password)
 	ciphertext, issuedAt := pendingEnrollment(t, otpTestKeyURL, time.Now().UTC())
 	// OTPEnabled false: the OTP_ALREADY_ENABLED check above the claim is what makes this the only
 	// state the enable branch is ever reached in, which is why its claim is the enrolment claim.

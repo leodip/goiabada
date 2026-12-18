@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation/mocks"
@@ -634,7 +635,9 @@ func TestValidateTokenRequest_ROPC_UserWith2FA(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	rawHash, err := bcrypt.GenerateFromPassword([]byte("correctpassword"), bcrypt.MinCost)
+	require.NoError(t, err)
+	passwordHash := string(rawHash)
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",

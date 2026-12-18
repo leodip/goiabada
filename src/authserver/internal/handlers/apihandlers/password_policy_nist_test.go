@@ -18,7 +18,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -118,8 +117,7 @@ func TestHandleUserCreatePost_HoldsThePasswordToNist(t *testing.T) {
 
 func TestHandleAccountPasswordPut_HoldsThePasswordToNist(t *testing.T) {
 	const currentPassword = "violet tractor umbrella"
-	currentHash, err := passwordhash.Hash(currentPassword)
-	require.NoError(t, err)
+	currentHash := hashTestPassword(t, currentPassword)
 
 	refusals := slices.Concat(nistRefusals, []nistRefusal{
 		{"the caller's username repeated", "JaneDoeJaneDoe2026", "validator.password.too_close_to_account"},
