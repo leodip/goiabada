@@ -118,6 +118,7 @@ func TestRender_MenuLabelShowsTheLoggedInUser(t *testing.T) {
 	claims := jwt.MapClaims{
 		"sub":         "a5f0c6b4-0000-4000-8000-000000000001",
 		"email":       "alice@example.com",
+		"name":        "Alice Q Doe",
 		"given_name":  "Alice",
 		"middle_name": "Q",
 		"family_name": "Doe",
@@ -127,9 +128,10 @@ func TestRender_MenuLabelShowsTheLoggedInUser(t *testing.T) {
 		map[string]interface{}{"groups": []api.GroupListItemResponse{}}, claims)
 
 	label := menuLabel(t, out)
-	assert.Contains(t, label, "Alice Q Doe",
+	assert.Contains(t, label, `<span class="user-menu-name"><bdi>Alice Q Doe</bdi></span>`,
 		"the full name assembled from the ID token's name claims must reach the dropdown")
-	assert.Contains(t, label, "alice@example.com", "the email must reach the dropdown")
+	assert.Contains(t, label, `<span class="user-menu-email"><bdi dir="ltr">alice@example.com</bdi></span>`,
+		"the identifier line must show the email rather than repeating the full name")
 }
 
 // The name claims are optional; the email is what an administrator always has. With no name, the

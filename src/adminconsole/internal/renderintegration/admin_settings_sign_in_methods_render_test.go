@@ -218,7 +218,8 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 			"/admin_settings_sign_in_methods.html", map[string]interface{}{"view": view}, nil, "openid authserver:manage-settings", "en", settings)
 		text := html.UnescapeString(out)
 
-		assert.Contains(t, out, `<form class="panel" method="post" action="/admin/settings/sign-in-methods" novalidate>`)
+		assert.Contains(t, out, `<form class="panel" id="formSignInMethods" method="post" action="/admin/settings/sign-in-methods" novalidate>`)
+		assert.Contains(t, out, `<form class="panel mt-6" id="formSignInIdentifier" method="post" action="/admin/settings/sign-in-identifier">`)
 		assert.Contains(t, out, `id="level1-pwd"`)
 		assert.Contains(t, out, `<bdi dir="ltr">future_magic</bdi>`)
 		assert.Contains(t, out, `id="level1-future_magic"`)

@@ -18,7 +18,7 @@
      drawn as a field-error directly under that level's options and named first in its
      aria-describedby, focusing the first available checkbox or the error message when no
      available control exists (#1110 decisions 8 and 13). */}}
-<form class="panel" method="post" action="{{ if .formAction }}{{ .formAction }}{{ else }}/admin/settings/sign-in-methods{{ end }}" novalidate>
+<form class="panel" id="formSignInMethods" method="post" action="{{ if .formAction }}{{ .formAction }}{{ else }}/admin/settings/sign-in-methods{{ end }}" novalidate>
   {{ if or (and .error (not .errorField)) .savedSuccessfully .draftExpired }}
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
@@ -77,7 +77,7 @@
 {{ end }}
 
 {{ if $canWrite }}
-<form class="panel mt-6" method="post" action="/admin/settings/sign-in-identifier{{ if .identifierQuery }}?ui_locales={{ .identifierQuery }}{{ end }}">
+<form class="panel mt-6" id="formSignInIdentifier" method="post" action="/admin/settings/sign-in-identifier{{ if .identifierQuery }}?ui_locales={{ .identifierQuery }}{{ end }}">
   <div class="panel-body stacked">
     {{ if .identifierError }}
     <div class="notice notice-danger" role="alert" id="sign-in-identifier-error" tabindex="-1" autofocus>

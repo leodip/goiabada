@@ -15,8 +15,10 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -185,18 +187,20 @@ func TestHandleIndexGet_ReadsTheSignedInAdministratorFromTheTokenSet(t *testing.
 	}
 
 	signedIn := serve(handlertest.WithJWTInfo(oauthclient.JWTInfo{
-		IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com"}},
+		IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com", "name": "Admin User"}},
 	}))
 	assert.Equal(t, true, signedIn["IsAuthenticated"])
 	assert.Equal(t, "admin@example.com", signedIn["LoggedInUser"])
 	assert.Equal(t, "/auth/logout", signedIn["LogoutLink"])
 
-	for _, email := range []string{"", "admin@example.com"} {
-		byUsername := serve(handlertest.WithJWTInfo(oauthclient.JWTInfo{
-			IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"preferred_username": "Ana23", "name": "Ana", "email": email}},
-		}))
-		assert.Equal(t, "Ana23", byUsername["LoggedInUser"])
-	}
+	// HandleIndexGet passes the request's settings context to render.SignedInName.
+	byUsername := serve(
+		handlertest.WithSettings(&api.PublicSettingsResponse{SignInIdentifier: identity.Username}),
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"preferred_username": "Ana23", "name": "Ana", "email": "admin@example.com"}},
+		}),
+	)
+	assert.Equal(t, "Ana23", byUsername["LoggedInUser"])
 
 	anonymous := serve()
 	assert.Equal(t, false, anonymous["IsAuthenticated"])

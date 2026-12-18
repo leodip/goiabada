@@ -363,27 +363,45 @@ func TestRenderTemplate_Binds(t *testing.T) {
 	})
 
 	t.Run("With ID Token", func(t *testing.T) {
-		req := newRequest("GET", "/", nil)
-		ctx := req.Context()
-
-		jwtInfo := oauthclient.JWTInfo{
-			IDToken: &oauth.JWTToken{
-				Claims: map[string]interface{}{
-					"sub":  "user123",
-					"name": "Alice",
-				},
+		for _, tc := range []struct {
+			name     string
+			mode     string
+			claims   map[string]interface{}
+			expected string
+		}{
+			{
+				name:     "email mode maps email claim over full name and username",
+				mode:     identity.Email,
+				claims:   map[string]interface{}{"sub": "user123", "name": "Alice Doe", "email": "alice@example.com", "preferred_username": "alice"},
+				expected: "Hello, alice@example.com!",
 			},
+			{
+				name:     "username mode maps preferred_username claim over email and full name",
+				mode:     identity.Username,
+				claims:   map[string]interface{}{"sub": "user123", "name": "Alice Doe", "email": "alice@example.com", "preferred_username": "alice"},
+				expected: "Hello, alice!",
+			},
+			{
+				name:     "falls back to sub claim when email and preferred_username are absent",
+				mode:     identity.Email,
+				claims:   map[string]interface{}{"sub": "user123", "name": "Alice Doe"},
+				expected: "Hello, user123!",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := newRequest("GET", "/", nil)
+				ctx := reqctx.WithSettings(req.Context(), &api.PublicSettingsResponse{SignInIdentifier: tc.mode})
+				jwtInfo := oauthclient.JWTInfo{
+					IDToken: &oauth.JWTToken{Claims: tc.claims},
+				}
+				req = req.WithContext(reqctx.WithJWTInfo(ctx, jwtInfo))
+
+				body, err := renderPage(httpHelper, req, "layouts/layout.html", "page.html", map[string]interface{}{})
+
+				require.NoError(t, err)
+				assert.Contains(t, body, tc.expected)
+			})
 		}
-		ctx = reqctx.WithJWTInfo(ctx, jwtInfo)
-		req = req.WithContext(ctx)
-
-		data := map[string]interface{}{}
-
-		body, err := renderPage(httpHelper, req, "layouts/layout.html", "page.html", data)
-
-		require.NoError(t, err)
-		// With ID token containing "name" claim, it should render that name
-		assert.Contains(t, body, "Hello, Alice!")
 	})
 
 	// canOpenAdmin and adminMenu follow the granted scope through the route declarations on

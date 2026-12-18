@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,14 +38,18 @@ import (
 // exists to remove. Drift between the two copies is the accepted price; a change worth making in
 // one is worth reading the other for (#385).
 
-// SignedInName labels the signed-in user on the home page and in the menu.
-func SignedInName(token *oauth.JWTToken) string {
-	for _, claim := range []string{"preferred_username", "name", "email", "sub"} {
-		if value := token.StringClaim(claim); value != "" {
-			return value
-		}
+// SignedInName labels the signed-in user on the home page and in the menu,
+// following the active sign-in identifier policy (email, preferred_username,
+// or subject).
+func SignedInName(ctx context.Context, token *oauth.JWTToken) string {
+	if token == nil {
+		return ""
 	}
-	return ""
+	return IdentifierPolicy(ctx).Label(
+		token.StringClaim("email"),
+		token.StringClaim("preferred_username"),
+		token.StringClaim("sub"),
+	)
 }
 
 // ReleaseChecker reports a newer Goiabada release available to the running console, if one is known.
@@ -287,7 +292,7 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 			sub, _ := claims["sub"].(string)
 			loggedInUser["Username"] = username
 			loggedInUser["Identifier"] = policy.Label(email, username, sub)
-			loggedInUser["MenuName"] = SignedInName(jwtInfo.IDToken)
+			loggedInUser["MenuName"] = SignedInName(r.Context(), jwtInfo.IDToken)
 
 			// The menu label, written from the ID token's three name claims by core/personname, as
 			// every other name the console shows is, an absent claim reading as empty. An empty name

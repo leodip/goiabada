@@ -198,7 +198,8 @@ for (const viewport of viewports) {
         { url: `${env.adminUrl}/admin/resources` },
         // General holds two independent forms: ordinary general settings and New users defaults.
         { url: `${env.adminUrl}/admin/settings/general`, forms: ["#formGeneralSettings", "#formNewUserDefaults"] },
-        { url: `${env.adminUrl}/admin/settings/sign-in-methods`, form: "main form.panel" },
+        // Sign-in methods holds two independent forms: sign-in methods and Sign in with.
+        { url: `${env.adminUrl}/admin/settings/sign-in-methods`, forms: ["#formSignInMethods", "#formSignInIdentifier"] },
         { url: `${env.adminUrl}/admin/settings/remember-browser`, form: "main form.panel" },
         // The brand editor: its fields and the preview, two panes collapsing into one (#811).
         { url: newBrandUrl, form: "main .brand-editor" },
