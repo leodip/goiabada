@@ -137,6 +137,15 @@ func runRecoverOn(t *testing.T, db *sqlitedb.Database, audit *recoverAuditRecord
 }
 
 func TestParseRecoverArgs(t *testing.T) {
+	t.Run("username is an alternative to email", func(t *testing.T) {
+		inv, err := parseRecoverArgs([]string{"--username", "Ana23", "--remove-otp"}, config.DatabaseConfig{})
+		require.NoError(t, err)
+		assert.Equal(t, "Ana23", inv.username)
+		for _, args := range [][]string{{"--username", "Ana23", "--email", "ana@example.org", "--remove-otp"}, {"--username", " ", "--grant-manage"}, {"--username", "Ana23"}} {
+			_, err := parseRecoverArgs(args, config.DatabaseConfig{})
+			require.Error(t, err)
+		}
+	})
 	t.Run("reads the command's flags", func(t *testing.T) {
 		inv, err := parseRecoverArgs([]string{
 			"--email", "admin@example.com", "--grant-manage", "--remove-otp",
@@ -196,7 +205,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "--grant is not a flag recover accepts")
 		assert.Contains(t, err.Error(),
-			"--email, --password, --password-stdin, --grant-manage, --remove-otp, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris")
+			"--email, --username, --password, --password-stdin, --grant-manage, --remove-otp, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris")
 	})
 
 	t.Run("a positional argument is refused", func(t *testing.T) {

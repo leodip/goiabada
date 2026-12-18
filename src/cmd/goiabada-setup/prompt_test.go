@@ -290,7 +290,7 @@ func TestAsker_AnAdminPasswordTheFirstStartRefusesIsAskedAgain(t *testing.T) {
 		"Invalid admin password: it is 14 characters long, and must be at least 15 characters. Please try again.",
 		"Invalid admin password: it is 73 bytes long, and bcrypt accepts at most 72 bytes",
 		"Invalid admin password: it is on a list of commonly used passwords",
-		"Invalid admin password: it is too close to the admin email, its local part or the app name Goiabada",
+		"Invalid admin password: it is too close to the admin email, its local part, username or the app name Goiabada",
 	} {
 		if !strings.Contains(out.String(), reason) {
 			t.Errorf("output lacks %q:\n%s", reason, out.String())

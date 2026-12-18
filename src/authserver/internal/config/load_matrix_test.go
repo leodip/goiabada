@@ -322,6 +322,9 @@ var configVariables = []configVar{
 	// Initial setup and the data-encryption keys
 	// One default for unset and empty alike, the address the seed falls back to for an empty
 	// one: unset used to give "admin", which is not an address (#500 decision 5).
+	strVar("GOIABADA_ADMIN_USERNAME", "admin-username", "", "Admin23", "Admin24", func(c *Config) any { return c.AdminUsername }),
+	strVar("GOIABADA_SIGN_IN_IDENTIFIER", "sign-in-identifier", "email", "username", "email_or_username", func(c *Config) any { return c.SignInIdentifier }),
+	strVar("GOIABADA_EMAIL_COLLECTION", "email-collection", "", "none", "optional", func(c *Config) any { return c.EmailCollection }),
 	strVar("GOIABADA_ADMIN_EMAIL", "admin-email", "admin@example.com",
 		"env-admin@example.com", "flag-admin@example.com",
 		func(c *Config) any { return c.AdminEmail }),
@@ -753,6 +756,7 @@ func TestLoad_FlagBeatsTheEnvironment(t *testing.T) {
 // refusedFlags are the only two places in the tree that say what each binary's command line is,
 // and the narrowing is the one observable behaviour change this issue makes.
 var authServerFlags = []string{
+	"sign-in-identifier", "email-collection", "admin-username",
 	"admin-email",
 	"admin-password",
 	"adminconsole-baseurl",
@@ -1457,5 +1461,14 @@ func TestLoad_TrustProxyHeadersHelpNamesTheHeadersRead(t *testing.T) {
 	xRealIP := strings.Index(f.Usage, "X-Real-IP")
 	if xff < 0 || xRealIP < 0 || xff > xRealIP {
 		t.Errorf("help %q does not name X-Forwarded-For, then X-Real-IP", f.Usage)
+	}
+}
+
+func TestLoad_OnlyEmailModeSuppliesDefaultMailbox(t *testing.T) {
+	for _, mode := range []string{"username", "email_or_username"} {
+		_, cfg := loadMatrix(t, nil, []string{"--sign-in-identifier", mode})
+		if cfg.AdminEmail != "" {
+			t.Fatalf("synthetic admin email in %s mode", mode)
+		}
 	}
 }

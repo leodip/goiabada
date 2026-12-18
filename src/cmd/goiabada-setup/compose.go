@@ -162,6 +162,11 @@ func generateAuthServerService(config *Config) string {
 
 	sb.WriteString("    environment:\n")
 	writeComposeVariable(&sb, "TZ", "UTC")
+	if config.SignInIdentifier != "" {
+		writeComposeVariable(&sb, "GOIABADA_SIGN_IN_IDENTIFIER", config.SignInIdentifier)
+		writeComposeVariable(&sb, "GOIABADA_EMAIL_COLLECTION", config.EmailCollection)
+		writeComposeVariable(&sb, "GOIABADA_ADMIN_USERNAME", config.AdminUsername)
+	}
 	writeComposeVariable(&sb, "GOIABADA_ADMIN_EMAIL", config.AdminEmail)
 	writeComposeVariable(&sb, "GOIABADA_APPNAME", seededAppName)
 	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_BASEURL", config.AuthServerURL)

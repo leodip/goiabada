@@ -192,12 +192,13 @@ const (
 )
 
 type Config struct {
-	AuthServer    AuthServerConfig
-	AdminConsole  AdminConsoleConfig
-	Database      DatabaseConfig
-	AdminEmail    string
-	AdminPassword string
-	AppName       string
+	AuthServer                                       AuthServerConfig
+	AdminConsole                                     AdminConsoleConfig
+	Database                                         DatabaseConfig
+	SignInIdentifier, EmailCollection, AdminUsername string
+	AdminEmail                                       string
+	AdminPassword                                    string
+	AppName                                          string
 	// AESEncryptionKey is the hex-encoded (32-byte) key used to encrypt secrets
 	// at rest in the database (client secrets, SMTP password, Turnstile secret
 	// key, verification codes, OTP seeds, RSA signing keys). Only the auth server
@@ -318,7 +319,10 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 			TLSClientKeyFile:  getEnv("GOIABADA_DB_TLS_CLIENT_KEY_FILE", ""),
 			TLSServerName:     getEnv("GOIABADA_DB_TLS_SERVER_NAME", ""),
 		},
-		AdminEmail:               getEnv("GOIABADA_ADMIN_EMAIL", "admin@example.com"),
+		AdminEmail:               getEnv("GOIABADA_ADMIN_EMAIL", ""),
+		AdminUsername:            getEnv("GOIABADA_ADMIN_USERNAME", ""),
+		SignInIdentifier:         getEnv("GOIABADA_SIGN_IN_IDENTIFIER", "email"),
+		EmailCollection:          getEnv("GOIABADA_EMAIL_COLLECTION", ""),
 		AdminPassword:            getEnv("GOIABADA_ADMIN_PASSWORD", ""),
 		AppName:                  getEnv("GOIABADA_APPNAME", "Goiabada"),
 		AESEncryptionKey:         getEnv("GOIABADA_AES_ENCRYPTION_KEY", ""),
@@ -333,6 +337,10 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	// built with ContinueOnError answers it, flag.ErrHelp for -h included.
 	if err := fs.Parse(args); err != nil {
 		return nil, errs.WithStack(err)
+	}
+	// Apply the fallback only after flags can override the environment.
+	if c.SignInIdentifier == "email" && c.AdminEmail == "" {
+		c.AdminEmail = "admin@example.com"
 	}
 	baseURLs.applyVisited(fs, c)
 	c.Args = fs.Args()
@@ -462,6 +470,9 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs
 	RegisterDatabaseFlags(fs, &c.Database)
 
 	// Initial setup
+	fs.StringVar(&c.SignInIdentifier, "sign-in-identifier", c.SignInIdentifier, "Initial sign-in identifier (email, username or email_or_username)")
+	fs.StringVar(&c.EmailCollection, "email-collection", c.EmailCollection, "Initial email requirement (required, optional or none)")
+	fs.StringVar(&c.AdminUsername, "admin-username", c.AdminUsername, "First administrator's username")
 	fs.StringVar(&c.AdminEmail, "admin-email", c.AdminEmail, "Default admin email")
 	fs.Var(secretStringFlag{&c.AdminPassword}, "admin-password", "First administrator's password, required on first startup: at least 15 characters and at most 72 bytes")
 	fs.StringVar(&c.AppName, "appname", c.AppName, "Default app name")

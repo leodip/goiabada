@@ -33,12 +33,12 @@ import (
 // recoverUsage is printed for every malformed invocation, and is the only place the subcommand's
 // flags are spelled out.
 const recoverUsage = `usage:
-  goiabada-authserver recover --email <address> [flags]
+  goiabada-authserver recover (--email <address> | --username <name>) [flags]
   goiabada-authserver recover --disable-turnstile
   goiabada-authserver recover --reset-sign-in-methods
   goiabada-authserver recover --register-admin-console-uris
 
---email names the user to recover by their stored address. Each action for the user is its own
+Use --email or --username to select a stored identifier in any sign-in mode. Each action for the user is its own
 flag, applied only as asked, and at least one is required with --email:
   --grant-manage         grant the authserver:manage permission
   --password-stdin       set a new password, read from the first line of stdin
@@ -201,6 +201,7 @@ func runRecoverCommand(inv recoverInvocation, open recoverDatabaseOpener, dataKe
 
 // recoverInvocation is what parseRecoverArgs made of the arguments after `recover`.
 type recoverInvocation struct {
+	username                 string
 	email                    string                // the stored address of the user to recover, required for user actions
 	password                 string                // a new password for the user, empty when not asked
 	passwordStdin            bool                  // read the new password from stdin into password
@@ -232,6 +233,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	config.RegisterDatabaseFlags(fs, &db)
 
 	var inv recoverInvocation
+	fs.StringVar(&inv.username, "username", "", "the stored username of the user to recover")
 	fs.StringVar(&inv.email, "email", "", "the stored address of the user to recover")
 	fs.StringVar(&inv.password, "password", "", "a new password for the user")
 	fs.BoolVar(&inv.passwordStdin, "password-stdin", false, "read the new password from stdin")
@@ -242,7 +244,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	fs.BoolVar(&inv.registerAdminConsoleURIs, "register-admin-console-uris", false, "add the configured admin console's redirect URI and sign-out redirect URI to admin-console-client")
 
 	positionals, help, err := walkFlagTokens(fs, "recover",
-		"only the --db-* flags and --email, --password, --password-stdin, --grant-manage, "+
+		"only the --db-* flags and --email, --username, --password, --password-stdin, --grant-manage, "+
 			"--remove-otp, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris can follow recover", args)
 	if err != nil {
 		return recoverInvocation{}, err
@@ -267,11 +269,18 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	// A --password or --email given empty is refused rather than read as "not asked": an unset
 	// variable expands to nothing, and the recovery would commit its other actions and leave the
 	// forgotten password in place, or skip the user the operator meant, while it reported success.
-	passwordGiven, emailGiven := false, false
+	passwordGiven, emailGiven, usernameGiven := false, false, false
 	fs.Visit(func(f *flag.Flag) {
 		passwordGiven = passwordGiven || f.Name == "password"
 		emailGiven = emailGiven || f.Name == "email"
+		usernameGiven = usernameGiven || f.Name == "username"
 	})
+	if emailGiven && usernameGiven {
+		return recoverInvocation{}, errs.New("--username and --email are mutually exclusive")
+	}
+	if usernameGiven && strings.TrimSpace(inv.username) == "" {
+		return recoverInvocation{}, errs.New("--username is empty")
+	}
 	if emailGiven && strings.TrimSpace(inv.email) == "" {
 		return recoverInvocation{}, errs.New("--email is empty: give the stored address of the " +
 			"user to recover, or leave the flag out when no user action is asked")
@@ -293,13 +302,15 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	userAction := inv.grantManage || passwordGiven || inv.passwordStdin || inv.removeOTP
 	nonUserAction := inv.disableTurnstile || inv.resetSignInMethods || inv.registerAdminConsoleURIs
 	switch {
-	case !emailGiven && !userAction && !nonUserAction:
+	case !emailGiven && !usernameGiven && !userAction && !nonUserAction:
 		return recoverInvocation{}, errs.New("nothing to do: give --disable-turnstile, " +
 			"--reset-sign-in-methods, --register-admin-console-uris, or --email with at least one of --grant-manage, " +
 			"--password-stdin, --password or --remove-otp")
-	case !emailGiven && userAction:
-		return recoverInvocation{}, errs.New("--email is required: it names the user to recover " +
+	case !emailGiven && !usernameGiven && userAction:
+		return recoverInvocation{}, errs.New("--username or --email is required: it names the user to recover " +
 			"by their stored address")
+	case usernameGiven && !userAction:
+		return recoverInvocation{}, errs.New("nothing to do for the user --username names")
 	case emailGiven && !userAction:
 		return recoverInvocation{}, errs.New("nothing to do for the user --email names: give at " +
 			"least one of --grant-manage, --password-stdin, --password or --remove-otp, or leave " +
@@ -339,7 +350,7 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 	}
 
 	outcome, err := recovery.Run(ctx, database, auditLogger, recovery.Request{
-		Email:                    inv.email,
+		Email: inv.email, Username: inv.username,
 		Password:                 inv.password,
 		GrantManage:              inv.grantManage,
 		RemoveOTP:                inv.removeOTP,
@@ -377,11 +388,15 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 	if inv.registerAdminConsoleURIs {
 		printAdminConsoleURIsOutcome(stdout, outcome.AdminConsoleURIs)
 	}
-	if inv.email == "" {
+	if inv.email == "" && inv.username == "" {
 		return migrateExitOK
 	}
 
-	outf(stdout, "recovered %s (user %d)\n", outcome.Email, outcome.UserID)
+	name := outcome.Email
+	if outcome.Username != "" {
+		name = outcome.Username
+	}
+	outf(stdout, "recovered %s (user %d)\n", name, outcome.UserID)
 	if outcome.PasswordSet {
 		outf(stdout, "  password set\n")
 	}

@@ -27,6 +27,11 @@ func generateEnvFile(config *Config, paths outputPaths) string {
 	sb.WriteString("# Application settings\n")
 	sb.WriteString("# =============================================================================\n")
 	writeEnvVariable(&sb, "GOIABADA_APPNAME", seededAppName)
+	if config.SignInIdentifier != "" {
+		writeEnvVariable(&sb, "GOIABADA_SIGN_IN_IDENTIFIER", config.SignInIdentifier)
+		writeEnvVariable(&sb, "GOIABADA_EMAIL_COLLECTION", config.EmailCollection)
+		writeEnvVariable(&sb, "GOIABADA_ADMIN_USERNAME", config.AdminUsername)
+	}
 	writeEnvVariable(&sb, "GOIABADA_ADMIN_EMAIL", config.AdminEmail)
 	writeEnvVariable(&sb, "GOIABADA_ADMIN_PASSWORD", config.AdminPassword)
 	sb.WriteString("\n")

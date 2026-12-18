@@ -1285,3 +1285,25 @@ func (s *seedAfterTheEmptinessCheck) IsEmpty(ctx context.Context) (bool, error) 
 	}
 	return isEmpty, err
 }
+
+func TestRun_UsernameSeedHasNoSyntheticMailbox(t *testing.T) {
+	ctx := context.Background()
+	db := newSeedDB(t)
+	cfg := singleStepConfig()
+	cfg.AdminEmail = ""
+	cfg.AdminUsername = "Ana23"
+	cfg.SignInIdentifier = "username"
+	cfg.EmailCollection = "none"
+	_, err := testRunner(db, cfg).run(ctx)
+	require.NoError(t, err)
+	user, err := db.GetUserByUsername(ctx, nil, "ana23")
+	require.NoError(t, err)
+	require.NotNil(t, user)
+	assert.Empty(t, user.Email)
+	assert.False(t, user.EmailVerified)
+	settings, err := db.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "username", settings.SignInIdentifier)
+	assert.Equal(t, "none", settings.EmailCollection)
+	assert.False(t, settings.SelfRegistrationRequiresEmailVerification)
+}

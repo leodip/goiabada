@@ -94,7 +94,12 @@ func printSummary(out *console, config *Config) {
 	if len(config.Annotations) > 0 {
 		out.printf("  Annotations:      %s\n", joinPairs(config.Annotations))
 	}
-	out.printf("  Admin Email:      %s\n", config.AdminEmail)
+	if config.AdminUsername != "" {
+		out.printf("  Admin username:   %s\n", config.AdminUsername)
+	}
+	if config.AdminEmail != "" {
+		out.printf("  Admin Email:      %s\n", config.AdminEmail)
+	}
 	if config.KeepSecrets {
 		out.println("  Secrets:          left as they are, none generated")
 	} else {
@@ -989,9 +994,9 @@ func passwordOrigin(generated bool) string {
 // the secrets file may be gone by the time anyone signs in.
 func printWhereTheAdminPasswordIs(out *console, config *Config, paths outputPaths) {
 	if config.Deployment.kind == deploymentKubernetes {
-		out.printf("Sign in as %s%s%s with the admin password, which this reads back out of the cluster:\n", out.bold, config.AdminEmail, out.reset)
+		out.printf("Sign in as %s%s%s with the admin password, which this reads back out of the cluster:\n", out.bold, config.adminSignIn(), out.reset)
 		out.printf("    %s%s%s\n", out.cyan, kubernetesSecretReadCommand(goiabadaSecrets, "admin-password", config.K8sNamespace), out.reset)
 		return
 	}
-	out.printf("Sign in as %s%s%s with the admin password, GOIABADA_ADMIN_PASSWORD in %s.\n", out.bold, config.AdminEmail, out.reset, filepath.Base(paths.secrets))
+	out.printf("Sign in as %s%s%s with the admin password, GOIABADA_ADMIN_PASSWORD in %s.\n", out.bold, config.adminSignIn(), out.reset, filepath.Base(paths.secrets))
 }

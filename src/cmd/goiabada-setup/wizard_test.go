@@ -147,6 +147,7 @@ func interactiveScript(d *deployment, e *engine) []scriptedStep {
 		defaultEmail = "admin@example.org"
 	}
 	steps = append(steps,
+		scriptedStep{prompt: "Sign in with (email, username, email_or_username) [email]: ", answer: ""},
 		scriptedStep{prompt: "Admin email [" + defaultEmail + "]: ", answer: ""},
 		scriptedStep{prompt: "Admin password [generated]: ", hidden: true, answer: "Str0ng-Passw0rd!"},
 	)
@@ -1346,7 +1347,7 @@ func TestWizard_NonInteractiveRefusals(t *testing.T) {
 			f.AdminEmail, f.AdminPasswordFile = "jane.doe@example.org", passwordFile("jane.doe2026!!!!!!\n")
 		}), "invalid --admin-password-file: it is too close to the admin email"},
 		"--admin-password the default admin email": {native(func(f *CLIFlags) { f.AdminPassword = "admin@example.org2026" }), "invalid --admin-password: it is too close to the admin email"},
-		"--admin-password the app name repeated":   {native(func(f *CLIFlags) { f.AdminPassword = "GoiabadaGoiabada" }), "invalid --admin-password: it is too close to the admin email, its local part or the app name Goiabada"},
+		"--admin-password the app name repeated":   {native(func(f *CLIFlags) { f.AdminPassword = "GoiabadaGoiabada" }), "invalid --admin-password: it is too close to the admin email, its local part, username or the app name Goiabada"},
 	}
 	// Every flag whose value is written into the file, refused by its name when it is not UTF-8 or
 	// holds NUL, before a step reads it (#430). Each would otherwise be refused, if at all, by a
@@ -2261,4 +2262,19 @@ func TestWizard_AsksBeforeOverwritingItsOutput(t *testing.T) {
 			t.Error("--overwrite did not write the secrets file")
 		}
 	})
+}
+
+func TestWizard_UsernameWithoutEmail(t *testing.T) {
+	flags := nonInteractiveFlags(deploymentNative, testEngine("sqlite"), false)
+	flags.AdminUsername = "Ana23"
+	flags.SignInIdentifier = "username"
+	flags.EmailCollection = "none"
+	flags.AdminEmail = ""
+	w, _, _, _ := testWizard(t, flags, nil)
+	if err := w.setup(); err != nil {
+		t.Fatal(err)
+	}
+	if w.config.AdminEmail != "" || w.config.adminSignIn() != "Ana23" {
+		t.Fatal("wrong bootstrap identifiers")
+	}
 }

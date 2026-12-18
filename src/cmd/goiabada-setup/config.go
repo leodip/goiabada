@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/identity"
 )
 
 // Config holds all configuration values
@@ -41,18 +42,19 @@ type Config struct {
 	DBTLSClientCertKept bool
 	// KeepSecrets says the run writes every file but the secrets file, and generates no secret
 	// (#686 section 4).
-	KeepSecrets         bool
-	AuthServerURL       string
-	AdminConsoleURL     string
-	AdminEmail          string
-	AdminPassword       string
-	AuthSessionAuthKey  string
-	AuthSessionEncKey   string
-	AdminSessionAuthKey string
-	AdminSessionEncKey  string
-	AESEncryptionKey    string
-	OAuthClientSecret   string
-	K8sNamespace        string
+	KeepSecrets                                      bool
+	AuthServerURL                                    string
+	AdminConsoleURL                                  string
+	SignInIdentifier, EmailCollection, AdminUsername string
+	AdminEmail                                       string
+	AdminPassword                                    string
+	AuthSessionAuthKey                               string
+	AuthSessionEncKey                                string
+	AdminSessionAuthKey                              string
+	AdminSessionEncKey                               string
+	AESEncryptionKey                                 string
+	OAuthClientSecret                                string
+	K8sNamespace                                     string
 	// NamespaceExists says the Kubernetes namespace is someone else's to make, a platform team's as
 	// a rule, so neither file declares it: applying a Namespace needs the right to patch it, which a
 	// team granted rights inside the namespace lacks, and would reset the labels its owner set. Only
@@ -447,4 +449,8 @@ func (c *Config) rateLimiterComment() []string {
 			"header; with no reverse proxy in front, that is expected.")
 	}
 	return lines
+}
+
+func (c *Config) adminSignIn() string {
+	return identity.Resolve(c.SignInIdentifier, c.EmailCollection).Label(c.AdminEmail, c.AdminUsername, "")
 }

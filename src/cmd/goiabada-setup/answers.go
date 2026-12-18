@@ -291,6 +291,11 @@ func generateAnswers(config *Config, paths outputPaths) string {
 		text("labels", joinPairs(config.Labels))
 		text("annotations", joinPairs(config.Annotations))
 	}
+	if config.SignInIdentifier != "" {
+		text("sign-in-identifier", config.SignInIdentifier)
+		text("email-collection", config.EmailCollection)
+		text("admin-username", config.AdminUsername)
+	}
 	text("admin-email", config.AdminEmail)
 	if config.Engine.hasServer && d.externalDatabase {
 		text("db-host", config.DBHost)

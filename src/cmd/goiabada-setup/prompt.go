@@ -276,7 +276,7 @@ func (a asker) generatedPassword(prompt, generated string) (string, error) {
 // (#500). Nothing else is judged: composition rules are what NIST SP 800-63B-4 section 3.1.1.2 says
 // "SHALL NOT be imposed", and a passphrase of lowercase words is what the nist policy recommends
 // (#550 decision 12). The generated one is not judged either.
-func (a asker) adminPassword(prompt, generated, adminEmail string) (string, error) {
+func (a asker) adminPassword(prompt, generated, adminEmail string, usernames ...string) (string, error) {
 	for {
 		value, err := a.generatedPassword(prompt, generated)
 		if err != nil {
@@ -285,7 +285,7 @@ func (a asker) adminPassword(prompt, generated, adminEmail string) (string, erro
 		if value == generated {
 			return value, nil
 		}
-		if refused := adminpassword.Check(value, adminEmail, seededAppName); refused != nil {
+		if refused := adminpassword.Check(value, adminEmail, seededAppName, usernames...); refused != nil {
 			a.out.printf("Invalid admin password: %s. Please try again.\n", refused)
 			continue
 		}
