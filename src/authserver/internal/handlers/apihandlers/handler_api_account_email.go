@@ -29,7 +29,7 @@ import (
 // writes. A site may keep SMTP enabled while collecting no account addresses.
 func accountEmailRefusal(settings *record.Settings) *codedRefusal {
 	if settings.Identity().Collection == identity.None {
-		return &codedRefusal{code: "VALIDATION_ERROR", message: i18n.NewLocalizedError(errcode.EmailCollectionDisabled, nil)}
+		return &codedRefusal{code: "VALIDATION_ERROR", message: i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)}
 	}
 	if !settings.SMTPEnabled {
 		return &codedRefusal{code: "SMTP_NOT_ENABLED", message: i18n.NewLocalizedError(errcode.SMTPNotEnabled, nil)}
