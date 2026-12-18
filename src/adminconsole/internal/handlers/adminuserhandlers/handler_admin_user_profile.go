@@ -87,6 +87,7 @@ func HandleProfileGet(
 		bind := map[string]interface{}{
 			"user":              user,
 			"callerCan":         userResp.CallerCan,
+			"verifyCredentials": userResp.CallerCan.CredentialVerificationRequired,
 			"timezones":         timezones,
 			"locales":           locales,
 			"pageLanguages":     render.PageLanguageOptions(),

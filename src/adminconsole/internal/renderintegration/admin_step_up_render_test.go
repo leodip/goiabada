@@ -3,13 +3,16 @@ package renderintegration
 import (
 	"html"
 	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/identity"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -145,5 +148,66 @@ func TestRender_AdminStepUp_ReturnPages(t *testing.T) {
 		assert.Contains(t, out, `dir="rtl"`)
 		assert.Contains(t, out, `<div class="notice notice-positive mb-6" role="status">`)
 		assert.NotContains(t, out, englishNotice, "Arabic page must draw translated banner, not English")
+	})
+}
+
+func TestRender_ProfileAdvanceVerificationBanner(t *testing.T) {
+	recentAuth := float64(time.Now().Add(-time.Minute).Unix())
+	skippedClaims := map[string]any{
+		"sub":       "me",
+		"amr":       []string{"pwd", "remembered_browser"},
+		"auth_time": recentAuth,
+	}
+
+	t.Run("account profile draws banner only when username sign-in is active", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			mode       string
+			collection string
+			want       bool
+		}{
+			{"email_or_username", identity.Mixed, identity.Optional, true},
+			{"username", identity.Username, identity.None, true},
+			{"email", identity.Email, identity.Required, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				out := renderPageWithPolicy(t, sharedRenderer, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", map[string]any{
+					"user": &api.UserResponse{ID: 7, Subject: "me", Username: "alice", Email: "alice@example.com"},
+				}, skippedClaims, "openid authserver:manage-account", "en",
+					&api.PublicSettingsResponse{AppName: "Test", SignInIdentifier: tc.mode, EmailCollection: tc.collection}, "trust")
+				assert.Equal(t, tc.want, strings.Contains(out, `action="/auth/verify"`))
+				if tc.want {
+					assert.Contains(t, out, `name="return_to" value="/account/profile"`)
+				}
+			})
+		}
+	})
+
+	t.Run("admin user profile draws selective banner when username sign-in is active and verification is due", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			mode       string
+			collection string
+			due        bool
+			want       bool
+		}{
+			{"username mode with verification due", identity.Username, identity.Optional, true, true},
+			{"email_or_username mode with verification due", identity.Mixed, identity.Optional, true, true},
+			{"username mode without verification due", identity.Username, identity.Optional, false, false},
+			{"email mode with verification due", identity.Email, identity.Required, true, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				out := renderPageWithPolicy(t, sharedRenderer, "/admin/users/42/profile", "/layouts/menu_layout.html", "/admin_users_profile.html", map[string]any{
+					"user":              &api.UserResponse{ID: 42, Subject: "other", Username: "bob", Email: "bob@example.com"},
+					"callerCan":         api.UserCallerCanResponse{Change: true, CredentialVerificationRequired: tc.due},
+					"verifyCredentials": tc.due,
+				}, skippedClaims, "openid authserver:manage", "en",
+					&api.PublicSettingsResponse{AppName: "Test", SignInIdentifier: tc.mode, EmailCollection: tc.collection}, "selective")
+				assert.Equal(t, tc.want, strings.Contains(out, `action="/auth/verify"`))
+				if tc.want {
+					assert.Contains(t, out, `name="return_to" value="/admin/users/42/profile"`)
+				}
+			})
+		}
 	})
 }

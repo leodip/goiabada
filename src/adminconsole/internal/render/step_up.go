@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -386,6 +387,8 @@ func verificationHint(r *http.Request, policy string, token *oauth.JWTToken, hel
 	switch path {
 	case "/account/otp", "/account/change-password", "/account/delete", "/account/email", "/account/email-verification":
 		return skipped
+	case "/account/profile":
+		return skipped && IdentifierPolicy(r.Context()).Mode != identity.Email
 	}
 	if !strings.HasPrefix(path, "/admin/") || policy != "selective" || (!skipped && token.WithinAdminVerificationWindow(time.Now())) {
 		return false
@@ -427,6 +430,8 @@ func verificationHint(r *http.Request, policy string, token *oauth.JWTToken, hel
 		switch parts[4] {
 		case "authentication", "email":
 			return verifyCredentials
+		case "profile":
+			return verifyCredentials && IdentifierPolicy(r.Context()).Mode != identity.Email
 		case "details":
 			return held.Has(abilities.UsersSupport)
 		case "roles", "permissions", "groups":
