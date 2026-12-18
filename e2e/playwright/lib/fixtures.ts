@@ -227,8 +227,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     await page.close();
   },
 
-  // A published document is never deleted, so what a test published is retired afterwards and stays
-  // in the list, retired; one never published is deleted (putAwayLegalDocument).
+  // putAwayLegalDocument retires published documents and deletes those never published.
   legalDocuments: async ({ context }, use) => {
     const created: number[] = [];
     const page = await context.newPage();

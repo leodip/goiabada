@@ -358,8 +358,9 @@ rules, which is what lets the suite run again and again without a reset:
 - **It creates what it needs under a unique name** (`e2e-<kind>-<random>`, `lib/unique.ts`) through a
   fixture that removes it afterwards, pass or fail (`clients`, `resources`, `groups`, `roles`, `legalDocuments`
   and `users` in `lib/fixtures.ts`). A legal document that was published can't be deleted, so the
-  fixture retires it, and it stays in the list, retired. The setup step (`tests/admin.setup.ts`)
-  sweeps anything left with that prefix by a run that crashed.
+  fixture retires it. The console hides retired documents by default. Choose **Show retired documents**
+  under **Legal documents** to see them. The setup step (`tests/admin.setup.ts`) sweeps leftovers
+  with that prefix after a crash and leaves retired documents alone.
 - **It changes nothing global**: no settings, and the system client and the system resource
   (`authserver`) are only read; a test reaching their save answers Cancel to the confirmation. A
   legal document it publishes applies to selected apps, clients of its own, set before it is

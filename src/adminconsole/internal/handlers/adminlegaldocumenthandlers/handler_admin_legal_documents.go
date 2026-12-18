@@ -33,8 +33,23 @@ func HandleListGet(
 			return
 		}
 
+		showRetired := r.URL.Query().Get("showRetired") == "true"
+		hasRetired := false
+		visible := docs[:0]
+		for _, doc := range docs {
+			if doc.Retired {
+				hasRetired = true
+				if !showRetired {
+					continue
+				}
+			}
+			visible = append(visible, doc)
+		}
+
 		bind := map[string]interface{}{
-			"legalDocuments": docs,
+			"legalDocuments": visible,
+			"hasRetired":     hasRetired,
+			"showRetired":    showRetired,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_legal_documents.html", bind)
