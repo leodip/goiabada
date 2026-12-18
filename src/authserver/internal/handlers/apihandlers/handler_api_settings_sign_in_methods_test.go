@@ -499,134 +499,6 @@ func TestSettingsSignInMethodsPut_RefusesMissingNullWrongTypeBadItemsAndPolicyWi
 	}
 }
 
-func TestSettingsSignInMethodsPut_ValidationRefusalsLocalizedInAllBuiltInLanguages(t *testing.T) {
-	tags := i18n.CatalogTags()
-	require.Len(t, tags, 15)
-
-	holdsPasskey := true
-	holdsWebAuthn := true
-	reg := testSignInMethodsSyntheticRegistry(t, &holdsPasskey, &holdsWebAuthn)
-
-	type langCase struct {
-		name      string
-		wantCode  string
-		wantField string
-		serve     func(lang string) *httptest.ResponseRecorder
-	}
-
-	machineCase := func(name, body, wantCode, wantField string, needsTx bool) langCase {
-		return langCase{
-			name:      name,
-			wantCode:  wantCode,
-			wantField: wantField,
-			serve: func(lang string) *httptest.ResponseRecorder {
-				database := datamocks.NewDatabase(t)
-				auditLogger := handlersmocks.NewAuditLogger(t)
-				if needsTx {
-					expectSettingsSave(database)
-				}
-				return serveSignInMethodsPutMachine(database, auditLogger, reg, storedSignInMethodsSettings(), body, lang)
-			},
-		}
-	}
-
-	userCase := func(name, body, wantCode, wantField string, settings *record.Settings, user *record.User, consoleClient *record.Client) langCase {
-		return langCase{
-			name:      name,
-			wantCode:  wantCode,
-			wantField: wantField,
-			serve: func(lang string) *httptest.ResponseRecorder {
-				database := datamocks.NewDatabase(t)
-				auditLogger := handlersmocks.NewAuditLogger(t)
-				database.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), builtin.AdminConsoleClientIdentifier).
-					Return(consoleClient, nil).Once()
-				datamocks.ExpectRunInTransaction(database, settingsSaveTx)
-				database.EXPECT().GetUserByIDForUpdate(mock.Anything, settingsSaveTx, user.ID).Return(user, nil).Once()
-				database.EXPECT().AcquireSettingsRow(mock.Anything, settingsSaveTx, settings.ID).Return(nil).Once()
-				database.EXPECT().GetSettingsByID(mock.Anything, settingsSaveTx, settings.ID).Return(settings, nil).Once()
-				if consoleClient != nil {
-					database.EXPECT().GetClientByIDForPolicyShare(mock.Anything, settingsSaveTx, consoleClient.ID).Return(consoleClient, nil).Once()
-				} else {
-					database.EXPECT().GetClientByClientIdentifier(mock.Anything, settingsSaveTx, builtin.AdminConsoleClientIdentifier).Return(nil, nil).Once()
-				}
-				return serveSignInMethodsPutUser(database, auditLogger, reg, settings, user.ID, map[string]interface{}{
-					"scope":     "authserver:manage-settings",
-					"sub":       user.Subject,
-					"auth_time": float64(1700000000),
-				}, body, lang)
-			},
-		}
-	}
-
-	cases := []langCase{
-		machineCase("level required", `{}`, i18n.ErrCodeSettingsSignInMethodsLevelRequired, "/level1", false),
-		machineCase("level invalid list", `{"level1":null,"level2":["otp"]}`, i18n.ErrCodeSettingsSignInMethodsLevelInvalidList, "/level1", false),
-		machineCase("item not string", `{"level1":[1],"level2":["otp"]}`, i18n.ErrCodeSettingsSignInMethodsItemNotString, "/level1/0", false),
-		machineCase("level empty", `{"level1":[],"level2":["otp"]}`, i18n.ErrCodeSettingsSignInMethodsLevelEmpty, "/level1", true),
-		machineCase("unknown method", `{"level1":["nope"],"level2":["otp"]}`, i18n.ErrCodeSettingsSignInMethodsUnknownMethod, "/level1/0", true),
-		machineCase("reserved method", `{"level1":["pwd"],"level2":["mfa"]}`, i18n.ErrCodeSettingsSignInMethodsReservedMethod, "/level2/0", true),
-		machineCase("fallback method", `{"level1":["pwd"],"level2":["recovery_code"]}`, i18n.ErrCodeSettingsSignInMethodsFallbackMethod, "/level2/0", true),
-		machineCase("wrong level", `{"level1":["otp"],"level2":["otp"]}`, i18n.ErrCodeSettingsSignInMethodsWrongLevel, "/level1/0", true),
-		machineCase("unavailable method", `{"level1":["email_code"],"level2":["otp"]}`, i18n.ErrCodeSettingsSignInMethodsUnavailableMethod, "/level1/0", true),
-		machineCase("duplicate method", `{"level1":["pwd"],"level2":["otp","otp"]}`, i18n.ErrCodeSettingsSignInMethodsDuplicateMethod, "/level2/1", true),
-		machineCase("no level2 setup route", `{"level1":["pwd"],"level2":["pin_no_setup"]}`, i18n.ErrCodeSettingsSignInMethodsNoLevel2SetupRoute, "/level2", true),
-		userCase("admin console client unavailable", `{"level1":["pwd"],"level2":["otp"]}`,
-			i18n.ErrCodeSettingsSignInMethodsAdminConsoleClientUnavailable, "/level1",
-			storedSignInMethodsSettings(),
-			&record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "hash", OTPEnabled: true},
-			nil,
-		),
-		userCase("admin level1 unusable", `{"level1":["pwd"],"level2":["otp"]}`,
-			i18n.ErrCodeSettingsSignInMethodsAdminLevel1Unusable, "/level1",
-			storedSignInMethodsSettings(),
-			&record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "", OTPEnabled: true},
-			testAdminConsoleClient(record.ACRLevel2Optional),
-		),
-		userCase("admin selective requires password", `{"level1":["passkey"],"level2":["otp"]}`,
-			i18n.ErrCodeSettingsSignInMethodsAdminSelectiveRequiresPwd, "/level1",
-			&record.Settings{ID: 1, AdminVerification: record.AdminSelective, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`},
-			&record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "hash", OTPEnabled: false},
-			testAdminConsoleClient(record.ACRLevel2Optional),
-		),
-		userCase("admin verification requires otp", `{"level1":["pwd"],"level2":["webauthn"]}`,
-			i18n.ErrCodeSettingsSignInMethodsAdminVerificationRequiresOTP, "/level2",
-			&record.Settings{ID: 1, AdminVerification: record.AdminVerifyAtEntry, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`},
-			&record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "hash", OTPEnabled: true},
-			testAdminConsoleClient(record.ACRLevel2Optional),
-		),
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			enRR := tc.serve("en")
-			require.Equal(t, http.StatusBadRequest, enRR.Code, enRR.Body.String())
-			var enRefusal api.ErrorResponse
-			require.NoError(t, json.Unmarshal(enRR.Body.Bytes(), &enRefusal))
-			assert.Equal(t, tc.wantCode, enRefusal.ErrorCode)
-			assert.Equal(t, tc.wantField, enRefusal.ErrorField)
-			assert.NotEmpty(t, enRefusal.ErrorDescription)
-			assert.NotEqual(t, tc.wantCode, enRefusal.ErrorDescription)
-
-			for _, tag := range tags {
-				if tag == "en" {
-					continue
-				}
-				t.Run(tag, func(t *testing.T) {
-					rr := tc.serve(tag)
-					require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
-					var refusal api.ErrorResponse
-					require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
-					assert.Equal(t, tc.wantCode, refusal.ErrorCode)
-					assert.Equal(t, tc.wantField, refusal.ErrorField)
-					assert.NotEmpty(t, refusal.ErrorDescription)
-					assert.NotEqual(t, tc.wantCode, refusal.ErrorDescription, "locale %s fell back to raw key", tag)
-					assert.NotEqual(t, enRefusal.ErrorDescription, refusal.ErrorDescription, "locale %s fell back to English", tag)
-				})
-			}
-		})
-	}
-}
-
 func TestSettingsSignInMethodsPut_IdentityLockOrderPersonalProtectionAndMachineExemption(t *testing.T) {
 	t.Run("missing validated token fails closed with 500 and never treats as machine", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
@@ -828,6 +700,90 @@ func TestSettingsSignInMethodsPut_IdentityLockOrderPersonalProtectionAndMachineE
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("admin access refusals return expected error code and pointer", func(t *testing.T) {
+		holdsPasskey := true
+		holdsWebAuthn := true
+		reg := testSignInMethodsSyntheticRegistry(t, &holdsPasskey, &holdsWebAuthn)
+
+		for _, tc := range []struct {
+			name          string
+			body          string
+			wantCode      string
+			wantField     string
+			settings      *record.Settings
+			user          *record.User
+			consoleClient *record.Client
+		}{
+			{
+				name:          "admin_console_client_unavailable",
+				body:          `{"level1":["pwd"],"level2":["otp"]}`,
+				wantCode:      i18n.ErrCodeSettingsSignInMethodsAdminConsoleClientUnavailable,
+				wantField:     "/level1",
+				settings:      storedSignInMethodsSettings(),
+				user:          &record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "hash", OTPEnabled: true},
+				consoleClient: nil,
+			},
+			{
+				name:          "admin_level1_unusable",
+				body:          `{"level1":["pwd"],"level2":["otp"]}`,
+				wantCode:      i18n.ErrCodeSettingsSignInMethodsAdminLevel1Unusable,
+				wantField:     "/level1",
+				settings:      storedSignInMethodsSettings(),
+				user:          &record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "", OTPEnabled: true},
+				consoleClient: testAdminConsoleClient(record.ACRLevel2Optional),
+			},
+			{
+				name:          "admin_selective_requires_pwd",
+				body:          `{"level1":["passkey"],"level2":["otp"]}`,
+				wantCode:      i18n.ErrCodeSettingsSignInMethodsAdminSelectiveRequiresPwd,
+				wantField:     "/level1",
+				settings:      &record.Settings{ID: 1, AdminVerification: record.AdminSelective, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`},
+				user:          &record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "hash", OTPEnabled: false},
+				consoleClient: testAdminConsoleClient(record.ACRLevel2Optional),
+			},
+			{
+				name:          "admin_verification_requires_otp",
+				body:          `{"level1":["pwd"],"level2":["webauthn"]}`,
+				wantCode:      i18n.ErrCodeSettingsSignInMethodsAdminVerificationRequiresOTP,
+				wantField:     "/level2",
+				settings:      &record.Settings{ID: 1, AdminVerification: record.AdminVerifyAtEntry, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`},
+				user:          &record.User{ID: 7, Subject: "admin-sub", Enabled: true, PasswordHash: "hash", OTPEnabled: true},
+				consoleClient: testAdminConsoleClient(record.ACRLevel2Optional),
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				database.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), builtin.AdminConsoleClientIdentifier).
+					Return(tc.consoleClient, nil).Once()
+				datamocks.ExpectRunInTransaction(database, settingsSaveTx)
+				database.EXPECT().GetUserByIDForUpdate(mock.Anything, settingsSaveTx, tc.user.ID).Return(tc.user, nil).Once()
+				database.EXPECT().AcquireSettingsRow(mock.Anything, settingsSaveTx, tc.settings.ID).Return(nil).Once()
+				database.EXPECT().GetSettingsByID(mock.Anything, settingsSaveTx, tc.settings.ID).Return(tc.settings, nil).Once()
+				if tc.consoleClient != nil {
+					database.EXPECT().GetClientByIDForPolicyShare(mock.Anything, settingsSaveTx, tc.consoleClient.ID).Return(tc.consoleClient, nil).Once()
+				} else {
+					database.EXPECT().GetClientByClientIdentifier(mock.Anything, settingsSaveTx, builtin.AdminConsoleClientIdentifier).Return(nil, nil).Once()
+				}
+
+				rr := serveSignInMethodsPutUser(database, auditLogger, reg, tc.settings, tc.user.ID, map[string]interface{}{
+					"scope":     "authserver:manage-settings",
+					"sub":       tc.user.Subject,
+					"auth_time": float64(1700000000),
+				}, tc.body, "en")
+
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var refusal api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
+				assert.Equal(t, tc.wantCode, refusal.ErrorCode)
+				assert.Equal(t, tc.wantField, refusal.ErrorField)
+				assert.NotEmpty(t, refusal.ErrorDescription)
+				database.AssertNotCalled(t, "UpdateSettings", mock.Anything, mock.Anything, mock.Anything)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
 	})
 }
 

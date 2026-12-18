@@ -205,6 +205,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 		wantOrdered []interface{}
 	}{
 		{name: "pre-upgrade pwd otp stays two words", saved: "pwd otp", wantOrdered: []interface{}{"pwd", "otp"}},
+		{name: "pre-upgrade pwd recovery_code stays two words", saved: "pwd recovery_code", wantOrdered: []interface{}{"pwd", "recovery_code"}},
 		{name: "new pwd otp mfa stays three words", saved: "pwd otp mfa", wantOrdered: []interface{}{"pwd", "otp", "mfa"}},
 		{name: "new pwd recovery_code mfa stays three words", saved: "pwd recovery_code mfa", wantOrdered: []interface{}{"pwd", "recovery_code", "mfa"}},
 		{name: "remembered browser skip stays two words", saved: "pwd remembered_browser", wantOrdered: []interface{}{"pwd", "remembered_browser"}},

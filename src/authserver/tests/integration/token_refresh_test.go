@@ -781,7 +781,6 @@ func TestToken_Refresh_AMRPreservedAcrossOldAndNewGrants(t *testing.T) {
 		wantOrdered []interface{}
 	}{
 		{name: "pre-upgrade pwd otp", savedCode: "pwd otp", wantOrdered: []interface{}{"pwd", "otp"}},
-		{name: "pre-upgrade pwd recovery_code", savedCode: "pwd recovery_code", wantOrdered: []interface{}{"pwd", "recovery_code"}},
 	} {
 		t.Run(tc.name+" stays two words at redemption and refresh", func(t *testing.T) {
 			clientSecret := fake.Password(32)
