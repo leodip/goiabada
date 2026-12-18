@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/core/metrics"
+	"github.com/leodip/goiabada/core/metrics/metricstest"
 )
 
 // scrape GETs the registry's handler and returns the body, having checked the two things every
@@ -32,7 +33,9 @@ func scrape(t *testing.T, reg *metrics.Registry) string {
 	require.Equal(t, "text/plain; version=0.0.4; charset=utf-8", res.Header.Get("Content-Type"))
 	body, err := io.ReadAll(res.Body)
 	require.NoError(t, err)
-	return string(body)
+	exposition := string(body)
+	metricstest.CheckExposition(t, exposition)
+	return exposition
 }
 
 // The specification's first example: a counter with two labels, two series.

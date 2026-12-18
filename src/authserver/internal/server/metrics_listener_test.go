@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/guard"
+	"github.com/leodip/goiabada/core/metrics/metricstest"
 )
 
 // The metrics listener and the HTTP metrics on the main router (#400 decisions 3 and 5). The
@@ -159,6 +160,7 @@ func TestRegisterRoutes_CountsTheRequestsTheMainRouterAnswers(t *testing.T) {
 
 	scrape(t, s)
 	exposition := scrape(t, s)
+	metricstest.CheckExposition(t, exposition)
 
 	for _, line := range []string{
 		`goiabada_http_requests_total{route="/health",method="GET",status="200"} 2`,
