@@ -65,6 +65,9 @@ func (f *fakeRememberBrowserAPI) UpdateSettingsRememberBrowser(_ context.Context
 	if req != nil && req.LifetimeDays != nil {
 		f.current.LifetimeDays = *req.LifetimeDays
 	}
+	if req != nil && req.AdminVerification != nil {
+		f.current.AdminVerification = *req.AdminVerification
+	}
 	cp := f.current
 	return &cp, nil
 }
@@ -343,10 +346,12 @@ func TestHandleRememberBrowserPost_ValidationAndBodyOnlyParsing(t *testing.T) {
 			req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
 
 			rec := httptest.NewRecorder()
-			HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
+			cache := &invalidationRecorder{}
+			HandleRememberBrowserPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
 
 			assert.Equal(t, 0, apiClient.getCalls, "validation refusal must not call API")
 			assert.Empty(t, apiClient.putCalls, "validation refusal must not write")
+			assert.Zero(t, cache.invalidations, "validation refusal must not invalidate settings cache")
 			require.NotNil(t, rendered)
 			assert.Equal(t, tc.wantErrorField, rendered["errorField"])
 			assert.Equal(t, tc.wantErrorText, rendered["error"])
@@ -390,7 +395,8 @@ func TestHandleRememberBrowserPost_ReviewThresholdAndDirectSaves(t *testing.T) {
 					handlertest.WithForm(form))
 
 				rec := httptest.NewRecorder()
-				HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
+				cache := &invalidationRecorder{}
+				HandleRememberBrowserPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
 
 				require.Equal(t, http.StatusFound, rec.Code)
 				assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath, rec.Header().Get("Location"))
@@ -399,6 +405,7 @@ func TestHandleRememberBrowserPost_ReviewThresholdAndDirectSaves(t *testing.T) {
 				require.NotNil(t, apiClient.putCalls[0].LifetimeDays)
 				assert.Equal(t, tc.propEnabled, *apiClient.putCalls[0].Enabled)
 				assert.Equal(t, tc.propDays, *apiClient.putCalls[0].LifetimeDays)
+				assert.Equal(t, 1, cache.invalidations, "direct save must invalidate settings cache")
 				assert.True(t, readFlash(t, store, rec.Result().Cookies(), "savedSuccessfully"))
 				assert.Empty(t, readSessionDrafts(t, store, rec.Result().Cookies()))
 			})
@@ -439,11 +446,13 @@ func TestHandleRememberBrowserPost_ReviewThresholdAndDirectSaves(t *testing.T) {
 					handlertest.WithForm(form))
 
 				rec := httptest.NewRecorder()
-				handleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
+				cache := &invalidationRecorder{}
+				handleRememberBrowserPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
 
 				assert.Equal(t, http.StatusOK, rec.Code)
 				assert.Empty(t, rec.Header().Get("Location"), "review must render directly without redirect")
 				assert.Empty(t, apiClient.putCalls, "review must make zero writes")
+				assert.Zero(t, cache.invalidations, "review must not invalidate settings cache")
 
 				require.NotNil(t, rendered)
 				draftID := rendered["draftId"].(string)
@@ -486,23 +495,26 @@ func TestHandleRememberBrowserPost_ReviewThresholdAndDirectSaves(t *testing.T) {
 			jwtWithSubject("admin-sub-1"),
 			handlertest.WithForm(form))
 
-		HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		cache := &invalidationRecorder{}
+		HandleRememberBrowserPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.Error(t, gotErr)
 		assert.Empty(t, apiClient.putCalls)
+		assert.Zero(t, cache.invalidations)
 	})
 }
 
 func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T) {
 	t.Parallel()
 
-	startReview := func(
+	startReviewWithVerification := func(
 		t *testing.T,
 		store sessionstore.Store,
 		apiClient *fakeRememberBrowserAPI,
 		sub string,
 		propEnabled bool,
 		propDays int,
+		propVerification string,
 		now time.Time,
 		cookies []*http.Cookie,
 	) (string, []*http.Cookie) {
@@ -518,19 +530,38 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			"rememberBrowserEnabled": {boolString(propEnabled)},
 			"lifetimeDays":           {intString(propDays)},
 		}
+		if propVerification != "" {
+			form.Set("adminVerification", propVerification)
+		}
 		req := handlertest.Request(http.MethodPost, rememberBrowserSettingsPath,
 			jwtWithSubject(sub), handlertest.WithForm(form))
 		for _, c := range cookies {
 			req.AddCookie(c)
 		}
 		rec := httptest.NewRecorder()
-		handleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
+		cache := &invalidationRecorder{}
+		handleRememberBrowserPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL, func() time.Time { return now }).ServeHTTP(rec, req)
+		assert.Zero(t, cache.invalidations)
 		require.NotNil(t, rendered)
 		outCookies := rec.Result().Cookies()
 		if len(outCookies) == 0 {
 			outCookies = cookies
 		}
 		return rendered["draftId"].(string), outCookies
+	}
+
+	startReview := func(
+		t *testing.T,
+		store sessionstore.Store,
+		apiClient *fakeRememberBrowserAPI,
+		sub string,
+		propEnabled bool,
+		propDays int,
+		now time.Time,
+		cookies []*http.Cookie,
+	) (string, []*http.Cookie) {
+		t.Helper()
+		return startReviewWithVerification(t, store, apiClient, sub, propEnabled, propDays, "", now, cookies)
 	}
 
 	confirmReq := func(sub string, cookies []*http.Cookie, form url.Values, rawQuery string) *http.Request {
@@ -563,8 +594,9 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			"proposedLifetimeDays":        {"30"},
 		}
 		rec := httptest.NewRecorder()
+		cache := &invalidationRecorder{}
 		// Still valid at 29m59s.
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(29*time.Minute + 59*time.Second) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, form, ""))
 
@@ -573,17 +605,58 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 		require.Len(t, apiClient.putCalls, 1)
 		assert.False(t, *apiClient.putCalls[0].Enabled)
 		assert.Equal(t, 30, *apiClient.putCalls[0].LifetimeDays)
+		assert.Equal(t, 1, cache.invalidations, "confirmed save must invalidate settings cache")
 		assert.True(t, readFlash(t, store, cookies, "savedSuccessfully"))
 
 		// Replaying the already-used draft must make zero additional PUTs and set draftExpired.
 		replayRec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(29*time.Minute + 59*time.Second) }).
 			ServeHTTP(replayRec, confirmReq("sub-1", cookies, form, ""))
 
 		require.Equal(t, http.StatusFound, replayRec.Code)
 		assert.Len(t, apiClient.putCalls, 1, "replayed draft must not write again")
+		assert.Equal(t, 1, cache.invalidations, "replayed draft must not invalidate settings cache")
 		assert.True(t, readFlash(t, store, cookies, "draftExpired"))
+	})
+
+	t.Run("confirming shortening draft with adminVerification selective sends selective in PUT and invalidates cache", func(t *testing.T) {
+		t.Parallel()
+		store := newSettingsTestStore()
+		apiClient := &fakeRememberBrowserAPI{
+			current: api.SettingsRememberBrowserResponse{
+				Enabled:           true,
+				LifetimeDays:      30,
+				AdminVerification: "trust",
+			},
+		}
+		t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+		draftID, cookies := startReviewWithVerification(t, store, apiClient, "sub-1", true, 14, "selective", t0, nil)
+
+		form := url.Values{
+			"draft":                       {draftID},
+			"expectedCurrentEnabled":      {"true"},
+			"expectedCurrentLifetimeDays": {"30"},
+			"proposedEnabled":             {"true"},
+			"proposedLifetimeDays":        {"14"},
+		}
+		rec := httptest.NewRecorder()
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
+			func() time.Time { return t0.Add(time.Minute) }).
+			ServeHTTP(rec, confirmReq("sub-1", cookies, form, ""))
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath, rec.Header().Get("Location"))
+		require.Len(t, apiClient.putCalls, 1)
+		require.NotNil(t, apiClient.putCalls[0].Enabled)
+		require.NotNil(t, apiClient.putCalls[0].LifetimeDays)
+		require.NotNil(t, apiClient.putCalls[0].AdminVerification)
+		assert.True(t, *apiClient.putCalls[0].Enabled)
+		assert.Equal(t, 14, *apiClient.putCalls[0].LifetimeDays)
+		assert.Equal(t, "selective", *apiClient.putCalls[0].AdminVerification)
+		assert.Equal(t, 1, cache.invalidations)
+		assert.True(t, readFlash(t, store, cookies, "savedSuccessfully"))
 	})
 
 	t.Run("expired draft at exact 30 minutes writes nothing and announces fresh start", func(t *testing.T) {
@@ -603,13 +676,15 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			"proposedLifetimeDays":        {"14"},
 		}
 		rec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(30 * time.Minute) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, form, ""))
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath, rec.Header().Get("Location"))
 		assert.Empty(t, apiClient.putCalls)
+		assert.Zero(t, cache.invalidations)
 		assert.True(t, readFlash(t, store, cookies, "draftExpired"))
 
 		// Unlimited fresh reviews work after expiry.
@@ -640,7 +715,8 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		// First (evicted) draft is rejected.
 		recEvicted := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(recEvicted, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {ids[0]},
@@ -650,11 +726,12 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 				"proposedLifetimeDays":        {"25"},
 			}, ""))
 		assert.Empty(t, apiClient.putCalls)
+		assert.Zero(t, cache.invalidations)
 		assert.True(t, readFlash(t, store, cookies, "draftExpired"))
 
 		// Second (oldest surviving) draft still succeeds.
 		recSurviving := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(recSurviving, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {ids[1]},
@@ -665,6 +742,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			}, ""))
 		require.Len(t, apiClient.putCalls, 1)
 		assert.Equal(t, 24, *apiClient.putCalls[0].LifetimeDays)
+		assert.Equal(t, 1, cache.invalidations)
 	})
 
 	t.Run("missing, unknown, query-only, cross-session, altered, and changed-subject drafts make zero writes", func(t *testing.T) {
@@ -807,18 +885,71 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 					rawQuery = "draft=" + url.QueryEscape(draftID)
 				}
 				rec := httptest.NewRecorder()
-				handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+				cache := &invalidationRecorder{}
+				handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 					func() time.Time { return t0.Add(time.Minute) }).
 					ServeHTTP(rec, confirmReq(tc.sub, submitCookies, tc.mutateForm(draftID), rawQuery))
 
 				require.Equal(t, http.StatusFound, rec.Code)
 				assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath, rec.Header().Get("Location"))
 				assert.Empty(t, apiClient.putCalls, "refused confirm must not write")
+				assert.Zero(t, cache.invalidations, "refused confirm must not invalidate settings cache")
 				if tc.sub == "sub-other" {
 					assert.Empty(t, readSessionDrafts(t, store, cookies), "subject change must clear drafts")
 				}
 			})
 		}
+	})
+
+	t.Run("seeded draft with bogus ProposedVerification redirects with draftExpired and zero PUTs", func(t *testing.T) {
+		t.Parallel()
+		store := newSettingsTestStore()
+		apiClient := &fakeRememberBrowserAPI{
+			current: api.SettingsRememberBrowserResponse{
+				Enabled:           true,
+				LifetimeDays:      30,
+				AdminVerification: "trust",
+			},
+		}
+		t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+
+		seedReq := httptest.NewRequest(http.MethodGet, rememberBrowserSettingsPath, nil)
+		seedRec := httptest.NewRecorder()
+		sess, err := store.Get(seedReq, builtin.AdminConsoleSessionName)
+		require.NoError(t, err)
+		encoded, err := json.Marshal([]rememberBrowserDraft{{
+			ID:                   "draft-bogus-verification",
+			Subject:              "sub-1",
+			CurrentEnabled:       true,
+			CurrentLifetimeDays:  30,
+			ProposedEnabled:      true,
+			ProposedLifetimeDays: 14,
+			CurrentVerification:  "trust",
+			ProposedVerification: "bogus",
+			ExpiresAt:            t0.Add(30 * time.Minute).Unix(),
+		}})
+		require.NoError(t, err)
+		sess.Values[sessionkeys.RememberBrowserSettingsDrafts] = string(encoded)
+		require.NoError(t, store.Save(seedReq, seedRec, sess))
+		cookies := seedRec.Result().Cookies()
+
+		rec := httptest.NewRecorder()
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
+			func() time.Time { return t0.Add(time.Minute) }).
+			ServeHTTP(rec, confirmReq("sub-1", cookies, url.Values{
+				"draft":                       {"draft-bogus-verification"},
+				"expectedCurrentEnabled":      {"true"},
+				"expectedCurrentLifetimeDays": {"30"},
+				"proposedEnabled":             {"true"},
+				"proposedLifetimeDays":        {"14"},
+			}, ""))
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath, rec.Header().Get("Location"))
+		assert.Empty(t, apiClient.putCalls, "bogus ProposedVerification must make zero PUTs")
+		assert.Zero(t, cache.invalidations, "bogus ProposedVerification must not invalidate settings cache")
+		assert.True(t, readFlash(t, store, cookies, "draftExpired"))
 	})
 
 	t.Run("drift that still needs review makes zero writes and offers fresh review", func(t *testing.T) {
@@ -841,7 +972,8 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			Return(nil).Once()
 
 		rec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {draftID},
@@ -853,6 +985,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, apiClient.putCalls, "drift must make zero writes")
+		assert.Zero(t, cache.invalidations, "drift must not invalidate settings cache")
 		require.NotNil(t, driftBind)
 		newDraftID := driftBind["draftId"].(string)
 		assert.NotEqual(t, draftID, newDraftID)
@@ -862,7 +995,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		// Confirming the fresh review succeeds with one PUT.
 		rec2 := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(2 * time.Minute) }).
 			ServeHTTP(rec2, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {newDraftID},
@@ -874,6 +1007,70 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 		require.Equal(t, http.StatusFound, rec2.Code)
 		require.Len(t, apiClient.putCalls, 1)
 		assert.Equal(t, 10, *apiClient.putCalls[0].LifetimeDays)
+		assert.Equal(t, 1, cache.invalidations)
+	})
+
+	t.Run("concurrent AdminVerification drift during confirm makes zero writes and offers fresh review", func(t *testing.T) {
+		t.Parallel()
+		store := newSettingsTestStore()
+		apiClient := &fakeRememberBrowserAPI{
+			current: api.SettingsRememberBrowserResponse{
+				Enabled:           true,
+				LifetimeDays:      30,
+				AdminVerification: "trust",
+			},
+		}
+		t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+		draftID, cookies := startReviewWithVerification(t, store, apiClient, "sub-1", true, 14, "selective", t0, nil)
+
+		// Another administrator changed AdminVerification before confirmation.
+		apiClient.current.AdminVerification = "entry"
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var driftBind map[string]interface{}
+		httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_remember_browser_confirm.html", mock.Anything).
+			Run(func(args mock.Arguments) { driftBind = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		rec := httptest.NewRecorder()
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
+			func() time.Time { return t0.Add(time.Minute) }).
+			ServeHTTP(rec, confirmReq("sub-1", cookies, url.Values{
+				"draft":                       {draftID},
+				"expectedCurrentEnabled":      {"true"},
+				"expectedCurrentLifetimeDays": {"30"},
+				"proposedEnabled":             {"true"},
+				"proposedLifetimeDays":        {"14"},
+			}, ""))
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, apiClient.putCalls, "AdminVerification drift must make zero writes")
+		assert.Zero(t, cache.invalidations, "AdminVerification drift must not invalidate settings cache")
+		require.NotNil(t, driftBind)
+		newDraftID := driftBind["draftId"].(string)
+		assert.NotEqual(t, draftID, newDraftID)
+		assert.Equal(t, "selective", driftBind["proposedVerification"])
+		assert.Contains(t, driftBind["error"], "changed while you were reviewing")
+
+		// Confirming the fresh review succeeds with one PUT carrying selective.
+		rec2 := httptest.NewRecorder()
+		handleRememberBrowserConfirmPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
+			func() time.Time { return t0.Add(2 * time.Minute) }).
+			ServeHTTP(rec2, confirmReq("sub-1", cookies, url.Values{
+				"draft":                       {newDraftID},
+				"expectedCurrentEnabled":      {"true"},
+				"expectedCurrentLifetimeDays": {"30"},
+				"proposedEnabled":             {"true"},
+				"proposedLifetimeDays":        {"14"},
+			}, ""))
+		require.Equal(t, http.StatusFound, rec2.Code)
+		require.Len(t, apiClient.putCalls, 1)
+		require.NotNil(t, apiClient.putCalls[0].AdminVerification)
+		assert.Equal(t, "selective", *apiClient.putCalls[0].AdminVerification)
+		assert.Equal(t, 14, *apiClient.putCalls[0].LifetimeDays)
+		assert.Equal(t, 1, cache.invalidations)
 	})
 
 	t.Run("drift that no longer needs review makes zero writes and returns to settings form with fresh state", func(t *testing.T) {
@@ -896,7 +1093,8 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 			Return(nil).Once()
 
 		rec := httptest.NewRecorder()
-		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(rec, confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {draftID},
@@ -908,6 +1106,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, apiClient.putCalls)
+		assert.Zero(t, cache.invalidations)
 		require.NotNil(t, formBind)
 		assert.Contains(t, formBind["error"], "nothing was saved")
 		assert.Equal(t, "false", formBind["settings"].(SettingsRememberBrowser).Enabled)
@@ -930,7 +1129,8 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 		httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).
 			Run(func(args mock.Arguments) { gotErr = args.Get(2).(error) }).Once()
 
-		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL,
+		cache := &invalidationRecorder{}
+		handleRememberBrowserConfirmPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL,
 			func() time.Time { return t0.Add(time.Minute) }).
 			ServeHTTP(httptest.NewRecorder(), confirmReq("sub-1", cookies, url.Values{
 				"draft":                       {draftID},
@@ -943,6 +1143,7 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 		require.Error(t, gotErr)
 		assert.Equal(t, getsBefore, apiClient.getCalls, "failed consume save must stop before API re-read")
 		assert.Empty(t, apiClient.putCalls, "failed consume save must never write")
+		assert.Zero(t, cache.invalidations)
 	})
 }
 
@@ -976,14 +1177,16 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 			req.AddCookie(c)
 		}
 		rec := httptest.NewRecorder()
+		cache := &invalidationRecorder{}
 		h := handlersmocks.NewHTTPHelper(t)
 		handlertest.ExpectRender(h, "/layouts/no_menu_layout.html", "/verify.html").Once()
-		HandleRememberBrowserPost(h, store, apiClient, nil, signIn, consoleBaseURL).ServeHTTP(rec, req)
+		HandleRememberBrowserPost(h, store, apiClient, cache, signIn, consoleBaseURL).ServeHTTP(rec, req)
 
 		assert.True(t, signIn.called)
 		assert.Equal(t, consoleBaseURL+rememberBrowserSettingsPath+"?signed_in_again=1", signIn.back)
 		assert.Empty(t, rec.Header().Get("Location"))
 		assert.Empty(t, readSessionDrafts(t, store, cookies), "pending drafts must be cleared on step-up")
+		assert.Zero(t, cache.invalidations, "step-up must not invalidate settings cache")
 	})
 
 	t.Run("401 invalid_token stays on session-ended path", func(t *testing.T) {
@@ -1001,9 +1204,11 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 			jwtWithSubject("sub-1"),
 			handlertest.WithForm(url.Values{"rememberBrowserEnabled": {"true"}, "lifetimeDays": {"30"}}))
 		rec := httptest.NewRecorder()
-		HandleRememberBrowserPost(handlersmocks.NewHTTPHelper(t), store, apiClient, nil, signIn, consoleBaseURL).ServeHTTP(rec, req)
+		cache := &invalidationRecorder{}
+		HandleRememberBrowserPost(handlersmocks.NewHTTPHelper(t), store, apiClient, cache, signIn, consoleBaseURL).ServeHTTP(rec, req)
 
 		assert.False(t, signIn.called)
+		assert.Zero(t, cache.invalidations)
 		require.Equal(t, http.StatusFound, rec.Code)
 		assert.True(t, strings.HasPrefix(rec.Header().Get("Location"), "/auth/session-ended"))
 	})
@@ -1029,8 +1234,10 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 			jwtWithSubject("sub-1"),
 			handlertest.WithForm(url.Values{"rememberBrowserEnabled": {"true"}, "lifetimeDays": {"45"}}))
 		req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
-		HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		cache := &invalidationRecorder{}
+		HandleRememberBrowserPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
+		assert.Zero(t, cache.invalidations)
 		require.NotNil(t, rendered)
 		assert.Empty(t, rendered["errorField"])
 		assert.Equal(t, i18n.T(req.Context(), "adminconsole.refusal.insufficient_scope"), rendered["error"])
@@ -1059,8 +1266,10 @@ func TestHandleRememberBrowserPost_ErrorClassifiersAndStepUp(t *testing.T) {
 		req := handlertest.Request(http.MethodPost, rememberBrowserSettingsPath,
 			jwtWithSubject("sub-1"),
 			handlertest.WithForm(url.Values{"rememberBrowserEnabled": {"true"}, "lifetimeDays": {"45"}}))
-		HandleRememberBrowserPost(httpHelper, store, apiClient, nil, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		cache := &invalidationRecorder{}
+		HandleRememberBrowserPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
+		assert.Zero(t, cache.invalidations)
 		require.NotNil(t, rendered)
 		assert.Equal(t, "lifetimeDays", rendered["errorField"])
 		assert.Equal(t, "The remembered-browser lifetime must be between 1 and 90 days.", rendered["error"])
