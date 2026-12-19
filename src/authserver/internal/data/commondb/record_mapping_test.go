@@ -360,6 +360,24 @@ func postLogoutRedirectURIMapping() mappingCase {
 	}
 }
 
+// accountReturnURIMapping has no update: an Account return URI is created and deleted, never
+// rewritten (#1275).
+func accountReturnURIMapping() mappingCase {
+	return mappingCase{
+		name:   "account return URI",
+		table:  "client_account_return_uris",
+		record: reflect.TypeOf(record.AccountReturnURI{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetAccountReturnURIsByClientID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetAccountReturnURIsByClientID(ctx, nil, 1))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateAccountReturnURI(ctx, nil, rec.(*record.AccountReturnURI))
+		},
+	}
+}
+
 // legalDocumentMapping holds the document's whole-row writes, kind and applies_to_all_apps left
 // out of the UPDATE: a document's kind is fixed at creation (#622 decision 2), and its Applies to
 // has its own writer.
@@ -1467,7 +1485,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 	for _, c := range []mappingCase{
 		permissionMapping(), permissionRenameMapping(), resourceMapping(),
 		clientMapping(), clientLogoMapping(), clientPermissionMapping(), clientIntrospectionResourceMapping(),
-		redirectURIMapping(), postLogoutRedirectURIMapping(), webOriginMapping(),
+		redirectURIMapping(), postLogoutRedirectURIMapping(), accountReturnURIMapping(), webOriginMapping(),
 		legalDocumentMapping(), legalDocumentVersionMapping(), legalDocumentClientMapping(),
 		legalDocumentAcceptanceMapping(),
 		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(), clientGroupMapping(),

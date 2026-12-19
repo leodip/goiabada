@@ -1190,6 +1190,69 @@ func (_c *Database_ClientHasLogo_Call) RunAndReturn(run func(ctx context.Context
 	return _c
 }
 
+// ClientLoadAccountReturnURIs provides a mock function for the type Database
+func (_mock *Database) ClientLoadAccountReturnURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error {
+	ret := _mock.Called(ctx, tx, client)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClientLoadAccountReturnURIs")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.Client) error); ok {
+		r0 = returnFunc(ctx, tx, client)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_ClientLoadAccountReturnURIs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClientLoadAccountReturnURIs'
+type Database_ClientLoadAccountReturnURIs_Call struct {
+	*mock.Call
+}
+
+// ClientLoadAccountReturnURIs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - client *record.Client
+func (_e *Database_Expecter) ClientLoadAccountReturnURIs(ctx any, tx any, client any) *Database_ClientLoadAccountReturnURIs_Call {
+	return &Database_ClientLoadAccountReturnURIs_Call{Call: _e.mock.On("ClientLoadAccountReturnURIs", ctx, tx, client)}
+}
+
+func (_c *Database_ClientLoadAccountReturnURIs_Call) Run(run func(ctx context.Context, tx *sql.Tx, client *record.Client)) *Database_ClientLoadAccountReturnURIs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.Client
+		if args[2] != nil {
+			arg2 = args[2].(*record.Client)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_ClientLoadAccountReturnURIs_Call) Return(err error) *Database_ClientLoadAccountReturnURIs_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_ClientLoadAccountReturnURIs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, client *record.Client) error) *Database_ClientLoadAccountReturnURIs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClientLoadPermissions provides a mock function for the type Database
 func (_mock *Database) ClientLoadPermissions(ctx context.Context, tx *sql.Tx, client *record.Client) error {
 	ret := _mock.Called(ctx, tx, client)
@@ -2375,6 +2438,69 @@ func (_c *Database_CountUserRecoveryCodes_Call) Return(n int, err error) *Databa
 }
 
 func (_c *Database_CountUserRecoveryCodes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (int, error)) *Database_CountUserRecoveryCodes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateAccountReturnURI provides a mock function for the type Database
+func (_mock *Database) CreateAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI) error {
+	ret := _mock.Called(ctx, tx, accountReturnURI)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateAccountReturnURI")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.AccountReturnURI) error); ok {
+		r0 = returnFunc(ctx, tx, accountReturnURI)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateAccountReturnURI_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateAccountReturnURI'
+type Database_CreateAccountReturnURI_Call struct {
+	*mock.Call
+}
+
+// CreateAccountReturnURI is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - accountReturnURI *record.AccountReturnURI
+func (_e *Database_Expecter) CreateAccountReturnURI(ctx any, tx any, accountReturnURI any) *Database_CreateAccountReturnURI_Call {
+	return &Database_CreateAccountReturnURI_Call{Call: _e.mock.On("CreateAccountReturnURI", ctx, tx, accountReturnURI)}
+}
+
+func (_c *Database_CreateAccountReturnURI_Call) Run(run func(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI)) *Database_CreateAccountReturnURI_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.AccountReturnURI
+		if args[2] != nil {
+			arg2 = args[2].(*record.AccountReturnURI)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateAccountReturnURI_Call) Return(err error) *Database_CreateAccountReturnURI_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateAccountReturnURI_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI) error) *Database_CreateAccountReturnURI_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -5279,6 +5405,69 @@ func (_c *Database_CreateWebOrigin_Call) Return(err error) *Database_CreateWebOr
 }
 
 func (_c *Database_CreateWebOrigin_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, webOrigin *record.WebOrigin) error) *Database_CreateWebOrigin_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteAccountReturnURI provides a mock function for the type Database
+func (_mock *Database) DeleteAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURIID int64) error {
+	ret := _mock.Called(ctx, tx, accountReturnURIID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteAccountReturnURI")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, accountReturnURIID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteAccountReturnURI_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteAccountReturnURI'
+type Database_DeleteAccountReturnURI_Call struct {
+	*mock.Call
+}
+
+// DeleteAccountReturnURI is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - accountReturnURIID int64
+func (_e *Database_Expecter) DeleteAccountReturnURI(ctx any, tx any, accountReturnURIID any) *Database_DeleteAccountReturnURI_Call {
+	return &Database_DeleteAccountReturnURI_Call{Call: _e.mock.On("DeleteAccountReturnURI", ctx, tx, accountReturnURIID)}
+}
+
+func (_c *Database_DeleteAccountReturnURI_Call) Run(run func(ctx context.Context, tx *sql.Tx, accountReturnURIID int64)) *Database_DeleteAccountReturnURI_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteAccountReturnURI_Call) Return(err error) *Database_DeleteAccountReturnURI_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteAccountReturnURI_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, accountReturnURIID int64) error) *Database_DeleteAccountReturnURI_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9266,6 +9455,80 @@ func (_c *Database_DeleteWebOrigin_Call) Return(err error) *Database_DeleteWebOr
 }
 
 func (_c *Database_DeleteWebOrigin_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, webOriginID int64) error) *Database_DeleteWebOrigin_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetAccountReturnURIsByClientID provides a mock function for the type Database
+func (_mock *Database) GetAccountReturnURIsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.AccountReturnURI, error) {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAccountReturnURIsByClientID")
+	}
+
+	var r0 []record.AccountReturnURI
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.AccountReturnURI, error)); ok {
+		return returnFunc(ctx, tx, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.AccountReturnURI); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.AccountReturnURI)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetAccountReturnURIsByClientID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAccountReturnURIsByClientID'
+type Database_GetAccountReturnURIsByClientID_Call struct {
+	*mock.Call
+}
+
+// GetAccountReturnURIsByClientID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) GetAccountReturnURIsByClientID(ctx any, tx any, clientID any) *Database_GetAccountReturnURIsByClientID_Call {
+	return &Database_GetAccountReturnURIsByClientID_Call{Call: _e.mock.On("GetAccountReturnURIsByClientID", ctx, tx, clientID)}
+}
+
+func (_c *Database_GetAccountReturnURIsByClientID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetAccountReturnURIsByClientID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetAccountReturnURIsByClientID_Call) Return(accountReturnURIs []record.AccountReturnURI, err error) *Database_GetAccountReturnURIsByClientID_Call {
+	_c.Call.Return(accountReturnURIs, err)
+	return _c
+}
+
+func (_c *Database_GetAccountReturnURIsByClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.AccountReturnURI, error)) *Database_GetAccountReturnURIsByClientID_Call {
 	_c.Call.Return(run)
 	return _c
 }

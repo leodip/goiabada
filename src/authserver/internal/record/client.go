@@ -113,7 +113,9 @@ type Client struct {
 	RedirectURIs           []RedirectURI `db:"-"`
 	// PostLogoutRedirectURIs are the client's sign-out redirect URIs, never read at sign-in (#147).
 	PostLogoutRedirectURIs []PostLogoutRedirectURI `db:"-"`
-	WebOrigins             []WebOrigin             `db:"-"`
+	// AccountReturnURIs are the client's Account return URIs for authserver account cards (#1275).
+	AccountReturnURIs []AccountReturnURI `db:"-"`
+	WebOrigins        []WebOrigin        `db:"-"`
 }
 
 func (c *Client) IsSystemLevelClient() bool {
