@@ -484,7 +484,10 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		SignInIdentifier:    values.policy.Mode, EmailCollection: values.policy.Collection,
 		// Users may delete their own account; migration 000083 gives an existing installation the
 		// same (#783 decision 5).
-		AccountDeletionEnabled:                  true,
+		AccountDeletionEnabled: true,
+		// Authserver's Account Hub (/account) is enabled by default; migration 000119 gives an
+		// existing installation the same (#1276).
+		AccountHubEnabled: true,
 		IncludeOpenIDConnectClaimsInAccessToken: false,
 		IncludeOpenIDConnectClaimsInIDToken:     true,  // Industry standard (Auth0, Microsoft, Keycloak)
 		PKCERequired:                            true,  // OAuth 2.1 recommendation

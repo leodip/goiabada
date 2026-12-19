@@ -80,6 +80,7 @@ func settingsGeneralFrom(s *api.SettingsGeneralResponse) SettingsGeneral {
 		ImplicitFlowEnabled:                       s.ImplicitFlowEnabled,
 		ResourceOwnerPasswordCredentialsEnabled:   s.ResourceOwnerPasswordCredentialsEnabled,
 		AccountDeletionEnabled:                    s.AccountDeletionEnabled,
+		AccountHubEnabled:                         s.AccountHubEnabled,
 	}
 }
 
@@ -363,6 +364,7 @@ func HandleGeneralPost(
 			ImplicitFlowEnabled:                       r.FormValue("implicitFlowEnabled") == "on",
 			ResourceOwnerPasswordCredentialsEnabled:   r.FormValue("ropcFlowEnabled") == "on",
 			AccountDeletionEnabled:                    r.FormValue("accountDeletionEnabled") == "on",
+			AccountHubEnabled:                         r.FormValue("accountHubEnabled") == "on",
 		}
 
 		renderError := func(message, errorField string) {
@@ -396,8 +398,9 @@ func HandleGeneralPost(
 			PKCERequired:                              settingsInfo.PKCERequired,
 			ImplicitFlowEnabled:                       settingsInfo.ImplicitFlowEnabled,
 			ResourceOwnerPasswordCredentialsEnabled:   settingsInfo.ResourceOwnerPasswordCredentialsEnabled,
-			// Always sent, the cleared box as false: the admin API requires it (#783 decision 5).
+			// Always sent, the cleared box as false: the admin API requires both (#783 decision 5, #1276).
 			AccountDeletionEnabled: &settingsInfo.AccountDeletionEnabled,
+			AccountHubEnabled:      &settingsInfo.AccountHubEnabled,
 		}
 
 		updatedResp, err := apiClient.UpdateSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)

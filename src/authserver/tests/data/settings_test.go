@@ -33,8 +33,9 @@ func TestCreateSettings(t *testing.T) {
 		AdminVerification:   record.AdminSelective,
 		SignInMethodsLevel1: `["passkey","pwd"]`,
 		SignInMethodsLevel2: `["webauthn","otp"]`,
-		// Off, against the column's default of on, so reading it back shows the insert wrote it.
+		// Off, against the columns' defaults of on, so reading them back shows the insert wrote them.
 		AccountDeletionEnabled:                  false,
+		AccountHubEnabled:                       false,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
 		IncludeOpenIDConnectClaimsInIDToken:     true,
 		AESEncryptionKeyLegacy:                  []byte("testaes"),
@@ -103,8 +104,9 @@ func TestUpdateSettings(t *testing.T) {
 	settings.AdminVerification = record.AdminVerifyAtEntry
 	settings.SignInMethodsLevel1 = `["pwd","passkey"]`
 	settings.SignInMethodsLevel2 = `["otp","webauthn"]`
-	// From off to on: read back as on, it shows both the update and the read carry the column.
+	// From off to on: read back as on, it shows both the update and the read carry the columns.
 	settings.AccountDeletionEnabled = true
+	settings.AccountHubEnabled = true
 	settings.IncludeOpenIDConnectClaimsInAccessToken = false
 	settings.IncludeOpenIDConnectClaimsInIDToken = false
 	// AESEncryptionKeyLegacy is migration-only (dont-update); UpdateSettings must
@@ -192,6 +194,7 @@ func createTestSettingsOn(t *testing.T, db data.Database) *record.Settings {
 		SignInMethodsLevel1:                       `["passkey","pwd"]`,
 		SignInMethodsLevel2:                       `["webauthn","otp"]`,
 		AccountDeletionEnabled:                    false,
+		AccountHubEnabled:                         false,
 		IncludeOpenIDConnectClaimsInAccessToken:   true,
 		IncludeOpenIDConnectClaimsInIDToken:       true,
 		AESEncryptionKeyLegacy:                    []byte("testaes"),
@@ -278,6 +281,9 @@ func compareSettings(t *testing.T, expected, actual *record.Settings) {
 	}
 	if actual.AccountDeletionEnabled != expected.AccountDeletionEnabled {
 		t.Errorf("Expected AccountDeletionEnabled %v, got %v", expected.AccountDeletionEnabled, actual.AccountDeletionEnabled)
+	}
+	if actual.AccountHubEnabled != expected.AccountHubEnabled {
+		t.Errorf("Expected AccountHubEnabled %v, got %v", expected.AccountHubEnabled, actual.AccountHubEnabled)
 	}
 	if actual.IncludeOpenIDConnectClaimsInAccessToken != expected.IncludeOpenIDConnectClaimsInAccessToken {
 		t.Errorf("Expected IncludeOpenIDConnectClaimsInAccessToken %v, got %v", expected.IncludeOpenIDConnectClaimsInAccessToken, actual.IncludeOpenIDConnectClaimsInAccessToken)

@@ -99,6 +99,7 @@ func HandlePublicSettingsGet(database publicSettingsDatabase, baseURL string) ht
 			PasswordRules: apimapping.ToPasswordRulesResponse(settings.PasswordPolicy),
 
 			AccountDeletionEnabled: settings.AccountDeletionEnabled,
+			AccountHubEnabled:      settings.AccountHubEnabled,
 
 			Brand: publicBrand(r.Context(), database, baseURL),
 

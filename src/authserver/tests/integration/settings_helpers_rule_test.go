@@ -53,6 +53,7 @@ func populatedSettings() record.Settings {
 		RememberBrowserEnabled:                  true,
 		RememberBrowserLifetimeDays:             30,
 		AccountDeletionEnabled:                  true,
+		AccountHubEnabled:                       true,
 		AuditLogsInConsoleEnabled:               true,
 		AuditLogsInDatabaseEnabled:              true,
 		AuditLogRetentionDays:                   180,
@@ -183,6 +184,7 @@ func TestRestoreSettings_PutsTheRowBackWhenTheTestEnds(t *testing.T) {
 				Issuer:                 "https://restore.example.org",
 				PasswordPolicy:         "high",
 				AccountDeletionEnabled: accountDeletionOf(true),
+				AccountHubEnabled:      accountHubOf(true),
 			})
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)

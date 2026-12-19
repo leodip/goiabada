@@ -12,6 +12,7 @@ function showWarnings() {
   document.getElementById("emailVerificationRow").hidden = !registration;
   document.getElementById("selfRegistrationEmailWarning").hidden =
     !(registration && verification && generalForm.dataset.smtpEnabled !== "true");
+  document.getElementById("accountHubWarning").hidden = document.getElementById("accountHubEnabled").checked;
   document.getElementById("pkceWarning").hidden = document.getElementById("pkceRequired").checked;
   document.getElementById("implicitFlowWarning").hidden = !document.getElementById("implicitFlowEnabled").checked;
   document.getElementById("ropcFlowWarning").hidden = !document.getElementById("ropcFlowEnabled").checked;

@@ -417,6 +417,7 @@ const (
 	ErrCodeSettingsGeneralIssuerTooLong                  = "handler.settings_general.issuer_too_long" // Args: {"max": int}
 	ErrCodeSettingsGeneralPasswordPolicyInvalid          = "handler.settings_general.password_policy_invalid"
 	ErrCodeSettingsGeneralAccountDeletionEnabledRequired = "handler.settings_general.account_deletion_enabled_required"
+	ErrCodeSettingsGeneralAccountHubEnabledRequired      = "handler.settings_general.account_hub_enabled_required"
 
 	// New-user defaults (#1122 decisions 8 and 9).
 	ErrCodeNewUserDefaultsGroupsTooMany       = "handler.new_user_defaults.groups_too_many"

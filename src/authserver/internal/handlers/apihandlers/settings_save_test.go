@@ -85,14 +85,14 @@ func settingsSectionSaves() []settingsSectionSave {
 			path: "/api/v1/admin/settings/general",
 			body: func(*testing.T) string {
 				return `{"appName":"Mine","issuer":"https://before.example","passwordPolicy":"medium",` +
-					`"selfRegistrationEnabled":false,"pkceRequired":false,"accountDeletionEnabled":false}`
+					`"selfRegistrationEnabled":false,"pkceRequired":false,"accountDeletionEnabled":false,"accountHubEnabled":false}`
 			},
 			handler: func(database settingsSectionSaveDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsGeneralPut(database, auditLogger, "http://localhost:9090")
 			},
 			owns: []string{"AppName", "Issuer", "SelfRegistrationEnabled", "SelfRegistrationRequiresEmailVerification",
 				"DynamicClientRegistrationEnabled", "PasswordPolicy", "PKCERequired", "ImplicitFlowEnabled",
-				"ResourceOwnerPasswordCredentialsEnabled", "AccountDeletionEnabled"},
+				"ResourceOwnerPasswordCredentialsEnabled", "AccountDeletionEnabled", "AccountHubEnabled"},
 		},
 		{
 			name: "email, enabled",
@@ -271,6 +271,7 @@ func settingsSavedMeanwhile() record.Settings {
 		ImplicitFlowEnabled:                       true,
 		ResourceOwnerPasswordCredentialsEnabled:   true,
 		AccountDeletionEnabled:                    true,
+		AccountHubEnabled:                         true,
 		AuditLogsInConsoleEnabled:                 true,
 		AuditLogsInDatabaseEnabled:                true,
 		AuditLogRetentionDays:                     31,

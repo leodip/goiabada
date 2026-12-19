@@ -14408,6 +14408,11 @@ components:
           description: >-
             When true, users can delete their own account from their account pages in the admin
             console. The same setting as accountDeletionEnabled in the general settings.
+        accountHubEnabled:
+          type: boolean
+          description: >-
+            When true, authserver's /account Account Hub is enabled. The same setting as
+            accountHubEnabled in the general settings.
         brand:
           $ref: '#/components/schemas/PublicBrandResponse'
         passwordRules:
@@ -14426,6 +14431,7 @@ components:
         - smtpEnabled
         - issuer
         - accountDeletionEnabled
+        - accountHubEnabled
         - passwordRules
         - adminConsoleScopes
 
@@ -14596,6 +14602,11 @@ components:
           description: >-
             When true, users can delete their own account from their account pages in the admin
             console. Administrators can delete any user either way.
+        accountHubEnabled:
+          type: boolean
+          description: >-
+            When true, authserver's /account Account Hub and direct single-card account visits are
+            enabled. Client-launched account cards continue to work regardless of this setting.
       required:
         - appName
         - issuer
@@ -14607,6 +14618,7 @@ components:
         - implicitFlowEnabled
         - resourceOwnerPasswordCredentialsEnabled
         - accountDeletionEnabled
+        - accountHubEnabled
 
     NewUserDefaultRoleResponse:
       type: object
@@ -14743,8 +14755,16 @@ components:
             console. Administrators can delete any user either way. Required: a request without it,
             or with it null, is refused with 400
             handler.settings_general.account_deletion_enabled_required.
+        accountHubEnabled:
+          type: boolean
+          description: >-
+            When true, authserver's /account Account Hub and direct single-card account visits are
+            enabled. Client-launched account cards continue to work regardless of this setting.
+            Required: a request without it, or with it null, is refused with 400
+            handler.settings_general.account_hub_enabled_required.
       required:
         - accountDeletionEnabled
+        - accountHubEnabled
 
     SettingsEmailResponse:
       type: object

@@ -135,6 +135,8 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 		"a new installation seeds authenticator app at level 2 (#1110 decision 2)")
 	assert.True(t, settings.AccountDeletionEnabled,
 		"a new installation lets users delete their own account, as migration 000083 gives an existing one (#783)")
+	assert.True(t, settings.AccountHubEnabled,
+		"a new installation enables the Account Hub by default, as migration 000119 gives an existing one (#1276)")
 	assert.Equal(t, record.PasswordPolicyNist, settings.PasswordPolicy,
 		"a new installation holds every password to NIST SP 800-63B (#550)")
 

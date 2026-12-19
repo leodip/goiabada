@@ -58,6 +58,7 @@ func TestAPISettingsGeneralPut_Success(t *testing.T) {
 		SelfRegistrationRequiresEmailVerification: true,
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
@@ -103,6 +104,7 @@ func TestAPISettingsGeneralPut_DisablingSelfRegKeepsTheVerificationChoice(t *tes
 		SelfRegistrationRequiresEmailVerification: true,
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
 	resp1 := makeAPIRequest(t, "PUT", url, accessToken, preReq)
@@ -120,6 +122,7 @@ func TestAPISettingsGeneralPut_DisablingSelfRegKeepsTheVerificationChoice(t *tes
 		SelfRegistrationRequiresEmailVerification: true,
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	}
 	resp2 := makeAPIRequest(t, "PUT", url, accessToken, req)
 	defer func() { _ = resp2.Body.Close() }()
@@ -147,6 +150,7 @@ func TestAPISettingsGeneralPut_ValidationErrors(t *testing.T) {
 		Issuer:                 "https://example.org",
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	defer func() { _ = resp1.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp1.StatusCode)
@@ -166,6 +170,7 @@ func TestAPISettingsGeneralPut_ValidationErrors(t *testing.T) {
 			Issuer:                 issuer,
 			PasswordPolicy:         "low",
 			AccountDeletionEnabled: accountDeletionOf(true),
+			AccountHubEnabled:      accountHubOf(true),
 		})
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, issuer)
 		var errResp api.ErrorResponse
@@ -181,6 +186,7 @@ func TestAPISettingsGeneralPut_ValidationErrors(t *testing.T) {
 		Issuer:                 "https://example.org/" + strings.Repeat("a", 41),
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	defer func() { _ = resp6.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp6.StatusCode)
@@ -194,6 +200,7 @@ func TestAPISettingsGeneralPut_ValidationErrors(t *testing.T) {
 		Issuer:                 "https://example.org",
 		PasswordPolicy:         "invalid-policy",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	defer func() { _ = resp7.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp7.StatusCode)
@@ -213,6 +220,7 @@ func TestAPISettingsGeneralPut_AnHTTPSIssuerWithTrailingSlashIsAccepted(t *testi
 		Issuer:                 "https://login.example.com/",
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -234,6 +242,7 @@ func TestAPISettingsGeneralPut_TheBaseURLIsAnAcceptedIssuer(t *testing.T) {
 		Issuer:                 appConfig.AuthServer.BaseURL,
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -258,6 +267,7 @@ func TestAPISettingsGeneralPut_AStoredIssuerTheRuleRefusesStandsUntilChanged(t *
 		SelfRegistrationEnabled: !before.SelfRegistrationEnabled,
 		PasswordPolicy:          "low",
 		AccountDeletionEnabled:  accountDeletionOf(true),
+		AccountHubEnabled:       accountHubOf(true),
 	})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -273,6 +283,7 @@ func TestAPISettingsGeneralPut_AStoredIssuerTheRuleRefusesStandsUntilChanged(t *
 		Issuer:                 legacyIssuer + "-changed",
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp2.StatusCode)
@@ -298,6 +309,7 @@ func TestAPISettingsGeneralPut_ImplicitFlowEnabled(t *testing.T) {
 		PKCERequired:           settings.PKCERequired,
 		ImplicitFlowEnabled:    true,
 		AccountDeletionEnabled: accountDeletionOf(settings.AccountDeletionEnabled),
+		AccountHubEnabled:      accountHubOf(settings.AccountHubEnabled),
 	}
 	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
 	defer func() { _ = resp.Body.Close() }()
@@ -347,6 +359,7 @@ func TestAPISettingsGeneralPut_ResourceOwnerPasswordCredentialsEnabled(t *testin
 		ImplicitFlowEnabled:                     settings.ImplicitFlowEnabled,
 		ResourceOwnerPasswordCredentialsEnabled: true,
 		AccountDeletionEnabled:                  accountDeletionOf(settings.AccountDeletionEnabled),
+		AccountHubEnabled:                       accountHubOf(settings.AccountHubEnabled),
 	}
 	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
 	defer func() { _ = resp.Body.Close() }()
@@ -437,12 +450,14 @@ func TestAPISettingsGeneralPut_AngleBracketsRejected(t *testing.T) {
 			Issuer:                 "https://example.org",
 			PasswordPolicy:         "low",
 			AccountDeletionEnabled: accountDeletionOf(true),
+			AccountHubEnabled:      accountHubOf(true),
 		}, "validator.settings.app_name_angle_brackets"},
 		{"issuer", api.UpdateSettingsGeneralRequest{
 			AppName:                "Acme",
 			Issuer:                 "https://example.org/<b>",
 			PasswordPolicy:         "low",
 			AccountDeletionEnabled: accountDeletionOf(true),
+			AccountHubEnabled:      accountHubOf(true),
 		}, "validator.settings.issuer_angle_brackets"},
 	}
 
@@ -478,6 +493,7 @@ func TestAPISettingsGeneralPut_TheAppNameIsRequiredAndMeasuredTrimmed(t *testing
 			Issuer:                 "https://example.org",
 			PasswordPolicy:         "low",
 			AccountDeletionEnabled: accountDeletionOf(true),
+			AccountHubEnabled:      accountHubOf(true),
 		})
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "%q", appName)
 		var errResp api.ErrorResponse
@@ -498,6 +514,7 @@ func TestAPISettingsGeneralPut_TheAppNameIsRequiredAndMeasuredTrimmed(t *testing
 		Issuer:                 before.Issuer,
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -520,6 +537,7 @@ func TestAPISettingsGeneralPut_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 		Issuer:                 "https://example.org",
 		PasswordPolicy:         "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	}
 	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
 	defer func() { _ = resp.Body.Close() }()
@@ -587,6 +605,7 @@ func TestAPISettingsGeneral_AccountDeletionEnabledIsSavedServedAndPublished(t *t
 			PasswordPolicy:         settings.PasswordPolicy.String(),
 			PKCERequired:           settings.PKCERequired,
 			AccountDeletionEnabled: accountDeletionOf(enabled),
+			AccountHubEnabled:      accountHubOf(true),
 		})
 		require.Equal(t, http.StatusOK, resp.StatusCode, "saved %v", enabled)
 		var saved map[string]any
@@ -612,5 +631,83 @@ func TestAPISettingsGeneral_AccountDeletionEnabledIsSavedServedAndPublished(t *t
 		require.NoError(t, json.NewDecoder(public.Body).Decode(&published))
 		_ = public.Body.Close()
 		assert.Equal(t, enabled, published["accountDeletionEnabled"], "the public settings publish %v", enabled)
+	}
+}
+
+// PUT /api/v1/admin/settings/general requires accountHubEnabled: absent and null are refused with
+// the refusal naming the setting, and nothing is saved (#1276).
+func TestAPISettingsGeneralPut_AccountHubEnabledIsRequired(t *testing.T) {
+	before := changeSettings(t, func(settings *record.Settings) { settings.AccountHubEnabled = true })
+	accessToken, _ := createAdminClientWithToken(t)
+	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
+	rest := `"appName":"Hub required probe","issuer":"` + before.Issuer + `","passwordPolicy":"low","accountDeletionEnabled":true`
+
+	for name, body := range map[string]string{
+		"absent": `{` + rest + `}`,
+		"null":   `{` + rest + `,"accountHubEnabled":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodPut, url, strings.NewReader(body))
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer "+accessToken)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := createHTTPClient(t).Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			var refusal api.ErrorResponse
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&refusal))
+			assert.Equal(t, "handler.settings_general.account_hub_enabled_required", refusal.ErrorCode)
+			assert.Equal(t, "Choose whether to enable the Account Hub.", refusal.ErrorDescription)
+
+			after, err := database.GetSettingsByID(context.Background(), nil, 1)
+			require.NoError(t, err)
+			assert.True(t, after.AccountHubEnabled, "nothing is saved")
+			assert.Equal(t, before.AppName, after.AppName, "nothing is saved")
+		})
+	}
+}
+
+// accountHubEnabled saved off and on through the PUT is stored, answered by PUT and GET, and
+// published by GET /api/public/settings (#1276).
+func TestAPISettingsGeneral_AccountHubEnabledIsSavedServedAndPublished(t *testing.T) {
+	settings := restoreSettings(t)
+	accessToken, _ := createAdminClientWithToken(t)
+	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
+
+	for _, enabled := range []bool{false, true} {
+		resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsGeneralRequest{
+			AppName:                settings.AppName,
+			Issuer:                 settings.Issuer,
+			PasswordPolicy:         settings.PasswordPolicy.String(),
+			PKCERequired:           settings.PKCERequired,
+			AccountDeletionEnabled: accountDeletionOf(settings.AccountDeletionEnabled),
+			AccountHubEnabled:      accountHubOf(enabled),
+		})
+		require.Equal(t, http.StatusOK, resp.StatusCode, "saved %v", enabled)
+		var saved map[string]any
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&saved))
+		_ = resp.Body.Close()
+		assert.Equal(t, enabled, saved["accountHubEnabled"], "the PUT answers %v", enabled)
+
+		stored, err := database.GetSettingsByID(context.Background(), nil, 1)
+		require.NoError(t, err)
+		assert.Equal(t, enabled, stored.AccountHubEnabled, "stored %v", enabled)
+
+		got := makeAPIRequest(t, "GET", url, accessToken, nil)
+		require.Equal(t, http.StatusOK, got.StatusCode)
+		var read map[string]any
+		require.NoError(t, json.NewDecoder(got.Body).Decode(&read))
+		_ = got.Body.Close()
+		assert.Equal(t, enabled, read["accountHubEnabled"], "the GET answers %v", enabled)
+
+		public, err := createHTTPClient(t).Get(appConfig.AuthServer.BaseURL + "/api/public/settings")
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, public.StatusCode)
+		var published map[string]any
+		require.NoError(t, json.NewDecoder(public.Body).Decode(&published))
+		_ = public.Body.Close()
+		assert.Equal(t, enabled, published["accountHubEnabled"], "the public settings publish %v", enabled)
 	}
 }

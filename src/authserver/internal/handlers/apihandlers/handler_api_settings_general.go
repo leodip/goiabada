@@ -36,6 +36,7 @@ func HandleSettingsGeneralGet() http.HandlerFunc {
 			ImplicitFlowEnabled:                       settings.ImplicitFlowEnabled,
 			ResourceOwnerPasswordCredentialsEnabled:   settings.ResourceOwnerPasswordCredentialsEnabled,
 			AccountDeletionEnabled:                    settings.AccountDeletionEnabled,
+			AccountHubEnabled:                         settings.AccountHubEnabled,
 		}
 
 		writeJSON(w, r, http.StatusOK, resp)
@@ -121,6 +122,10 @@ func HandleSettingsGeneralPut(
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralAccountDeletionEnabledRequired, nil))
 			return
 		}
+		if req.AccountHubEnabled == nil {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralAccountHubEnabledRequired, nil))
+			return
+		}
 
 		// Apply updates, onto the row as stored when the save runs (#407). When this save relies
 		// on the unchanged-issuer exception, confirm on the locked row that it still holds that
@@ -148,6 +153,7 @@ func HandleSettingsGeneralPut(
 			stored.ImplicitFlowEnabled = req.ImplicitFlowEnabled
 			stored.ResourceOwnerPasswordCredentialsEnabled = req.ResourceOwnerPasswordCredentialsEnabled
 			stored.AccountDeletionEnabled = *req.AccountDeletionEnabled
+			stored.AccountHubEnabled = *req.AccountHubEnabled
 			return nil
 		})
 		var refusal *i18n.LocalizedError
@@ -176,6 +182,7 @@ func HandleSettingsGeneralPut(
 			ImplicitFlowEnabled:                       saved.ImplicitFlowEnabled,
 			ResourceOwnerPasswordCredentialsEnabled:   saved.ResourceOwnerPasswordCredentialsEnabled,
 			AccountDeletionEnabled:                    saved.AccountDeletionEnabled,
+			AccountHubEnabled:                         saved.AccountHubEnabled,
 		}
 
 		writeJSON(w, r, http.StatusOK, resp)

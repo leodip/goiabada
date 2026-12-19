@@ -54,6 +54,7 @@ func putGeneralIssuerWithBaseURL(t *testing.T, baseURL, storedIssuer, issuer str
 		SelfRegistrationEnabled: true,
 		PasswordPolicy:          "low",
 		AccountDeletionEnabled:  accountDeletionOf(true),
+		AccountHubEnabled:       accountHubOf(true),
 	})
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))
@@ -286,6 +287,7 @@ func TestHandleSettingsGeneralPut_RefusesLegacyIssuerWhenLockedRowWasCorrected(t
 				SelfRegistrationEnabled: true,
 				PasswordPolicy:          "low",
 				AccountDeletionEnabled:  accountDeletionOf(true),
+				AccountHubEnabled:       accountHubOf(true),
 			})
 			require.NoError(t, err)
 			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))

@@ -18,6 +18,7 @@ var generalErrorFields = map[string]string{
 	i18n.ErrCodeSettingsGeneralIssuerTooLong:                  "issuer",
 	i18n.ErrCodeSettingsIssuerAngleBrackets:                   "issuer",
 	i18n.ErrCodeSettingsGeneralAccountDeletionEnabledRequired: "accountDeletionEnabled",
+	i18n.ErrCodeSettingsGeneralAccountHubEnabledRequired:      "accountHubEnabled",
 }
 
 // newUserDefaultsErrorFields maps the new-user defaults' refusals to the picker group each is
@@ -190,6 +191,8 @@ type SettingsGeneral struct {
 	ResourceOwnerPasswordCredentialsEnabled bool
 	// AccountDeletionEnabled is "Let users delete their own account", under Account deletion (#783).
 	AccountDeletionEnabled bool
+	// AccountHubEnabled is "Enable the Account Hub", under Account Hub (#1276).
+	AccountHubEnabled bool
 }
 
 // NewUserDefaultChoice is one eligible role or group offered in the New users pickers on

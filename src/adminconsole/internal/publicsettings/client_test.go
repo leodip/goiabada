@@ -156,3 +156,16 @@ func TestCache_CarriesAccountDeletionEnabled(t *testing.T) {
 		assert.Equal(t, published, settings.AccountDeletionEnabled, "published %v", published)
 	}
 }
+
+func TestCache_CarriesAccountHubEnabled(t *testing.T) {
+	for _, published := range []bool{true, false} {
+		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","accountHubEnabled":` +
+			map[bool]string{true: "true", false: "false"}[published] + `}`
+		cache := NewCache(NewClient(serveBody(t, body).URL, nil, nil), time.Hour, metrics.NewRegistry())
+
+		settings, err := cache.Get(context.Background())
+		require.NoError(t, err)
+		require.NotNil(t, settings)
+		assert.Equal(t, published, settings.AccountHubEnabled, "published %v", published)
+	}
+}

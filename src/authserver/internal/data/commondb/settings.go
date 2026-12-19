@@ -24,7 +24,7 @@ var settingsColumns = columnList{
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
 		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, " +
-		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection",
+		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled",
 	mysql: "id, created_at, updated_at, app_name, issuer, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -38,7 +38,7 @@ var settingsColumns = columnList{
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
 		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, " +
-		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection",
+		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled",
 	postgres: "id, created_at, updated_at, app_name, issuer, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -52,7 +52,7 @@ var settingsColumns = columnList{
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
 		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, " +
-		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection",
+		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled",
 	mssql: "id, created_at, updated_at, app_name, issuer, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -66,7 +66,7 @@ var settingsColumns = columnList{
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
 		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, " +
-		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection",
+		"sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled",
 }
 
 // scanSettings reads one row selected with settingsColumns.
@@ -118,6 +118,7 @@ func scanSettings(row rowScanner, settings *record.Settings) error {
 		&settings.AdminVerification,
 		&settings.SignInMethodsLevel1,
 		&settings.SignInMethodsLevel2, &settings.SignInIdentifier, &settings.EmailCollection,
+		&settings.AccountHubEnabled,
 	)
 }
 
@@ -139,9 +140,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -154,9 +155,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -169,9 +170,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
 		"$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, " +
-		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47) RETURNING id",
+		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48) RETURNING id",
 	mssql: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -184,9 +185,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, '', @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, '', @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
 		"@p16, @p17, @p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, " +
-		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43, @p44, @p45, @p46, @p47)",
+		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43, @p44, @p45, @p46, @p47, @p48)",
 }
 
 // insertInitialSettings is the settings row with its id named, written once, by
@@ -204,9 +205,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -219,9 +220,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -234,9 +235,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) VALUES ($1, $2, $3, $4, $5, '', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) VALUES ($1, $2, $3, $4, $5, '', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
 		"$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, " +
-		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48)",
+		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49)",
 	mssql: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -249,9 +250,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection) VALUES (@p1, @p2, @p3, @p4, @p5, '', @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days, admin_verification, sign_in_methods_level_1, sign_in_methods_level_2, sign_in_identifier, email_collection, account_hub_enabled) VALUES (@p1, @p2, @p3, @p4, @p5, '', @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
 		"@p16, @p17, @p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, " +
-		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43, @p44, @p45, @p46, @p47, @p48)",
+		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43, @p44, @p45, @p46, @p47, @p48, @p49)",
 }
 
 // updateSettings writes the whole row but created_at, aes_encryption_key, last_cleanup_at and
@@ -271,7 +272,7 @@ var updateSettings = statement{
 		"dynamic_client_registration_enabled = ?, pkce_required = ?, implicit_flow_enabled = ?, " +
 		"resource_owner_password_credentials_enabled = ?, audit_logs_in_console_enabled = ?, " +
 		"audit_logs_in_database_enabled = ?, audit_log_retention_days = ?, account_deletion_enabled = ?, " +
-		"remember_browser_enabled = ?, remember_browser_lifetime_days = ?, admin_verification = ?, sign_in_methods_level_1 = ?, sign_in_methods_level_2 = ?, sign_in_identifier = ?, email_collection = ? WHERE id = ?",
+		"remember_browser_enabled = ?, remember_browser_lifetime_days = ?, admin_verification = ?, sign_in_methods_level_1 = ?, sign_in_methods_level_2 = ?, sign_in_identifier = ?, email_collection = ?, account_hub_enabled = ? WHERE id = ?",
 	mysql: "UPDATE settings SET updated_at = ?, app_name = ?, issuer = ?, " +
 		"password_policy = ?, self_registration_enabled = ?, " +
 		"self_registration_requires_email_verification = ?, token_expiration_in_seconds = ?, " +
@@ -286,7 +287,7 @@ var updateSettings = statement{
 		"dynamic_client_registration_enabled = ?, pkce_required = ?, implicit_flow_enabled = ?, " +
 		"resource_owner_password_credentials_enabled = ?, audit_logs_in_console_enabled = ?, " +
 		"audit_logs_in_database_enabled = ?, audit_log_retention_days = ?, account_deletion_enabled = ?, " +
-		"remember_browser_enabled = ?, remember_browser_lifetime_days = ?, admin_verification = ?, sign_in_methods_level_1 = ?, sign_in_methods_level_2 = ?, sign_in_identifier = ?, email_collection = ? WHERE id = ?",
+		"remember_browser_enabled = ?, remember_browser_lifetime_days = ?, admin_verification = ?, sign_in_methods_level_1 = ?, sign_in_methods_level_2 = ?, sign_in_identifier = ?, email_collection = ?, account_hub_enabled = ? WHERE id = ?",
 	postgres: "UPDATE settings SET updated_at = $1, app_name = $2, issuer = $3, " +
 		"password_policy = $4, self_registration_enabled = $5, " +
 		"self_registration_requires_email_verification = $6, token_expiration_in_seconds = $7, " +
@@ -302,8 +303,8 @@ var updateSettings = statement{
 		"dynamic_client_registration_enabled = $29, pkce_required = $30, implicit_flow_enabled = $31, " +
 		"resource_owner_password_credentials_enabled = $32, audit_logs_in_console_enabled = $33, " +
 		"audit_logs_in_database_enabled = $34, audit_log_retention_days = $35, account_deletion_enabled = $36, " +
-		"remember_browser_enabled = $37, remember_browser_lifetime_days = $38, admin_verification = $39, sign_in_methods_level_1 = $40, sign_in_methods_level_2 = $41, sign_in_identifier = $42, email_collection = $43 " +
-		"WHERE id = $44",
+		"remember_browser_enabled = $37, remember_browser_lifetime_days = $38, admin_verification = $39, sign_in_methods_level_1 = $40, sign_in_methods_level_2 = $41, sign_in_identifier = $42, email_collection = $43, account_hub_enabled = $44 " +
+		"WHERE id = $45",
 	mssql: "UPDATE settings SET updated_at = @p1, app_name = @p2, issuer = @p3, " +
 		"password_policy = @p4, self_registration_enabled = @p5, " +
 		"self_registration_requires_email_verification = @p6, token_expiration_in_seconds = @p7, " +
@@ -319,8 +320,8 @@ var updateSettings = statement{
 		"dynamic_client_registration_enabled = @p29, pkce_required = @p30, implicit_flow_enabled = @p31, " +
 		"resource_owner_password_credentials_enabled = @p32, audit_logs_in_console_enabled = @p33, " +
 		"audit_logs_in_database_enabled = @p34, audit_log_retention_days = @p35, account_deletion_enabled = @p36, " +
-		"remember_browser_enabled = @p37, remember_browser_lifetime_days = @p38, admin_verification = @p39, sign_in_methods_level_1 = @p40, sign_in_methods_level_2 = @p41, sign_in_identifier = @p42, email_collection = @p43 " +
-		"WHERE id = @p44",
+		"remember_browser_enabled = @p37, remember_browser_lifetime_days = @p38, admin_verification = @p39, sign_in_methods_level_1 = @p40, sign_in_methods_level_2 = @p41, sign_in_identifier = @p42, email_collection = @p43, account_hub_enabled = @p44 " +
+		"WHERE id = @p45",
 }
 
 var selectSettingsByID = statement{
@@ -391,7 +392,7 @@ func (d *Database) CreateSettings(ctx context.Context, tx *sql.Tx, settings *rec
 		settings.AuditLogsInDatabaseEnabled, settings.AuditLogRetentionDays, settings.LastCleanupAt,
 		settings.AccountDeletionEnabled, settings.DefaultBrandID,
 		settings.RememberBrowserEnabled, settings.RememberBrowserLifetimeDays, settings.AdminVerification,
-		settings.SignInMethodsLevel1, settings.SignInMethodsLevel2, settings.SignInIdentifier, settings.EmailCollection)
+		settings.SignInMethodsLevel1, settings.SignInMethodsLevel2, settings.SignInIdentifier, settings.EmailCollection, settings.AccountHubEnabled)
 	if err != nil {
 		settings.CreatedAt = originalCreatedAt
 		settings.UpdatedAt = originalUpdatedAt
@@ -465,7 +466,7 @@ func (d *Database) CreateInitialSettings(ctx context.Context, tx *sql.Tx, settin
 		settings.AuditLogsInDatabaseEnabled, settings.AuditLogRetentionDays, settings.LastCleanupAt,
 		settings.AccountDeletionEnabled, settings.DefaultBrandID,
 		settings.RememberBrowserEnabled, settings.RememberBrowserLifetimeDays, settings.AdminVerification,
-		settings.SignInMethodsLevel1, settings.SignInMethodsLevel2, settings.SignInIdentifier, settings.EmailCollection); err != nil {
+		settings.SignInMethodsLevel1, settings.SignInMethodsLevel2, settings.SignInIdentifier, settings.EmailCollection, settings.AccountHubEnabled); err != nil {
 		restore()
 		return d.wrapSQLError(err, "unable to insert the initial settings")
 	}
@@ -505,7 +506,7 @@ func (d *Database) UpdateSettings(ctx context.Context, tx *sql.Tx, settings *rec
 		settings.ResourceOwnerPasswordCredentialsEnabled, settings.AuditLogsInConsoleEnabled,
 		settings.AuditLogsInDatabaseEnabled, settings.AuditLogRetentionDays, settings.AccountDeletionEnabled,
 		settings.RememberBrowserEnabled, settings.RememberBrowserLifetimeDays, settings.AdminVerification,
-		settings.SignInMethodsLevel1, settings.SignInMethodsLevel2, settings.SignInIdentifier, settings.EmailCollection,
+		settings.SignInMethodsLevel1, settings.SignInMethodsLevel2, settings.SignInIdentifier, settings.EmailCollection, settings.AccountHubEnabled,
 		settings.ID)
 	if err != nil {
 		settings.UpdatedAt = originalUpdatedAt

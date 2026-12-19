@@ -124,6 +124,7 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 				ImplicitFlowEnabled:                       start.ImplicitFlowEnabled,
 				ResourceOwnerPasswordCredentialsEnabled:   start.ResourceOwnerPasswordCredentialsEnabled,
 				AccountDeletionEnabled:                    accountDeletionOf(start.AccountDeletionEnabled),
+				AccountHubEnabled:                         accountHubOf(start.AccountHubEnabled),
 			}},
 			{section: "email", route: "/api/v1/admin/settings/email", body: api.UpdateSettingsEmailRequest{
 				SMTPEnabled:    true,
