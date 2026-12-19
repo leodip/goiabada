@@ -10,7 +10,7 @@ This page shows you how to get an access token for Goiabada's APIs and call them
 Goiabada has two APIs, both served by the auth server:
 
 - The **Admin API**, under `/api/v1/admin/`, manages users, groups, clients, resources, permissions and settings. It's the API the admin console itself calls. A service calls it with a token of its own.
-- The **Account API**, under `/api/v1/account/`, lets a signed-in user manage their own account: profile, username, email, password, two-factor authentication, sessions, remembered browsers, consents and connected clients. Your app calls it with the user's token.
+- The **Account API**, under `/api/v1/account/`, lets a signed-in user manage their own account: profile, username, email, password, two-factor authentication, recovery codes, sessions, remembered browsers, consents and connected clients. Your app calls it with the user's token.
 
 Every operation is in the [Admin API](/reference/api/admin/) and [Account API](/reference/api/account/) reference, with a curl example.
 
@@ -107,7 +107,7 @@ There are three ways, and which one fits depends on who's making the change:
 
 - **The Account API, with the user's token.** For an app that changes the signed-in user's own account on their behalf. It asks for `authserver:manage-account` as [above](#call-the-account-api), and each user approves that on the consent screen: once, or at every sign-in for a public client with [**Remember consent**](/concepts/clients/#consent-required) off. The token reaches that user's account and nothing else.
 - **The Admin API, with your client's own token.** For a service that changes users' accounts with no user present, such as provisioning from an HR system. It gets its token through the client credentials flow, as in [Call the Admin API](#call-the-admin-api), holding `authserver:manage-users`, which only an administrator with `authserver:manage` can grant it. That makes the client an [administrator](/reference/api/administrators/), and it still can't change an administrator.
-- **A link to the admin console's Account pages.** For a change the user makes themselves. Link to `/account/profile` on the admin console, such as `https://admin.example.com/account/profile`. The user signs in there if they need to and edits their profile, email, phone, address, picture, password, two-factor authentication, sessions, remembered browsers and applications. Your app needs no scope at all.
+- **A link to the admin console's Account pages.** For a change the user makes themselves. Link to `/account/profile` on the admin console, such as `https://admin.example.com/account/profile`. The user signs in there if they need to and edits their profile, email, phone, address, picture, password, two-factor authentication, recovery codes, sessions, remembered browsers and applications. Your app needs no scope at all.
 
 ## The bearer token
 
@@ -131,7 +131,9 @@ The Admin API accepts a client's token from the client credentials flow, and a u
 
 The Account API accepts only a token issued for a user. A token from the client credentials flow is answered `403`: with `INSUFFICIENT_SCOPE` when it doesn't carry `authserver:manage-account`, which is the usual case, and with `USER_CONTEXT_REQUIRED` when its client was granted that permission.
 
-Four Account API operations accept only a token issued to the admin console's own client: deleting the account (`POST /api/v1/account/deletion`), downloading its data (`GET /api/v1/account/export`), starting an authenticator's enrollment (`GET /api/v1/account/otp/enrollment`), and turning two-factor authentication on (`PUT /api/v1/account/otp` with `enabled: true`). Another client's user token that carries `authserver:manage-account` is answered `403` with `CLIENT_NOT_ALLOWED`, whatever other scopes it carries. The enrollment answers the secret the user's authenticator runs on, so no other app is handed it. Turning two-factor authentication off, with `enabled: false`, is open to any client that sends the user's password. To have your users set up an authenticator, require `urn:goiabada:level2_mandatory` at sign-in, or link them to **Account**, **Two-factor authentication** in the admin console, as [Setting up an authenticator](/guides/require-two-factor-authentication/#setting-up-an-authenticator) explains.
+Five Account API operations accept only a token issued to the admin console's own client: deleting the account (`POST /api/v1/account/deletion`), downloading its data (`GET /api/v1/account/export`), starting an authenticator's enrollment (`GET /api/v1/account/otp/enrollment`), generating recovery codes (`POST /api/v1/account/recovery-codes`), and turning two-factor authentication on (`PUT /api/v1/account/otp` with `enabled: true`). Another client's user token that carries `authserver:manage-account` is answered `403` with `CLIENT_NOT_ALLOWED`, whatever other scopes it carries. Only the console client can receive the enrollment secret or the recovery codes themselves. Turning two-factor authentication off, with `enabled: false`, is open to any client that sends the user's password. To have your users set up an authenticator, require `urn:goiabada:level2_mandatory` at sign-in, or link them to **Account**, **Two-factor authentication** in the admin console, as [Setting up an authenticator](/guides/require-two-factor-authentication/#setting-up-an-authenticator) explains.
+
+With the user's `authserver:manage-account` token, any client can read recovery code status and, with the user's current password, delete the set. The [step-up rules](#a-recent-sign-in) apply to deletion. To create or replace codes, direct users to **Account**, **Recovery codes** at `/account/recovery-codes` on the admin console.
 
 ## A recent sign-in
 
@@ -141,9 +143,9 @@ To download account data (`GET /api/v1/account/export`), use a token issued to t
 - `acr` is `urn:goiabada:level2_optional` or higher;
 - `amr` does not carry `remembered_browser` and isn't malformed.
 
-For the following Account API operations, only the `amr` check applies. There's no sign-in age limit. Reading the unused recovery-code count (`GET /api/v1/account/otp/recovery-codes`) skips this check too.
+For the following Account API operations, only the `amr` check applies. There's no sign-in age limit. Reading recovery code status (`GET /api/v1/account/recovery-codes`) skips this check too.
 
-- credentials and sign-in names: `PUT /api/v1/account/password`, `PUT /api/v1/account/username`, `GET /api/v1/account/otp/enrollment`, `PUT /api/v1/account/otp`, and `POST /api/v1/account/otp/recovery-codes`;
+- credentials and sign-in names: `PUT /api/v1/account/password`, `PUT /api/v1/account/username`, `GET /api/v1/account/otp/enrollment`, `PUT /api/v1/account/otp`, `POST /api/v1/account/recovery-codes` and `DELETE /api/v1/account/recovery-codes`;
 - email changes and verification: `PUT /api/v1/account/email`, `DELETE /api/v1/account/email`, `DELETE /api/v1/account/email/pending`, `POST /api/v1/account/email/verification/send`, and `POST /api/v1/account/email/verification`;
 - account deletion: `POST /api/v1/account/deletion`.
 
@@ -159,7 +161,7 @@ All paths in the table start with `/api/v1/admin`.
 | --- | --- |
 | Access grants | `PUT` on user, group or client permissions and roles, user or client groups, role permissions and client introspection resources. `POST` and `DELETE` on group members, group client members and role users, groups or clients. `POST /roles`, `DELETE /roles/{id}` and `DELETE /groups/{id}`. These calls can change indirect grants, so the check covers the whole operation. |
 | User access | `PUT /users/{id}/enabled` and `DELETE /users/{id}`. |
-| Another administrator's credentials and recovery | `PUT /users/{id}/profile` (when changing a sign-in username), `PUT /users/{id}/email` (including removal and verification status), `POST /users/{id}/email/verification-code`, `PUT /users/{id}/password` and `PUT /users/{id}/otp`. Use the Account API for your own account. |
+| Another administrator's credentials and recovery | `PUT /users/{id}/profile` (when changing a sign-in username), `PUT /users/{id}/email` (including removal and verification status), `POST /users/{id}/email/verification-code`, `PUT /users/{id}/password`, `PUT /users/{id}/otp` and `DELETE /users/{id}/recovery-codes`. Use the Account API for your own account. |
 | Deployment policy | `PUT /settings/{section}` for `general`, `sign-in-identifier`, `sign-in-methods`, `new-user-defaults`, `email`, `turnstile`, `sessions`, `remember-browser`, `tokens` and `audit-logs`. Also `POST /settings/keys/rotate` and `DELETE /settings/keys/{id}`. |
 | Client credentials and security | `GET /clients/{id}/secret`, `POST /clients`, `DELETE /clients/{id}` and `PUT /clients/{id}` when changing the identifier, enabled state, consent settings, default ACR, excluded sign-in methods or remembered-browser policy. Also `PUT /clients/{id}/{section}` for `authentication`, `redirect-uris`, `post-logout-redirect-uris`, `backchannel-logout`, `oauth2-flows`, `web-origins`, `dpop`, `tokens` and `administrative-scopes`. |
 | User export | `GET /users/{id}/export` |

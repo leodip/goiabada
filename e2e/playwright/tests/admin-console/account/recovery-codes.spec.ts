@@ -1,4 +1,4 @@
-// The user's recovery codes: the set of ten that comes with every new authenticator, each of which
+// The user's recovery codes: the set of ten created at first enrollment, each of which
 // signs in once in place of an authenticator code, through "Use a recovery code instead".
 import { cancelDialog, confirmDialog, expectFieldRefusal } from "../../../lib/admin-console";
 import { declineKeepSignedInIfShown, submitPassword } from "../../../lib/browser-sign-in";
@@ -48,13 +48,16 @@ test("signing in with a recovery code: a wrong code is refused, a saved one sign
   const user = await users.create();
   const { recoveryCodes } = await turnOnTwoFactor(browser, user);
 
-  // The console asks a user with an authenticator for its code, and links to the recovery-code form.
+  // The console asks a user with an authenticator for its code, and offers the recovery-code form.
   const first = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const page = await first.newPage();
   await page.goto(`${env.adminUrl}/account/profile`);
   await submitPassword(page, user.email, user.password);
   await expect(page).toHaveURL(/\/auth\/otp/);
-  await page.getByRole("link", { name: "Use a recovery code instead" }).click();
+  const chooser = page.locator('form[action="/auth/level2"]');
+  const ceremony = await chooser.locator('input[name="ceremonyId"]').inputValue();
+  await chooser.getByRole("button", { name: "Use a recovery code instead" }).click();
+  await expect(page.locator('form:has(#recoveryCode) input[name="ceremonyId"]')).toHaveValue(ceremony);
   await expect(page.getByRole("heading", { name: "Use a recovery code" })).toBeVisible();
 
   await enterRecoveryCode(page, "0000-0000-0000-0000-0000-0000");
@@ -76,8 +79,9 @@ test("signing in with a recovery code: a wrong code is refused, a saved one sign
   await enterRecoveryCode(again, recoveryCodes[0]);
   await expect(again.locator("#recovery-code-error")).toHaveText(recoveryCodeRefused);
 
-  // The form links back to the code form, which still takes the app's code.
-  await again.getByRole("link", { name: "Use your authenticator app instead" }).click();
+  // Switch back to the authenticator, then choose recovery again.
+  await again.getByRole("button", { name: "Authenticator app", exact: true }).click();
+  await expect(again).toHaveURL(/\/auth\/otp/);
   await expect(again.locator('input[name="otp"]')).toBeVisible();
   await enterRecoveryCode(again, recoveryCodes[1]);
   await again.waitForURL((url) => url.href === `${env.adminUrl}/account/profile` || url.pathname === "/auth/keep-signed-in");
@@ -93,35 +97,35 @@ test("the count, and a new set behind the password and a confirmation, after whi
   // Signing in with a recovery code leaves nine of the ten unused, which the account page says.
   const own = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const page = await own.newPage();
-  await page.goto(`${env.adminUrl}/account/otp`);
+  await page.goto(`${env.adminUrl}/account/recovery-codes`);
   await submitPassword(page, user.email, user.password);
   await enterRecoveryCode(page, recoveryCodes[0]);
-  await page.waitForURL((url) => url.href === `${env.adminUrl}/account/otp` || url.pathname === "/auth/keep-signed-in");
+  await page.waitForURL((url) => url.href === `${env.adminUrl}/account/recovery-codes` || url.pathname === "/auth/keep-signed-in");
   await declineKeepSignedInIfShown(page);
-  await page.waitForURL(`${env.adminUrl}/account/otp`);
+  await page.waitForURL(`${env.adminUrl}/account/recovery-codes`);
   await expect(page.getByRole("heading", { name: "Recovery codes", exact: true })).toBeVisible();
   await expect(page.getByText("9 of your 10 recovery codes are unused.")).toBeVisible();
 
   // The new set asks first; Cancel sends nothing. The field is found by its exact label, since
   // "Password" alone also matches its button, "Show password".
-  const section = page.locator("form", { has: page.getByRole("heading", { name: "Recovery codes", exact: true }) });
+  const section = page.locator('form[data-confirm-dialog="confirmRecoveryCodes"]');
   await section.getByLabel("Password", { exact: true }).fill(user.password);
-  await section.getByRole("button", { name: "Get new recovery codes" }).click();
+  await section.getByRole("button", { name: "Generate new recovery codes" }).click();
   await cancelDialog(page, "Your current recovery codes stop working as soon as you get new ones");
   await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toHaveCount(0);
 
   // A wrong password is refused on the form, with nothing replaced.
   await section.getByLabel("Password", { exact: true }).fill("not-the-password");
-  await section.getByRole("button", { name: "Get new recovery codes" }).click();
-  await confirmDialog(page, "Get new recovery codes?");
+  await section.getByRole("button", { name: "Generate new recovery codes" }).click();
+  await confirmDialog(page, "Generate new recovery codes?");
   await expectFieldRefusal(page, "recovery-codes-password", "That password isn't right. Try again.");
   await page.waitForLoadState();
   await expect(page.getByText("9 of your 10 recovery codes are unused.")).toBeVisible();
 
   // With the password, the page shows the ten new codes once, and all ten are unused.
   await section.getByLabel("Password", { exact: true }).fill(user.password);
-  await section.getByRole("button", { name: "Get new recovery codes" }).click();
-  await confirmDialog(page, "Get new recovery codes?");
+  await section.getByRole("button", { name: "Generate new recovery codes" }).click();
+  await confirmDialog(page, "Generate new recovery codes?");
   await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
   const newCodes = (await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allInnerTexts())
     .map((code) => code.trim());
@@ -133,7 +137,7 @@ test("the count, and a new set behind the password and a confirmation, after whi
   await expect(page.getByText("10 of your 10 recovery codes are unused.")).toBeVisible();
 
   // Drawn again, the page shows the count and not the codes; the session the user is in goes on.
-  await page.goto(`${env.adminUrl}/account/otp`);
+  await page.goto(`${env.adminUrl}/account/recovery-codes`);
   await expect(page.getByText("10 of your 10 recovery codes are unused.")).toBeVisible();
   await expect(page.getByText(newCodes[0])).toHaveCount(0);
   await own.close();

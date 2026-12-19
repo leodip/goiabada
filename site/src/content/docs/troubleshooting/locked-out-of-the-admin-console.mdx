@@ -52,11 +52,11 @@ Sign in with the password the administrator had, and change it under **Account**
 
 ## The last administrator can't sign in
 
-If you lost your authenticator, choose **Use a recovery code instead** when you're asked for a code. A remembered browser can let you sign in but still leave you facing a code prompt when you turn off two-factor authentication. One unused recovery code is enough to [replace your authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
+If you lost your authenticator, choose **Use a recovery code instead** when you're asked for a code. A remembered browser can let you sign in but still leave you facing a code prompt when you turn off two-factor authentication. One unused code from an active set is enough to [replace your authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
 
-So the only administrator is stuck when they forget their password, or lose their authenticator with no recovery code left. When nobody can let them back in, the auth server's `recover` command can.
+So the only administrator is stuck when they forget their password, or lose their authenticator without a usable recovery code. When nobody can let them back in, the auth server's `recover` command can.
 
-An authenticator that refuses every code, the right one included, was disabled after 100 wrong codes in a row, and the [audit log](/concepts/audit-log/) records `otp_authenticator_disabled`. Recovery codes still sign in and satisfy step-up. Treat the password as compromised. Set a new password first and then turn off two-factor authentication. An administrator who signed in with a recovery code does both under **Account** from that session—changing the password first under **Account**, **Change password**, then turning off two-factor authentication and setting up a replacement under **Account**, **Two-factor authentication**. Otherwise, in the admin console, one save on the user's **Authentication** tab does both in that order. With `recover`, it's one run with both `--password-stdin` and `--remove-otp`. The administrator then signs in with the new password and sets up a new authenticator. See [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
+An authenticator that refuses every code, the right one included, was disabled after 100 wrong codes in a row, and the [audit log](/concepts/audit-log/) records `otp_authenticator_disabled`. An active set of recovery codes still works for sign-in and step-up. If the audit log shows `recovery_codes_disabled`, that set is locked too. Treat the password as compromised. Set a new password first and then turn off two-factor authentication. An administrator who signed in with a recovery code does both under **Account** from that session—changing the password first under **Account**, **Change password**, then turning off two-factor authentication and setting up a replacement under **Account**, **Two-factor authentication**. Otherwise, in the admin console, one save on the user's **Authentication** tab does both in that order. With `recover`, it's one run with both `--password-stdin` and `--remove-otp`. The administrator then signs in with the new password and sets up a new authenticator. See [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
 
 **Another administrator can let them back in.** Any user with `authserver:manage` can open **Admin**, **Users**, the user, and their **Authentication** tab, then type a new password in **New password**, or turn off **Enabled** under **Two-factor authentication**, and click **Save**. So the best fix comes before the problem: give `authserver:manage` to a second person.
 
@@ -66,7 +66,7 @@ An authenticator that refuses every code, the right one included, was disabled a
 
 ### Recover the user with the auth server
 
-When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email` or `--username`, it ends all of that user's sessions, removes their remembered browsers and revokes their refresh tokens. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
+When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email` or `--username`, it ends all of that user's sessions, removes their remembered browsers and revokes their refresh tokens. The command sends no email. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
 
 | Flag | What it does |
 |---|---|
@@ -75,7 +75,8 @@ When none of these is left, the auth server's `recover` subcommand restores sign
 | `--grant-manage` | Grants the `authserver:manage` permission |
 | `--password-stdin` | Sets a new password, read from the first line of the command's input. It must meet your [password policy](/concepts/password-policy/). |
 | `--password <password>` | Sets a new password given on the command line. Use `--password-stdin` instead, as below. |
-| `--remove-otp` | Turns off the user's two-factor authentication and removes their authenticator |
+| `--remove-otp` | Removes the authenticator and deletes recovery codes only if this was the last level 2 method. |
+| `--remove-recovery-codes` | Removes the entire set of recovery codes and clears its lockout. The authenticator stays in place. |
 | `--disable-turnstile` | Turns off the Turnstile challenge and keeps its keys. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
 | `--reset-sign-in-methods` | Restores both sign-in method levels to their defaults (`pwd` at level 1 and `otp` at level 2), repairing malformed stored values if needed, and clears sign-in method exclusions on `admin-console-client`. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
 | `--register-admin-console-uris` | Adds the configured admin console's redirect URI and sign-out redirect URI to `admin-console-client` when missing, leaving existing entries in place. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |

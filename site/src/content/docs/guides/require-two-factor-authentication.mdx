@@ -66,7 +66,7 @@ At level 3, a user with no authenticator sets one up during the sign-in, on the 
 
 The authenticator app lists the account under the auth server's **App name** and the user's [sign-in name](/concepts/users-and-groups/#sign-in-names) (email address in email mode, or username when username sign-in is enabled, falling back to the other name or the user's subject).
 
-Whenever email is set up and the user's address is verified, setting up an authenticator, or turning one off, emails the user. So do the wrong code that disables an authenticator, a sign-in with a recovery code, and a new set of recovery codes. See [Emails about account changes](/reference/security/#emails-about-account-changes).
+Users with a verified address can get separate notices about changes to their authenticator and recovery codes, including automatic creation or removal. See [Emails about account changes](/reference/security/#emails-about-account-changes).
 
 ## The code
 
@@ -78,13 +78,29 @@ Each code works once. Sent again, it's refused, and the [audit log](/concepts/au
 
 ## Recovery codes
 
-Each authenticator comes with ten recovery codes, shown once when it's set up. A code is 24 characters in six groups, such as `7kq2-m9xh-4trw-b3np-j6vd-egac`, and works once. Capitals, spaces and hyphens don't matter when it's typed.
+Recovery codes belong to the account. Setting up the first level 2 method creates ten codes and shows them once. Save them somewhere safe, such as a password manager. Adding another method keeps the same codes and won't recreate a set you deleted. Removing a method keeps the codes while another level 2 method remains. Removing the last one deletes the set.
 
-On the page that asks for the code, **Use a recovery code instead** takes one in place of the app's code. It's a full second factor: it reaches the same level as a code, with `recovery_code` and `mfa` in `amr` (for example, `["pwd", "recovery_code", "mfa"]`). A code that's wrong, from a set that was replaced, or already used is refused, and counts against the same 5 wrong codes in 15 minutes. One sent again after it was used is also recorded as `recovery_code_replay_detected` in the audit log.
+A code is 24 characters in six groups, such as `7kq2-m9xh-4trw-b3np-j6vd-egac`, and works once. Capitals, spaces and hyphens don't matter when it's typed.
 
-Recovery codes still work when the authenticator was disabled after 100 wrong codes, and they don't count toward those 100. Signing in with one leaves the authenticator as it is, disabled or not. Removing the authenticator deletes its recovery codes, and the next one comes with new ones. Administrators never see a user's codes.
+At the second step, choose **Use a recovery code instead**. You can switch back with **Authenticator app**. A recovery code can stand in for any level 2 method you have that the deployment and client accept, even if the authenticator is locked. It can't replace your password or reset it. With a password, the [methods in the token](/concepts/acr-and-amr/#methods) are `["pwd", "recovery_code", "mfa"]`. You can't remember a browser with a recovery code.
 
-Under **Account**, **Two-factor authentication**, **Recovery codes** says how many of the ten are unused. To get a new set, they enter their password and click **Get new recovery codes** in the admin console: the page shows the ten new codes once, and the old ones stop working at once, used or not. The authenticator and the user's sessions are left as they are. An app can do the same with [`POST /api/v1/account/otp/recovery-codes`](/reference/api/account/operations/createaccountrecoverycodes/).
+The choice disappears when no unused codes remain. If the set is [disabled after 100 consecutive failures](/reference/security/#sign-in), the choice still appears while codes remain, but even an unused code fails. A recovery code and an authenticator code have separate limits.
+
+### Manage your codes
+
+Open **Account**, **Recovery codes** in the admin console to check how many codes are unused and whether the set is disabled. While you have a level 2 method, enter your password for the action you want.
+
+- **Generate recovery codes** if you have no set.
+- **Generate new recovery codes** to replace a set, even if it's exhausted or disabled. Confirm and save the ten new codes. The old ones stop working immediately.
+- **Delete recovery codes** to remove the set without replacing it. Confirm only if you can still use your second sign-in method.
+
+These changes leave your sign-in methods and sessions intact. Apps can [read the status or delete the set](/reference/api/authentication/#which-tokens-each-api-accepts). To generate codes, send users to `/account/recovery-codes` on the admin console.
+
+### Remove another user's codes
+
+Under **Admin**, **Users**, open the user's **Authentication** tab. It shows the unused and total counts even when all codes are spent. A separate warning indicates lockout. Administrators can't see the codes or generate them for another user.
+
+Choose **Remove recovery codes** and confirm. The action appears only for another user who has a set and whose credentials you can change. Removal leaves the authenticator and sessions intact and sends a [security notice](/reference/security/#emails-about-account-changes) when email is available.
 
 ## Users who are already signed in
 
@@ -98,21 +114,21 @@ When a user sets up or removes an authenticator, each of their sessions is check
 
 ## A user who lost their authenticator
 
-If you're still signed in, open **Account**, **Two-factor authentication** before signing out. If you already verified with a code, you can remove the lost authenticator with your password. Otherwise—if you're signed out, or if you skipped the code and choose **Verify now** in the banner—sign in with **Use a recovery code instead** when asked for a one-time code. One unused recovery code is enough to complete the replacement, even if the authenticator was disabled after 100 wrong codes.
+If you're still signed in, open **Account**, **Two-factor authentication** before signing out. If you already verified with a code, you can remove the lost authenticator with your password. Otherwise—if you're signed out, or if you skipped the code and choose **Verify now** in the banner—sign in with **Use a recovery code instead** when asked for a one-time code. One unused code from an active set is enough to complete the replacement, even if the authenticator was disabled after 100 wrong codes.
 
 <Steps>
 
 1. If the authenticator was disabled after 100 wrong codes, treat the password as compromised. Change it under **Account**, **Change password** first. That keeps the current session and signs out every other one.
 
-2. Under **Account**, **Two-factor authentication**, enter the current password and click **Turn off two-factor authentication**. That removes the old authenticator and invalidates its recovery codes.
+2. Under **Account**, **Two-factor authentication**, enter the current password and click **Turn off two-factor authentication**. If this was your last level 2 method, this also deletes your recovery codes.
 
-3. On the same page, scan the new QR code, enter the password and a code from the new authenticator app, and save the ten new recovery codes.
+3. On the same page, scan the new QR code, enter the password and a code from the new authenticator app, and save any new recovery codes.
 
 </Steps>
 
 Once you use a recovery code, it stays spent even if you don't finish signing in.
 
-If you can't verify and have no unused recovery codes, ask an administrator for help. The administrator opens **Admin**, **Users**, the user, and their **Authentication** tab, turns off **Enabled** under **Two-factor authentication**, clicks **Save**, and confirms. At level 3, the user sets up a new authenticator at their next sign-in. Changing an administrator's authentication requires `authserver:manage`; if the only user holding `authserver:manage` has no recovery codes left, see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-last-administrator-cant-sign-in).
+If you can't verify and have no usable recovery codes, ask an administrator for help. The administrator opens **Admin**, **Users**, the user, and their **Authentication** tab, turns off **Enabled** under **Two-factor authentication**, clicks **Save**, and confirms. At level 3, the user sets up a new authenticator at their next sign-in. Changing an administrator's authentication requires `authserver:manage`; if the only user holding `authserver:manage` has no recovery codes left, see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-last-administrator-cant-sign-in).
 
 The same steps bring back a user whose authenticator was disabled after 100 wrong codes, with one more. Treat the password as compromised. Before clicking **Save**, the administrator also types a new one in **New password** on the same tab. The save sets the new password first, which signs the user out everywhere and revokes every refresh token they hold, and then turns two-factor authentication off. The user signs in with the new password and sets up a new authenticator.
 
@@ -140,7 +156,7 @@ Choose **Administrator verification** under **Admin**, **Settings**, **Remembere
 
 - **Trust remembered browsers** is the default. A password and an eligible remembered browser allow all work the administrator has permission to do, including reading secrets and granting administrator access. Choose a stricter policy if you need proof of a second factor for that work.
 - **Verify at console sign-in** asks users with two-factor authentication for a code before they enter the console, including through single sign-on if they skipped the code earlier. A session that already supplied a code can continue. There are no further administrator checks during that session.
-- **Selective verification** lets administrators skip the code for routine work, such as editing a user's display name. Verification is required to change access grants, enable, disable or delete a user, change deployment or client security settings, read or replace a client secret, change another administrator's sign-in username, email address or email verification status, reset their password or authenticator, or export a user's data. See [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the full list.
+- **Selective verification** lets administrators skip the code for routine work, such as editing a user's display name. Verification is required to change access grants, enable, disable or delete a user, change deployment or client security settings, read or replace a client secret, change another administrator's sign-in username, email address or email verification status, reset their password or authenticator, remove their recovery codes, or export a user's data. See [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the full list.
 
 With selective verification, a code from the authenticator app or a recovery code starts a **30-minute window**. A password sign-in that skipped the code doesn't count. For an administrator without two-factor authentication, entering the password starts the window. Enrollment stays optional. The same verification works across clients, users and actions until minute 30 or the end of the session, whichever comes first. Using it doesn't extend it.
 

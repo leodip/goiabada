@@ -219,11 +219,11 @@ test("the auth server's sign-in, two-factor, consent and sign-out pages", async 
       await own.locator("#otp").fill("000000");
       await verify.click();
     }),
-    titled(own, "two-factor setup, its recovery codes", "Save your recovery codes", async () => {
+    titled(own, "first enrollment, account recovery codes", "Save your recovery codes", async () => {
       await own.locator("#otp").fill(await freshTotp((await own.locator("#otp-secret").innerText()).trim()));
       await verify.click();
     }),
-    titled(own, "two-factor setup, its recovery codes already shown", "Your recovery codes were already shown", () => own.reload()),
+    titled(own, "first enrollment, account recovery codes already shown", "Your recovery codes were already shown", () => own.reload()),
     titled(own, "stay signed in on this browser", "Stay signed in on this browser?", () => own.getByRole("button", { name: "Continue" }).click()),
     titled(own, "consent", "Allow access", () => declineKeepSignedInIfShown(own)),
     {
@@ -258,7 +258,7 @@ test("the auth server's sign-in, two-factor, consent and sign-out pages", async 
       await verify.click();
     }),
     titled(own, "a recovery code", "Use a recovery code", () =>
-      own.getByRole("link", { name: "Use a recovery code instead", exact: true }).click()),
+      own.getByRole("button", { name: "Use a recovery code instead", exact: true }).click()),
     refused(own, "a recovery code, refused", "recoveryCode", async () => {
       await own.locator("#recoveryCode").fill("0000-0000-0000-0000-0000-0000");
       await verify.click();
@@ -670,7 +670,7 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
       await own.locator('button[name="otpAction"]').click();
     }),
     {
-      name: "two-factor authentication on, with its recovery codes",
+      name: "first enrollment, with the account's recovery codes",
       reach: async () => {
         // The key the page shows is the pending enrolment's, which the refusals above kept.
         const secret = (await own.locator("#otp-secret").innerText()).trim();
@@ -682,14 +682,19 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
         await expect(own.locator(".panel-body > .notice-positive")).toBeVisible();
       },
     },
-    at(own, "two-factor authentication on, the count of recovery codes", account("otp")),
-    asks(own, "two-factor authentication, a new set of recovery codes asking first", async () => {
-      await own.locator("#recovery-codes-password").fill(user.password);
-      await own.locator('button[name="otpAction"][value="recovery-codes"]').click();
+    at(own, "two-factor authentication on", account("otp")),
+    at(own, "recovery codes, the unused count", account("recovery-codes")),
+    asks(own, "deleting recovery codes asks first", async () => {
+      await own.locator("#delete-codes-password").fill(user.password);
+      await own.locator('button[name="action"][value="delete"]').click();
     }),
-    refused(own, "two-factor authentication, a new set of recovery codes refused", "recovery-codes-password", async () => {
+    asks(own, "a new set of recovery codes asking first", async () => {
+      await own.locator("#recovery-codes-password").fill(user.password);
+      await own.locator('button[name="action"][value="generate"]').click();
+    }),
+    refused(own, "a new set of recovery codes refused", "recovery-codes-password", async () => {
       await own.locator("#recovery-codes-password").fill("not-the-password");
-      await own.locator('button[name="otpAction"][value="recovery-codes"]').click();
+      await own.locator('button[name="action"][value="generate"]').click();
       await confirmDialog(own);
     }),
     // Your data, and the notice it shows on the way back from signing in again (#782). The download

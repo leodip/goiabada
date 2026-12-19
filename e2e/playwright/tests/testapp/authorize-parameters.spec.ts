@@ -136,7 +136,7 @@ test("acr_values level 2 mandatory makes a user enrol an authenticator, and the 
   const { context, page: app } = await userBrowser(browser);
   await signInToWebApp(app, testapp.web, user, { acr_values: "urn:goiabada:level2_mandatory" });
   // The enrolment page: a QR code and its key, then a code from it, then the page showing the new
-  // authenticator's recovery codes, whose Continue goes on to the app.
+  // account's recovery codes, whose Continue goes on to the app.
   await expect(app).toHaveURL(/\/auth\/otp/);
   const secret = (await app.locator("#otp-secret").innerText()).trim();
   await app.locator('input[name="otp"]').fill(await freshTotp(secret));

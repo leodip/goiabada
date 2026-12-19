@@ -1,7 +1,7 @@
 // The auth server's own pages a user of the test app meets beyond the steps the other files drive:
 // the two-factor setup page's links to authenticator apps, its key, for an authenticator app that
 // cannot scan the QR code, and its Copy key script; the page after it showing the new
-// authenticator's recovery codes once and its Copy codes; two tabs signing in side by side; and
+// account's recovery codes once and its Copy codes; two tabs signing in side by side; and
 // the not found page.
 import type { Browser, BrowserContextOptions } from "@playwright/test";
 import { declineKeepSignedInIfShown, submitPassword } from "../../lib/browser-sign-in";
@@ -77,8 +77,8 @@ test("a copy the browser refuses selects the key instead, and says so", async ({
   await context.close();
 });
 
-// The code from the setup page sends the user to a page of its own showing the ten recovery codes the
-// authenticator came with (#257 decision 14). Copy codes copies them, one a line; a reload shows them
+// The code from the setup page sends the user to a page of its own showing the account's ten recovery codes
+// (#257 decision 14). Copy codes copies them, one a line. A reload shows them
 // no more, and Continue on either page finishes the sign-in.
 test("after two-factor setup, the recovery codes are shown once, Copy codes copies them, and Continue signs in", async ({ browser, users }) => {
   const user = await users.create();
