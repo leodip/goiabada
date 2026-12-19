@@ -13,7 +13,7 @@ require (
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/stretchr/testify v1.12.1
 	github.com/yuin/goldmark v1.8.7
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
