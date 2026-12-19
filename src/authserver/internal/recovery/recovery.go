@@ -28,6 +28,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
@@ -78,11 +79,12 @@ type AuditLogger interface {
 
 // Request is what the command was asked to do. Each action is applied only as asked.
 type Request struct {
-	Username    string
-	Email       string // the stored address of the user to recover, empty when no user is
-	Password    string // a new password for the user, empty when none is asked
-	GrantManage bool   // grant authserver:manage
-	RemoveOTP   bool   // remove the user's OTP authenticator
+	Username            string
+	Email               string // the stored address of the user to recover, empty when no user is
+	Password            string // a new password for the user, empty when none is asked
+	GrantManage         bool   // grant authserver:manage
+	RemoveRecoveryCodes bool
+	RemoveOTP           bool // remove the user's OTP authenticator
 	// DisableTurnstile turns the Turnstile challenge off, keeping its keys. It is one of the
 	// actions that name no user: asked alone, with no Email, no user is read or written and
 	// nobody's sessions end.
@@ -118,15 +120,16 @@ type AdminConsoleURIsOutcome struct {
 // produced it, and the revocation sweep's. UserID and Email are zero, and Revocation empty, when no
 // user was named.
 type Outcome struct {
-	Username           string
-	UserID             int64
-	Email              string // the address as Run looked it up, trimmed and lowercased
-	PasswordSet        bool
-	OTPRemoved         bool // false when no authenticator was enrolled
-	ManageGranted      bool // false when the user already held it
-	TurnstileDisabled  bool // false when the challenge was already off
-	SignInMethodsReset bool // false when both levels were already at valid defaults
-	AdminConsoleURIs   AdminConsoleURIsOutcome
+	Username             string
+	UserID               int64
+	Email                string // the address as Run looked it up, trimmed and lowercased
+	PasswordSet          bool
+	RecoveryCodesRemoved bool // includes automatic removal with the last Level-2 method
+	OTPRemoved           bool // false when no authenticator was enrolled
+	ManageGranted        bool // false when the user already held it
+	TurnstileDisabled    bool // false when the challenge was already off
+	SignInMethodsReset   bool // false when both levels were already at valid defaults
+	AdminConsoleURIs     AdminConsoleURIsOutcome
 	// Revocation is the sweep's result. Its LogoutDeliveries are the logout tokens a user-wide end
 	// sends (#784 decisions 3 and 11), which the caller delivers now that the recovery committed.
 	Revocation revocation.UserAuthStateResult
@@ -278,14 +281,13 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	var turnstile turnstileChange
 	var signInMethods signinmethods.PolicyChange
 	var consoleURIs adminConsoleURIsChange
-	var codesDeleted bool
 	var prePurgedBrowsers int64
 	result, err := revocation.RevokeUserAuthStateTx(ctx, database, user.ID, "", notice, func(tx *sql.Tx) error {
 		outcome.PasswordSet, outcome.OTPRemoved, outcome.ManageGranted = false, false, false
 		outcome.TurnstileDisabled, turnstile = false, turnstileChange{}
 		outcome.SignInMethodsReset, signInMethods = false, signinmethods.PolicyChange{}
 		outcome.AdminConsoleURIs, consoleURIs = AdminConsoleURIsOutcome{}, adminConsoleURIsChange{}
-		codesDeleted = false
+		outcome.RecoveryCodesRemoved = false
 		prePurgedBrowsers = 0
 
 		if acquireErr := database.AcquireUserRow(ctx, tx, user.ID); acquireErr != nil {
@@ -348,8 +350,15 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 					"command ran, so nothing was written; run the command again", label)
 			}
 			outcome.OTPRemoved = removed.Removed
-			codesDeleted = removed.RecoveryCodesDeleted
+			outcome.RecoveryCodesRemoved = removed.RecoveryCodesDeleted
 			prePurgedBrowsers = removed.ForgottenRememberedBrowserCount
+		}
+		if req.RemoveRecoveryCodes && !outcome.RecoveryCodesRemoved {
+			deleted, deleteErr := recoverycode.DeleteTx(ctx, database, tx, current.ID)
+			if deleteErr != nil {
+				return deleteErr
+			}
+			outcome.RecoveryCodesRemoved = deleted
 		}
 		if req.GrantManage {
 			grants, grantsErr := database.GetUserPermissionsByUserID(ctx, tx, current.ID)
@@ -402,12 +411,12 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			"user_id": user.ID,
 			"command": Actor,
 		})
-		if codesDeleted {
-			auditLogger.Log(ctx, audit.EventRecoveryCodesDeleted, map[string]interface{}{
-				"user_id": user.ID,
-				"command": Actor,
-			})
-		}
+	}
+	if outcome.RecoveryCodesRemoved {
+		auditLogger.Log(ctx, audit.EventRecoveryCodesDeleted, map[string]interface{}{
+			"user_id": user.ID,
+			"command": Actor,
+		})
 	}
 	if outcome.ManageGranted {
 		auditLogger.Log(ctx, audit.EventAddedUserPermission, map[string]interface{}{

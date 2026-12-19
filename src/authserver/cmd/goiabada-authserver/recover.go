@@ -39,12 +39,13 @@ const recoverUsage = `usage:
   goiabada-authserver recover --register-admin-console-uris
 
 Use --email or --username to select a stored identifier in any sign-in mode. Each action for the user is its own
-flag, applied only as asked, and at least one is required with --email:
+flag, applied only as asked, and at least one is required with either identifier:
   --grant-manage         grant the authserver:manage permission
   --password-stdin       set a new password, read from the first line of stdin
   --password <password>  set a new password given on the command line, where the shell's history
                          and the process list see it
   --remove-otp           remove the user's OTP authenticator
+  --remove-recovery-codes  remove all recovery codes for the user
 
 A new password is held to the stored password policy, and one that is empty is refused.
 
@@ -62,7 +63,7 @@ Three actions name no user, and need no --email:
   --register-admin-console-uris  add the configured admin console's redirect URI and sign-out redirect
                                  URI to admin-console-client when missing
 
-Given alone or together, they touch no user and end no sessions. Given with --email and a user
+Given alone or together, they touch no user and end no sessions. Given with a user identifier and a user
 action, everything asked for is done in one transaction, or nothing is.
 
 recover works from the configuration it is run with. --register-admin-console-uris reads the
@@ -202,10 +203,11 @@ func runRecoverCommand(inv recoverInvocation, open recoverDatabaseOpener, dataKe
 // recoverInvocation is what parseRecoverArgs made of the arguments after `recover`.
 type recoverInvocation struct {
 	username                 string
-	email                    string                // the stored address of the user to recover, required for user actions
+	email                    string                // the stored address, as an alternative to username
 	password                 string                // a new password for the user, empty when not asked
 	passwordStdin            bool                  // read the new password from stdin into password
 	grantManage              bool                  // grant authserver:manage
+	removeRecoveryCodes      bool                  // remove the account’s recovery codes
 	removeOTP                bool                  // remove the user's OTP authenticator
 	disableTurnstile         bool                  // turn the Turnstile challenge off, which names no user
 	resetSignInMethods       bool                  // restore both sign-in method levels to defaults, which names no user
@@ -238,6 +240,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	fs.StringVar(&inv.password, "password", "", "a new password for the user")
 	fs.BoolVar(&inv.passwordStdin, "password-stdin", false, "read the new password from stdin")
 	fs.BoolVar(&inv.grantManage, "grant-manage", false, "grant authserver:manage")
+	fs.BoolVar(&inv.removeRecoveryCodes, "remove-recovery-codes", false, "remove all recovery codes for the user")
 	fs.BoolVar(&inv.removeOTP, "remove-otp", false, "remove the user's OTP authenticator")
 	fs.BoolVar(&inv.disableTurnstile, "disable-turnstile", false, "turn the Turnstile challenge off")
 	fs.BoolVar(&inv.resetSignInMethods, "reset-sign-in-methods", false, "restore the default sign-in methods for both levels")
@@ -245,7 +248,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 
 	positionals, help, err := walkFlagTokens(fs, "recover",
 		"only the --db-* flags and --email, --username, --password, --password-stdin, --grant-manage, "+
-			"--remove-otp, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris can follow recover", args)
+			"--remove-otp, --remove-recovery-codes, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris can follow recover", args)
 	if err != nil {
 		return recoverInvocation{}, err
 	}
@@ -299,21 +302,21 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	// user: --disable-turnstile, --reset-sign-in-methods or --register-admin-console-uris beside
 	// --email alone would end the user's sessions for an instance-wide change, which is why none
 	// of them needs --email (#642 decision 11, #738 decision 3, #1110 decision 7).
-	userAction := inv.grantManage || passwordGiven || inv.passwordStdin || inv.removeOTP
+	userAction := inv.grantManage || passwordGiven || inv.passwordStdin || inv.removeOTP || inv.removeRecoveryCodes
 	nonUserAction := inv.disableTurnstile || inv.resetSignInMethods || inv.registerAdminConsoleURIs
 	switch {
 	case !emailGiven && !usernameGiven && !userAction && !nonUserAction:
 		return recoverInvocation{}, errs.New("nothing to do: give --disable-turnstile, " +
 			"--reset-sign-in-methods, --register-admin-console-uris, or --email with at least one of --grant-manage, " +
-			"--password-stdin, --password or --remove-otp")
+			"--password-stdin, --password, --remove-otp or --remove-recovery-codes")
 	case !emailGiven && !usernameGiven && userAction:
 		return recoverInvocation{}, errs.New("--username or --email is required: it names the user to recover " +
-			"by their stored address")
+			"by their stored identifier")
 	case usernameGiven && !userAction:
 		return recoverInvocation{}, errs.New("nothing to do for the user --username names")
 	case emailGiven && !userAction:
 		return recoverInvocation{}, errs.New("nothing to do for the user --email names: give at " +
-			"least one of --grant-manage, --password-stdin, --password or --remove-otp, or leave " +
+			"least one of --grant-manage, --password-stdin, --password, --remove-otp or --remove-recovery-codes, or leave " +
 			"--email out when the run only asks for --disable-turnstile, --reset-sign-in-methods or --register-admin-console-uris")
 	}
 	return inv, nil
@@ -354,6 +357,7 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 		Password:                 inv.password,
 		GrantManage:              inv.grantManage,
 		RemoveOTP:                inv.removeOTP,
+		RemoveRecoveryCodes:      inv.removeRecoveryCodes,
 		DisableTurnstile:         inv.disableTurnstile,
 		ResetSignInMethods:       inv.resetSignInMethods,
 		RegisterAdminConsoleURIs: inv.registerAdminConsoleURIs,
@@ -405,6 +409,13 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 			outf(stdout, "  otp authenticator removed\n")
 		} else {
 			outf(stdout, "  no otp authenticator was enrolled, so nothing was removed\n")
+		}
+	}
+	if inv.removeRecoveryCodes {
+		if outcome.RecoveryCodesRemoved {
+			outf(stdout, "  recovery codes removed\n")
+		} else {
+			outf(stdout, "  no recovery codes to remove\n")
 		}
 	}
 	if inv.grantManage {
