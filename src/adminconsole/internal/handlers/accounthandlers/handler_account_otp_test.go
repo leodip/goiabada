@@ -42,7 +42,7 @@ const (
 	accountOTPPath  = "/account/otp"
 )
 
-// stubAPIClient implements accountOTPAPI, the port both OTP handlers take.
+// stubAPIClient implements the OTP and recovery code ports.
 type stubAPIClient struct {
 	profile *api.UserResponse
 
@@ -56,35 +56,41 @@ type stubAPIClient struct {
 	// recoveryCodes is what an enable answers with beside the user (#257 decision 8).
 	recoveryCodes []string
 
-	// remaining is what GET /api/v1/account/otp/recovery-codes answers, and remainingGET how many
+	// remaining is what GET /api/v1/account/recovery-codes answers, and remainingGET how many
 	// times it was asked (#257 decision 9).
 	remaining    int
 	remainingGET int
 
-	// newSet is what POST /api/v1/account/otp/recovery-codes answers, or newSetErr its refusal;
+	// newSet is what POST /api/v1/account/recovery-codes answers, or newSetErr its refusal;
 	// newSetReq is the request it was sent.
 	newSet    []string
 	newSetErr error
-	newSetReq *api.CreateAccountRecoveryCodesRequest
+	newSetReq *api.ChangeAccountRecoveryCodesRequest
+	deleteReq *api.ChangeAccountRecoveryCodesRequest
+	deleteErr error
+}
+
+func (s *stubAPIClient) DeleteAccountRecoveryCodes(_ context.Context, _ string, request *api.ChangeAccountRecoveryCodesRequest) error {
+	s.deleteReq = request
+	return s.deleteErr
 }
 
 // GetAccountRecoveryCodes answers the count of unused codes.
 func (s *stubAPIClient) GetAccountRecoveryCodes(_ context.Context, accessToken string) (*api.AccountRecoveryCodesResponse, error) {
 	s.remainingGET++
-	return &api.AccountRecoveryCodesResponse{Remaining: s.remaining}, nil
+	return &api.AccountRecoveryCodesResponse{Eligible: s.profile.OTPEnabled, Total: 10, Remaining: s.remaining}, nil
 }
 
-// CreateAccountRecoveryCodes refuses a user without OTP, as POST
-// /api/v1/account/otp/recovery-codes does.
+// In this fixture OTP is the only available second factor.
 func (s *stubAPIClient) CreateAccountRecoveryCodes(_ context.Context, accessToken string,
-	request *api.CreateAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
+	request *api.ChangeAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
 
 	s.newSetReq = request
 	if s.newSetErr != nil {
 		return nil, s.newSetErr
 	}
 	if !s.profile.OTPEnabled {
-		return nil, &apiclient.APIError{Code: "OTP_NOT_ENABLED", Message: "User does not have OTP enabled",
+		return nil, &apiclient.APIError{Code: "TWO_FACTOR_NOT_ENABLED", Message: "Two-factor authentication is not enabled",
 			StatusCode: http.StatusBadRequest}
 	}
 	return &api.CreateAccountRecoveryCodesResponse{RecoveryCodes: s.newSet}, nil
@@ -120,7 +126,7 @@ func (s *stubAPIClient) UpdateAccountOTP(_ context.Context, accessToken string,
 		return nil, otpAlreadyEnabled()
 	}
 	if !request.Enabled && !s.profile.OTPEnabled {
-		return nil, &apiclient.APIError{Code: "OTP_NOT_ENABLED", Message: "User does not have OTP enabled",
+		return nil, &apiclient.APIError{Code: "OTP_NOT_ENABLED", Message: "Two-factor authentication is not enabled",
 			StatusCode: http.StatusBadRequest}
 	}
 	response := &api.UpdateAccountOTPResponse{User: *s.profile}
@@ -237,7 +243,7 @@ func TestHandleOTPPost_DisableErrorFetchesNoEnrollment(t *testing.T) {
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
 
 	client := newStubAPIClient(true)
-	client.remaining = 4
+
 	client.updateErr = apiError("AUTHENTICATION_FAILED")
 
 	rr := httptest.NewRecorder()
@@ -246,7 +252,7 @@ func TestHandleOTPPost_DisableErrorFetchesNoEnrollment(t *testing.T) {
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, true, bind["otpEnabled"])
-	assert.Equal(t, 4, bind["recoveryCodesRemaining"])
+	assert.Zero(t, client.remainingGET)
 	assert.NotContains(t, bind, "recoveryCodesError")
 	assert.NotContains(t, bind, "base64Image")
 	assert.NotContains(t, bind, "secretKey")
@@ -555,121 +561,6 @@ var testRecoveryCodes = []string{
 	"wwww-xxxx-yyyy-zzzz-0000-1111", "2222-3333-4444-5555-6666-7777",
 }
 
-// The page of an account with two-factor authentication says how many of its recovery codes are
-// unused, read from the auth server each time it is drawn (#257 decision 9).
-func TestHandleOTPGet_ShowsHowManyRecoveryCodesAreLeft(t *testing.T) {
-	for _, remaining := range []int{7, 1, 0} {
-		httpHelper := handlersmocks.NewHTTPHelper(t)
-		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
-
-		client := newStubAPIClient(true)
-		client.remaining = remaining
-		HandleOTPGet(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-			handlertest.Request(http.MethodGet, accountOTPPath, handlertest.WithAccessToken()))
-
-		bind := handlertest.Bind(t, httpHelper)
-		assert.Equal(t, remaining, bind["recoveryCodesRemaining"])
-		assert.NotContains(t, bind, "recoveryCodes", "the codes themselves are never shown again")
-	}
-}
-
-// An account without an authenticator has no codes, and its page asks for no count.
-func TestHandleOTPGet_AskForNoCountWithoutAnAuthenticator(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
-
-	client := newStubAPIClient(false)
-	HandleOTPGet(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodGet, accountOTPPath, handlertest.WithAccessToken()))
-
-	assert.Zero(t, client.remainingGET)
-	assert.NotContains(t, handlertest.Bind(t, httpHelper), "recoveryCodesRemaining")
-}
-
-// Getting a new set sends the password alone and shows the set the auth server answered, once, in
-// the response to this POST and stored nowhere (#257 decision 8).
-func TestHandleOTPPost_ANewSetOfRecoveryCodesIsShownOnce(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
-
-	client := newStubAPIClient(true)
-	client.newSet = testRecoveryCodes
-
-	rr := httptest.NewRecorder()
-	HandleOTPPost(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr,
-		otpPostRequest(url.Values{"otpAction": {"recovery-codes"}, "password": {"P4ss!word"}}))
-
-	assert.Empty(t, rr.Header().Get("Location"), "the page is the answer, not a redirect to one")
-	require.NotNil(t, client.newSetReq)
-	assert.JSONEq(t, `{"password":"P4ss!word"}`, mustJSON(t, client.newSetReq))
-	assert.Nil(t, client.updateReq, "a new set leaves the authenticator as it is")
-	bind := handlertest.Bind(t, httpHelper)
-	assert.Equal(t, testRecoveryCodes, bind["recoveryCodes"], "the new set, in its order")
-	assert.Equal(t, true, bind["otpEnabled"])
-	assert.Equal(t, 10, bind["recoveryCodesRemaining"], "all ten of the new set are unused")
-	assert.NotContains(t, bind, "recoveryCodesError")
-	assert.NotContains(t, bind, "error")
-}
-
-// A wrong password is shown on the new-set form's password field, with the count still drawn and no
-// new set; the disable form above it is left without an error.
-func TestHandleOTPPost_ANewSetRefusedForThePasswordIsShownOnItsForm(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
-
-	client := newStubAPIClient(true)
-	client.remaining = 3
-	client.newSetErr = &apiclient.APIError{Code: "AUTHENTICATION_FAILED",
-		Message: "That password isn't right. Try again.", StatusCode: http.StatusBadRequest}
-
-	HandleOTPPost(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-		otpPostRequest(url.Values{"otpAction": {"recovery-codes"}, "password": {"wrong"}}))
-
-	bind := handlertest.Bind(t, httpHelper)
-	assert.Equal(t, "That password isn't right. Try again.", bind["recoveryCodesError"])
-	assert.Equal(t, 3, bind["recoveryCodesRemaining"], "the old set still stands, and its count is drawn")
-	assert.Equal(t, true, bind["otpEnabled"])
-	assert.NotContains(t, bind, "recoveryCodes")
-	assert.NotContains(t, bind, "error", "the disable form was not the one posted")
-}
-
-// A rate limit on the new set is the console's own sentence, in the page's language.
-func TestHandleOTPPost_ANewSetRateLimitedIsShownOnItsForm(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
-
-	client := newStubAPIClient(true)
-	client.newSetErr = &apiclient.APIError{Code: "TOO_MANY_REQUESTS",
-		Message: "Too many requests. Please try again later.", StatusCode: http.StatusTooManyRequests}
-
-	HandleOTPPost(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-		otpPostRequest(url.Values{"otpAction": {"recovery-codes"}, "password": {"wrong"}}))
-
-	bind := handlertest.Bind(t, httpHelper)
-	assert.Equal(t,
-		"Too many requests have come from this browser, or for this account, in a short time. Please wait a few minutes and try again.",
-		bind["recoveryCodesError"])
-}
-
-// A new-set form posted after two-factor authentication was turned off in another tab is stale: the
-// page reloads and draws the account as it is now.
-func TestHandleOTPPost_ANewSetForAnAccountWithoutAnAuthenticatorReloads(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-
-	client := newStubAPIClient(false)
-	rr := httptest.NewRecorder()
-	HandleOTPPost(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr,
-		otpPostRequest(url.Values{"otpAction": {"recovery-codes"}, "password": {"P4ss!word"}}))
-
-	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, consoleBaseURL+"/account/otp", rr.Header().Get("Location"))
-	httpHelper.AssertNotCalled(t, "RenderTemplate",
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-}
-
 // A whitespace-only password reaches the Account API unchanged on enable, disable and new recovery
 // codes (#719).
 func TestHandleOTPPost_SendsWhitespaceOnlyPasswordUnchanged(t *testing.T) {
@@ -703,12 +594,12 @@ func TestHandleOTPPost_SendsWhitespaceOnlyPasswordUnchanged(t *testing.T) {
 		t.Run("recovery-codes "+password, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
 			handlertest.RefuseInternalServerError(t, httpHelper)
-			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_otp.html").Once()
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_recovery_codes.html").Once()
 			client := newStubAPIClient(true)
 			client.newSet = testRecoveryCodes
 
-			HandleOTPPost(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-				otpPostRequest(url.Values{"otpAction": {"recovery-codes"}, "password": {password}}))
+			HandleRecoveryCodesPost(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+				recoveryPostRequest(url.Values{"action": {"generate"}, "password": {password}}))
 
 			require.NotNil(t, client.newSetReq)
 			assert.Equal(t, password, client.newSetReq.Password)
@@ -819,7 +710,7 @@ func TestHandleOTPPost_StepUpRedirectsToSignInOnAllActions(t *testing.T) {
 		{
 			name:       "recovery-codes",
 			otpEnabled: true,
-			form:       url.Values{"otpAction": {"recovery-codes"}, "password": {"P4ss!word"}},
+			form:       url.Values{"action": {"generate"}, "password": {"P4ss!word"}},
 			setup:      func(c *stubAPIClient) { c.newSetErr = stepUpRefusal },
 		},
 		{
@@ -839,11 +730,17 @@ func TestHandleOTPPost_StepUpRedirectsToSignInOnAllActions(t *testing.T) {
 			signIn := &signInRecorder{}
 
 			rr := httptest.NewRecorder()
-			HandleOTPPost(httpHelper, client, signIn, consoleBaseURL).ServeHTTP(rr, otpJWTRequest(http.MethodPost, accountOTPPath, tc.form))
+			path := accountOTPPath
+			handler := HandleOTPPost(httpHelper, client, signIn, consoleBaseURL)
+			if tc.name == "recovery-codes" {
+				path = recoveryCodesPath
+				handler = HandleRecoveryCodesPost(httpHelper, client, signIn, consoleBaseURL)
+			}
+			handler.ServeHTTP(rr, otpJWTRequest(http.MethodPost, path, tc.form))
 
 			require.Equal(t, 1, signIn.calls)
 			assert.Equal(t, "admin-console-client", signIn.client)
-			assert.Equal(t, consoleBaseURL+"/account/otp?signed_in_again=1", signIn.redirectBack)
+			assert.Equal(t, consoleBaseURL+path+"?signed_in_again=1", signIn.redirectBack)
 			assert.Equal(t, oauthclient.SignInOptions{
 				Prompt:          "login",
 				ACRValues:       "urn:goiabada:level2_optional",

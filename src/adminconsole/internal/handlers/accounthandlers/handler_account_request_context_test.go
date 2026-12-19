@@ -96,7 +96,11 @@ func (s *ctxRecordingAPIClient) GetAccountRecoveryCodes(ctx context.Context, _ s
 	return nil, s.record(ctx)
 }
 
-func (s *ctxRecordingAPIClient) CreateAccountRecoveryCodes(ctx context.Context, _ string, _ *api.CreateAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
+func (s *ctxRecordingAPIClient) DeleteAccountRecoveryCodes(ctx context.Context, _ string, _ *api.ChangeAccountRecoveryCodesRequest) error {
+	return s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) CreateAccountRecoveryCodes(ctx context.Context, _ string, _ *api.ChangeAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -161,6 +165,7 @@ type accountAPI interface {
 	accountEmailVerificationAPI
 	accountLogoutAPI
 	accountOTPAPI
+	accountRecoveryCodesAPI
 	accountPasswordAPI
 	accountPhoneAPI
 	accountPictureAPI
@@ -342,14 +347,35 @@ func accountHandlerCases() []accountHandlerCase {
 			},
 		},
 		{
-			name: "HandleOTPPost new recovery codes",
+			name: "HandleRecoveryCodesGet",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleOTPPost(h, c, &signInRecorder{}, consoleBaseURL)
+				return HandleRecoveryCodesGet(h, c)
 			},
 			request: func() *http.Request {
-				return handlertest.Request(http.MethodPost, "/account/otp",
+				return handlertest.Request(http.MethodGet, recoveryCodesPath, handlertest.WithAccessToken())
+			},
+		},
+		{
+			name: "HandleRecoveryCodesPost new recovery codes",
+			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
+				return HandleRecoveryCodesPost(h, c, &signInRecorder{}, consoleBaseURL)
+			},
+			request: func() *http.Request {
+				return handlertest.Request(http.MethodPost, "/account/recovery-codes",
 					handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-						"otpAction": {"recovery-codes"}, "password": {"P4ss!word"},
+						"action": {"generate"}, "password": {"P4ss!word"},
+					}))
+			},
+		},
+		{
+			name: "HandleRecoveryCodesPost delete recovery codes",
+			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
+				return HandleRecoveryCodesPost(h, c, &signInRecorder{}, consoleBaseURL)
+			},
+			request: func() *http.Request {
+				return handlertest.Request(http.MethodPost, "/account/recovery-codes",
+					handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
+						"action": {"delete"}, "password": {"P4ss!word"},
 					}))
 			},
 		},

@@ -603,10 +603,14 @@ func (a *accountOTPRefusalAPI) UpdateAccountOTP(context.Context, string, *api.Up
 }
 
 func (*accountOTPRefusalAPI) GetAccountRecoveryCodes(context.Context, string) (*api.AccountRecoveryCodesResponse, error) {
-	return &api.AccountRecoveryCodesResponse{Remaining: 8}, nil
+	return &api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 8}, nil
 }
 
-func (a *accountOTPRefusalAPI) CreateAccountRecoveryCodes(context.Context, string, *api.CreateAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
+func (a *accountOTPRefusalAPI) DeleteAccountRecoveryCodes(context.Context, string, *api.ChangeAccountRecoveryCodesRequest) error {
+	return a.recoveryCodesErr
+}
+
+func (a *accountOTPRefusalAPI) CreateAccountRecoveryCodes(context.Context, string, *api.ChangeAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
 	return nil, a.recoveryCodesErr
 }
 
@@ -674,8 +678,6 @@ func TestRender_AccountOTP_RefusedFieldsSharedIDFocusAndRecoveryCodes(t *testing
 		assert.NotContains(t, out, `id="otp-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="password"[^>]* aria-invalid="true" aria-describedby="password-error" autofocus>\s*<button [^>]*aria-controls="password"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="password-error">Senha incorreta\.</p>`, out)
-		assert.NotContains(t, inputRe("recovery-codes-password").FindString(out), `aria-invalid`)
-		assert.NotContains(t, inputRe("recovery-codes-password").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "Senha incorreta."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
@@ -693,16 +695,16 @@ func TestRender_AccountOTP_RefusedFieldsSharedIDFocusAndRecoveryCodes(t *testing
 	})
 
 	t.Run("recovery codes: password refused draws under recovery-codes-password", func(t *testing.T) {
-		out := post(t, &accountOTPRefusalAPI{
+		out := serveRefusal(t, accounthandlers.HandleRecoveryCodesPost(render.New(web.TemplateFS(), web.StaticFS()), &accountOTPRefusalAPI{
 			recoveryCodesErr: &apiclient.APIError{Code: "AUTHENTICATION_FAILED", Message: "Senha incorreta.", StatusCode: http.StatusUnauthorized},
-		}, url.Values{"otpAction": {"recovery-codes"}, "password": {"wrong"}})
+		}, nil, "https://console.example"), "/account/recovery-codes", url.Values{"action": {"generate"}, "password": {"wrong"}})
 
 		assert.NotContains(t, out, `id="otp-error"`)
 		assert.NotContains(t, out, `id="recovery-codes-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="recovery-codes-password"[^>]* aria-invalid="true" aria-describedby="recovery-codes-password-error" autofocus>\s*<button [^>]*aria-controls="recovery-codes-password"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="recovery-codes-password-error">Senha incorreta\.</p>`, out)
-		assert.NotContains(t, inputRe("password").FindString(out), `aria-invalid`)
-		assert.NotContains(t, inputRe("password").FindString(out), `autofocus`)
+		assert.NotContains(t, inputRe("delete-codes-password").FindString(out), `aria-invalid`)
+		assert.NotContains(t, inputRe("delete-codes-password").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "Senha incorreta."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
@@ -715,8 +717,8 @@ type accountDeleteRefusalAPI struct {
 	err        error
 }
 
-func (a *accountDeleteRefusalAPI) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: 7, Email: "ada@example.com", OTPEnabled: a.otpEnabled}, nil
+func (a *accountDeleteRefusalAPI) GetAccountRecoveryCodes(context.Context, string) (*api.AccountRecoveryCodesResponse, error) {
+	return &api.AccountRecoveryCodesResponse{Eligible: a.otpEnabled, Total: 10, Remaining: 7}, nil
 }
 
 func (a *accountDeleteRefusalAPI) DeleteAccount(context.Context, string, *api.DeleteAccountRequest) error {

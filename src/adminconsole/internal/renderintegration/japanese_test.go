@@ -102,9 +102,9 @@ func TestJapanese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 	}
 }
 
-// The account's two-factor page in Japanese says how many recovery codes are unused, and that none
+// The account's recovery codes page in Japanese says how many recovery codes are unused, and that none
 // are in a sentence of its own.
-func TestJapanese_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
+func TestJapanese_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
 	for _, tc := range []struct {
 		remaining int
 		want      string
@@ -112,12 +112,11 @@ func TestJapanese_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
 		{1, "10 個のリカバリーコードのうち、1 個が未使用です。"},
 		{2, "10 個のリカバリーコードのうち、2 個が未使用です。"},
 		{10, "10 個のリカバリーコードのうち、10 個が未使用です。"},
-		{0, "未使用のリカバリーコードがありません。認証アプリを紛失してもログインできるよう、新しいセットを取得してください。"},
+		{0, "未使用のリカバリーコードがありません。"},
 	} {
 		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-				"otpEnabled":             true,
-				"recoveryCodesRemaining": tc.remaining,
+			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+				"status": recoverySet(tc.remaining),
 			}, "ja", true)
 			assert.Contains(t, out, tc.want)
 		})

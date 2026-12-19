@@ -386,7 +386,7 @@ func verificationHint(r *http.Request, policy string, token *oauth.JWTToken, hel
 	}
 	skipped := token.HasAuthMethod("remembered_browser")
 	switch path {
-	case "/account/otp", "/account/change-password", "/account/delete", "/account/email", "/account/email-verification":
+	case "/account/otp", "/account/recovery-codes", "/account/change-password", "/account/delete", "/account/email", "/account/email-verification":
 		return skipped
 	case "/account/profile":
 		return skipped && IdentifierPolicy(r.Context()).Mode != identity.Email

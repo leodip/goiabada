@@ -13,10 +13,10 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// accountDeleteAPI is what the Delete account page needs: the profile, for whether two-factor
+// accountDeleteAPI is what the Delete account page needs: the recovery status, for whether two-factor
 // authentication is on, and the deletion.
 type accountDeleteAPI interface {
-	GetAccountProfile(ctx context.Context, accessToken string) (*api.UserResponse, error)
+	GetAccountRecoveryCodes(ctx context.Context, accessToken string) (*api.AccountRecoveryCodesResponse, error)
 	DeleteAccount(ctx context.Context, accessToken string, request *api.DeleteAccountRequest) error
 }
 
@@ -175,16 +175,18 @@ func HandleDeleteAccountPost(
 func renderDeleteAccountPage(httpHelper HTTPHelper, apiClient accountDeleteAPI, w http.ResponseWriter, r *http.Request,
 	accessToken string, bind map[string]interface{}) {
 
-	user, err := apiClient.GetAccountProfile(r.Context(), accessToken)
+	status, err := apiClient.GetAccountRecoveryCodes(r.Context(), accessToken)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
 		return
 	}
-	bind["otpEnabled"] = user.OTPEnabled
-	// If two-factor authentication was turned off between the refusal and this profile read, the
-	// second-factor fields are no longer drawn, so treat the refusal as form-level (#845).
-	if !user.OTPEnabled {
-		if ef, _ := bind["errorField"].(string); ef == "otp" || ef == "recoveryCode" {
+	bind["otpEnabled"] = status.Eligible
+	available := status.Eligible && status.Remaining > 0
+	bind["recoveryAvailable"] = available
+	// A concurrent change can remove the field the refusal was about.
+	if !available {
+		bind["useRecoveryCode"] = false
+		if bind["errorField"] == "recoveryCode" || (!status.Eligible && bind["errorField"] == "otp") {
 			bind["errorField"] = ""
 		}
 	}

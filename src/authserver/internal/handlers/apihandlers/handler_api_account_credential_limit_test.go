@@ -40,7 +40,7 @@ type credentialEnv struct {
 	password http.Handler
 	otp      http.Handler
 	email    http.Handler
-	// recoveryCodes is POST /api/v1/account/otp/recovery-codes, a new set behind the same
+	// recoveryCodes is POST /api/v1/account/recovery-codes, a new set behind the same
 	// password (#257 decision 8).
 	recoveryCodes http.Handler
 	database      *datamocks.Database
@@ -155,13 +155,13 @@ func (e *credentialEnv) putEmail(t *testing.T, password, email string) *httptest
 }
 
 // postRecoveryCodes asks for one new set of recovery codes and reports the response. The env's user
-// has no authenticator, so a right password is answered OTP_NOT_ENABLED with nothing written.
+// has no authenticator, so a right password is answered TWO_FACTOR_NOT_ENABLED with nothing written.
 func (e *credentialEnv) postRecoveryCodes(t *testing.T, password string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"password": password})
 	require.NoError(t, err)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "203.0.113.7:5000"
 	req = setTokenContextWithClaims(req, map[string]interface{}{"sub": credentialSubject})
@@ -210,7 +210,7 @@ func TestAccountCredentialBudget_TheNewSetOfRecoveryCodesSpendsTheSameBudget(t *
 		for i := 0; i < budget*2; i++ {
 			rr := env.postRecoveryCodes(t, credentialPassword)
 			require.Equal(t, http.StatusBadRequest, rr.Code, "attempt %d", i+1)
-			assert.Equal(t, "OTP_NOT_ENABLED", errorCodeOf(t, rr))
+			assert.Equal(t, "TWO_FACTOR_NOT_ENABLED", errorCodeOf(t, rr))
 		}
 	})
 }

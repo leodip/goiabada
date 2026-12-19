@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/stretchr/testify/assert"
@@ -20,10 +21,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The account API's two recovery-code endpoints (#257 decisions 8 and 9): GET answers how many of
-// the caller's codes are unused, and POST, given the caller's password, replaces the set with a new
-// one and answers it once. A new set ends no session and moves no generation, since the
-// authenticator did not change; the strict mocks below make any such write a failure.
+// GET reports set status. POST returns fresh codes once and DELETE removes the set.
+// Neither mutation ends sessions or advances the second-factor generation. The strict
+// mocks reject any such write (#1262).
 
 const recoveryCodesSubject = "the-subject"
 const recoveryCodesPassword = "P4ss!word"
@@ -41,7 +41,8 @@ func recoveryCodesUser(t *testing.T) *record.User {
 
 func recoveryCodesGetRequest(t *testing.T) *http.Request {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/otp/recovery-codes", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/recovery-codes", nil)
+	req = req.WithContext(reqctx.WithActingUserID(req.Context(), 81))
 	return setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 }
 
@@ -49,46 +50,68 @@ func recoveryCodesPostRequest(t *testing.T, password string) *http.Request {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"password": password})
 	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	return setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 }
 
-func TestHandleAccountRecoveryCodesGet_AnswersHowManyAreUnused(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	user := recoveryCodesUser(t)
-	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
-	database.On("CountUnusedUserRecoveryCodes", mock.Anything, (*sql.Tx)(nil), user.ID).Return(7, nil).Once()
-
-	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesGet(database).ServeHTTP(rr, recoveryCodesGetRequest(t))
-
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.JSONEq(t, `{"remaining":7}`, rr.Body.String())
-}
-
-// None left is answered as 0 rather than left out, so a caller can say a new set is needed.
-func TestHandleAccountRecoveryCodesGet_NoneLeftIsZero(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	user := recoveryCodesUser(t)
-	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
-	database.On("CountUnusedUserRecoveryCodes", mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
-
-	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesGet(database).ServeHTTP(rr, recoveryCodesGetRequest(t))
-
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.JSONEq(t, `{"remaining":0}`, rr.Body.String())
+func TestHandleAccountRecoveryCodesGet_Status(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		eligible         bool
+		total, remaining int
+		failures         int64
+		want             string
+	}{
+		{"no primary", false, 0, 0, 0, `{"eligible":false,"total":0,"remaining":0,"lockedOut":false}`},
+		{"absent", true, 0, 0, 0, `{"eligible":true,"total":0,"remaining":0,"lockedOut":false}`},
+		{"exhausted", true, 10, 0, 0, `{"eligible":true,"total":10,"remaining":0,"lockedOut":false}`},
+		{"disabled", true, 10, 7, 100, `{"eligible":true,"total":10,"remaining":7,"lockedOut":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			user := &record.User{ID: 81, OTPEnabled: tc.eligible, RecoveryCodeConsecutiveFailures: tc.failures}
+			datamocks.ExpectRunInTransaction(db, recoveryCodesTx)
+			db.EXPECT().GetUserByIDForUpdate(mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+			db.EXPECT().CountUserRecoveryCodes(mock.Anything, recoveryCodesTx, user.ID).Return(tc.total, nil).Once()
+			if tc.total > 0 {
+				db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, recoveryCodesTx, user.ID).Return(tc.remaining, nil).Once()
+			}
+			rr := httptest.NewRecorder()
+			HandleAccountRecoveryCodesGet(db).ServeHTTP(rr, recoveryCodesGetRequest(t))
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.JSONEq(t, tc.want, rr.Body.String())
+		})
+	}
 }
 
 func TestHandleAccountRecoveryCodesGet_UnknownUserIs404(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(nil, nil).Once()
-
+	db := datamocks.NewDatabase(t)
+	datamocks.ExpectRunInTransaction(db, recoveryCodesTx)
+	db.EXPECT().GetUserByIDForUpdate(mock.Anything, recoveryCodesTx, int64(81)).Return(nil, nil).Once()
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesGet(database).ServeHTTP(rr, recoveryCodesGetRequest(t))
-
+	HandleAccountRecoveryCodesGet(db).ServeHTTP(rr, recoveryCodesGetRequest(t))
 	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestHandleAccountRecoveryCodesDelete_AbsentSetLeavesFailuresAlone(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	user := recoveryCodesUser(t)
+	user.RecoveryCodeConsecutiveFailures = 42
+	db.EXPECT().GetUserBySubject(mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+	datamocks.ExpectRunInTransaction(db, recoveryCodesTx)
+	db.EXPECT().GetUserByIDForUpdate(mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+	db.EXPECT().DeleteUserRecoveryCodes(mock.Anything, recoveryCodesTx, user.ID).Return(false, nil).Once()
+	rr := httptest.NewRecorder()
+	req := recoveryCodesPostRequest(t, recoveryCodesPassword)
+	req.Method = http.MethodDelete
+	notifier := &recordingAccountNotifier{}
+	credentials := &countingCredentials{}
+	HandleAccountRecoveryCodesDelete(db, handlersmocks.NewAuditLogger(t), credentials, notifier).ServeHTTP(rr, req)
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Equal(t, "RECOVERY_CODES_NOT_FOUND", errorCodeOf(t, rr))
+	assert.Empty(t, notifier.sent)
+	assert.Zero(t, credentials.failures)
 }
 
 // The new set replaces the old one under the user's row, answered once and audited after the
@@ -178,7 +201,7 @@ func TestHandleAccountRecoveryCodesPost_EmptyPasswordIsRefusedUncharged(t *testi
 
 			encoded, err := json.Marshal(tc.body)
 			require.NoError(t, err)
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes", bytes.NewReader(encoded))
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", bytes.NewReader(encoded))
 			req.Header.Set("Content-Type", "application/json")
 			req = setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 
@@ -277,7 +300,7 @@ func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.
 	})
 }
 
-// A user without an authenticator has no set to replace: OTP_NOT_ENABLED, nothing written.
+// A user without an authenticator has no set to replace: TWO_FACTOR_NOT_ENABLED, nothing written.
 func TestHandleAccountRecoveryCodesPost_NoAuthenticatorIsRefused(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
@@ -286,12 +309,14 @@ func TestHandleAccountRecoveryCodesPost_NoAuthenticatorIsRefused(t *testing.T) {
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 
 	credentials := &countingCredentials{}
+	notifier := &recordingAccountNotifier{}
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
+	HandleAccountRecoveryCodesPost(database, auditLogger, credentials, notifier).
 		ServeHTTP(rr, recoveryCodesPostRequest(t, recoveryCodesPassword))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	assert.Equal(t, "OTP_NOT_ENABLED", errorCodeOf(t, rr))
+	assert.Equal(t, "TWO_FACTOR_NOT_ENABLED", errorCodeOf(t, rr))
+	assert.Empty(t, notifier.sent)
 	assert.Zero(t, credentials.failures)
 }
 
@@ -308,12 +333,14 @@ func TestHandleAccountRecoveryCodesPost_AnAuthenticatorRemovedMeanwhileStoresNot
 	removed.OTPEnabled = false
 	database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(&removed, nil).Once()
 
+	notifier := &recordingAccountNotifier{}
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, &countingCredentials{}, heldNotifier(t, &heldJobs{})).
+	HandleAccountRecoveryCodesPost(database, auditLogger, &countingCredentials{}, notifier).
 		ServeHTTP(rr, recoveryCodesPostRequest(t, recoveryCodesPassword))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	assert.Equal(t, "OTP_NOT_ENABLED", errorCodeOf(t, rr))
+	assert.Equal(t, "TWO_FACTOR_NOT_ENABLED", errorCodeOf(t, rr))
+	assert.Empty(t, notifier.sent)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -321,7 +348,7 @@ func TestHandleAccountRecoveryCodesPost_InvalidBodyIsRefused(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes", strings.NewReader("{"))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", strings.NewReader("{"))
 	req = setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 	rr := httptest.NewRecorder()
 	HandleAccountRecoveryCodesPost(database, auditLogger, &countingCredentials{}, heldNotifier(t, &heldJobs{})).ServeHTTP(rr, req)

@@ -265,36 +265,39 @@ func TestRender_AccountOTP_TheNewSetOfRecoveryCodes(t *testing.T) {
 	without := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{"otpEnabled": true}, "en", true)
 	assert.NotContains(t, without, "Save your recovery codes", "drawn afresh, the page shows no set")
 	assert.NotContains(t, without, `id="recovery-codes"`)
+	assert.NotContains(t, without, `name="otpAction" value="recovery-codes"`)
+	assert.Contains(t, out, `class="text-link" href="/account/recovery-codes"`)
 }
 
-// The page of an account with two-factor authentication has a Recovery codes section: how many of
-// the set's ten codes are unused, or that none are and a new set is needed, and a form taking the
-// password that asks, before it is sent, to confirm that the old codes stop working (#257 decisions
-// 8 and 9).
-func TestRender_AccountOTP_TheRecoveryCodesSection(t *testing.T) {
+func recoverySet(remaining int) api.AccountRecoveryCodesResponse {
+	return api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: remaining}
+}
+
+func TestRender_AccountRecoveryCodes(t *testing.T) {
 	counts := []struct {
 		remaining int
 		want      string
 	}{
 		{7, "7 of your 10 recovery codes are unused."},
 		{1, "1 of your 10 recovery codes is unused."},
-		{0, "You have no unused recovery codes. Get a new set, so you can still sign in if you lose your authenticator."},
+		{0, "You have no unused recovery codes."},
 	}
 	for _, tc := range counts {
-		out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-			"otpEnabled":             true,
-			"recoveryCodesRemaining": tc.remaining,
+		out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+			"status": recoverySet(tc.remaining),
 		}, "en", true)
 		assert.Contains(t, out, tc.want)
 	}
 
-	out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-		"otpEnabled":             true,
-		"recoveryCodesRemaining": 4,
+	out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+		"status": recoverySet(4),
 	}, "en", true)
-	assert.Contains(t, out, `<h2 class="panel-title" id="recovery-codes-section-title">Recovery codes</h2>`)
-	assert.Contains(t, out, `name="otpAction" value="recovery-codes"`)
-	assert.Contains(t, out, ">Get new recovery codes<")
+	assert.Contains(t, out, `<h1 class="page-title">Recovery codes</h1>`)
+	assert.Contains(t, out, `name="action" value="generate"`)
+	assert.Contains(t, out, `data-confirm-dialog="deleteRecoveryCodes"`)
+	assert.Contains(t, out, `id="deleteRecoveryCodes_modalDialog"`)
+	assert.Contains(t, out, `name="action" value="delete"`)
+	assert.Contains(t, out, ">Generate new recovery codes<")
 	assert.Contains(t, out, `id="recovery-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"`)
 	assert.Contains(t, out, `data-password-toggle aria-controls="recovery-codes-password" aria-label="Show password" data-hide-name="Hide password" data-hide-label="Hide" data-shown-status="Shown" data-hidden-status="Hidden" hidden>Show</button>`,
 		"the field's show/hide button is drawn hidden, named after its field")
@@ -303,18 +306,36 @@ func TestRender_AccountOTP_TheRecoveryCodesSection(t *testing.T) {
 	assert.Contains(t, out, `id="confirmRecoveryCodes_modalDialog"`)
 	assert.NotContains(t, out, `id="recovery-codes-password-error"`)
 
-	refused := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-		"otpEnabled":             true,
-		"recoveryCodesRemaining": 4,
-		"recoveryCodesError":     "That password isn't right. Try again.",
+	refused := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+		"status":             recoverySet(4),
+		"recoveryCodesError": "That password isn't right. Try again.",
 	}, "en", true)
 	assert.NotContains(t, refused, `notice-danger`)
 	assert.Contains(t, refused, `<p class="field-error" id="recovery-codes-password-error">That password isn&#39;t right. Try again.</p>`)
 	assert.Contains(t, refused, `id="recovery-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off" aria-invalid="true" aria-describedby="recovery-codes-password-error" autofocus`)
-	assert.NotContains(t, refused, `id="otp-error"`, "the disable form was not the one refused")
+	assert.NotContains(t, refused, `id="delete-codes-password-error"`, "the delete form was not the one refused")
 
-	disabled := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{"otpEnabled": false}, "en", true)
-	assert.NotContains(t, disabled, `value="recovery-codes"`, "an account without an authenticator has no codes")
+	for _, tc := range []struct {
+		status       api.AccountRecoveryCodesResponse
+		want, absent string
+	}{
+		{api.AccountRecoveryCodesResponse{}, "Recovery codes are created when you set up", `name="password"`},
+		{api.AccountRecoveryCodesResponse{Eligible: true}, "Generate recovery codes", `value="delete"`},
+		{api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 8, LockedOut: true}, "disabled after too many failed attempts", `id="recovery-codes"`},
+	} {
+		out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{"status": tc.status}, "en", true)
+		assert.Contains(t, out, tc.want)
+		assert.NotContains(t, out, tc.absent)
+	}
+	for _, locale := range []string{"en", "pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "sw", "hi", "ar", "ja", "ko", "zh-Hans"} {
+		out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{"status": recoverySet(10), "recoveryCodes": []string{"abcd-1234"}}, locale, true)
+		assert.Contains(t, out, "<li>abcd-1234</li>")
+		assert.NotContains(t, out, `value="abcd-1234"`)
+		if locale != "en" {
+			assert.NotContains(t, out, "Generate new recovery codes")
+			assert.NotContains(t, out, "Delete recovery codes")
+		}
+	}
 }
 
 // Returning to Change password or Two-factor authentication after step-up (?signed_in_again=1)
@@ -336,17 +357,17 @@ func TestRender_AccountCredentials_StepUpReturnShowsNoticeEmptyFieldsAndConfirma
 		}
 	})
 
-	t.Run("otp enabled return retains confirmation dialog and empty password fields", func(t *testing.T) {
-		out := html.UnescapeString(renderPageWith(t, "/account/otp?signed_in_again=1",
-			"/layouts/menu_layout.html", "/account_otp.html",
-			map[string]interface{}{"otpEnabled": true, "recoveryCodesRemaining": 1}, nil, "en", deletionOn(true)))
+	t.Run("recovery codes return retains confirmation dialog and empty password fields", func(t *testing.T) {
+		out := html.UnescapeString(renderPageWith(t, "/account/recovery-codes?signed_in_again=1",
+			"/layouts/menu_layout.html", "/account_recovery_codes.html",
+			map[string]interface{}{"status": recoverySet(1)}, nil, "en", deletionOn(true)))
 
 		assert.Contains(t, out, retryBanner)
 		assert.Contains(t, out, "1 of your 10 recovery codes is unused.")
 		assert.NotContains(t, out, `id="recovery-codes"`, "no recovery codes shown without fresh explicit POST")
 		assert.Contains(t, out, `data-confirm-dialog="confirmRecoveryCodes"`)
 		assert.Contains(t, out, `id="confirmRecoveryCodes_modalDialog"`)
-		for _, id := range []string{"password", "recovery-codes-password"} {
+		for _, id := range []string{"delete-codes-password", "recovery-codes-password"} {
 			assert.NotContains(t, inputRe(id).FindString(out), `value=`, "%s must be empty on return", id)
 		}
 	})
@@ -417,8 +438,8 @@ func TestRender_AccountEmailAndDelete_StepUpReturnShowsNoticeEmptyFieldsAndConfi
 		out := html.UnescapeString(renderPageWith(t, "/account/delete?signed_in_again=1",
 			"/layouts/menu_layout.html", "/account_delete.html",
 			map[string]interface{}{
-				"otpEnabled":      true,
-				"useRecoveryCode": false,
+				"otpEnabled":        true,
+				"recoveryAvailable": true, "useRecoveryCode": false,
 			}, nil, "en", deletionOn(true)))
 
 		assert.Contains(t, out, retryBanner)

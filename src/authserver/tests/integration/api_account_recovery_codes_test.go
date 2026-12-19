@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/hashutil"
@@ -16,11 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The account API's recovery-code endpoints (#257 decisions 8 and 9), end to end: GET
-// /api/v1/account/otp/recovery-codes answers how many of the caller's codes are unused, and POST,
-// given the password, replaces the set with a new one, ends no session and moves no generation.
-
-const recoveryCodesURL = "/api/v1/account/otp/recovery-codes"
+// All manage-account clients can read status and delete a set. Only the console
+// can create a set and receive the plaintext codes (#1262).
+const recoveryCodesURL = "/api/v1/account/recovery-codes"
 
 // enableOTPForRecoveryCodesTest turns two-factor authentication on for the account user through the
 // account API and answers the set the enable created.
@@ -46,6 +45,11 @@ func enableOTPForRecoveryCodesTest(t *testing.T, accessToken string, userID int6
 
 func getRecoveryCodesRemaining(t *testing.T, accessToken string) int {
 	t.Helper()
+	return recoveryStatus(t, accessToken).Remaining
+}
+
+func recoveryStatus(t *testing.T, accessToken string) api.AccountRecoveryCodesResponse {
+	t.Helper()
 	resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+recoveryCodesURL, accessToken, nil)
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
@@ -53,13 +57,13 @@ func getRecoveryCodesRemaining(t *testing.T, accessToken string) int {
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 	var got api.AccountRecoveryCodesResponse
 	require.NoError(t, json.Unmarshal(body, &got))
-	return got.Remaining
+	return got
 }
 
 func postRecoveryCodes(t *testing.T, accessToken string, password string) (int, []byte) {
 	t.Helper()
 	resp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+recoveryCodesURL, accessToken,
-		api.CreateAccountRecoveryCodesRequest{Password: password})
+		api.ChangeAccountRecoveryCodesRequest{Password: password})
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -146,7 +150,7 @@ func TestAPIAccountRecoveryCodesPost_WrongPasswordIsRefused(t *testing.T) {
 }
 
 func TestAPIAccountRecoveryCodesPost_NoAuthenticatorIsRefused(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)
@@ -155,6 +159,57 @@ func TestAPIAccountRecoveryCodesPost_NoAuthenticatorIsRefused(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, status)
 	var errResp api.ErrorResponse
 	require.NoError(t, json.Unmarshal(body, &errResp))
-	assert.Equal(t, "OTP_NOT_ENABLED", errResp.ErrorCode)
+	assert.Equal(t, "TWO_FACTOR_NOT_ENABLED", errResp.ErrorCode)
 	assert.Equal(t, 0, unusedRecoveryCodesForTest(t, userID), "no set is created without an authenticator")
+}
+
+func TestAPIAccountRecoveryCodes_ClientAccessAndDeletion(t *testing.T) {
+	requireDatabaseAuditLogsEnabled(t)
+	useMailpitSMTP(t)
+	other, user := getUserAccessTokenWithAccountScope(t)
+	givePassword(t, user, "Correct1!")
+	console := consoleAccessToken(t, user, "Correct1!")
+	stored, err := database.GetUserByID(t.Context(), nil, user.ID)
+	require.NoError(t, err)
+	stored.EmailVerified = true
+	giveAuthenticator(t, stored)
+	giveRecoveryCodes(t, user.ID)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		resp := makeAPIRequest(t, method, appConfig.AuthServer.BaseURL+"/api/v1/account/otp/recovery-codes", console, nil)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	}
+	status, body := postRecoveryCodes(t, other, "wrong")
+	require.Equal(t, http.StatusForbidden, status, string(body))
+	assert.Contains(t, string(body), "CLIENT_NOT_ALLOWED")
+	assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventAuthFailedPwd))
+	assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesCreated))
+	assert.Equal(t, api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 10}, recoveryStatus(t, other))
+	remove := func(password string, want int) {
+		t.Helper()
+		resp := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, other, api.ChangeAccountRecoveryCodesRequest{Password: password})
+		defer func() { _ = resp.Body.Close() }()
+		raw, readErr := io.ReadAll(resp.Body)
+		require.NoError(t, readErr)
+		require.Equal(t, want, resp.StatusCode, string(raw))
+		if want == http.StatusOK {
+			assert.JSONEq(t, `{"success":true}`, string(raw))
+		} else {
+			assert.Contains(t, string(raw), "AUTHENTICATION_FAILED")
+		}
+	}
+	remove("wrong", http.StatusBadRequest)
+	remove("Correct1!", http.StatusOK)
+	assert.Equal(t, api.AccountRecoveryCodesResponse{Eligible: true}, recoveryStatus(t, other))
+	assert.Len(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesDeleted), 1)
+	require.Len(t, awaitMailWithSubject(t, user.Email, "Your recovery codes were removed", 1), 1)
+	status, body = postRecoveryCodes(t, console, "Correct1!")
+	require.Equal(t, http.StatusOK, status, string(body))
+	assert.Len(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesCreated), 1)
+	require.Len(t, awaitMailWithSubject(t, user.Email, recoveryCodesCreatedSubjectEn, 1), 1)
+	assert.Len(t, sentTo(t, user.Email), 2)
+	assert.Equal(t, 10, getRecoveryCodesRemaining(t, other))
+	after, err := database.GetUserByID(t.Context(), nil, user.ID)
+	require.NoError(t, err)
+	assert.Equal(t, stored.Level2Generation, after.Level2Generation)
 }

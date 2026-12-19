@@ -1,0 +1,73 @@
+{{define "title"}}{{ T $.ctx "adminconsole.account_menu.recovery_codes" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "data-page"}}account-recovery-codes{{end}}
+{{define "menu"}}{{ template "account_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+<div class="page-header">
+  <div>
+    <p class="page-eyebrow">{{ T $.ctx "adminconsole.menu.account" }}</p>
+    <h1 class="page-title">{{ T $.ctx "adminconsole.account_menu.recovery_codes" }}</h1>
+  </div>
+</div>
+
+{{ if .recoveryCodes }}{{ template "account_recovery_codes_list" . }}{{ end }}
+{{ if not .status.Eligible }}
+<p>{{ T $.ctx "adminconsole.account.recovery_codes.setup" }}</p>
+{{ else }}
+{{ if and .status.Total .status.LockedOut }}
+<div class="notice notice-caution mb-6" role="status"><p>{{ T $.ctx "adminconsole.account.recovery_codes.locked" }}</p></div>
+{{ end }}
+<form class="panel" method="post" action="/account/recovery-codes" novalidate{{ if .status.Total }} data-confirm-dialog="confirmRecoveryCodes" data-confirm-title="{{ T $.ctx "adminconsole.account.recovery_codes.confirm_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.account.recovery_codes.confirm_body" }}"{{ end }}>
+  <div class="panel-body stacked">
+    {{ with .loggedInUser }}<input type="text" dir="ltr" value="{{ .Identifier }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>{{ end }}
+    {{ if not .status.Total }}
+    <p>{{ T $.ctx "adminconsole.account.recovery_codes.missing" }}</p>
+    {{ else if not .status.Remaining }}
+    <p>{{ T $.ctx "adminconsole.account.recovery_codes.remaining.none" }}</p>
+    {{ else }}
+    <p>{{ TCount $.ctx "adminconsole.account.recovery_codes.remaining" .status.Remaining }}</p>
+    {{ end }}
+    <p>{{ T $.ctx "adminconsole.account.recovery_codes.new_set_lead" }}</p>
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="recovery-codes-password">{{ T $.ctx "adminconsole.account.otp.field.password" }}</label>
+        <div class="input-row">
+          <input class="control" id="recovery-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .recoveryCodesError }} aria-invalid="true" aria-describedby="recovery-codes-password-error" autofocus{{ end }}>
+          <button class="button" type="button" data-password-toggle aria-controls="recovery-codes-password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
+        </div>
+        {{ if .recoveryCodesError }}<p class="field-error" id="recovery-codes-password-error">{{ .recoveryCodesError }}</p>{{ end }}
+      </div>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <button class="button button-primary" type="submit" name="action" value="generate">{{ if .status.Total }}{{ T $.ctx "adminconsole.account.recovery_codes.new_set_button" }}{{ else }}{{ T $.ctx "adminconsole.account.recovery_codes.create" }}{{ end }}</button>
+  </div>
+</form>
+{{ if .status.Total }}
+{{ template "modal_dialog" (args "confirmRecoveryCodes" "confirm_change" $.ctx (T $.ctx "adminconsole.account.recovery_codes.new_set_button") (T $.ctx "adminconsole.account.recovery_codes.confirm_title")) }}
+
+<form class="panel mt-6" method="post" action="/account/recovery-codes" novalidate data-confirm-dialog="deleteRecoveryCodes" data-confirm-title="{{ T $.ctx "adminconsole.account.recovery_codes.delete" }}" data-confirm-always="{{ T $.ctx "adminconsole.account.recovery_codes.delete_warning" }}">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.account.recovery_codes.delete" }}</h2>
+    <p>{{ T $.ctx "adminconsole.account.recovery_codes.delete_warning" }}</p>
+    {{ with .loggedInUser }}<input type="text" dir="ltr" value="{{ .Identifier }}" autocomplete="username" aria-label="{{ T $.ctx "adminconsole.account.email.field.current_email" }}" hidden>{{ end }}
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="delete-codes-password">{{ T $.ctx "adminconsole.account.otp.field.password" }}</label>
+        <div class="input-row">
+          <input class="control" id="delete-codes-password" type="password" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" autocorrect="off"{{ if .deleteError }} aria-invalid="true" aria-describedby="delete-codes-password-error" autofocus{{ end }}>
+          <button class="button" type="button" data-password-toggle aria-controls="delete-codes-password" aria-label="{{ T $.ctx "adminconsole.password_toggle.show_password" }}" data-hide-name="{{ T $.ctx "adminconsole.password_toggle.hide_password" }}" data-hide-label="{{ T $.ctx "adminconsole.password_toggle.hide" }}" data-shown-status="{{ T $.ctx "adminconsole.password_toggle.shown" }}" data-hidden-status="{{ T $.ctx "adminconsole.password_toggle.hidden" }}" hidden>{{ T $.ctx "adminconsole.password_toggle.show" }}</button>
+        </div>
+        {{ if .deleteError }}<p class="field-error" id="delete-codes-password-error">{{ .deleteError }}</p>{{ end }}
+      </div>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <button class="button button-danger" type="submit" name="action" value="delete">{{ T $.ctx "adminconsole.account.recovery_codes.delete" }}</button>
+  </div>
+</form>
+{{ template "modal_dialog" (args "deleteRecoveryCodes" "confirm" $.ctx (T $.ctx "adminconsole.account.recovery_codes.delete") (T $.ctx "adminconsole.account.recovery_codes.delete")) }}
+{{ end }}
+{{ end }}
+{{end}}

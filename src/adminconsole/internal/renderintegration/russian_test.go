@@ -101,9 +101,9 @@ func TestRussian_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 	}
 }
 
-// The account's two-factor page in Russian says how many recovery codes are unused, its verb
+// The account's recovery codes page in Russian says how many recovery codes are unused, its verb
 // agreeing with the count, and that none are in a sentence of its own.
-func TestRussian_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
+func TestRussian_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
 	for _, tc := range []struct {
 		remaining int
 		want      string
@@ -116,9 +116,8 @@ func TestRussian_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
 		{0, "У вас не осталось неиспользованных кодов восстановления."},
 	} {
 		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-				"otpEnabled":             true,
-				"recoveryCodesRemaining": tc.remaining,
+			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+				"status": recoverySet(tc.remaining),
 			}, "ru", true)
 			assert.Contains(t, out, tc.want)
 		})

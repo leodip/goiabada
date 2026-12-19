@@ -33,7 +33,7 @@ func renderAuthTemplateWithLang(t *testing.T, lang, path, templateName string, b
 // recovery codes if they miss the one-time display, accessible on the submit button and localized
 // across all 15 built-in languages (#985, #1171 decision 8).
 func TestOTPEnrollmentPage_ShowsRecoveryCodesReplacementHintBeforeSubmit(t *testing.T) {
-	const wantEnglishHint = "Recovery codes are shown once after this step. If you miss them, open the admin console, go to Account, Two-factor authentication, and choose Get new recovery codes."
+	const wantEnglishHint = "Recovery codes are shown once after this step. If you miss them, open the admin console, go to Account, Recovery codes, and choose Generate new recovery codes."
 
 	baseBind := func() map[string]interface{} {
 		return map[string]interface{}{
@@ -131,11 +131,11 @@ func TestOTPEnrollmentPage_ShowsRecoveryCodesReplacementHintBeforeSubmit(t *test
 
 				ctx := i18n.WithLocale(context.Background(), true, tag)
 				accountLabel := i18n.T(ctx, "adminconsole.menu.account")
-				otpLabel := i18n.T(ctx, "adminconsole.account_menu.otp")
-				newCodesLabel := i18n.T(ctx, "adminconsole.account.otp.recovery_codes.new_set_button")
+				codesLabel := i18n.T(ctx, "adminconsole.account_menu.recovery_codes")
+				newCodesLabel := i18n.T(ctx, "adminconsole.account.recovery_codes.new_set_button")
 				assert.Contains(t, hintText, accountLabel, "%s hint should name Account label", tag)
-				assert.Contains(t, hintText, otpLabel, "%s hint should name Two-factor authentication label", tag)
-				assert.Contains(t, hintText, newCodesLabel, "%s hint should name Get new recovery codes label", tag)
+				assert.Contains(t, hintText, codesLabel, "%s hint should name Recovery codes label", tag)
+				assert.Contains(t, hintText, newCodesLabel, "%s hint should name Generate new recovery codes label", tag)
 
 				htmlEl := findElement(doc, func(n *html.Node) bool { return n.DataAtom == atom.Html })
 				require.NotNil(t, htmlEl)

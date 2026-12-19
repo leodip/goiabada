@@ -451,11 +451,11 @@ type RateLimiter struct {
 	// accountEmailChange bounds the email changes an account can ask for.
 	accountEmailChange *requestTier
 	// accountCredentialChange bounds the password, sign-in username and two-factor changes,
-	// optional email removals and new sets of recovery codes an account can make, together: each
+	// optional email removals and recovery code changes an account can make, together: each
 	// sends the user a notice.
 	accountCredentialChange *requestTier
-	// accountPassword bounds guessing at the account's own password, across the seven account API
-	// routes that verify it. One tier rather than seven because it is one secret.
+	// accountPassword bounds guessing at the account's own password, across all account API
+	// routes that verify it. They share a tier because they check one secret.
 	accountPassword *failureTier
 	// accountExport bounds the downloads of their own data an account can make.
 	accountExport  *requestTier
@@ -607,23 +607,23 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// the process, as every request tier's is, and a restart starts it again (#683).
 		accountEmailChange: request("account_email_change", countedByTokenUser, "", 5, 60*time.Minute),
 		// per-subject: the password change, sign-in username change, optional email removal,
-		// two-factor change and a new set of recovery codes, one bucket for the five, every request
+		// two-factor change and recovery code changes, one shared bucket, every request
 		// counted, the refused ones included (#724
 		// decision 3). Each sends the user a notice after the response, and nothing else bounds
 		// how often an account holding its own password succeeds at them: removing an
 		// authenticator resets its used-code marker, so set-up and removal cycle without limit,
 		// and every notice is a job in the security_notice class, whose 64 in flight one account
-		// could fill and so get a victim's notice dropped. One bucket rather than three, so
+		// could fill and so get a victim's notice dropped. They share a bucket so
 		// taking turns between the routes buys no more notices. 10 an hour is the email change's
 		// 5 doubled: room for a password change, an authenticator set up after a mistyped code or
 		// two, and a new set of codes in one sitting, and it holds one account to 240 notices a
 		// day on each replica.
 		accountCredentialChange: request("account_credential_change", countedByTokenUser, "", 10, 60*time.Minute),
-		// per-subject account password failures, one bucket for the seven routes that check
+		// per-subject account password failures, one bucket for the routes that check
 		// that password: PUT /api/v1/account/password, PUT /api/v1/account/username,
 		// PUT /api/v1/account/otp, PUT /api/v1/account/email, DELETE /api/v1/account/email,
-		// POST /api/v1/account/otp/recovery-codes and POST /api/v1/account/deletion (#404).
-		// All seven verify the same secret, so separate
+		// POST and DELETE /api/v1/account/recovery-codes and POST /api/v1/account/deletion (#404).
+		// All verify the same secret, so separate
 		// buckets would hand an attacker more guesses by alternating between them.
 		//
 		// Five rather than the ten the sign-in gate allows because the consequences are
@@ -1106,8 +1106,8 @@ func (m *RateLimiter) LimitAccountEmailChange(next http.Handler) http.Handler {
 
 // LimitAccountCredentialChange rate limits the account's own credential changes, on the subject of
 // the access token presented: PUT /api/v1/account/password, PUT /api/v1/account/username,
-// DELETE /api/v1/account/email, PUT /api/v1/account/otp and POST
-// /api/v1/account/otp/recovery-codes, one tier over the five, which is what makes the bucket
+// DELETE /api/v1/account/email, PUT /api/v1/account/otp and POST and DELETE
+// /api/v1/account/recovery-codes, one tier over the six, which is what makes the bucket
 // shared. Every request counts, whatever the password and whether it lands, since each change
 // that lands sends the user a notice and a failures-only bound, which LimitAccountPassword is,
 // leaves one holding the right password free to make as many as they like (#724 decision 3).
@@ -1132,15 +1132,14 @@ func (m *RateLimiter) LimitAccountExport(next http.Handler) http.Handler {
 }
 
 // LimitAccountPassword rate limits the account's own password check, on the subject of the
-// access token presented. One middleware over seven routes — PUT /api/v1/account/password,
+// access token presented. One middleware over eight routes — PUT /api/v1/account/password,
 // PUT /api/v1/account/username, PUT /api/v1/account/otp, PUT /api/v1/account/email (#404),
-// DELETE /api/v1/account/email, POST /api/v1/account/otp/recovery-codes (#257) and
+// DELETE /api/v1/account/email, POST and DELETE /api/v1/account/recovery-codes (#257) and
 // POST /api/v1/account/deletion — which is what makes the bucket shared: the sharing is a property
 // of there being one tier rather than of handlers agreeing on a key.
 //
-// Both routes verified the password with an unbounded bcrypt and no failure counter, and the
-// OTP one is the only credential guarding the removal of the account's second factor: its
-// disable branch takes no OTP code, so guessing the password there is enough to strip 2FA
+// The OTP disable branch takes no OTP code. The password alone guards removal of the
+// authenticator, so guessing it there is enough to strip 2FA
 // (#113, #219).
 //
 // The OTP code on the enable branch is deliberately outside this bound. Only the admin console's

@@ -32,6 +32,7 @@ const accountResources = new Map([
 	['password', 'Password'],
 	['profile-picture', 'Profile picture'],
 	['otp', 'Two-factor authentication'],
+	['recovery-codes', 'Recovery codes'],
 	['consents', 'Consents'],
 	['connected-clients', 'Connected clients'],
 	['legal-document-acceptances', 'Legal documents'],

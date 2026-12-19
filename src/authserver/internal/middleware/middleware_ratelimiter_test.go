@@ -2196,7 +2196,7 @@ func runAccountCredentialChange(m *RateLimiter, target, subject string, failed b
 
 // accountRecoveryCodesRoute is the third route of the credential change's tier, beside
 // accountPasswordRoute and accountOTPRoute.
-const accountRecoveryCodesRoute = "/api/v1/account/otp/recovery-codes"
+const accountRecoveryCodesRoute = "/api/v1/account/recovery-codes"
 
 // credentialChangeRoutes takes turns over the three routes, so a run of changes spends the tier
 // from each of them.

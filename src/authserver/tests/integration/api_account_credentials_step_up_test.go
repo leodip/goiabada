@@ -235,6 +235,10 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		require.NoError(t, json.Unmarshal(thirdBody, &errResp))
 		assert.Equal(t, "CLIENT_NOT_ALLOWED", errResp.ErrorCode)
 
+		status, body := postRecoveryCodes(t, markedThirdPartyToken, "wrong")
+		require.Equal(t, http.StatusForbidden, status, string(body))
+		assert.Contains(t, string(body), "CLIENT_NOT_ALLOWED")
+
 		// Fresh ordinary optional password-only console sign-in still receives the enrollment.
 		fresh := signInOn(t, createHTTPClient(t), console, user, nil, nil)
 		enrollment := getOTPEnrollment(t, fresh.accessToken(t))
@@ -314,7 +318,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		markedConsoleToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), console, user,
 			func() string { return otptest.PreviousStepCode(t, secret) })
 
-		// Control: GET /api/v1/account/otp/recovery-codes stays accessible under remembered_browser.
+		// Control: GET /api/v1/account/recovery-codes stays accessible under remembered_browser.
 		assert.Equal(t, 10, getRecoveryCodesRemaining(t, markedConsoleToken))
 
 		// Disable with console token is challenged before removing OTP or mailing.
@@ -341,7 +345,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		assert.Empty(t, sentTo(t, user.Email))
 	})
 
-	t.Run("POST /api/v1/account/otp/recovery-codes", func(t *testing.T) {
+	t.Run("POST /api/v1/account/recovery-codes", func(t *testing.T) {
 		user := consoleSignInUser(t, "en")
 		user.EmailVerified = true
 		require.NoError(t, database.UpdateUser(ctx, nil, user))
@@ -351,15 +355,18 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		markedConsoleToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), console, user,
 			func() string { return otptest.PreviousStepCode(t, secret) })
 
-		// POST /api/v1/account/otp/recovery-codes is challenged before replacing codes or mailing.
+		// POST /api/v1/account/recovery-codes is challenged before replacing codes or mailing.
 		newCodesResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken,
-			api.CreateAccountRecoveryCodesRequest{Password: deletionUserPassword})
+			api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword})
 		assertAPIStepUpRefusal(t, newCodesResp)
+		deleteResp := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken,
+			api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword})
+		assertAPIStepUpRefusal(t, deleteResp)
 
 		// Wrong password on a marked token is challenged without spending account_password budget.
 		for i := 0; i < 6; i++ {
 			wrongResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken,
-				api.CreateAccountRecoveryCodesRequest{Password: "WrongPassword123!"})
+				api.ChangeAccountRecoveryCodesRequest{Password: "WrongPassword123!"})
 			assertAPIStepUpRefusal(t, wrongResp)
 		}
 
@@ -383,7 +390,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		}
 
-		// Once exhausted, 429 takes precedence over 401 step-up on all three credential-limited routes.
+		// Once exhausted, 429 takes precedence over 401 step-up on all these credential-limited routes.
 		for _, tc := range []struct {
 			name   string
 			method string
@@ -394,8 +401,9 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 				api.UpdateAccountPasswordRequest{CurrentPassword: deletionUserPassword, NewPassword: fake.Password(20)}},
 			{"otp", http.MethodPut, "/api/v1/account/otp",
 				api.UpdateAccountOTPRequest{Enabled: false, Password: deletionUserPassword}},
-			{"recovery-codes", http.MethodPost, "/api/v1/account/otp/recovery-codes",
-				api.CreateAccountRecoveryCodesRequest{Password: deletionUserPassword}},
+			{"delete recovery codes", http.MethodDelete, recoveryCodesURL, api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword}},
+			{"recovery-codes", http.MethodPost, "/api/v1/account/recovery-codes",
+				api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword}},
 		} {
 			resp := makeAPIRequest(t, tc.method, appConfig.AuthServer.BaseURL+tc.path, markedToken, tc.body)
 			body, _ := io.ReadAll(resp.Body)

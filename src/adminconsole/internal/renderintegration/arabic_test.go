@@ -157,9 +157,9 @@ func TestArabic_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 	}
 }
 
-// The account's two-factor page in Arabic says how many recovery codes are unused, 1 and 2 in words
+// The account's recovery codes page in Arabic says how many recovery codes are unused, 1 and 2 in words
 // and every other count with its digit, and that none are in a sentence of its own.
-func TestArabic_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
+func TestArabic_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
 	for _, tc := range []struct {
 		remaining int
 		want      string
@@ -168,12 +168,11 @@ func TestArabic_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
 		{2, "رمزان من رموز الاسترداد العشرة غير مستخدمين."},
 		{3, "3 من رموز الاسترداد العشرة غير مستخدمة."},
 		{10, "10 من رموز الاسترداد العشرة غير مستخدمة."},
-		{0, "ليس لديك أي رمز استرداد غير مستخدم. يرجى الحصول على رموز جديدة، ليبقى بإمكانك تسجيل الدخول إذا فقدت تطبيق المصادقة."},
+		{0, "ليس لديك أي رمز استرداد غير مستخدم."},
 	} {
 		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-				"otpEnabled":             true,
-				"recoveryCodesRemaining": tc.remaining,
+			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+				"status": recoverySet(tc.remaining),
 			}, "ar", true)
 			assert.Contains(t, out, tc.want)
 		})

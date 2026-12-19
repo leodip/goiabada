@@ -147,7 +147,7 @@ func TestRender_AdminSettingsEmailTemplates(t *testing.T) {
 	assert.Contains(t, rowOf(t, out, "recovery_codes_created"),
 		"Foi criado um conjunto de códigos de recuperação para uma conta que ainda não tinha nenhum conjunto.")
 	assert.Contains(t, rowOf(t, out, "recovery_codes_lockout"),
-		"Os códigos de recuperação foram desativados após 100 tentativas consecutivas sem sucesso de entrar com um código de recuperação.")
+		"Os códigos de recuperação foram desativados após 100 tentativas consecutivas sem sucesso.")
 
 	removed := rowOf(t, out, "recovery_codes_removed_by_administrator")
 	assert.Contains(t, removed, ">Códigos de recuperação removidos por um administrador</a>")

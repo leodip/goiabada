@@ -120,9 +120,9 @@ func TestHindi_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 	}
 }
 
-// The account's two-factor page in Hindi says how many recovery codes are unused, at 1, 2 and 10,
+// The account's recovery codes page in Hindi says how many recovery codes are unused, at 1, 2 and 10,
 // and that none are in a sentence of its own.
-func TestHindi_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
+func TestHindi_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
 	for _, tc := range []struct {
 		remaining int
 		want      string
@@ -130,12 +130,11 @@ func TestHindi_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
 		{1, "आपके 10 रिकवरी कोड में से 1 का उपयोग नहीं हुआ है।"},
 		{2, "आपके 10 रिकवरी कोड में से 2 का उपयोग नहीं हुआ है।"},
 		{10, "आपके 10 रिकवरी कोड में से 10 का उपयोग नहीं हुआ है।"},
-		{0, "आपके पास कोई बिना उपयोग किया रिकवरी कोड नहीं बचा है। नए कोड लें, ताकि ऑथेंटिकेटर खो जाने पर भी लॉग इन किया जा सके।"},
+		{0, "आपके पास कोई बिना उपयोग किया रिकवरी कोड नहीं बचा है।"},
 	} {
 		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-				"otpEnabled":             true,
-				"recoveryCodesRemaining": tc.remaining,
+			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+				"status": recoverySet(tc.remaining),
 			}, "hi", true)
 			assert.Contains(t, out, tc.want)
 		})

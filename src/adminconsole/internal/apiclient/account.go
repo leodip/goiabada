@@ -166,11 +166,11 @@ func (c *AuthServerClient) UpdateAccountOTP(ctx context.Context, accessToken str
 	})
 }
 
-// GetAccountRecoveryCodes answers how many of the current user's recovery codes are unused.
+// GetAccountRecoveryCodes reads the current user's recovery code status.
 func (c *AuthServerClient) GetAccountRecoveryCodes(ctx context.Context, accessToken string) (*api.AccountRecoveryCodesResponse, error) {
 	return execute[api.AccountRecoveryCodesResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
-		url:           c.baseURL + "/api/v1/account/otp/recovery-codes",
+		url:           c.baseURL + "/api/v1/account/recovery-codes",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
 	})
@@ -178,14 +178,26 @@ func (c *AuthServerClient) GetAccountRecoveryCodes(ctx context.Context, accessTo
 
 // CreateAccountRecoveryCodes replaces the current user's recovery codes with a new set, given their
 // password, and answers it. This response alone carries the new set (#257).
-func (c *AuthServerClient) CreateAccountRecoveryCodes(ctx context.Context, accessToken string, request *api.CreateAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
+func (c *AuthServerClient) CreateAccountRecoveryCodes(ctx context.Context, accessToken string, request *api.ChangeAccountRecoveryCodesRequest) (*api.CreateAccountRecoveryCodesResponse, error) {
 	return execute[api.CreateAccountRecoveryCodesResponse](ctx, c, accessToken, apiRequest{
 		method:        "POST",
-		url:           c.baseURL + "/api/v1/account/otp/recovery-codes",
+		url:           c.baseURL + "/api/v1/account/recovery-codes",
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
 	})
+}
+
+// DeleteAccountRecoveryCodes removes the account's set after a password check.
+func (c *AuthServerClient) DeleteAccountRecoveryCodes(ctx context.Context, accessToken string, request *api.ChangeAccountRecoveryCodesRequest) error {
+	_, err := execute[api.SuccessResponse](ctx, c, accessToken, apiRequest{
+		method:        "DELETE",
+		url:           c.baseURL + "/api/v1/account/recovery-codes",
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+	})
+	return err
 }
 
 // CreateAccountLogoutRequest asks the auth server to prepare a logout operation. Exactly one of the
