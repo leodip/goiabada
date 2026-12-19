@@ -56,7 +56,7 @@ Check `acr` for the policy so your app keeps working when the accepted methods c
 |---|---|---|
 | `pwd` | Password | Yes (knowledge) |
 | `otp` | Six-digit one-time code from the user's authenticator app | Yes (possession) |
-| `recovery_code` | Single-use [recovery code](/guides/require-two-factor-authentication/#recovery-codes) entered instead of a one-time code | Yes (possession) |
+| `recovery_code` | Single-use [recovery code](/guides/require-two-factor-authentication/#recovery-codes) entered at the second step | Yes (possession) |
 | `mfa` | Summary added when the sign-in proved more than one factor kind | Summary of the factors above |
 | `remembered_browser` | Optional one-time code skipped via a [remembered browser](/guides/require-two-factor-authentication/#remembering-a-browser) | No (zero additional factors) |
 
@@ -100,7 +100,7 @@ To reuse a [session](/concepts/sessions/) for the same user, the auth server che
 
 - **No accepted first method.** The user signs in from the start. Completing that sign-in replaces the session's level, methods and authentication time.
 - **The first method fits but the request needs more.** The user completes only the additional step the new policy requires. This is a step-up. Entering a code adds the method to the session and updates `auth_time`.
-- **Both the methods and the level fit.** Your app can get a higher level than it asked for. A [recovery code](/guides/require-two-factor-authentication/#recovery-codes) counts wherever its authenticator app is accepted.
+- **Both the methods and the level fit.** Your app can get a higher level than it asked for. A [recovery code](/guides/require-two-factor-authentication/#recovery-codes) counts if the user has a level 2 method the deployment and client accept, even after the last code is spent.
 
 When a client excludes a session method, the new grant omits it. Without a fresh step-up, `auth_time` and `max_age` use the first step's time. If only the first step counts, a level 1 request gets level 1 even from a stronger session.
 

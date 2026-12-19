@@ -369,9 +369,9 @@ Where an email is sent from decides its brand:
 
 | Sent from | Drawn in | Emails |
 |---|---|---|
-| The pages of a sign-in to your app | The client's brand | When someone registers, the activation link, the welcome email and the notice that the address already has an account. The password reset link, and the notice that the password was reset. The notices that two-factor authentication was set up, that a recovery code was used, and that the authenticator was disabled after too many wrong codes. |
-| The **Account** pages, or the Account API | The brand of the client the access token was issued to, which for the admin console's **Account** pages is the admin console's own client's brand | The verification code. The notices that the email address was changed or removed, that the username or password was changed, that two-factor authentication was set up or turned off, that the recovery codes were replaced, that the account was deleted, and that the authenticator was disabled after too many wrong codes while confirming a deletion. |
-| An administrator's action | The default brand | A new user's setup email. The notices that an administrator changed the username or password, removed the email address, turned off two-factor authentication or deleted the account. The test email from **Send test email**. |
+| The pages of a sign-in to your app | The client's brand | When someone registers, the activation link, the welcome email and the notice that the address already has an account. The password reset link, and the notice that the password was reset. Notices about authenticator setup, creation or use of recovery codes, and lockout of the authenticator or recovery codes. |
+| The **Account** pages, or the Account API | The brand of the client the access token was issued to, which for the admin console's **Account** pages is the admin console's own client's brand | The verification code. The notices that the email address was changed or removed, that the username or password was changed, that an authenticator was set up or removed, that recovery codes were created, replaced or removed, and that the account was deleted. Lockout of the authenticator or recovery codes while confirming deletion. |
+| An administrator's action | The default brand | A new user's setup email. The notices that an administrator changed the username or password, removed the email address, removed an authenticator or recovery codes, or deleted the account. The test email from **Send test email**. |
 
 A client with no brand of its own gives the default brand, as its pages do: see [Clients](/concepts/clients/#brand). So does the forgot password page opened on its own, outside a sign-in, and a reset link opened in another browser or after the sign-in ended: the notice that the password was reset is then in the default brand too.
 
@@ -487,11 +487,15 @@ A placeholder is a name between double braces, such as `{{name}}`, and the email
 | Password changed | `password_changed` | `{{app_name}}`, `{{name}}` | None |
 | Password changed by an administrator | `password_changed_by_administrator` | `{{app_name}}`, `{{name}}` | None |
 | Password reset | `password_reset` | `{{app_name}}`, `{{name}}` | None |
-| Two-factor authentication set up | `otp_enabled` | `{{app_name}}`, `{{name}}` | None |
-| Two-factor authentication turned off | `otp_disabled` | `{{app_name}}`, `{{name}}` | None |
-| Two-factor authentication turned off by an administrator | `otp_disabled_by_administrator` | `{{app_name}}`, `{{name}}` | None |
+| Authenticator app set up | `otp_enabled` | `{{app_name}}`, `{{name}}` | None |
+| Authenticator app removed | `otp_disabled` | `{{app_name}}`, `{{name}}` | None |
+| Authenticator app removed by an administrator | `otp_disabled_by_administrator` | `{{app_name}}`, `{{name}}` | None |
 | Authenticator disabled | `otp_lockout` | `{{app_name}}`, `{{name}}` | None |
 | Recovery code used | `recovery_code_used` | `{{app_name}}`, `{{name}}`, `{{codes_left}}` | None |
+| Recovery codes created | `recovery_codes_created` | `{{app_name}}`, `{{name}}` | None |
+| Recovery codes removed | `recovery_codes_removed` | `{{app_name}}`, `{{name}}` | None |
+| Recovery codes removed by an administrator | `recovery_codes_removed_by_administrator` | `{{app_name}}`, `{{name}}` | None |
+| Recovery codes disabled | `recovery_codes_lockout` | `{{app_name}}`, `{{name}}` | None |
 | Recovery codes replaced | `recovery_codes_replaced` | `{{app_name}}`, `{{name}}` | None |
 | Account deleted | `account_deleted` | `{{app_name}}`, `{{name}}` | None |
 | Account deleted by an administrator | `account_deleted_by_administrator` | `{{app_name}}`, `{{name}}` | None |

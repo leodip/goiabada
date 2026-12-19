@@ -217,7 +217,7 @@ To require two different factor kinds, see [Require two-factor authentication](/
 New clients, including self-registered ones, follow the [deployment's sign-in methods](/guides/choose-how-users-sign-in/) with no exclusions.
 
 - On the client's **Settings** tab, under **Sign-in methods**, methods marked **Required** must stay on. To switch off any other method for this client, clear its box and click **Save**.
-- Excluding a method removes it at both steps, along with its fallback. The client accepts newly enabled methods unless it excludes them.
+- Excluding a method removes it at both steps. A [recovery code](/guides/require-two-factor-authentication/#recovery-codes) can still stand in for another level 2 method the user has and the client accepts. The client accepts newly enabled methods unless it excludes them.
 - Changes affect [session reuse](/concepts/acr-and-amr/#a-session-thats-already-there) on subsequent requests.
 
 Through the Admin API, read `disabledSignInMethods` and `globalSettings.signInMethods` on [`GET /api/v1/admin/clients/{id}`](/reference/api/admin/operations/getclient/), and update `disabledSignInMethods` on [`PUT /api/v1/admin/clients/{id}`](/reference/api/admin/operations/updateclientsettings/). Omit the field or send `null` to keep the current exclusions, send `[]` to follow the deployment, and include the previously read list in `expectedSettings.disabledSignInMethods` when replacing it.

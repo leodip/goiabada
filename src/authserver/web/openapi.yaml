@@ -55,10 +55,11 @@ info:
     Pragma: no-cache
     ```
 
-    Do not cache these responses. Two operations return a credential in the body:
-    `getClientSecret` returns the client secret decrypted, and `getAccountOTPEnrollment` returns
-    a new authenticator's setup key. The bearer token on the request does not make a
-    cached copy safe: a private cache may still store a response it authenticated.
+    Do not cache these responses. They can contain credentials. For example,
+    `getClientSecret` returns the decrypted client secret, `getAccountOTPEnrollment` returns
+    an authenticator setup key, and `updateAccountOTP` and `createAccountRecoveryCodes`
+    can return plaintext recovery codes. A private cache may store a response even when
+    the request carries a bearer token.
 
     A CORS preflight to these paths is answered before an operation is selected and carries
     neither header. It carries no credential, and this document does not describe it.
@@ -5348,8 +5349,9 @@ paths:
         stored remembered browsers or ending sessions.
 
         List primary method IDs in `disabledSignInMethods` to exclude them at both levels.
-        Fallbacks follow their primary method. All other methods follow the deployment, including
-        methods enabled later. Each level must retain a usable method and level 2 must retain
+        Recovery codes can stand in for any level 2 method the user holds and this client
+        accepts. You can't exclude them separately. Other methods follow the deployment,
+        including methods enabled later. Each level must retain a usable method and level 2 must retain
         a setup route for new users. Changes apply to subsequent sign-ins and session reuse.
         Existing sessions stay active and refreshes keep their original claims.
 
@@ -7484,8 +7486,9 @@ paths:
 
         `level1` and `level2` list configured primary method identifiers in priority order,
         including configured methods that are currently unavailable due to an unmet deployment
-        prerequisite (such as SMTP being disabled). Fallbacks inherit placement from their primary
-        method and are not listed in `level1` or `level2`.
+        prerequisite (such as SMTP being disabled). Methods with `fallback: true` cannot be
+        selected in `level1` or `level2`. For `recovery_code`, `fallbackOf` is null because the
+        account's codes can replace any level 2 method the user holds and the policy accepts.
 
         `hints` and `warnings` are separated: the default password-only level 1 configuration
         produces `restricted_level1` in `hints`, while other restricted level-1 choices and
@@ -16394,8 +16397,8 @@ components:
         recoveryCodes:
           type: array
           description: >-
-            Present only when the request turned two-factor authentication on: the ten recovery
-            codes created with the authenticator, each 24 characters in six groups of four, such
+            Present only when enrolling the first level 2 method creates a set of ten account
+            recovery codes. Each has 24 characters in six groups of four, such
             as 7kq2-m9xh-4trw-b3np-j6vd-egac. Returned this once and never again.
           items:
             type: string

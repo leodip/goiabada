@@ -13,7 +13,7 @@ Choose which [sign-in methods](/concepts/glossary/#sign-in-method) your clients 
 
 1. In the admin console, open **Admin**, then **Sign-in methods** under **Settings**. The two lists apply across the deployment.
 
-2. Check **Level 1** for the first step and **Level 2** for the second. **Password** is the only method you can select at level 1 and **Authenticator app** is the only one at level 2. [Recovery codes](/guides/require-two-factor-authentication/#recovery-codes) go with the authenticator app.
+2. Check **Level 1** for the first step and **Level 2** for the second. **Password** is the only method you can select at level 1 and **Authenticator app** is the only one at level 2. [Recovery codes](/guides/require-two-factor-authentication/#recovery-codes) are a built-in account fallback that is always enabled at level 2. You can't select or exclude `recovery_code` separately. It can replace any level 2 method the user has and both the deployment and client accept.
 
 3. Under **Admin**, **Clients**, open a client with **Authorization code with PKCE** on. Choose its **Settings** tab. Under **Sign-in methods**, both methods are marked **Required**. That means the client must keep them available.
 
