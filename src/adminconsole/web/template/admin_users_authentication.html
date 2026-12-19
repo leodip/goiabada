@@ -141,7 +141,7 @@
     data-confirm-dialog="confirmRemoveRecoveryCodes" data-confirm-title="{{ $remove }}" data-confirm-always="{{ T $.ctx "adminconsole.admin_users.authentication.recovery_codes.confirm" }}">
     <button class="button button-danger" type="submit">{{ $remove }}</button>
   </form>
-  {{ template "modal_dialog" (args "confirmRemoveRecoveryCodes" "confirm_change" $.ctx $remove $remove) }}
+  {{ template "modal_dialog" (args "confirmRemoveRecoveryCodes" "confirm" $.ctx $remove $remove) }}
   {{ end }}
 </section>
 {{ end }}
