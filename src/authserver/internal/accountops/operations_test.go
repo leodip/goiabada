@@ -654,3 +654,46 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		assert.Equal(t, int64(2), auditor.events[1].details["affected_count"])
 	})
 }
+
+func TestSnapshotOperations_RejectNilUser(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := datamocks.NewDatabase(t)
+	settings := &record.Settings{
+		SMTPEnabled:            true,
+		AccountDeletionEnabled: true,
+	}
+	cipher := newTestDataCipher(t)
+	emailValidator := accountvalidation.NewEmailValidator(db)
+
+	_, err := RequestEmailChange(ctx, db, emailValidator, &fakeEmailRenderer{}, &fakeEmailSender{}, &fakeAuditLogger{}, cipher, RequestEmailChangeInput{
+		Subject:  "sub-nil",
+		Email:    "new@example.com",
+		Settings: settings,
+	})
+	require.ErrorContains(t, err, "user snapshot is required")
+
+	_, err = RemoveEmail(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, RemoveEmailInput{Subject: "sub-nil"})
+	require.ErrorContains(t, err, "user snapshot is required")
+
+	_, err = ChangeUsername(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, ChangeUsernameInput{Subject: "sub-nil", Username: "alice"})
+	require.ErrorContains(t, err, "user snapshot is required")
+
+	_, err = EnableOTP(ctx, db, &fakeAuditLogger{}, cipher, &fakeAccountNotifier{}, EnableOTPInput{Subject: "sub-nil", OTPCode: "123456"})
+	require.ErrorContains(t, err, "user snapshot is required")
+
+	_, err = DisableOTP(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, DisableOTPInput{Subject: "sub-nil"})
+	require.ErrorContains(t, err, "user snapshot is required")
+
+	_, err = CreateOrReplaceRecoveryCodes(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, CreateOrReplaceRecoveryCodesInput{Subject: "sub-nil"})
+	require.ErrorContains(t, err, "user snapshot is required")
+
+	err = DeleteRecoveryCodes(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, DeleteRecoveryCodesInput{Subject: "sub-nil"})
+	require.ErrorContains(t, err, "user snapshot is required")
+
+	err = DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeFailureRecorder{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
+		Subject:  "sub-nil",
+		Settings: settings,
+	})
+	require.ErrorContains(t, err, "user snapshot is required")
+}

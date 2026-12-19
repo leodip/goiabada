@@ -60,7 +60,7 @@ func GetProfilePicture(ctx context.Context, database ProfilePictureDatabase, sub
 }
 
 // UploadProfilePicture validates and stores pictureData for the caller, and
-// returns the public picture URL.
+// returns the public picture URL. If user is nil, it loads the user by Subject.
 func UploadProfilePicture(
 	ctx context.Context,
 	database ProfilePictureDatabase,

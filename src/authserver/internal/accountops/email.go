@@ -63,9 +63,9 @@ type RequestEmailChangeInput struct {
 	Email               string
 	Settings            *record.Settings
 	AdminConsoleBaseURL string
-	// User is the edge-read user snapshot (verified at the API edge or loaded
-	// from the caller's session). Its email, verification, password hash, and
-	// pending fields are compared conditionally under lock.
+	// User is the required edge-read user snapshot (verified at the API edge or
+	// loaded from the caller's session). Its email, verification, password hash,
+	// and pending fields are compared unconditionally under lock.
 	User *record.User
 }
 
@@ -88,14 +88,7 @@ func RequestEmailChange(
 
 	user := in.User
 	if user == nil {
-		var err error
-		user, err = database.GetUserBySubject(ctx, nil, in.Subject)
-		if err != nil {
-			return nil, err
-		}
-		if user == nil {
-			return nil, ErrUserNotFound
-		}
+		return nil, errs.New("accountops: user snapshot is required")
 	}
 
 	email := strings.ToLower(strings.TrimSpace(in.Email))

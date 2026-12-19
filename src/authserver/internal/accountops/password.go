@@ -31,8 +31,8 @@ type ChangePasswordInput struct {
 	NewPassword     string
 	ExceptSessionID string
 	Settings        *record.Settings
-	// User is the edge-read user snapshot (loaded before verifying the current
-	// password at the API edge or from the browser session).
+	// User is an optional preloaded user row reused to avoid a redundant lookup;
+	// when nil, ChangePassword loads the user by Subject.
 	User *record.User
 }
 

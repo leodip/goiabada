@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+	"github.com/leodip/goiabada/core/errs"
 )
 
 // RecoveryCodesDatabase is the narrow database port for self-service recovery
@@ -69,7 +70,7 @@ func GetRecoveryCodesStatus(ctx context.Context, database RecoveryCodesDatabase,
 // replacing a recovery-code set.
 type CreateOrReplaceRecoveryCodesInput struct {
 	Subject string
-	// User is the edge-read user snapshot compared unconditionally under lock.
+	// User is the required edge-read user snapshot compared unconditionally under lock.
 	User *record.User
 }
 
@@ -84,14 +85,7 @@ func CreateOrReplaceRecoveryCodes(
 ) ([]string, error) {
 	user := in.User
 	if user == nil {
-		var err error
-		user, err = database.GetUserBySubject(ctx, nil, in.Subject)
-		if err != nil {
-			return nil, err
-		}
-		if user == nil {
-			return nil, ErrUserNotFound
-		}
+		return nil, errs.New("accountops: user snapshot is required")
 	}
 
 	if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user) {
@@ -127,7 +121,7 @@ func CreateOrReplaceRecoveryCodes(
 // recovery-code set.
 type DeleteRecoveryCodesInput struct {
 	Subject string
-	// User is the edge-read user snapshot compared unconditionally under lock.
+	// User is the required edge-read user snapshot compared unconditionally under lock.
 	User *record.User
 }
 
@@ -142,14 +136,7 @@ func DeleteRecoveryCodes(
 ) error {
 	user := in.User
 	if user == nil {
-		var err error
-		user, err = database.GetUserBySubject(ctx, nil, in.Subject)
-		if err != nil {
-			return err
-		}
-		if user == nil {
-			return ErrUserNotFound
-		}
+		return errs.New("accountops: user snapshot is required")
 	}
 
 	current, deleted, err := recoverycode.Delete(ctx, database, user)

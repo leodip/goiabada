@@ -158,14 +158,7 @@ func DeleteAccount(
 
 	user := in.User
 	if user == nil {
-		var err error
-		user, err = database.GetUserBySubject(ctx, nil, in.Subject)
-		if err != nil {
-			return err
-		}
-		if user == nil {
-			return ErrUserNotFound
-		}
+		return errs.New("accountops: user snapshot is required")
 	}
 
 	hasSecondFactor := signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user)
