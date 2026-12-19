@@ -349,9 +349,10 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 	// restart cannot bring offline_access back onto an implicit ceremony.
 	honouredScope := oidc.NormalizeScope(protocolvalidation.ParseResponseType(responseType).ScopeHonoured(requestedScope))
 
-	// The ceremony id is minted here and nowhere else. Every form the ceremony renders carries it and
+	// The ceremony id is minted only here (for OAuth2/OIDC requests) and in AccountCeremony.Start
+	// (for internal account step-up ceremonies). Every form the ceremony renders carries it and
 	// every redirect between its steps names it, so a page left open in another tab acts on its own
-	// request and on no other the browser holds (#79, #246).
+	// request and on no other the browser holds (#79, #246, #1275).
 	req := ceremony.Request{
 		CeremonyID:                    ceremony.NewID(),
 		ClientID:                      params.Get("client_id"),

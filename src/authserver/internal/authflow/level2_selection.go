@@ -173,7 +173,7 @@ func (o *Level2Selection) Select(ctx context.Context, browser level2SelectionBro
 		return Level2SelectionResult{NextStep: "/auth/level1", SaveErr: restart.SaveErr}, nil
 	}
 	user := proof.User
-	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
+	targetACRLevel := stepTargetACRLevel(authContext, client)
 	choices, err := registry.Level2Choices(proof.Policy, targetACRLevel, user)
 	if err != nil {
 		return Level2SelectionResult{}, err
@@ -288,7 +288,7 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 		UserID:          user.ID,
 		PresentedSecret: presentedSecret,
 		Policy:          policy,
-		ClientAllowed:   client.AllowRememberedBrowser,
+		ClientAllowed:   client != nil && client.AllowRememberedBrowser,
 		Proof: rememberedbrowser.SkipProof{
 			Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
 			Ceremony:            rememberedbrowser.CeremonyActive,
@@ -371,7 +371,7 @@ func withRecoveryCode(ctx context.Context, db recoveryCodeCounter, registry *sig
 // Recompute alternatives on every render, including after a refused code.
 func otherLevel2Choices(ctx context.Context, db recoveryCodeCounter, registry *signinmethods.Registry,
 	policy signinmethods.LevelPolicy, ac *ceremony.AuthContext, client *record.Client, user *record.User) ([]signinmethods.Level2Selection, error) {
-	choices, err := registry.Level2Choices(policy, ac.GetTargetACRLevel(client.DefaultACRLevel), user)
+	choices, err := registry.Level2Choices(policy, stepTargetACRLevel(ac, client), user)
 	if err != nil {
 		return nil, nil
 	}

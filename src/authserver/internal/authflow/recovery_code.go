@@ -68,7 +68,7 @@ func (p *RecoveryCodePrompt) check(ctx context.Context, browser stepProofBrowser
 	if err != nil {
 		return stepProofResult{}, err
 	}
-	if !ceremony.TargetRequiresSecondFactor(ac.GetTargetACRLevel(client.DefaultACRLevel)) ||
+	if !ceremony.TargetRequiresSecondFactor(stepTargetACRLevel(ac, client)) ||
 		!proof.applyClient(p.registry, client, ac) ||
 		!p.registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDRecoveryCode, proof.User) {
 		return restartStepProof(ctx, browser, ac, "method_disallowed"), nil
@@ -86,7 +86,7 @@ func (p *RecoveryCodePrompt) form(ctx context.Context, proof stepProofResult, ac
 	}
 	// A recovery step requires a held primary. Only those primaries are return choices.
 	// check verified both the target and a held primary, so setup and skip are unreachable.
-	choices, _ := p.registry.Level2Choices(proof.Policy, ac.GetTargetACRLevel(proof.client.DefaultACRLevel), proof.User)
+	choices, _ := p.registry.Level2Choices(proof.Policy, stepTargetACRLevel(ac, proof.client), proof.User)
 	return RecoveryCodeResult{Display: getClientDisplayInfo(ctx, p.database, proof.client), Choices: choices}
 }
 

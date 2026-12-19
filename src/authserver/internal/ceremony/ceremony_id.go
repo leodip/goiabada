@@ -66,8 +66,8 @@ func idMatches(storedID string, namedID string) bool {
 	return subtle.ConstantTimeCompare([]byte(storedID), []byte(namedID)) == 1
 }
 
-// NewID draws a ceremony's id. Only authflow.Authorization.Run calls it, because that is the one
-// place an auth context is created.
+// NewID draws a ceremony's id. Only authflow.Authorization.Run and authflow.AccountCeremony.Start
+// call it, because those are the two places an auth context is created (#1275).
 func NewID() string {
 	return securerandom.StringFromAlphabet(IDLength, idAlphabet)
 }

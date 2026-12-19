@@ -342,11 +342,13 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		Level2Generation:    observedLevel2Generation,
 	}
 
-	userSession.Clients = append(userSession.Clients, record.UserSessionClient{
-		Started:      initialNow,
-		LastAccessed: initialNow,
-		ClientID:     clientID,
-	})
+	if clientID > 0 {
+		userSession.Clients = append(userSession.Clients, record.UserSessionClient{
+			Started:      initialNow,
+			LastAccessed: initialNow,
+			ClientID:     clientID,
+		})
+	}
 
 	// One transaction, opened through RunInTransaction, which reruns the body after a deadlock
 	// abort (#301). Each attempt collects its removals and opt-in outcome afresh and copies them
@@ -836,8 +838,9 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 	if skipActive && !replace {
 		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.WithStack(ErrRememberedBrowserSkipDeclined)
 	}
+	refreshedLevel1 := !replace && !skipActive && authentication.Level1AuthTime != nil && !authentication.Level1AuthTime.IsZero()
 	replacesSkippedProof := !replace && u.registryOrDefault().ProofCompletesLevel2(authMethods)
-	mayClearAssociation := authentication.UserID > 0 && (replace || replacesSkippedProof)
+	mayClearAssociation := authentication.UserID > 0 && (replace || replacesSkippedProof || refreshedLevel1)
 
 	var bumped *record.UserSession
 	var committedOptIn rememberedbrowser.OptInResult
@@ -1080,14 +1083,21 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.KeepSignedIn = authentication.KeepSignedIn
 		default:
-			// Handle step-up authentication: when a registry-recognized level-2 proof binds over a
-			// remembered-browser marked session, replace the skip marker rather than retaining false
-			// history; otherwise merge new methods without dropping real factors or injecting
-			// remembered_browser onto an unmarked or lowered session (#537, #1172 decision 7, #1109).
-			if replacesSkippedProof && ceremony.HasRememberedBrowserMethod(userSession.AuthMethods) {
+			// Handle step-up and internal in-place refresh authentication: when a registry-recognized
+			// level-2 proof or fresh internal level-1 proof binds over a remembered-browser marked
+			// session, replace the skip marker rather than retaining false history; otherwise merge
+			// new methods without dropping real factors or injecting remembered_browser onto an
+			// unmarked or lowered session (#537, #1172 decision 7, #1109, #1275).
+			if (replacesSkippedProof || refreshedLevel1) && ceremony.HasRememberedBrowserMethod(userSession.AuthMethods) {
 				userSession.AuthMethods = mergeAuthMethods(ceremony.StripRememberedBrowserMethod(userSession.AuthMethods), authMethods)
 			} else if raisesAuthMethods(userSession.AuthMethods, authMethods) {
 				userSession.AuthMethods = mergeAuthMethods(userSession.AuthMethods, authMethods)
+			}
+
+			// Internal account step-up ceremonies that completed a fresh level-1 proof refresh
+			// Level1AuthTime in place without replacing KeepSignedIn (#1275).
+			if refreshedLevel1 {
+				userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
 			}
 
 			// Handle step-up authentication: upgrade ACR level if a higher level was achieved.
@@ -1104,26 +1114,31 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.AuthTime = authentication.AuthTime.UTC()
 		}
 
-		// append client if not already present
-		clientFound := false
-		for _, c := range userSession.Clients {
-			if c.ClientID == clientID {
-				clientFound = true
-				break
-			}
-		}
-		if !clientFound {
-			userSession.Clients = append(userSession.Clients, record.UserSessionClient{
-				Started:      utcNow,
-				LastAccessed: utcNow,
-				ClientID:     clientID,
-			})
-		} else {
-			// update last accessed
-			for i, c := range userSession.Clients {
+		// Record the client on the session only for OAuth ceremonies (clientID > 0). Internal
+		// account ceremonies bind with clientID == 0 so no referring client is added to
+		// user_session_clients or subscribed to back-channel logout tokens for an unissued sid (#1275).
+		if clientID > 0 {
+			// append client if not already present
+			clientFound := false
+			for _, c := range userSession.Clients {
 				if c.ClientID == clientID {
-					userSession.Clients[i].LastAccessed = utcNow
+					clientFound = true
 					break
+				}
+			}
+			if !clientFound {
+				userSession.Clients = append(userSession.Clients, record.UserSessionClient{
+					Started:      utcNow,
+					LastAccessed: utcNow,
+					ClientID:     clientID,
+				})
+			} else {
+				// update last accessed
+				for i, c := range userSession.Clients {
+					if c.ClientID == clientID {
+						userSession.Clients[i].LastAccessed = utcNow
+						break
+					}
 				}
 			}
 		}
@@ -1163,7 +1178,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				return errs.WithStack(ErrRememberedBrowserSkipDeclined)
 			}
 			userSession.RememberedBrowserManagementID = attemptSkip.SessionManagementID()
-		} else if (replace || replacesSkippedProof) && userSession.RememberedBrowserManagementID.Valid {
+		} else if (replace || replacesSkippedProof || refreshedLevel1) && userSession.RememberedBrowserManagementID.Valid {
 			if authentication.UserID <= 0 {
 				return errs.New("clearing a session remembered-browser association requires an owning user id")
 			}
@@ -1178,17 +1193,19 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.RememberedBrowserManagementID = sql.NullString{}
 		}
 
-		for _, client := range userSession.Clients {
-			if client.ID > 0 {
-				// update
-				if updateUserSessionClientErr := u.database.UpdateUserSessionClient(ctx, tx, &client); updateUserSessionClientErr != nil {
-					return updateUserSessionClientErr
-				}
-			} else {
-				// insert new
-				client.UserSessionID = userSession.ID
-				if createUserSessionClientErr := u.database.CreateUserSessionClient(ctx, tx, &client); createUserSessionClientErr != nil {
-					return createUserSessionClientErr
+		if clientID > 0 {
+			for _, client := range userSession.Clients {
+				if client.ID > 0 {
+					// update
+					if updateUserSessionClientErr := u.database.UpdateUserSessionClient(ctx, tx, &client); updateUserSessionClientErr != nil {
+						return updateUserSessionClientErr
+					}
+				} else {
+					// insert new
+					client.UserSessionID = userSession.ID
+					if createUserSessionClientErr := u.database.CreateUserSessionClient(ctx, tx, &client); createUserSessionClientErr != nil {
+						return createUserSessionClientErr
+					}
 				}
 			}
 		}

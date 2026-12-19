@@ -727,11 +727,18 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   #360 moved out of `core`: AES and bcrypt, discovery metadata, RSA key generation, redirect-URI and
   origin predicates, UUIDs (#360); `urlmatch` also holds the back-channel logout URI rule every intake
   and delivery checks (#784), the redirect-URI rule check (`CheckRedirectURIRules`, which calls
-  `core/rfc3986`), and the authorization response's reserved query parameter names
-  (`AuthorizationResponseParamNames`), shared with the response builder (#712, #713); `oidc` also
-  holds the grant type list every grant-type reader consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
-  secret and sharing nothing with the data cipher, left `encryption` for `internal/idtokenhint`
-  (#434)
+  `core/rfc3986`), the shared query response-parameter writer (`WriteResponseParams`, shared by
+  authorization, post-logout, and account-card return builders, #1275), and the authorization
+  response's reserved query parameter names (`AuthorizationResponseParamNames`, #712, #713); `oidc`
+  also holds the grant type list every grant-type reader consults and the `amr` values (#437);
+  `internal/idtokenhint` holds symmetric JWE encryption/decryption and the shared `Validate` gates
+  used by both RP-Initiated Logout and authserver account-card launches (#434, #1275)
+- `internal/accountlaunch/` - Authserver account-card launch parking (`ParkLaunch` /
+  `ResolveLaunch` over `parkedrequest.EndpointAccountLaunch`), launch validation, coarse return URL
+  construction (`BuildReturnURL`), session-freshness / loop-guard helpers over `internal/authproof`,
+  and browser-session storage (`Store`) for active launch contexts (`sessionkeys.AccountLaunches`)
+  and flow-scoped single-use 5-minute Delete Account confirmation proofs
+  (`sessionkeys.AccountDeleteProofs`) (#1275)
 - `internal/cleanup/` - The auth server's background cleanup worker (`Worker`): polls every five
   minutes on every instance to reap expired browser sessions, parked requests, shared rate-limit
   counters, and DPoP proofs outside the claim, and claims the single-flight 12-hour run on

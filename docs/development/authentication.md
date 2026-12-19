@@ -806,7 +806,7 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 
 | State | Assigned by | When |
 |---|---|---|
-| `requires_level_1` | `authflow.Authorization` | four conditions: a deferred error is parked; `prompt=login`; `id_token_hint` names another user; no valid session |
+| `requires_level_1` | `authflow.Authorization`, `authflow.AccountCeremony` | four authorization conditions (a deferred error is parked; `prompt=login`; `id_token_hint` names another user; no valid session), or an internal account ceremony starting fresh (no live owned session, `ExpectedSubject` mismatch, disabled user, Delete Account `AccountFlowID != ""`, or stale `auth_time`) (#1275) |
 | | `authflow.Level1Completion`, `authflow.Level2Selection`, `authflow.OTPPrompt`, `authflow.OTPSubmission`, `authflow.RecoveryCodesPrompt`, `authflow.RecoveryCodesContinuation`, `authflow.KeepSignedInPrompt`, `authflow.KeepSignedInSubmission` | level 1 proof no longer stands (`checkStepProof`, `authflow/step_proof.go`): resolves the request's active deployment policy first (`ResolveUsablePolicy`, returning `ErrUnusablePolicy` for a generic 500 when either usable primary list is empty); for a session-backed ceremony (`!Level1AuthCompleted`) the browser's session is gone, foreign or invalid (with `max_age`), or for any ceremony the user's authentication generation moved on, or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), or any freshly proved method (`FreshLevel1Method`, `FreshLevel2Method`) is no longer accepted under the active policy (`method_disallowed`), through `Restart()` (#945, #1167, #1109, #1110) |
 | | `authflow.LegalAcceptance`, `authflow.ConsentPrompt`, `authflow.ConsentSubmission` | bound proof no longer stands (`checkBoundStepProof`, `authflow/step_proof.go`): resolves the active policy first, then checks that the browser's session is live and owned (without `max_age`), the user's authentication generation matches (the 30-minute level-1 proof cap no longer applies once recorded in a session), and any freshly proved method remains accepted under the active policy (`method_disallowed`), through `Restart()` (#945, #1109, #1110) |
 | | `authflow.Completion` | no reusable session and `!Level1AuthCompleted`, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's level-2 evidence no longer stands under the active policy and generation (`Level2Evidence.StandsForWithRegistry`), or a fresh level-1/level-2 proof is disallowed under the active policy (`beforeBindingFreshProofDisallowed` / `ErrFreshProofDisallowed`), or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`, #945, #1109, #1110), checked before any session is bound and again by the session write under lock (restart route 1, through `Restart()`) |
@@ -814,7 +814,7 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | `level1_choice` | `authflow.Level1Selection` | several usable level-1 methods, awaiting an explicit button on the shared form |
 | `level1_password` | `authflow.Level1Selection` | password is the only usable level-1 method |
 | `level1_password_completed` | `authflow.PasswordProof` | Go constant `AuthStateLevel1Completed` (wire value `level1_password_completed`, written by `RecordLevel1Verified`, also recording `FreshLevel1Method`): a first-level proof verified — today a password verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`, gated by active policy and `MethodAccountNeedsMet`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` or `level1_choice` and active settings accept `pwd` (`accounthandlers.carryOnSignIn`, #622, #812, #1109, #1110) |
-| `level1_existing_session` | `authflow.Authorization` | valid session, hint matches, user enabled. The SSO shortcut: password entry is skipped and `/auth/level1completed` accepts this state directly |
+| `level1_existing_session` | `authflow.Authorization`, `authflow.AccountCeremony` | valid session, hint matches, user enabled (and for internal account ceremonies, `Freshness.Recent` holds and only a `remembered_browser` or ACR gap remains). Password entry is skipped and `/auth/level1completed` accepts this state directly (#1275) |
 | `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, a required second proof excluded by client or deployment policy, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
 | | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, clears `RememberBrowserSpent`, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer; or locked optional reuse declined for an adopted marked session (`requireStepUpForDeniedReuse`, #1172 decision 6) |
 | `level2_otp` | `authflow.Level2Selection` | `level2_optional` with OTP enabled (when no provisional remembered-browser skip was selected), or `level2_mandatory` (enrolment happens at `/auth/otp` if needed) |
@@ -2707,3 +2707,50 @@ have plain names, which section 2.2.2 allows.
     retry page. A step-up refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or
     `HandleAPIErrorJSON` is that page's fault: each answers it with the 500 writer, whose log names
     the missing check, and leaves the user signed in.
+
+## Internal Account Step-Up Ceremony and Launch Plumbing (#1275)
+
+Authserver-hosted account cards (`#1276`) launch either from an OAuth client (via `POST` parked
+under `parkedrequest.EndpointAccountLaunch` -> `303 See Other` to clean `GET ?request_handle=...`,
+or direct `GET`) or directly from the authserver Account Hub (with no `client_id`):
+
+- **Launch validation (`internal/accountlaunch/`):** `ParkLaunch` validates multiplicity and
+  `client_id` + exact `return_to` match in `client_account_return_uris` (never falling back to
+  `redirect_uris` or `post_logout_redirect_uris`), then parks only the five allowlisted raw
+  parameters (`client_id`, `id_token_hint`, `return_to`, `state`, `ui_locales`) and drops any
+  other parameters (no prefilled action fields). `ResolveLaunch` consumes `request_handle` (when
+  present alone) and runs `ValidateLaunch` on both parked and direct `GET` requests, using the
+  shared `idtokenhint.Validate` gates (JWE decrypt, signature, ID-token header/typ, `sub`, `iat`,
+  `iss`, `aud == client_id`, `nbf`, `exp` present; ignoring past `exp` and requiring no `sid`) and
+  re-checking client enabled state, browser sign-in flow, and `return_to` registration so changes
+  during the 5-minute parking window are refused on `GET`.
+- **Return payload (`accountlaunch.BuildReturnURL`):** emits only `status` (`done`, `cancelled`,
+  or `deleted`) and optional echoed `state` through shared `urlmatch.WriteResponseParams`,
+  replacing any pre-existing `status` or `state` on a registered `return_to` URI.
+- **Session freshness and loop guard (`accountlaunch/freshness.go`):** delegates directly to
+  `internal/authproof` over `record.UserSession` (`EvaluateSessionFreshness`,
+  `SessionSatisfiesNoRememberedBrowser`, `EvaluateCardAccess`) and carries `?signed_in_again=1` so
+  a repeated failure after step-up stops automatic redirects (`CardGuardLoopStopped`).
+- **Branding and flow-scoped Delete Account proof (`accountlaunch.Store`, `middleware.AccountCardPageClient`):**
+  active launch contexts (`sessionkeys.AccountLaunches`) let `AccountCardPageClient` draw card
+  screens in the referring client's brand (or the default brand for direct Hub). Delete Account
+  proofs (`sessionkeys.AccountDeleteProofs`) are bound to `(FlowID, UserID, SessionIdentifier,
+  AuthStateGeneration)`, expire after 5 minutes, and are consumed atomically via `ChangeAndSave`.
+- **Internal step-up ceremony (`ceremony.Request`, `authflow.AccountCeremony`, `authflow.Completion`):**
+  `ceremony.Request` carries immutable `AccountReturnPath` (validated local `/account...` path;
+  non-empty marks an internal account ceremony via `IsInternalAccount()`), `RequireFreshAuth`, and
+  `AccountFlowID` (all kept across `Restart()`). `AccountCeremony.Start` snapshots
+  `TargetACRLevel = max(liveSession.ACRLevel, minACR, level2_optional)` and
+  `RememberBrowserMaxDays = 0`; starts at `requires_level_1` when no live owned session, wrong
+  user, disabled user, Delete Account, or `!Freshness.Recent`; and adopts `level1_existing_session`
+  only when `Freshness.Recent` holds and the gap is `RememberedBrowser` or `Strong`. Direct Hub
+  ceremonies run with `ClientID == ""` (nil client across every step). `Completion` enforces fresh
+  credentials when `RequireFreshAuth` is set, skips `requires_keep_signed_in`, legal acceptance,
+  consent, and `/auth/issue`, binds all internal ceremonies with `clientID == 0` (writing no
+  `user_session_clients` rows), updates live same-user sessions in place with
+  `replaceAuthentication = false` (preserving `keep_signed_in`, updating `Level1AuthTime` and
+  clearing `remembered_browser` / `remembered_browser_management_id` on fresh level 1 without
+  logout tokens), omits `client_id` from session audits for direct Hub (recording the referring
+  client's row ID for client-launched cards), renders local refusals on `ExpectedSubject` mismatch
+  or disabled account, mints `AccountDeletionProof` when `AccountFlowID != ""`, clears the
+  ceremony, and redirects to `AccountReturnPath`.

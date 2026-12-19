@@ -7,6 +7,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
@@ -348,7 +349,8 @@ func (s *Server) initRoutes(branches appBranches) {
 		level2 := handlers.HandleAuthLevel2(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger, rememberBrowserPolicy))
 		steps.Get("/level2", level2)
 		steps.Post("/level2", level2)
-		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy)))
+		accountLaunchStore := accountlaunch.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName)
+		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy), accountLaunchStore))
 		steps.Get("/issue", handlers.HandleIssueGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewIssuance(s.database, codeIssuer, tokenIssuer, userSessionManager, permissionChecker, auditLogger, tokenMetrics, rememberBrowserPolicy)))
 		passwordPrompt := authflow.NewPasswordPrompt(s.database)
 		steps.Get("/pwd", handlers.HandleAuthPwdGet(ceremonyBoundary, httpHelper, passwordPrompt))

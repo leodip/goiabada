@@ -360,20 +360,7 @@ func IsSignedInAgain(query url.Values) bool {
 // IsLocalAccountPath reports whether path is a clean local /account path on authserver
 // (never protocol-relative //..., never empty, no CR/LF).
 func IsLocalAccountPath(rawPath string) bool {
-	if rawPath == "" || strings.ContainsAny(rawPath, "\r\n") {
-		return false
-	}
-	u, err := url.Parse(rawPath)
-	if err != nil {
-		return false
-	}
-	if u.Scheme != "" || u.Host != "" || u.User != nil {
-		return false
-	}
-	if strings.HasPrefix(u.Path, "//") {
-		return false
-	}
-	return u.Path == "/account" || strings.HasPrefix(u.Path, "/account/")
+	return urlmatch.IsLocalAccountPath(rawPath)
 }
 
 // AppendSignedInAgain adds signed_in_again=1 to a validated local /account path, replacing any

@@ -182,7 +182,7 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 		restart := restartStepProof(ctx, browser, authContext, "method_disallowed")
 		return Level1CompletionResult{NextStep: "/auth/level1", SaveErr: restart.SaveErr}, nil
 	}
-	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
+	targetACRLevel := stepTargetACRLevel(authContext, client)
 
 	var reusableSession *record.UserSession
 	if proof.UserSession != nil {
@@ -194,7 +194,7 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 	}
 
 	rememberedBrowserReuseAllowed := false
-	if ceremony.NeedsRememberedBrowserReuseCheck(targetACRLevel, reusableSession) {
+	if !req.IsInternalAccount() && ceremony.NeedsRememberedBrowserReuseCheck(targetACRLevel, reusableSession) {
 		presentedSecret, hasCookie := browser.ReadRememberedBrowserCookie()
 		rememberedBrowserReuseAllowed = evaluateRememberedBrowserReuseReadOnly(ctx, o.database, o.rememberBrowser,
 			settings, client, authContext, proof.User, reusableSession, presentedSecret, hasCookie, now)

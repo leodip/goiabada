@@ -73,3 +73,22 @@ func isResponseParamName(name string, params []ResponseParam) bool {
 	}
 	return false
 }
+
+// IsLocalAccountPath reports whether rawPath is a clean local /account path on authserver
+// (relative to the server root, no scheme, host, userinfo, protocol-relative //, or CR/LF).
+func IsLocalAccountPath(rawPath string) bool {
+	if rawPath == "" || strings.ContainsAny(rawPath, "\r\n") {
+		return false
+	}
+	u, err := url.Parse(rawPath)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "" || u.Host != "" || u.User != nil {
+		return false
+	}
+	if strings.HasPrefix(u.Path, "//") {
+		return false
+	}
+	return u.Path == "/account" || strings.HasPrefix(u.Path, "/account/")
+}

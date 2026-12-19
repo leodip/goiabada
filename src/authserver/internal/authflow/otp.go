@@ -847,7 +847,7 @@ func otpStepAllowed(registry *signinmethods.Registry, policy signinmethods.Level
 	if user.OTPEnabled || len(policy.Level2) == 1 {
 		return true
 	}
-	choices, err := registry.Level2Choices(policy, ac.GetTargetACRLevel(client.DefaultACRLevel), user)
+	choices, err := registry.Level2Choices(policy, stepTargetACRLevel(ac, client), user)
 	return err == nil && slices.ContainsFunc(choices, func(c signinmethods.Level2Selection) bool {
 		return c.Outcome == signinmethods.Level2Setup && c.Method.ID() == signinmethods.IDOTP
 	})

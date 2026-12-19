@@ -62,6 +62,9 @@ func loadClientAndDisplay(ctx context.Context, database ceremonyClientDisplayDat
 // decoration, and a sign-in does not fail over it.
 func getClientDisplayInfo(ctx context.Context, database clientDisplayDatabase, client *record.Client) *ClientDisplayInfo {
 	info := &ClientDisplayInfo{}
+	if client == nil {
+		return info
+	}
 
 	if client.ShowDisplayName && client.DisplayName != "" {
 		info.ClientName = client.DisplayName

@@ -14,7 +14,13 @@ import (
 )
 
 func readStepClient(ctx context.Context, database clientReader, ac *ceremony.AuthContext) (*record.Client, error) {
-	client, err := database.GetClientByClientIdentifier(ctx, nil, ac.Request().ClientID)
+	req := ac.Request()
+	// Direct Hub internal account ceremonies have no referring client (ClientID == ""); every step
+	// treats a nil client as deployment-default policy and default brand (#1275).
+	if req.IsInternalAccount() && req.ClientID == "" {
+		return nil, nil
+	}
+	client, err := database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
 	if err != nil {
 		return nil, err
 	}
@@ -22,6 +28,16 @@ func readStepClient(ctx context.Context, database clientReader, ac *ceremony.Aut
 		return nil, errs.New("client not found")
 	}
 	return client, nil
+}
+
+// stepTargetACRLevel returns the ceremony's target ACR level without dereferencing a nil client
+// on direct Hub internal account ceremonies (#1275).
+func stepTargetACRLevel(ac *ceremony.AuthContext, client *record.Client) record.ACRLevel {
+	fallback := record.ACRLevel2Optional
+	if client != nil {
+		fallback = client.DefaultACRLevel
+	}
+	return ac.GetTargetACRLevel(fallback)
 }
 
 // sessionForCompletion uses the same projection for max_age and auth_time.
@@ -231,7 +247,10 @@ func evaluateStepProof(
 			"user_id": user.ID,
 		})
 		req := authContext.Request()
-		client := clientProvenance(ctx, database, req.ClientID)
+		var client *record.Client
+		if !(req.IsInternalAccount() && req.ClientID == "") {
+			client = clientProvenance(ctx, database, req.ClientID)
+		}
 		return stepProofResult{
 			ClientError: &ClientError{
 				Client:      client,
