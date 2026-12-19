@@ -862,6 +862,18 @@ test("the clients' pages", async ({ page, clients, groups, resources, roles }) =
       await page.locator("#btnSave").click();
     }),
     at(page, "the sign-out redirect URIs of a client with no flow that redirects", clientUrl(machine.id, "sign-out-redirect-uris")),
+    at(page, "a client's account return URIs, none yet", tab("account-return-uris")),
+    refused(page, "a client's account return URIs, an entry refused", "accountReturnURI", async () => {
+      await page.locator("#accountReturnURI").fill("not a url");
+      await page.locator("#addURIBtn").click();
+    }),
+    saved(page, "a client's account return URIs saved", async () => {
+      await page.goto(tab("account-return-uris"));
+      await page.locator("#accountReturnURI").fill(`${env.webtest1Url}/settings`);
+      await page.locator("#addURIBtn").click();
+      await page.locator("#btnSave").click();
+    }),
+    at(page, "the account return URIs of a client with no flow that redirects", clientUrl(machine.id, "account-return-uris")),
     at(page, "a client's back-channel logout, none yet", tab("backchannel-logout")),
     refused(page, "a client's back-channel logout, the URI refused", "backchannelLogoutUri", async () => {
       await page.locator("#backchannelLogoutUri").fill("ftp://app.example.com/backchannel-logout");

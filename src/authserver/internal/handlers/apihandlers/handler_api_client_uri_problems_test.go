@@ -58,6 +58,7 @@ func stubClientLists(database *datamocks.Database, redirectURIs []record.Redirec
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).PostLogoutRedirectURIs = postLogoutURIs
 		}).Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 }
 
@@ -286,6 +287,7 @@ func TestHandleClientsGet_IncludesURIProblemsInCallerLanguage(t *testing.T) {
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).PostLogoutRedirectURIs = []record.PostLogoutRedirectURI{}
 		}).Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == 1 })).Return(nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == 1 })).Return(nil).Once()
 
 	database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == 2 })).
@@ -296,6 +298,7 @@ func TestHandleClientsGet_IncludesURIProblemsInCallerLanguage(t *testing.T) {
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).PostLogoutRedirectURIs = []record.PostLogoutRedirectURI{{ID: 21, ClientID: 2, URI: "https://user:pw@legacy.example/bye"}}
 		}).Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == 2 })).Return(nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == 2 })).Return(nil).Once()
 
 	rr := httptest.NewRecorder()
@@ -498,6 +501,7 @@ func TestHandleClientsGet_IncludesBackchannelLogoutURIProblems(t *testing.T) {
 		clientID := id
 		database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == clientID })).Return(nil).Once()
 		database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == clientID })).Return(nil).Once()
+		database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == clientID })).Return(nil).Once()
 		database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(c *record.Client) bool { return c.ID == clientID })).Return(nil).Once()
 	}
 

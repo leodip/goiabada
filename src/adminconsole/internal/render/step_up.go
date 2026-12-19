@@ -417,7 +417,7 @@ func verificationHint(r *http.Request, policy string, token *oauth.JWTToken, hel
 			return verifyCredentials
 		case "backchannel-logout":
 			return held.Has(abilities.ClientsWrite) && verifyCredentials
-		case "settings", "tokens", "oauth2-flows", "redirect-uris", "sign-out-redirect-uris", "web-origins", "permissions", "roles", "groups", "introspection", "delete":
+		case "settings", "tokens", "oauth2-flows", "redirect-uris", "sign-out-redirect-uris", "account-return-uris", "web-origins", "permissions", "roles", "groups", "introspection", "delete":
 			return held.Has(abilities.ClientsWrite) && len(parts) == 5
 		}
 	case "resources":

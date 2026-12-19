@@ -203,6 +203,20 @@ var clientTargetCeilingRoutes = []clientTargetCeilingRoute{
 		},
 	},
 	{
+		name: "PUT clients account return uris", method: http.MethodPut, route: "/api/v1/admin/clients/{id}/account-return-uris",
+		prepare: func(t *testing.T, f *clientTargetFixture) {
+			f.before = "https://attacker-" + strings.ToLower(fake.LetterN(8)) + ".example/settings"
+		},
+		send: func(t *testing.T, token string, f *clientTargetFixture) (*http.Response, string) {
+			current := storedAccountReturnURIs(t, f.clientID)
+			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d/account-return-uris", f.clientID),
+				map[string]any{"accountReturnURIs": append(append([]string{}, current...), f.before), "expectedAccountReturnURIs": current})
+		},
+		changed: func(t *testing.T, f *clientTargetFixture) bool {
+			return slices.Contains(storedAccountReturnURIs(t, f.clientID), f.before)
+		},
+	},
+	{
 		// The session-required flag alone, which a granular token may change on an ordinary client:
 		// setting the URI would meet the back-channel logout URI ceiling instead (#784 decision 15).
 		name: "PUT clients backchannel logout", method: http.MethodPut, route: "/api/v1/admin/clients/{id}/backchannel-logout",
@@ -577,4 +591,15 @@ func TestClientTargetCeiling_AllowRememberedBrowserOnConsoleClient(t *testing.T)
 	assert.Equal(t, original.DisplayName, after.DisplayName)
 	assert.Equal(t, original.ShowDisplayName, after.ShowDisplayName)
 	assert.Empty(t, refusalRows(t, manageToken, okReqID))
+}
+
+func storedAccountReturnURIs(t *testing.T, clientID int64) []string {
+	t.Helper()
+	rows, err := database.GetAccountReturnURIsByClientID(context.Background(), nil, clientID)
+	require.NoError(t, err)
+	uris := make([]string, 0, len(rows))
+	for _, row := range rows {
+		uris = append(uris, row.URI)
+	}
+	return uris
 }

@@ -41,6 +41,17 @@ type PostLogoutRedirectURIResponse struct {
 	Problems  []URIProblemResponse `json:"problems"`
 }
 
+// AccountReturnURIResponse is one of a client's Account return URIs as this API publishes it: an
+// address an authserver-hosted account card may send the browser back to (#1275). Its shape
+// matches RedirectURIResponse and PostLogoutRedirectURIResponse.
+type AccountReturnURIResponse struct {
+	ID        int64                `json:"id"`
+	CreatedAt *time.Time           `json:"createdAt"`
+	URI       string               `json:"uri"`
+	ClientID  int64                `json:"clientId"`
+	Problems  []URIProblemResponse `json:"problems"`
+}
+
 // WebOriginResponse is a client's allowed web origin as this API publishes it, and is here for the
 // same reason as RedirectURIResponse above (#350).
 type WebOriginResponse struct {
@@ -151,7 +162,10 @@ type ClientResponse struct {
 	// PostLogoutRedirectURIs is the client's sign-out list, null when the answer did not load it
 	// and [] when it is empty, as RedirectURIs is (#147).
 	PostLogoutRedirectURIs []PostLogoutRedirectURIResponse `json:"postLogoutRedirectURIs"`
-	WebOrigins             []WebOriginResponse             `json:"webOrigins"`
+	// AccountReturnURIs is the client's Account return URIs list, null when the answer did not load
+	// it and [] when it is empty, as RedirectURIs and PostLogoutRedirectURIs are (#1275).
+	AccountReturnURIs []AccountReturnURIResponse `json:"accountReturnURIs"`
+	WebOrigins        []WebOriginResponse        `json:"webOrigins"`
 	// SecretRotation is read-only and populated only for admin-console-client when a staged secret
 	// rotation is pending (#1033); omitted for every other client and when no rotation is pending.
 	SecretRotation *ClientSecretRotationStatusResponse `json:"secretRotation,omitempty"`
@@ -329,6 +343,17 @@ type UpdateClientRedirectURIsRequest struct {
 type UpdateClientPostLogoutRedirectURIsRequest struct {
 	PostLogoutRedirectURIs         []string `json:"postLogoutRedirectURIs"`
 	ExpectedPostLogoutRedirectURIs []string `json:"expectedPostLogoutRedirectURIs"`
+}
+
+// UpdateClientAccountReturnURIsRequest replaces the full set of a client's Account return URIs, on
+// PUT /clients/{id}/account-return-uris, under the same rules as sign-out redirect URIs (#1275).
+//
+// ExpectedAccountReturnURIs is the list as the caller last read it, required and compared as
+// ExpectedPostLogoutRedirectURIs is: absent or null is refused, [] means the caller read an empty
+// list, and the save answers 409 CONCURRENT_UPDATE when the stored list differs from it.
+type UpdateClientAccountReturnURIsRequest struct {
+	AccountReturnURIs         []string `json:"accountReturnURIs"`
+	ExpectedAccountReturnURIs []string `json:"expectedAccountReturnURIs"`
 }
 
 // UpdateClientBackchannelLogoutRequest sets a client's back-channel logout settings, on PUT

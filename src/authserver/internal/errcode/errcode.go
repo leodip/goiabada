@@ -122,6 +122,11 @@ const (
 	ClientPostLogoutRedirectURINotAbsoluteNoURI       = "handler.client_post_logout_redirect_uris.not_absolute_no_uri"
 	ClientPostLogoutRedirectURIInsecureHTTPNoURI      = "handler.client_post_logout_redirect_uris.insecure_http_no_uri"
 	ClientPostLogoutRedirectURIInvalidSyntaxNoURI     = "handler.client_post_logout_redirect_uris.invalid_syntax_no_uri"
+	ClientAccountReturnURITooLongNoURI                = "handler.client_account_return_uris.too_long_no_uri" // Args: {"length": int, "max": int}
+	ClientAccountReturnURIInvalidNoURI                = "handler.client_account_return_uris.invalid_no_uri"
+	ClientAccountReturnURINotAbsoluteNoURI            = "handler.client_account_return_uris.not_absolute_no_uri"
+	ClientAccountReturnURIInsecureHTTPNoURI           = "handler.client_account_return_uris.insecure_http_no_uri"
+	ClientAccountReturnURIInvalidSyntaxNoURI          = "handler.client_account_return_uris.invalid_syntax_no_uri"
 	ClientBackchannelLogoutURITooLongNoURI            = "handler.client_backchannel_logout.uri_too_long_no_uri" // Args: {"length": int, "max": int}
 	ClientBackchannelLogoutURIInvalidNoURI            = "handler.client_backchannel_logout.uri_invalid_no_uri"
 	ClientBackchannelLogoutURISchemeInvalidNoURI      = "handler.client_backchannel_logout.uri_scheme_invalid_no_uri"

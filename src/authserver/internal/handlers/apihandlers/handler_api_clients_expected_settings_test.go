@@ -598,6 +598,7 @@ func TestHandleClientUpdatePut_EmptyAndFalseExpectedValuesAccepted(t *testing.T)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 	database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 
 	reqMap := map[string]any{
@@ -652,6 +653,7 @@ func TestHandleClientUpdatePut_MultilineDisplayNamePreservationAndEdits(t *testi
 				auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 
 				reqMap := map[string]any{
@@ -719,6 +721,7 @@ func TestHandleClientUpdatePut_MultilineDisplayNamePreservationAndEdits(t *testi
 				auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 
 				reqMap := map[string]any{
@@ -859,6 +862,7 @@ func TestClientMethodsSaveExcludesOneOfTwoPrimaryMethods(t *testing.T) {
 	log.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 	db.EXPECT().ClientLoadRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	db.EXPECT().ClientLoadPostLogoutRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	db.EXPECT().ClientLoadAccountReturnURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	db.EXPECT().ClientLoadWebOrigins(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	body := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal-app","enabled":true,"disabledSignInMethods":["pwd"]}`, base)
 	rr := httptest.NewRecorder()
@@ -913,6 +917,7 @@ func TestClientMethodsSaveExcludesOneOfTwoPrimaryMethods(t *testing.T) {
 			caseLog.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 			caseDB.EXPECT().ClientLoadRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 			caseDB.EXPECT().ClientLoadPostLogoutRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+			caseDB.EXPECT().ClientLoadAccountReturnURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 			caseDB.EXPECT().ClientLoadWebOrigins(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 
 			reqBody := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal-app","description":"Presentation edit","websiteUrl":"https://portal.example","privacyPolicyUrl":"https://portal.example/privacy","termsOfServiceUrl":"https://portal.example/terms","displayName":"Portal","enabled":true,"consentRequired":false,"showLogo":true,"showDisplayName":true,"showDescription":false,"showWebsiteUrl":true,"defaultAcrLevel":"urn:goiabada:level2_optional","allowRememberedBrowser":true,"disabledSignInMethods":[]}`, base)

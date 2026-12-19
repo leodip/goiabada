@@ -40,6 +40,8 @@ var (
 		ExpectedRedirectURIs: []string{"https://old.example.com/cb"}}
 	charUpdateClientPLRU = &api.UpdateClientPostLogoutRedirectURIsRequest{PostLogoutRedirectURIs: []string{"https://app.example.com/signed-out"},
 		ExpectedPostLogoutRedirectURIs: []string{"https://old.example.com/signed-out"}}
+	charUpdateClientARU = &api.UpdateClientAccountReturnURIsRequest{AccountReturnURIs: []string{"https://app.example.com/settings"},
+		ExpectedAccountReturnURIs: []string{"https://old.example.com/settings"}}
 	charBCLURI          = "https://app.example.com/backchannel-logout"
 	charBCLRequired     = true
 	charUpdateClientBCL = &api.UpdateClientBackchannelLogoutRequest{BackchannelLogoutURI: &charBCLURI,
@@ -791,6 +793,19 @@ func wireCharacterization() []wireCase {
 			},
 			verb: "PUT", path: "/api/v1/admin/clients/3/post-logout-redirect-uris", contentType: charJSON,
 			bodyOf: charUpdateClientPLRU, anySuccess2xx: true,
+			reply: `{"client":{"id":3}}`, want: int64(3),
+		},
+		{
+			name: "UpdateClientAccountReturnURIs",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.UpdateClientAccountReturnURIs(ctx, charAccessToken, 3, charUpdateClientARU)
+				if err != nil {
+					return nil, err
+				}
+				return got.ID, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/clients/3/account-return-uris", contentType: charJSON,
+			bodyOf: charUpdateClientARU, anySuccess2xx: true,
 			reply: `{"client":{"id":3}}`, want: int64(3),
 		},
 		{

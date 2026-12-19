@@ -528,4 +528,18 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 		require.Len(t, *written, 1)
 		assert.Equal(t, uri, (*written)[0].URI)
 	})
+
+	t.Run("DCR ignores account_return_uris and creates no Account return URIs (#1275)", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		acceptRegistration(database, auditLogger)
+
+		body := `{"redirect_uris":["https://client.example.com/callback"],"account_return_uris":["https://client.example.com/settings"]}`
+		rr := serveDCRBody(t, body, database, auditLogger)
+
+		require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+		assert.NotContains(t, rr.Body.String(), "account_return_uris")
+		assert.NotContains(t, rr.Body.String(), "accountReturnURIs")
+		database.AssertNotCalled(t, "CreateAccountReturnURI", mock.Anything, mock.Anything, mock.Anything)
+	})
 }

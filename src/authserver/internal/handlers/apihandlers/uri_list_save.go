@@ -76,6 +76,24 @@ var postLogoutRedirectURIRefusals = uriListRefusals{
 	duplicate:          i18n.ErrCodeClientPostLogoutRedirectURIsDuplicate,
 }
 
+// accountReturnURIRefusals is the Account return URI save's (#1275).
+var accountReturnURIRefusals = uriListRefusals{
+	tooMany:            i18n.ErrCodeClientAccountReturnURIsTooMany,
+	empty:              i18n.ErrCodeClientAccountReturnURIEmpty,
+	tooLong:            i18n.ErrCodeClientAccountReturnURITooLong,
+	tooLongNoURI:       errcode.ClientAccountReturnURITooLongNoURI,
+	invalid:            i18n.ErrCodeClientAccountReturnURIInvalid,
+	invalidNoURI:       errcode.ClientAccountReturnURIInvalidNoURI,
+	notAbsolute:        i18n.ErrCodeClientAccountReturnURINotAbsolute,
+	notAbsoluteNoURI:   errcode.ClientAccountReturnURINotAbsoluteNoURI,
+	userinfo:           i18n.ErrCodeClientAccountReturnURIUserinfo,
+	insecureHTTP:       i18n.ErrCodeClientAccountReturnURIInsecureHTTP,
+	insecureHTTPNoURI:  errcode.ClientAccountReturnURIInsecureHTTPNoURI,
+	invalidSyntax:      i18n.ErrCodeClientAccountReturnURIInvalidSyntax,
+	invalidSyntaxNoURI: errcode.ClientAccountReturnURIInvalidSyntaxNoURI,
+	duplicate:          i18n.ErrCodeClientAccountReturnURIsDuplicate,
+}
+
 // expectedURIList reads a save's expected list for the transaction's conflict comparison: each
 // value trimmed, in order (#428, #712 decision 20).
 func expectedURIList(raw []string) []string {

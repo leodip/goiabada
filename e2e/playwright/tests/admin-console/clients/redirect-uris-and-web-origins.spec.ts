@@ -1,4 +1,4 @@
-import { addRedirectUri, addSignOutRedirectUri, clientUrl, expectFieldError } from "../../../lib/admin-console";
+import { addAccountReturnUri, addRedirectUri, addSignOutRedirectUri, clientUrl, expectFieldError } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
 
 test("redirect URIs are added, saved, and one is removed again", async ({ page, clients }) => {
@@ -167,6 +167,51 @@ test("a client with only the client credentials flow has no sign-out redirect UR
   await page.goto(clientUrl(client.id, "sign-out-redirect-uris"));
   await expect(page.getByText(/^Sign-out redirect URIs are for the authorization code flow and the implicit flow\./)).toBeVisible();
   await expect(page.locator("#signOutRedirectURI")).toHaveCount(0);
+});
+
+test("account return URIs are added, saved, and kept apart from redirect and sign-out URIs", async ({ page, clients }) => {
+  const client = await clients.create();
+  const table = page.locator("#accountReturnURIsTable");
+  await page.goto(clientUrl(client.id, "account-return-uris"));
+  await expect(page.getByText("No account return URIs yet.")).toBeVisible();
+  await expect(table).toBeHidden();
+
+  for (const uri of ["https://app.example.com/settings?tab=security", "myapp:/account-done"]) {
+    await page.locator("#accountReturnURI").fill(uri);
+    await page.locator("#addURIBtn").click();
+  }
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Account return URIs saved.")).toBeVisible();
+
+  await page.reload();
+  await expect(table).toContainText("https://app.example.com/settings?tab=security");
+  await expect(table).toContainText("myapp:/account-done");
+
+  await page.goto(clientUrl(client.id, "redirect-uris"));
+  await expect(page.getByText("No redirect URIs yet.")).toBeVisible();
+});
+
+test("an account return URI save from a page loaded before another save is refused, and leaves that save in place", async ({ page, context, clients }) => {
+  const client = await clients.create();
+  const stale = await context.newPage();
+  await stale.goto(clientUrl(client.id, "account-return-uris"));
+  await addAccountReturnUri(page, client.id, "https://app.example.com/first");
+
+  await stale.locator("#accountReturnURI").fill("https://app.example.com/second");
+  await stale.locator("#addURIBtn").click();
+  await stale.locator("#btnSave").click();
+  await expect(stale.locator("#uriListStatus")).toContainText("changed since");
+
+  await page.goto(clientUrl(client.id, "account-return-uris"));
+  await expect(page.locator('#accountReturnURIsTable tr[data-value="https://app.example.com/first"]')).toBeVisible();
+  await expect(page.locator('#accountReturnURIsTable tr[data-value="https://app.example.com/second"]')).toHaveCount(0);
+});
+
+test("a client with only the client credentials flow has no account return URIs to manage", async ({ page, clients }) => {
+  const client = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await page.goto(clientUrl(client.id, "account-return-uris"));
+  await expect(page.getByText(/^Account return URIs are for the authorization code flow and the implicit flow\./)).toBeVisible();
+  await expect(page.locator("#accountReturnURI")).toHaveCount(0);
 });
 
 test("a web origin is added, saved, and removed again", async ({ page, clients }) => {

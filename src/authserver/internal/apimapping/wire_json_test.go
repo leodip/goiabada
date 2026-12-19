@@ -92,6 +92,10 @@ const (
 	wirePostLogoutRedirectURIJSON = `{"id":4,"createdAt":"2026-09-16T10:00:00Z",` +
 		`"uri":"https://app.example/signed-out","clientId":3,"problems":[]}`
 
+	// An Account return URI reads with the same shape (#1275).
+	wireAccountReturnURIJSON = `{"id":5,"createdAt":"2026-09-16T10:00:00Z",` +
+		`"uri":"https://app.example/settings","clientId":3,"problems":[]}`
+
 	// The one nested NULL timestamp in this file, and the whole of what the
 	// {"Time":...,"Valid":...} object became.
 	wireWebOriginJSON = `{"id":2,"createdAt":null,"origin":"https://app.example","clientId":3}`
@@ -670,6 +674,12 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			URI:       "https://app.example/signed-out",
 			ClientID:  3,
 		}},
+		AccountReturnURIs: []record.AccountReturnURI{{
+			ID:        5,
+			CreatedAt: wireNullTime(wireCreated),
+			URI:       "https://app.example/settings",
+			ClientID:  3,
+		}},
 		// CreatedAt left NULL on purpose: it is the nested column that used to
 		// reach the wire as a two-field object and now reads null.
 		WebOrigins: []record.WebOrigin{{
@@ -719,6 +729,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 	systemLevel.AllowRememberedBrowser = false
 	systemLevel.RedirectURIs = nil
 	systemLevel.PostLogoutRedirectURIs = nil
+	systemLevel.AccountReturnURIs = nil
 	systemLevel.WebOrigins = nil
 	systemLevel.BrandID = sql.NullInt64{}
 
@@ -736,6 +747,12 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 		URI:       "https://app.example/signed-out[x]",
 		ClientID:  3,
 	}}
+	withProblems.AccountReturnURIs = []record.AccountReturnURI{{
+		ID:        5,
+		CreatedAt: wireNullTime(wireCreated),
+		URI:       "https://app.example/settings[x]",
+		ClientID:  3,
+	}}
 
 	runWireCases(t, []wireCase{
 		{
@@ -747,7 +764,8 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
 				clientScalars("web-app", false, true, "7", "http://app.internal:3000/backchannel-logout?tenant=a", `[]`) +
 				`,"redirectURIs":[` + wireRedirectURIJSON + `],` +
-				`"postLogoutRedirectURIs":[` + wirePostLogoutRedirectURIJSON + `],"webOrigins":[` +
+				`"postLogoutRedirectURIs":[` + wirePostLogoutRedirectURIJSON + `],` +
+				`"accountReturnURIs":[` + wireAccountReturnURIJSON + `],"webOrigins":[` +
 				wireWebOriginJSON + `]}`,
 		},
 		{
@@ -763,6 +781,9 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 				`]}],` +
 				`"postLogoutRedirectURIs":[{"id":4,"createdAt":"2026-09-16T10:00:00Z","uri":"https://app.example/signed-out[x]","clientId":3,"problems":[` +
 				`{"rule":"invalid_syntax","message":"Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example/signed-out[x]"}` +
+				`]}],` +
+				`"accountReturnURIs":[{"id":5,"createdAt":"2026-09-16T10:00:00Z","uri":"https://app.example/settings[x]","clientId":3,"problems":[` +
+				`{"rule":"invalid_syntax","message":"Account return URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example/settings[x]"}` +
 				`]}],"webOrigins":[` + wireWebOriginJSON + `]}`,
 		},
 		{
@@ -770,7 +791,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			value: ToClientResponse(context.Background(), &systemLevel),
 			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
 				clientScalars(builtin.AdminConsoleClientIdentifier, true, false, "null", "http://app.internal:3000/backchannel-logout?tenant=a", `[]`) +
-				`,"redirectURIs":null,"postLogoutRedirectURIs":null,"webOrigins":null}`,
+				`,"redirectURIs":null,"postLogoutRedirectURIs":null,"accountReturnURIs":null,"webOrigins":null}`,
 		},
 	})
 }

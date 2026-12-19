@@ -66,7 +66,7 @@ A client you create in the admin console starts:
 - not allowed to request the administrative scopes;
 - on the default brand.
 
-The client's page has these tabs: **Settings**, **Logo**, **Tokens**, **Authentication**, **OAuth2 flows**, **Redirect URIs**, **Sign-out redirect URIs**, **Back-channel logout**, **Web origins**, **Sessions**, **Permissions**, **Roles**, **Groups**, **Introspection** for a confidential client, and **Legal documents**.
+The client's page has these tabs: **Settings**, **Logo**, **Tokens**, **Authentication**, **OAuth2 flows**, **Redirect URIs**, **Sign-out redirect URIs**, **Account return URIs**, **Back-channel logout**, **Web origins**, **Sessions**, **Permissions**, **Roles**, **Groups**, **Introspection** for a confidential client, and **Legal documents**.
 
 ## Public and confidential clients
 
@@ -325,7 +325,7 @@ Through the Admin API, set it with [`PUT /api/v1/admin/clients/{id}/brand`](/ref
 
 Untick **Enabled** on the **Settings** tab to stop a client while keeping its settings. The authorization endpoint then shows an error page instead of signing users in, and the token endpoint answers 401 with `invalid_client`, so its refresh tokens stop working too. The auth server's own [`/userinfo`](/reference/endpoints/userinfo/) and its Admin and Account APIs refuse the client's access tokens while it stays disabled, and accept them again if you turn it back on before they expire. An API that [introspects](/reference/endpoints/introspect/) them gets `{"active": false}` for as long. An API that checks tokens by their signature alone accepts them until they expire.
 
-**Delete** on the list of clients removes the client with its redirect URIs, sign-out redirect URIs, web origins, permissions, roles, group memberships, introspection resources, logo, unredeemed codes, refresh tokens and users' consents to it. The auth server's own endpoints refuse its access tokens from then on, even after a new client takes its identifier; an API that checks tokens by their signature alone accepts them until they expire.
+**Delete** on the list of clients removes the client with its redirect URIs, sign-out redirect URIs, Account return URIs, web origins, permissions, roles, group memberships, introspection resources, logo, unredeemed codes, refresh tokens and users' consents to it. The auth server's own endpoints refuse its access tokens from then on, even after a new client takes its identifier; an API that checks tokens by their signature alone accepts them until they expire.
 
 ## The admin console's client
 

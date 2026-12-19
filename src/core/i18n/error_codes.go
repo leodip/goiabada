@@ -358,6 +358,18 @@ const (
 	ErrCodeClientPostLogoutRedirectURIInvalidSyntax   = "handler.client_post_logout_redirect_uris.invalid_syntax" // Args: {"uri": string}
 	ErrCodeClientPostLogoutRedirectURIsDuplicate      = "handler.client_post_logout_redirect_uris.duplicate"
 
+	// The Account return URIs list's refusals, mirroring sign-out redirect URIs (#1275).
+	ErrCodeClientAccountReturnURIsNoRedirectFlow = "handler.client_account_return_uris.no_redirect_flow"
+	ErrCodeClientAccountReturnURIsTooMany        = "handler.client_account_return_uris.too_many" // Args: {"max": int, "count": int}
+	ErrCodeClientAccountReturnURIEmpty           = "handler.client_account_return_uris.empty"
+	ErrCodeClientAccountReturnURITooLong         = "handler.client_account_return_uris.too_long"       // Args: {"length": int, "max": int, "prefix": string}
+	ErrCodeClientAccountReturnURIInvalid         = "handler.client_account_return_uris.invalid"        // Args: {"uri": string}
+	ErrCodeClientAccountReturnURIUserinfo        = "handler.client_account_return_uris.userinfo"       // No URI arg
+	ErrCodeClientAccountReturnURIInsecureHTTP    = "handler.client_account_return_uris.insecure_http"  // Args: {"uri": string}
+	ErrCodeClientAccountReturnURINotAbsolute     = "handler.client_account_return_uris.not_absolute"   // Args: {"uri": string}
+	ErrCodeClientAccountReturnURIInvalidSyntax   = "handler.client_account_return_uris.invalid_syntax" // Args: {"uri": string}
+	ErrCodeClientAccountReturnURIsDuplicate      = "handler.client_account_return_uris.duplicate"
+
 	// The back-channel logout save's refusals, one per field and rule, so a refusal marks the field
 	// it is about (#784 decisions 6, 9 and 15).
 	ErrCodeClientBackchannelLogoutURIRequired             = "handler.client_backchannel_logout.uri_required"

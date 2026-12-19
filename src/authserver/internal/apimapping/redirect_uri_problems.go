@@ -54,21 +54,32 @@ func redirectURIProblemMessage(ctx context.Context, uri string, list urlmatch.Re
 	problem urlmatch.RedirectURIProblem, omitURI bool) string {
 	switch problem.Rule {
 	case urlmatch.RedirectURIRuleUserinfo:
-		if list == urlmatch.RedirectURIListPostLogout {
+		switch list {
+		case urlmatch.RedirectURIListPostLogout:
 			return i18n.NewLocalizedError(i18n.ErrCodeClientPostLogoutRedirectURIUserinfo, nil).Localize(ctx)
+		case urlmatch.RedirectURIListAccountReturn:
+			return i18n.NewLocalizedError(i18n.ErrCodeClientAccountReturnURIUserinfo, nil).Localize(ctx)
+		default:
+			return i18n.NewLocalizedError(i18n.ErrCodeClientRedirectURIUserinfo, nil).Localize(ctx)
 		}
-		return i18n.NewLocalizedError(i18n.ErrCodeClientRedirectURIUserinfo, nil).Localize(ctx)
 	case urlmatch.RedirectURIRuleInvalidSyntax:
-		if list == urlmatch.RedirectURIListPostLogout {
+		switch list {
+		case urlmatch.RedirectURIListPostLogout:
 			if omitURI {
 				return i18n.NewLocalizedError(errcode.ClientPostLogoutRedirectURIInvalidSyntaxNoURI, nil).Localize(ctx)
 			}
 			return i18n.NewLocalizedError(i18n.ErrCodeClientPostLogoutRedirectURIInvalidSyntax, map[string]any{"uri": uri}).Localize(ctx)
+		case urlmatch.RedirectURIListAccountReturn:
+			if omitURI {
+				return i18n.NewLocalizedError(errcode.ClientAccountReturnURIInvalidSyntaxNoURI, nil).Localize(ctx)
+			}
+			return i18n.NewLocalizedError(i18n.ErrCodeClientAccountReturnURIInvalidSyntax, map[string]any{"uri": uri}).Localize(ctx)
+		default:
+			if omitURI {
+				return i18n.NewLocalizedError(errcode.ClientRedirectURIInvalidSyntaxNoURI, nil).Localize(ctx)
+			}
+			return i18n.NewLocalizedError(i18n.ErrCodeClientRedirectURIInvalidSyntax, map[string]any{"uri": uri}).Localize(ctx)
 		}
-		if omitURI {
-			return i18n.NewLocalizedError(errcode.ClientRedirectURIInvalidSyntaxNoURI, nil).Localize(ctx)
-		}
-		return i18n.NewLocalizedError(i18n.ErrCodeClientRedirectURIInvalidSyntax, map[string]any{"uri": uri}).Localize(ctx)
 	case urlmatch.RedirectURIRuleReservedQueryParameter:
 		if omitURI {
 			return i18n.NewLocalizedError(errcode.ClientRedirectURIReservedQueryParameterNoURI, map[string]any{"parameter": problem.Parameter}).Localize(ctx)

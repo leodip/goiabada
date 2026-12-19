@@ -52,6 +52,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"UpdateClientOAuth2Flows":            {abilities.ClientsWrite},
 	"UpdateClientRedirectURIs":           {abilities.ClientsWrite},
 	"UpdateClientPostLogoutRedirectURIs": {abilities.ClientsWrite},
+	"UpdateClientAccountReturnURIs":      {abilities.ClientsWrite},
 	"UpdateClientBackchannelLogout":      {abilities.ClientsWrite},
 	"UpdateClientWebOrigins":             {abilities.ClientsWrite},
 	"UpdateClientTokens":                 {abilities.ClientsWrite},

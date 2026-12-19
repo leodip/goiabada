@@ -249,6 +249,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.ClientsWrite)).Post("/clients/{clientId}/redirect-uris", adminclienthandlers.HandleRedirectURIsPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.ClientsRead)).Get("/clients/{clientId}/sign-out-redirect-uris", adminclienthandlers.HandleSignOutRedirectURIsGet(httpHelper, s.sessionStore, apiClient))
 		admin.require(needs(abilities.ClientsWrite)).Post("/clients/{clientId}/sign-out-redirect-uris", adminclienthandlers.HandleSignOutRedirectURIsPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
+		admin.require(needs(abilities.ClientsRead)).Get("/clients/{clientId}/account-return-uris", adminclienthandlers.HandleAccountReturnURIsGet(httpHelper, s.sessionStore, apiClient))
+		admin.require(needs(abilities.ClientsWrite)).Post("/clients/{clientId}/account-return-uris", adminclienthandlers.HandleAccountReturnURIsPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.ClientsRead)).Get("/clients/{clientId}/backchannel-logout", adminclienthandlers.HandleBackchannelLogoutGet(httpHelper, s.sessionStore, apiClient))
 		admin.require(needs(abilities.ClientsRead, abilities.ClientsWrite)).Post("/clients/{clientId}/backchannel-logout", adminclienthandlers.HandleBackchannelLogoutPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.ClientsRead)).Get("/clients/{clientId}/web-origins", adminclienthandlers.HandleWebOriginsGet(httpHelper, s.sessionStore, apiClient))

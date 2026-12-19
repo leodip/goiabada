@@ -172,6 +172,7 @@ func TestClientWrites_ACommittedWriteIsAuditedWhateverTheAnswerReadsDo(t *testin
 			expect: func(database *datamocks.Database) {
 				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 			},
 			status: http.StatusOK,
@@ -196,6 +197,7 @@ func TestClientWrites_ACommittedWriteIsAuditedWhateverTheAnswerReadsDo(t *testin
 			expect: func(database *datamocks.Database) {
 				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(readFailure).Once()
 			},
 			status: http.StatusInternalServerError,

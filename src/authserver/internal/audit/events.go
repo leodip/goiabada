@@ -814,6 +814,11 @@ const (
 	// address was missing, #738 decision 6).
 	EventUpdatedPostLogoutRedirectURIs = "updated_post_logout_redirect_uris"
 
+	// EventUpdatedAccountReturnURIs records a successful save of a client's Account return URIs
+	// through PUT /api/v1/admin/clients/{id}/account-return-uris (with client_id and
+	// logged_in_user, emitted even when the saved list is unchanged, #1275).
+	EventUpdatedAccountReturnURIs = "updated_account_return_uris"
+
 	// EventUpdatedClientBackchannelLogout records an administrator's save of a client's
 	// back-channel logout URI and whether it requires the session identifier, through PUT
 	// /api/v1/admin/clients/{id}/backchannel-logout, written once the save has committed (#784
@@ -1085,6 +1090,7 @@ var auditEventTypes = []string{
 	EventTokenIssuedROPCResponse,
 	EventTokenRevocationRefused,
 	EventTokenScopeDenied,
+	EventUpdatedAccountReturnURIs,
 	EventUpdatedAuditLogsSettings,
 	EventUpdatedBrand,
 	EventUpdatedClientAdministrativeScopes,

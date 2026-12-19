@@ -179,6 +179,15 @@ type SignOutRedirectURIsPostInput struct {
 	ExpectedSignOutRedirectURIs []string `json:"expectedSignOutRedirectURIs"`
 }
 
+// AccountReturnURIsPostInput is the Account return URIs tab's save: the list wanted, and the
+// list as the page loaded it, passed through unchanged so the auth server can refuse a save from an
+// outdated page (#428, #1275).
+type AccountReturnURIsPostInput struct {
+	ClientID                  int64    `json:"clientId"`
+	AccountReturnURIs         []string `json:"accountReturnURIs"`
+	ExpectedAccountReturnURIs []string `json:"expectedAccountReturnURIs"`
+}
+
 type WebOriginsPostInput struct {
 	ClientID   int64    `json:"clientId"`
 	WebOrigins []string `json:"webOrigins"`

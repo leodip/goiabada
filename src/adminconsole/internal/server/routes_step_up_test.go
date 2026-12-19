@@ -429,6 +429,11 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 			wantJSON: true, wantReturnPath: "/admin/clients/7/sign-out-redirect-uris", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/clients/7/post-logout-redirect-uris",
 		},
 		{
+			name: "client account-return-uris POST", method: http.MethodPost, path: "/admin/clients/7/account-return-uris",
+			jsonBody: `{"clientId":7,"accountReturnURIs":["https://app.example/settings"],"expectedAccountReturnURIs":[]}`,
+			wantJSON: true, wantReturnPath: "/admin/clients/7/account-return-uris", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/clients/7/account-return-uris",
+		},
+		{
 			name: "client backchannel-logout POST", method: http.MethodPost, path: "/admin/clients/7/backchannel-logout",
 			form:           url.Values{"backchannelLogoutUri": {"https://app.example/bcl"}},
 			wantReturnPath: "/admin/clients/7/backchannel-logout", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/clients/7/backchannel-logout",
@@ -1338,6 +1343,13 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 				body:           `{"clientId":999,"signOutRedirectURIs":[],"expectedSignOutRedirectURIs":[]}`,
 				wantAPIPath:    "/api/v1/admin/clients/999/post-logout-redirect-uris",
 				wantReturnPath: "/admin/clients/7/sign-out-redirect-uris",
+			},
+			{
+				name:           "client account-return-uris ignores body clientId",
+				path:           "/admin/clients/7/account-return-uris",
+				body:           `{"clientId":999,"accountReturnURIs":[],"expectedAccountReturnURIs":[]}`,
+				wantAPIPath:    "/api/v1/admin/clients/999/account-return-uris",
+				wantReturnPath: "/admin/clients/7/account-return-uris",
 			},
 			{
 				name:           "client web-origins ignores body clientId",

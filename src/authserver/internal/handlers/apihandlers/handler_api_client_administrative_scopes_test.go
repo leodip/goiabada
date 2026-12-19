@@ -51,6 +51,7 @@ func TestClientAdministrativeScopesPut_ACommittedSwitchIsAuditedWhateverTheAnswe
 				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(client, nil).Once()
 				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
 				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
+				database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
 				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
 			},
 			status: http.StatusOK,
@@ -85,6 +86,7 @@ func TestClientAdministrativeScopesPut_ACommittedSwitchIsAuditedWhateverTheAnswe
 				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(client, nil).Once()
 				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
 				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
+				database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), client).Return(nil).Once()
 				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), client).Return(readFailure).Once()
 			},
 			status: http.StatusInternalServerError,

@@ -92,6 +92,12 @@ func TestAdminClientHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testin
 		{"HandleSignOutRedirectURIsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleSignOutRedirectURIsPost(h, nil, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/clients/3/sign-out-redirect-uris", routed, jsonBody())},
+		{"HandleAccountReturnURIsGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleAccountReturnURIsGet(h, nil, c)
+		}, handlertest.Request(http.MethodGet, "/admin/clients/3/account-return-uris", routed)},
+		{"HandleAccountReturnURIsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleAccountReturnURIsPost(h, nil, c, nil, "")
+		}, handlertest.Request(http.MethodPost, "/admin/clients/3/account-return-uris", routed, jsonBody())},
 		{"HandleBackchannelLogoutGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleBackchannelLogoutGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/clients/3/backchannel-logout", routed)},

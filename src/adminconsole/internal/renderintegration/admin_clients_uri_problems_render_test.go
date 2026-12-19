@@ -183,6 +183,9 @@ func TestRender_AdminClientURIProblems_HiddenWhenClientHasNoRedirectFlow(t *test
 		PostLogoutRedirectURIs: []api.PostLogoutRedirectURIResponse{
 			{ID: 2, URI: "https://app.example.com/bye[bad]", Problems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: signOutProb}}},
 		},
+		AccountReturnURIs: []api.AccountReturnURIResponse{
+			{ID: 3, URI: "https://app.example.com/settings[bad]", Problems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: signOutProb}}},
+		},
 	}}
 
 	tabs := clientTabs(t, pages)
@@ -192,6 +195,7 @@ func TestRender_AdminClientURIProblems_HiddenWhenClientHasNoRedirectFlow(t *test
 	}{
 		{"redirect-uris", redirectProb},
 		{"sign-out-redirect-uris", signOutProb},
+		{"account-return-uris", signOutProb},
 	} {
 		t.Run(tc.tab, func(t *testing.T) {
 			out := serveClientTab(t, tabs[tc.tab], tc.tab, "en")
@@ -267,6 +271,9 @@ func TestRender_AdminClientURIProblems_DirectionInArabic(t *testing.T) {
 		PostLogoutRedirectURIs: []api.PostLogoutRedirectURIResponse{
 			{ID: 2, URI: "https://user:pw@app.example.com/bye", Problems: []api.URIProblemResponse{{Rule: "userinfo", Message: arabicMsg}}},
 		},
+		AccountReturnURIs: []api.AccountReturnURIResponse{
+			{ID: 3, URI: "https://user:pw@app.example.com/settings", Problems: []api.URIProblemResponse{{Rule: "userinfo", Message: arabicMsg}}},
+		},
 	}}
 
 	tabs := clientTabs(t, pages)
@@ -276,6 +283,7 @@ func TestRender_AdminClientURIProblems_DirectionInArabic(t *testing.T) {
 	}{
 		{"redirect-uris", "https://user:pw@app.example.com/cb"},
 		{"sign-out-redirect-uris", "https://user:pw@app.example.com/bye"},
+		{"account-return-uris", "https://user:pw@app.example.com/settings"},
 	} {
 		t.Run(tc.tab, func(t *testing.T) {
 			out := serveClientTab(t, tabs[tc.tab], tc.tab, "ar")

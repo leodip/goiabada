@@ -170,6 +170,10 @@ func HandleClientPostLogoutRedirectURIsPut(
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after update"), "client_id", savedClient.ID)
 			return
 		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after sign-out redirect URIs update"), "client_id", savedClient.ID)
+			return
+		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, savedClient); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after sign-out redirect URIs update"), "client_id", savedClient.ID)
 			return

@@ -5793,6 +5793,66 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/clients/{id}/account-return-uris:
+    put:
+      tags: [Clients]
+      summary: Update Account return URIs
+      description: |
+        Replace a client's Account return URIs, the addresses an authserver-hosted account card
+        may send the browser back to as `return_to`. The list is apart from both redirect URIs and
+        sign-out redirect URIs: this call never changes them, and the 60-entry limit counts each
+        list on its own.
+
+        Each newly added entry follows the same rules as sign-out redirect URIs: an absolute URI in
+        valid RFC 3986 syntax with no fragment, at most 2048 bytes, listed once, plain `http` only
+        on 127.0.0.1, ::1 (in any bracketed IPv6 spelling without a zone) or localhost, and no user
+        name or password when `http` or `https`. Custom mobile schemes and claimed-https URIs are
+        accepted, and any query parameter name is allowed. A stored entry that breaks the RFC 3986
+        syntax or userinfo rule may be carried back unchanged when sent verbatim in both
+        `accountReturnURIs` and `expectedAccountReturnURIs`. Any other entry is trimmed. The client
+        needs the authorization code flow or the implicit flow. On an administrator client, only
+        `authserver:manage` may save it.
+
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
+      operationId: updateClientAccountReturnURIs
+      parameters:
+        - $ref: '#/components/parameters/ClientIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientAccountReturnURIsRequest'
+      responses:
+        '200':
+          description: Account return URIs updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateClientResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The stored list differs from expectedAccountReturnURIs: another save changed it after
+            it was read. error_code is CONCURRENT_UPDATE; nothing was saved. Read it again and
+            retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/clients/{id}/backchannel-logout:
     put:
       tags: [Clients]
@@ -13384,6 +13444,39 @@ components:
         - clientId
         - problems
 
+    AccountReturnURIResponse:
+      type: object
+      description: >-
+        The `accountReturnURIs` entries of ClientResponse: one of the client's Account return URIs,
+        in the shape of a redirect URI.
+      properties:
+        id:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        uri:
+          type: string
+        clientId:
+          type: integer
+          format: int64
+        problems:
+          type: array
+          description: >-
+            Rules this stored Account return URI breaks (`userinfo`, `invalid_syntax`); empty when
+            valid, or when the URI fails basic parsing, is not an absolute URI, or uses plain
+            `http` off loopback.
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
+      required:
+        - id
+        - createdAt
+        - uri
+        - clientId
+        - problems
+
     WebOrigin:
       type: object
       description: |
@@ -13578,6 +13671,14 @@ components:
             this collection was not loaded for the response.
           items:
             $ref: '#/components/schemas/PostLogoutRedirectURIResponse'
+        accountReturnURIs:
+          type: array
+          nullable: true
+          description: >-
+            The client's Account return URIs, the addresses an authserver-hosted account card may
+            return to. Null when this collection was not loaded for the response.
+          items:
+            $ref: '#/components/schemas/AccountReturnURIResponse'
         webOrigins:
           type: array
           nullable: true
@@ -13631,6 +13732,7 @@ components:
         - allowRememberedBrowser
         - redirectURIs
         - postLogoutRedirectURIs
+        - accountReturnURIs
         - webOrigins
 
     ClientSecretRotationStatusResponse:
@@ -14077,6 +14179,26 @@ components:
         expectedPostLogoutRedirectURIs:
           type: array
           description: The sign-out redirect URIs as last read; [] if there were none.
+          items:
+            type: string
+
+    UpdateClientAccountReturnURIsRequest:
+      type: object
+      required: [expectedAccountReturnURIs]
+      properties:
+        accountReturnURIs:
+          type: array
+          maxItems: 60
+          description: >-
+            The complete set of Account return URIs the client has after the call. Any list or
+            entry breaking the operation's rules is refused with 400 and nothing is written;
+            error_code is the refusal's catalog key, such as
+            handler.client_account_return_uris.too_many.
+          items:
+            type: string
+        expectedAccountReturnURIs:
+          type: array
+          description: The Account return URIs as last read; [] if there were none.
           items:
             type: string
 
