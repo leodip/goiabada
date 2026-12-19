@@ -139,13 +139,13 @@ Use `iss` and `sub` together as the key for an account, not `email` or `preferre
 | `aud` | Your client identifier |
 | `iat`, `nbf`, `exp` | When it was issued, when it becomes valid, and when it expires |
 | `jti` | The token's own identifier |
-| `auth_time` | When the user last entered a credential: a password, a one-time code or a recovery code (a remembered-browser skip keeps the password time) |
+| `auth_time` | The authentication time for the [methods the client can use](/concepts/acr-and-amr/#a-session-thats-already-there) |
 | `acr`, `amr` | Which level the sign-in satisfied and which methods were used. See [ACR and AMR](/concepts/acr-and-amr/) |
 | `sid` | The session the user signed in with, when there is one. [`/auth/logout`](/reference/endpoints/logout/) matches on it |
 | `nonce` | The `nonce` of the authorization request, when it had one. A refreshed ID token has none |
 | `at_hash` | A hash of the access token issued beside it, in the [implicit flow](/legacy-flows/implicit/) only |
 
-User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. `auth_time` is never simply when the token was issued: a sign-in that reused a session, [`prompt=none`](/concepts/prompt/) included, keeps the time the user last entered a credential, which is what `max_age` is measured against. Refreshed ID and access tokens keep the `acr`, `amr` and `auth_time` of the sign-in they came from.
+User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. Reusing a session, including with [`prompt=none`](/concepts/prompt/), doesn't count as a fresh sign-in for `max_age`. Refreshed ID and access tokens keep the `acr`, `amr` and `auth_time` of the sign-in they came from.
 
 ## Role claims
 

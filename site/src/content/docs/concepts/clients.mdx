@@ -204,25 +204,21 @@ Choosing **Don't allow**, or approving with no scope ticked, with only `offline_
 
 ## Default ACR level
 
-The ACR level is how strongly a user must sign in to use the client:
-
-| Level | In the admin console | The user signs in with |
-|---|---|---|
-| `urn:goiabada:level1` | Level 1: password only | A password |
-| `urn:goiabada:level2_optional` | Level 2: password and, when required, a one-time code | A password, plus a one-time code if they've set up two-factor authentication unless a remembered browser skips it |
-| `urn:goiabada:level2_mandatory` | Level 3: password and a one-time code, always | A password and a one-time code, setting up two-factor authentication first if they haven't |
+Choose the minimum [ACR level](/concepts/acr-and-amr/#levels) for sign-ins to this client. **Level 1** requires only the first step. **Level 2** requires the second step when the user has an accepted method for it, subject to [remembered browsers](#remembered-browsers). **Level 3** requires both steps.
 
 New clients start at `urn:goiabada:level2_optional`. The field shows only while **Authorization code with PKCE** is on. Change it on the client's **Settings** tab and click **Save**.
 
 The default is a floor. An authorization request can ask for a stronger level with `acr_values`, but never a weaker one: the auth server uses the stronger of the two. A sign-in keeps the level it started with.
 
-`urn:goiabada:level2_optional` alone doesn't prove a second factor was entered: users without two-factor authentication sign in with a password alone, and a remembered-browser skip carries `["pwd", "remembered_browser"]`. Choose `urn:goiabada:level2_mandatory` when your client must always require a second factor, and check `acr` and `amr` as [ACR and AMR](/concepts/acr-and-amr/#methods) explains.
+To require two different factor kinds, see [Require two-factor authentication](/guides/require-two-factor-authentication/).
 
 ## Sign-in methods
 
-New clients, including self-registered ones, follow the deployment's sign-in methods with no exclusions.
+New clients, including self-registered ones, follow the [deployment's sign-in methods](/guides/choose-how-users-sign-in/) with no exclusions.
 
-On the client's **Settings** tab, **Sign-in methods** lets you exclude deployment primary methods for this client while keeping a usable method at each level and a setup route at level 2. A method whose removal would leave a level unusable is marked **Required** and can't be unticked. Changing exclusions ends no sessions and leaves tokens from existing grants as they are.
+- On the client's **Settings** tab, under **Sign-in methods**, methods marked **Required** must stay on. To switch off any other method for this client, clear its box and click **Save**.
+- Excluding a method removes it at both steps, along with its fallback. The client accepts newly enabled methods unless it excludes them.
+- Changes affect [session reuse](/concepts/acr-and-amr/#a-session-thats-already-there) on subsequent requests.
 
 Through the Admin API, read `disabledSignInMethods` and `globalSettings.signInMethods` on [`GET /api/v1/admin/clients/{id}`](/reference/api/admin/operations/getclient/), and update `disabledSignInMethods` on [`PUT /api/v1/admin/clients/{id}`](/reference/api/admin/operations/updateclientsettings/). Omit the field or send `null` to keep the current exclusions, send `[]` to follow the deployment, and include the previously read list in `expectedSettings.disabledSignInMethods` when replacing it.
 

@@ -17,11 +17,12 @@ Your app sent an authorization request, usually with `prompt=none` to check for 
 | "User session has expired" | The session was idle too long, or reached its maximum lifetime. |
 | "Session age exceeds max_age" | The session is fine, but the user signed in longer ago than the request's `max_age` allows. |
 | "The current session user does not match the id_token_hint" | The browser is signed in as someone other than the user the `id_token_hint` names. |
+| "Sign-in required" | The session has no [first method this client accepts](/concepts/acr-and-amr/#a-session-thats-already-there). |
 | "The authenticated user does not match the id_token_hint" | The user who signed in isn't the user the `id_token_hint` names. |
 
 ## Why it happens
 
-`login_required` means the user has to sign in, and your request said not to ask them. That's the expected answer to `prompt=none` whenever there's no usable session, so it isn't a fault on its own: it's how your app learns the user is signed out.
+`login_required` is the expected answer to `prompt=none` when there's no usable session. Show the sign-in option even if the user is signed in to another app.
 
 It's surprising when you expected a session. The common reasons:
 
@@ -45,6 +46,7 @@ With `prompt=none`, the auth server runs every check it would otherwise show the
 | `error` | `error_description` | Send the user through without `prompt=none` to |
 |---|---|---|
 | `interaction_required` | "Higher authentication level required" | enter a one-time code or recovery code. Even at the same [ACR level](/concepts/acr-and-amr/#a-session-thats-already-there), the request may require a code the user skipped on a remembered browser. |
+| `interaction_required` | "Additional authentication required" | complete the second step with a method this client accepts. |
 | `interaction_required` | "Additional authentication setup required" | set up two-factor authentication, which `urn:goiabada:level2_mandatory` requires. |
 | `interaction_required` | "Authentication configuration has changed" | enter their code again, since their two-factor authentication changed. |
 | `interaction_required` | "Acceptance of a legal document is required" | accept the [legal documents](/guides/publish-legal-documents/) the app requires. |
