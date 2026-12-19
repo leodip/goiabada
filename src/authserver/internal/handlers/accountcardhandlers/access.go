@@ -101,9 +101,11 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 			cc.launch = launch
 		}
 
-		// Apply ui_locales from launch when present (before user PageLanguage override).
+		// Apply sanitized ui_locales from launch when present (before user PageLanguage override).
 		if cc.launch != nil && cc.launch.UILocales != "" {
-			r = r.WithContext(i18n.WithLocale(r.Context(), false, strings.Fields(cc.launch.UILocales)...))
+			if tags := i18n.SanitizeUILocales(cc.launch.UILocales); len(tags) > 0 {
+				r = r.WithContext(i18n.WithLocale(r.Context(), true, tags...))
+			}
 		}
 
 		// Return actions (/account/cancel, /account/done) handle their own launch/Hub logic.
@@ -277,7 +279,7 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 			if cc.isClientLaunched() {
 				clientID = cc.launch.ClientID
 				if cc.launch.UILocales != "" {
-					uiLocales = strings.Fields(cc.launch.UILocales)
+					uiLocales = i18n.SanitizeUILocales(cc.launch.UILocales)
 				}
 				safeMode = safeMode || cc.launch.SafeMode
 			}

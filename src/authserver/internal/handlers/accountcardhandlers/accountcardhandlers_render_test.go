@@ -365,12 +365,12 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 	}
 }
 
-func TestEmailVerifyCard_R2_1VerifiedLeadAndR2_2EmptyTargetErrorVisible(t *testing.T) {
+func TestEmailVerifyCard_VerifiedLeadAndAlertWithoutCodeField(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	settings := defaultSettings()
 	rend := render.New(web.TemplateFS(), web.StaticFS(), nil)
 
-	t.Run("R2-1 verified user sees verified lead with address and never lead_empty", func(t *testing.T) {
+	t.Run("verified user sees verified lead with address and never empty-email lead", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		ss := newMemSessionStore()
 		ls := accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName)
@@ -409,7 +409,7 @@ func TestEmailVerifyCard_R2_1VerifiedLeadAndR2_2EmptyTargetErrorVisible(t *testi
 		assert.NotContains(t, html, "Your account has no email address.")
 	})
 
-	t.Run("R2-2 verificationCode field error still renders page alert when targetEmail is empty", func(t *testing.T) {
+	t.Run("verificationCode field error still renders page alert when targetEmail is empty", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		ss := newMemSessionStore()
 		ls := accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName)

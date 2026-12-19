@@ -247,17 +247,33 @@ func TestAccessControl_HubDisabledAndDeletedPublic(t *testing.T) {
 
 func TestAccessControl_ExpiredFlowNeverFallsBackToHub(t *testing.T) {
 	h := newTestHarness(t)
-	settings := defaultSettings()
 	user := &record.User{ID: 1, Subject: "sub-1", Enabled: true, Email: "ada@example.com"}
 	us := freshSession(h.now, user)
 	h.stubLiveSession(us)
 
-	req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow=unknown-expired-flow", nil), settings, us.SessionIdentifier)
-	rr := httptest.NewRecorder()
-	h.router.ServeHTTP(rr, req)
-	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	assert.Equal(t, "/auth_error.html", h.renderer.last.template)
-	assert.Equal(t, "/account", h.renderer.last.data["hubURL"])
+	t.Run("Hub enabled shows Hub-aware expired text and Hub link", func(t *testing.T) {
+		settings := defaultSettings()
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow=unknown-expired-flow", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+		assert.Equal(t, "/account", h.renderer.last.data["hubURL"])
+		assert.Contains(t, h.renderer.last.data["error"], "open your account page")
+	})
+
+	t.Run("Hub disabled shows application-only expired text and no Hub link", func(t *testing.T) {
+		settings := defaultSettings()
+		settings.AccountHubEnabled = false
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow=unknown-expired-flow", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+		assert.Nil(t, h.renderer.last.data["hubURL"])
+		assert.NotContains(t, h.renderer.last.data["error"], "open your account page")
+		assert.Contains(t, h.renderer.last.data["error"], "Start again from your application.")
+	})
 }
 
 func TestAccessControl_FreshnessAndNoRememberedBrowser(t *testing.T) {
@@ -333,8 +349,8 @@ func TestDeleteFlow_HubMarkerSoleAdminOrderProofAndLoopStopCancel(t *testing.T) 
 		assert.Empty(t, stored.ClientID)
 		assert.Empty(t, stored.ReturnTo)
 
-		// R3-1: if this Hub delete marker hits loop-stopped (signed_in_again=1 without proof),
-		// it renders Hub link and NO client Cancel action!
+		// If this Hub delete marker hits loop-stopped (signed_in_again=1 without proof),
+		// it renders Hub link and NO client Cancel action (#1276).
 		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
 		h.db.On("AcquireManagePermissionRow", mock.Anything, mock.Anything).Return(int64(100), nil)
 		h.db.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, mock.Anything, user.ID, int64(100)).Return(nil, nil)
@@ -602,7 +618,7 @@ func TestSessionsActions_IgnoreQueryStringIDsAndReadPostFormOnly(t *testing.T) {
 	assert.NotEmpty(t, h.renderer.last.data["error"])
 }
 
-func TestAccessControl_C5_HubAlways404WhenDisabledAndFlowBoundToCard(t *testing.T) {
+func TestAccessControl_HubAlways404WhenDisabledAndFlowBoundToCard(t *testing.T) {
 	h := newTestHarness(t)
 	settings := defaultSettings()
 	settings.AccountHubEnabled = false
@@ -654,8 +670,8 @@ func TestAccessControl_C5_HubAlways404WhenDisabledAndFlowBoundToCard(t *testing.
 	assert.Equal(t, "/account_email_verification.html", h.renderer.last.template)
 }
 
-func TestEmailHandlers_C6StaleSessionNoStepUpAndC7ConfirmRequiredAndUnchanged(t *testing.T) {
-	t.Run("C6 pending cancel on >5m session redirects to /account/email/verify without step-up", func(t *testing.T) {
+func TestEmailHandlers_StaleSessionNoStepUpAndConfirmRequiredAndUnchanged(t *testing.T) {
+	t.Run("pending cancel on >5m session redirects to /account/email/verify without step-up", func(t *testing.T) {
 		h := newTestHarness(t)
 		settings := defaultSettings()
 		user := &record.User{
@@ -679,7 +695,7 @@ func TestEmailHandlers_C6StaleSessionNoStepUpAndC7ConfirmRequiredAndUnchanged(t 
 		assert.Equal(t, "/account/email/verify", rr.Header().Get("Location"))
 	})
 
-	t.Run("C7 missing confirmEmail refused and current email unchanged even with pending change", func(t *testing.T) {
+	t.Run("missing confirmEmail refused and current email unchanged even with pending change", func(t *testing.T) {
 		h := newTestHarness(t)
 		settings := defaultSettings()
 		user := &record.User{
@@ -711,7 +727,7 @@ func TestEmailHandlers_C6StaleSessionNoStepUpAndC7ConfirmRequiredAndUnchanged(t 
 	})
 }
 
-func TestProfilePost_C1GenderAndC2SharedTimezoneCountryPreserved(t *testing.T) {
+func TestProfilePost_GenderAndSharedTimezoneCountryPreserved(t *testing.T) {
 	h := newTestHarness(t)
 	settings := defaultSettings()
 	user := &record.User{
@@ -745,7 +761,7 @@ func TestProfilePost_C1GenderAndC2SharedTimezoneCountryPreserved(t *testing.T) {
 	assert.Equal(t, "/account/profile", rr.Header().Get("Location"))
 }
 
-func TestRecoveryCodesFlash_C11ExpiredEntryPurgedFromSession(t *testing.T) {
+func TestRecoveryCodesFlash_ExpiredEntryPurgedFromSession(t *testing.T) {
 	h := newTestHarness(t)
 	settings := defaultSettings()
 	user := &record.User{ID: 15, Subject: "sub-15", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
