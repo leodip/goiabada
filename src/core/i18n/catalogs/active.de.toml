@@ -814,7 +814,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Automatisch"
 "adminconsole.account.profile.page_language_tooltip" = "Die Sprache dieser Seiten, der Anmeldeseiten, sobald Sie Ihr Passwort eingegeben haben, und der E-Mails, die Sie erhalten. Automatisch verwendet die Sprache, die die Anwendung oder Ihr Browser anfordert, und für E-Mails Ihre Sprache und Region."
 "adminconsole.account.profile.saved_successfully" = "Profil gespeichert."
-"adminconsole.account.profile.update_button" = "Speichern"
+"adminconsole.account.profile.update_button" = "Profil speichern"
+"adminconsole.account.profile.username_heading" = "Benutzername für die Anmeldung"
+"adminconsole.account.profile.save_username_button" = "Benutzername speichern"
+"adminconsole.account.profile.username_saved" = "Benutzername gespeichert."
 
 # --- Account address --------------------------------------------------------
 
@@ -2699,6 +2702,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Nach oben"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Nach unten"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Auswahl aktualisieren"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Anmeldemethoden speichern"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Anmeldemethoden gespeichert."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Anmeldename"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Anmeldenamen speichern"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Anmeldename gespeichert."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Faktorarten:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Voraussetzungen:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Fehlende Voraussetzungen:"

@@ -15,12 +15,18 @@
 {{ if and .identifierError (or (not .identity) (eq .identity.Mode "email")) }}
 <div class="notice notice-danger mb-6" role="alert" tabindex="-1" autofocus><p>{{ .identifierError }}</p></div>
 {{ end }}
+{{ if and .usernameSaved (or (not .identity) (eq .identity.Mode "email")) }}
+<div class="notice notice-positive mb-6" role="status" id="account-username-saved">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+  <p>{{ T $.ctx "adminconsole.account.profile.username_saved" }}</p>
+</div>
+{{ end }}
 
 {{/* errorField names the field the API refused: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #profile-error at the
      top. */}}
-<form class="panel" method="post" action="/account/profile" novalidate>
+<form class="panel" id="formAccountProfile" method="post" action="/account/profile" novalidate>
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="profile-error">
@@ -29,10 +35,13 @@
     </div>
     {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
-    <div class="notice notice-positive" role="status">
+    <div class="notice notice-positive" role="status" id="account-profile-saved">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
       <p>{{ T $.ctx "adminconsole.account.profile.saved_successfully" }}</p>
     </div>
+    {{ end }}
+    {{ if and .identity (ne .identity.Mode "email") }}
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.account.profile.page_title" }}</h2>
     {{ end }}
 
     <div class="form-grid">
@@ -138,7 +147,7 @@
 </form>
 
 {{ if and .identity (ne .identity.Mode "email") }}
-<form class="panel mt-6" method="post" action="/account/username">
+<form class="panel mt-6" id="formAccountUsername" method="post" action="/account/username">
   <div class="panel-body stacked">
     {{ if .identifierError }}
     <div class="notice notice-danger" role="alert" id="account-username-error" tabindex="-1" autofocus>
@@ -146,6 +155,13 @@
       <p>{{ .identifierError }}</p>
     </div>
     {{ end }}
+    {{ if .usernameSaved }}
+    <div class="notice notice-positive" role="status" id="account-username-saved">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.account.profile.username_saved" }}</p>
+    </div>
+    {{ end }}
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.account.profile.username_heading" }}</h2>
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="username">{{ T $.ctx "common.field.username" }}</label>
@@ -163,7 +179,7 @@
     </div>
   </div>
   <div class="panel-footer">
-    <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.account.profile.update_button" }}</button>
+    <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.account.profile.save_username_button" }}</button>
   </div>
 </form>
 {{ end }}

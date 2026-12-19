@@ -818,7 +818,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Automatica"
 "adminconsole.account.profile.page_language_tooltip" = "La lingua di queste pagine, delle pagine di accesso dopo che hai inserito la password e delle email che ti vengono inviate. Automatica usa la lingua richiesta dall'applicazione o dal tuo browser e, per le email, la tua lingua e area geografica."
 "adminconsole.account.profile.saved_successfully" = "Profilo salvato."
-"adminconsole.account.profile.update_button" = "Salva"
+"adminconsole.account.profile.update_button" = "Salva profilo"
+"adminconsole.account.profile.username_heading" = "Nome utente per l'accesso"
+"adminconsole.account.profile.save_username_button" = "Salva nome utente"
+"adminconsole.account.profile.username_saved" = "Nome utente salvato."
 
 # --- Account address --------------------------------------------------------
 
@@ -2703,6 +2706,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Sposta su"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Sposta giù"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Aggiorna selezione"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Salva metodi di accesso"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Metodi di accesso salvati."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Identificativo di accesso"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Salva identificativo di accesso"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Identificativo di accesso salvato."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Tipi di fattore:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Requisiti:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Prerequisiti mancanti:"

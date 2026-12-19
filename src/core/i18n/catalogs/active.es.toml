@@ -814,7 +814,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Automático"
 "adminconsole.account.profile.page_language_tooltip" = "El idioma de estas páginas, de las páginas de inicio de sesión una vez que has escrito tu contraseña y de los correos que se te envían. Automático usa el idioma que pide la aplicación o tu navegador y, para los correos, tu idioma y región."
 "adminconsole.account.profile.saved_successfully" = "Perfil guardado."
-"adminconsole.account.profile.update_button" = "Guardar"
+"adminconsole.account.profile.update_button" = "Guardar perfil"
+"adminconsole.account.profile.username_heading" = "Nombre de usuario de acceso"
+"adminconsole.account.profile.save_username_button" = "Guardar nombre de usuario"
+"adminconsole.account.profile.username_saved" = "Nombre de usuario guardado."
 
 # --- Account address --------------------------------------------------------
 
@@ -2699,6 +2702,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Subir"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Bajar"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Actualizar selección"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Guardar métodos de inicio de sesión"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Métodos de inicio de sesión guardados."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Identificador de acceso"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Guardar identificador de acceso"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Identificador de acceso guardado."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Tipos de factor:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Requisitos:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Requisitos faltantes:"

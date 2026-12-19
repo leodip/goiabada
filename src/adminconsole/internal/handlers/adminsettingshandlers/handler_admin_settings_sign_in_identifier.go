@@ -28,12 +28,12 @@ func HandleSignInIdentifierPost(helper HTTPHelper, store sessionstore.Store, cli
 			helper.InternalServerError(w, r, err)
 			return
 		}
-		redirect := func() {
+		redirect := func(fragment string) {
 			if saveErr := store.Save(r, w, sess); saveErr != nil {
 				helper.InternalServerError(w, r, saveErr)
 				return
 			}
-			http.Redirect(w, r, baseURL+rememberBrowserPathWithUILocales(r, signInMethodsSettingsPath), http.StatusFound)
+			http.Redirect(w, r, baseURL+rememberBrowserPathWithUILocales(r, signInMethodsSettingsPath)+fragment, http.StatusFound)
 		}
 		mode, collection, _ := strings.Cut(r.PostFormValue("identifier"), ":")
 		_, err = client.UpdateSettingsSignInIdentifier(r.Context(), info.TokenResponse.AccessToken, &api.UpdateSettingsSignInIdentifierRequest{SignInIdentifier: mode, EmailCollection: collection})
@@ -43,15 +43,17 @@ func HandleSignInIdentifierPost(helper HTTPHelper, store sessionstore.Store, cli
 				return
 			}
 			render.HandleAPIErrorWithCallback(helper, w, r, err, func(message string) {
+				sess.TakeFlash(signInMethodsSettingsPath, "identifierSaved")
 				sess.SetFlash(signInMethodsSettingsPath, "identifierError", message)
-				redirect()
+				redirect("")
 			})
 			return
 		}
 		if cache != nil {
 			cache.Invalidate()
 		}
-		sess.SetFlash(signInMethodsSettingsPath, "savedSuccessfully", "true")
-		redirect()
+		sess.TakeFlash(signInMethodsSettingsPath, "identifierError")
+		sess.SetFlash(signInMethodsSettingsPath, "identifierSaved", "true")
+		redirect("#formSignInIdentifier")
 	}
 }

@@ -28,9 +28,9 @@
     </div>
     {{ end }}{{ end }}
     {{ if .savedSuccessfully }}
-    <div class="notice notice-positive" role="status">
+    <div class="notice notice-positive" role="status" id="sign-in-methods-saved">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_settings.common.saved_successfully" }}</p>
+      <p>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.saved_successfully" }}</p>
     </div>
     {{ end }}
     {{ if .draftExpired }}
@@ -49,7 +49,7 @@
     {{ if .view.ShowUpdateSelection }}
     <button id="btnUpdateSelection" class="button button-quiet" type="submit" name="action" value="preview">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.update_selection_button" }}</button>
     {{ end }}
-    <button id="btnSave" class="button button-primary" type="submit" name="action" value="save">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
+    <button id="btnSave" class="button button-primary" type="submit" name="action" value="save">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.save_button" }}</button>
   </div>
 </form>
 {{ else }}
@@ -57,9 +57,9 @@
   {{ if or .savedSuccessfully .draftExpired }}
   <div class="panel-body stacked">
     {{ if .savedSuccessfully }}
-    <div class="notice notice-positive" role="status">
+    <div class="notice notice-positive" role="status" id="sign-in-methods-saved">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_settings.common.saved_successfully" }}</p>
+      <p>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.saved_successfully" }}</p>
     </div>
     {{ end }}
     {{ if .draftExpired }}
@@ -85,6 +85,13 @@
       <p>{{ .identifierError }}</p>
     </div>
     {{ end }}
+    {{ if .identifierSaved }}
+    <div class="notice notice-positive" role="status" id="sign-in-identifier-saved">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.identifier_saved" }}</p>
+    </div>
+    {{ end }}
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.identifier_heading" }}</h2>
     <div class="field">
       <label for="identifier" class="field-label">{{ T $.ctx "adminconsole.identifier.label" }}</label>
       <select id="identifier" name="identifier" class="control" aria-describedby="identifier-hint">
@@ -98,11 +105,11 @@
     </div>
   </div>
   <div class="panel-footer">
-    <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
+    <button id="btnSaveSignInIdentifier" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.save_identifier_button" }}</button>
   </div>
 </form>
 {{ else }}
-<div class="panel mt-6">
+<div class="panel mt-6" id="signInIdentifierPanel">
   <div class="panel-body stacked">
     {{ if .identifierError }}
     <div class="notice notice-danger" role="alert" id="sign-in-identifier-error" tabindex="-1" autofocus>
@@ -110,8 +117,17 @@
       <p>{{ .identifierError }}</p>
     </div>
     {{ end }}
-    <h2 class="panel-title">{{ T $.ctx "adminconsole.identifier.label" }}</h2>
-    <p>{{ if eq .identity.Mode "username" }}{{ if eq .identity.Collection "none" }}{{ T $.ctx "adminconsole.identifier.none" }}{{ else if eq .identity.Collection "optional" }}{{ T $.ctx "adminconsole.identifier.optional" }}{{ else }}{{ T $.ctx "adminconsole.identifier.required" }}{{ end }}{{ else if eq .identity.Mode "email_or_username" }}{{ T $.ctx "common.field.email_or_username" }}{{ else }}{{ T $.ctx "adminconsole.account.email.field.email" }}{{ end }}</p>
+    {{ if .identifierSaved }}
+    <div class="notice notice-positive" role="status" id="sign-in-identifier-saved">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.identifier_saved" }}</p>
+    </div>
+    {{ end }}
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.identifier_heading" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.identifier.label" }}</dt>
+      <dd>{{ if eq .identity.Mode "username" }}{{ if eq .identity.Collection "none" }}{{ T $.ctx "adminconsole.identifier.none" }}{{ else if eq .identity.Collection "optional" }}{{ T $.ctx "adminconsole.identifier.optional" }}{{ else }}{{ T $.ctx "adminconsole.identifier.required" }}{{ end }}{{ else if eq .identity.Mode "email_or_username" }}{{ T $.ctx "common.field.email_or_username" }}{{ else }}{{ T $.ctx "adminconsole.account.email.field.email" }}{{ end }}</dd>
+    </dl>
   </div>
 </div>
 {{ end }}

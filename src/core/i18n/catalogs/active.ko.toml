@@ -844,7 +844,10 @@
 "adminconsole.account.profile.page_language_automatic" = "자동"
 "adminconsole.account.profile.page_language_tooltip" = "이 페이지, 비밀번호를 입력한 뒤의 로그인 페이지, 그리고 받는 이메일의 언어입니다. ‘자동’은 애플리케이션이나 브라우저가 요청하는 언어를 사용하고, 이메일에는 언어 및 지역을 사용합니다."
 "adminconsole.account.profile.saved_successfully" = "프로필을 저장했습니다."
-"adminconsole.account.profile.update_button" = "저장"
+"adminconsole.account.profile.update_button" = "프로필 저장"
+"adminconsole.account.profile.username_heading" = "로그인 사용자 이름"
+"adminconsole.account.profile.save_username_button" = "사용자 이름 저장"
+"adminconsole.account.profile.username_saved" = "사용자 이름을 저장했습니다."
 
 # --- Account address --------------------------------------------------------
 
@@ -2710,6 +2713,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "위로 이동"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "아래로 이동"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "선택 업데이트"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "로그인 방법 저장"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "로그인 방법을 저장했습니다."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "로그인 이름"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "로그인 이름 저장"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "로그인 이름을 저장했습니다."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "요소 유형:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "요구 사항:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "누락된 전제 조건:"

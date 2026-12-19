@@ -148,6 +148,55 @@ func TestRender_AccountEmail_States(t *testing.T) {
 		require.Greater(t, errPos, usernameFormPos)
 		assert.Contains(t, out[usernameFormPos:errPos], `<svg`, "account profile identifierError must include its standard icon")
 	})
+
+	t.Run("account profile isolates usernameSaved and savedSuccessfully to their own panels and distinguishes headings and buttons", func(t *testing.T) {
+		usernameSettings := &api.PublicSettingsResponse{
+			AppName: "Test", SMTPEnabled: true,
+			SignInIdentifier: "username", EmailCollection: "optional",
+		}
+		outUsernameSaved := html.UnescapeString(renderPageWith(t, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", map[string]interface{}{
+			"user":          &api.UserResponse{ID: 7, Username: "alice"},
+			"usernameSaved": true,
+		}, nil, "en", usernameSettings))
+		profileFormPos := strings.Index(outUsernameSaved, `id="formAccountProfile"`)
+		usernameFormPos := strings.Index(outUsernameSaved, `id="formAccountUsername"`)
+		usernameSavedPos := strings.Index(outUsernameSaved, "Username saved.")
+		require.Greater(t, profileFormPos, -1)
+		require.Greater(t, usernameFormPos, profileFormPos)
+		require.Greater(t, usernameSavedPos, usernameFormPos, "usernameSaved must render inside #formAccountUsername")
+		assert.Equal(t, 1, strings.Count(outUsernameSaved, "Username saved."))
+		assert.Contains(t, outUsernameSaved[usernameFormPos:usernameSavedPos], `<svg`, "usernameSaved notice must include its standard icon")
+		assert.NotContains(t, outUsernameSaved[:usernameFormPos], "notice-positive", "usernameSaved must not render inside #formAccountProfile")
+		assert.Contains(t, outUsernameSaved[profileFormPos:usernameFormPos], `<h2 class="panel-title">Profile</h2>`)
+		assert.Contains(t, outUsernameSaved[profileFormPos:usernameFormPos], `>Save profile</button>`)
+		assert.Contains(t, outUsernameSaved[usernameFormPos:], `<h2 class="panel-title">Sign-in username</h2>`)
+		assert.Contains(t, outUsernameSaved[usernameFormPos:], `>Save username</button>`)
+
+		outProfileSaved := html.UnescapeString(renderPageWith(t, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", map[string]interface{}{
+			"user":              &api.UserResponse{ID: 7, Username: "alice"},
+			"savedSuccessfully": true,
+		}, nil, "en", usernameSettings))
+		pFormPos := strings.Index(outProfileSaved, `id="formAccountProfile"`)
+		uFormPos := strings.Index(outProfileSaved, `id="formAccountUsername"`)
+		pSavedPos := strings.Index(outProfileSaved, "Profile saved.")
+		require.Greater(t, pFormPos, -1)
+		require.Greater(t, uFormPos, pFormPos)
+		require.Greater(t, pSavedPos, pFormPos)
+		assert.Less(t, pSavedPos, uFormPos, "savedSuccessfully must render inside #formAccountProfile")
+		assert.NotContains(t, outProfileSaved[uFormPos:], "notice-positive", "savedSuccessfully must not render inside #formAccountUsername")
+
+		emailOnlySettings := &api.PublicSettingsResponse{
+			AppName: "Test", SMTPEnabled: true,
+			SignInIdentifier: "email", EmailCollection: "required",
+		}
+		outFallback := html.UnescapeString(renderPageWith(t, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", map[string]interface{}{
+			"user":          &api.UserResponse{ID: 7, Email: "alice@example.com"},
+			"usernameSaved": true,
+		}, nil, "en", emailOnlySettings))
+		assert.Equal(t, 1, strings.Count(outFallback, "Username saved."), "usernameSaved fallback must render once in email-only mode")
+		assert.Equal(t, 1, strings.Count(outFallback, `id="account-username-saved"`))
+		assert.NotContains(t, outFallback, `<h2 class="panel-title">Profile</h2>`, "single-card email mode omits redundant Profile h2")
+	})
 }
 
 // Account > Email verification shows both current and pending addresses while a change is pending,

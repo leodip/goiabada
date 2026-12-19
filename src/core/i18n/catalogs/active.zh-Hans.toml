@@ -830,7 +830,10 @@
 "adminconsole.account.profile.page_language_automatic" = "自动"
 "adminconsole.account.profile.page_language_tooltip" = "这些页面、您输入密码后的登录页面以及发送给您的电子邮件所使用的语言。选择“自动”时，页面使用应用或浏览器请求的语言，电子邮件使用您的语言和地区。"
 "adminconsole.account.profile.saved_successfully" = "个人资料已保存。"
-"adminconsole.account.profile.update_button" = "保存"
+"adminconsole.account.profile.update_button" = "保存个人资料"
+"adminconsole.account.profile.username_heading" = "登录用户名"
+"adminconsole.account.profile.save_username_button" = "保存用户名"
+"adminconsole.account.profile.username_saved" = "用户名已保存。"
 
 # --- Account address --------------------------------------------------------
 
@@ -2696,6 +2699,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "上移"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "下移"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "更新选择"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "保存登录方式"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "登录方式已保存。"
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "登录名"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "保存登录名"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "登录名已保存。"
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "因素类型："
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "要求："
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "缺少前置条件："

@@ -856,7 +856,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Автоматически"
 "adminconsole.account.profile.page_language_tooltip" = "Язык этих страниц, страниц входа после ввода пароля и писем, отправляемых вам. «Автоматически» — язык, который запрашивает приложение или браузер, а для писем — ваш язык и регион."
 "adminconsole.account.profile.saved_successfully" = "Профиль сохранен."
-"adminconsole.account.profile.update_button" = "Сохранить"
+"adminconsole.account.profile.update_button" = "Сохранить профиль"
+"adminconsole.account.profile.username_heading" = "Имя пользователя для входа"
+"adminconsole.account.profile.save_username_button" = "Сохранить имя пользователя"
+"adminconsole.account.profile.username_saved" = "Имя пользователя сохранено."
 
 # --- Account address --------------------------------------------------------
 
@@ -2779,6 +2782,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Переместить вверх"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Переместить вниз"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Обновить выбор"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Сохранить способы входа"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Способы входа сохранены."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Логин"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Сохранить логин"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Логин сохранен."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Типы факторов:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Требования:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Отсутствующие предпосылки:"

@@ -848,7 +848,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Automatyczny"
 "adminconsole.account.profile.page_language_tooltip" = "Język tych stron, stron logowania po wpisaniu hasła oraz wysyłanych do ciebie wiadomości e-mail. Ustawienie „Automatyczny” używa języka, o który prosi aplikacja lub twoja przeglądarka, a w wiadomościach e-mail twojego języka i regionu."
 "adminconsole.account.profile.saved_successfully" = "Zapisano profil."
-"adminconsole.account.profile.update_button" = "Zapisz"
+"adminconsole.account.profile.update_button" = "Zapisz profil"
+"adminconsole.account.profile.username_heading" = "Nazwa użytkownika do logowania"
+"adminconsole.account.profile.save_username_button" = "Zapisz nazwę użytkownika"
+"adminconsole.account.profile.username_saved" = "Zapisano nazwę użytkownika."
 
 # --- Account address --------------------------------------------------------
 
@@ -2771,6 +2774,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Przesuń w górę"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Przesuń w dół"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Zaktualizuj wybór"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Zapisz metody logowania"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Zapisano metody logowania."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Identyfikator logowania"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Zapisz identyfikator logowania"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Zapisano identyfikator logowania."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Rodzaje składników:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Wymagania:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Brakujące wymagania wstępne:"
