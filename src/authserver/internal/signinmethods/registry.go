@@ -265,7 +265,7 @@ var defaultRegistry = sync.OnceValue(func() *Registry {
 			},
 			Flow: Flow{
 				ChoiceLabel:        "auth.otp.method",
-				Credential:         &CredentialLimits{Failure: otpTier, ByUser: true, Consecutive: record.OTPConsecutiveFailureLimit},
+				Credential:         &CredentialLimits{Failure: otpTier, Consecutive: record.OTPConsecutiveFailureLimit},
 				AllowedLevels:      Level2,
 				RequiresEnrollment: true,
 				Held: func(u *record.User) bool {
@@ -282,7 +282,7 @@ var defaultRegistry = sync.OnceValue(func() *Registry {
 				AMRValues:   []string{oidc.AuthMethodRecoveryCode.String()},
 			},
 			Flow: Flow{
-				Credential: &CredentialLimits{Failure: otpTier, ByUser: true},
+				Credential: &CredentialLimits{Failure: otpTier},
 				FallbackOf: IDOTP,
 			},
 		},
@@ -394,7 +394,7 @@ func NewRegistryWithDefaults(defaults LevelPolicy, methods ...Method) (*Registry
 		}
 		if c := ordered[i].Flow.Credential; c != nil {
 			shared := primary.Flow.Credential
-			if shared == nil || shared.Failure != c.Failure || shared.ByUser != c.ByUser {
+			if shared == nil || shared.Failure != c.Failure {
 				return nil, errs.Errorf("fallback %q must share the failure tier of %q", ordered[i].ID(), primary.ID())
 			}
 		}

@@ -248,7 +248,7 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 		}, nil
 	}
 
-	user, err := o.accountResolver.ResolvePassword(ctx, settings.Identity(), email)
+	user, err := o.accountResolver.ResolveCredential(ctx, settings.Identity(), email)
 	if err != nil {
 		return PasswordSubmissionResult{}, err
 	}

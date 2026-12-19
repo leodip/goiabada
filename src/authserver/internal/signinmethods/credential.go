@@ -12,7 +12,6 @@ import (
 // is enforced by the credential verifier separately from these sliding rates.
 type CredentialLimits struct {
 	Failure     FailureTier
-	ByUser      bool
 	Network, IP FailureTier // additional address-dependent password limits
 	Consecutive int
 }
@@ -24,11 +23,6 @@ type FailureTier struct {
 }
 
 func (c CredentialLimits) valid(m Method) bool {
-	// A first step has no signing-in user yet. A dedicated second step
-	// counts the user the ceremony already identified.
-	if !m.IsFallback() && c.ByUser == m.AllowsLevel(Level1) {
-		return false
-	}
 	if m.ID() != IDPassword && (c.Network != (FailureTier{}) || c.IP != (FailureTier{})) {
 		return false
 	}

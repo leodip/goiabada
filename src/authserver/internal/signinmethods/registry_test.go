@@ -1010,10 +1010,6 @@ func TestCredentialMethodLimitsAndAudit(t *testing.T) {
 		require.Error(t, err)
 	}
 	m.Flow.Credential.Failure.Limit = 100
-	m.Flow.Credential.ByUser = true
-	_, err := NewRegistry(m)
-	require.Error(t, err, "the first step has no authenticated user to count")
-	m.Flow.Credential.ByUser = false
 	r, err := NewRegistry(m)
 	require.NoError(t, err)
 	log := &attemptLog{}

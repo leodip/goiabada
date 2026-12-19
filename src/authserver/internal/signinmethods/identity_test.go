@@ -62,7 +62,7 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 		type ctxKey struct{}
 		ctx := context.WithValue(context.Background(), ctxKey{}, "trace")
 
-		got, err := resolver.ResolvePassword(ctx, identity.Resolve("", ""), " \tBob@Example.COM\n ")
+		got, err := resolver.ResolveCredential(ctx, identity.Resolve("", ""), " \tBob@Example.COM\n ")
 
 		require.NoError(t, err)
 		assert.Same(t, wantUser, got)
@@ -75,7 +75,7 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 		db := &fakeAccountLookupDB{}
 		resolver := NewAccountResolver(db)
 
-		got, err := resolver.ResolvePassword(context.Background(), identity.Resolve("", ""), "Missing@Example.com")
+		got, err := resolver.ResolveCredential(context.Background(), identity.Resolve("", ""), "Missing@Example.com")
 
 		require.NoError(t, err)
 		assert.Nil(t, got)
@@ -86,7 +86,7 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 		db := &fakeAccountLookupDB{}
 		resolver := NewAccountResolver(db)
 
-		got, err := resolver.ResolvePassword(context.Background(), identity.Resolve("", ""), "   ")
+		got, err := resolver.ResolveCredential(context.Background(), identity.Resolve("", ""), "   ")
 
 		require.NoError(t, err)
 		assert.Nil(t, got)
@@ -99,7 +99,7 @@ func TestEmailAccountResolver_Resolve(t *testing.T) {
 		db := &fakeAccountLookupDB{err: dbErr}
 		resolver := NewAccountResolver(db)
 
-		got, err := resolver.ResolvePassword(context.Background(), identity.Resolve("", ""), "bob@example.com")
+		got, err := resolver.ResolveCredential(context.Background(), identity.Resolve("", ""), "bob@example.com")
 
 		require.ErrorIs(t, err, dbErr)
 		assert.Nil(t, got)
@@ -133,10 +133,10 @@ func TestResolveIdentifierNamespaces(t *testing.T) {
 		assert.Equal(t, "stable", subject)
 		return calls == 1, nil
 	}
-	user, err := r.ResolvePassword(ctx, policy, " Ana23 ")
+	user, err := r.ResolveCredential(ctx, policy, " Ana23 ")
 	require.NoError(t, err)
 	assert.Same(t, db.user, user)
-	user, err = r.ResolvePassword(ctx, policy, "Ana@Example.Org")
+	user, err = r.ResolveCredential(ctx, policy, "Ana@Example.Org")
 	require.NoError(t, err)
 	assert.Nil(t, user)
 	assert.Equal(t, []string{"username:ana23", "ana@example.org"}, db.calls)

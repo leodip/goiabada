@@ -35,7 +35,7 @@ func Resolve(ctx context.Context, db AccountLookupDatabase, policy identity.Poli
 	return db.GetUserByEmail(ctx, nil, NormalizeSignInIdentifier(identifier))
 }
 
-// SubjectLimit reserves the account's shared attempt budget for the duration of a password check.
+// SubjectLimit reserves the account's shared attempt budget for the duration of a credential check.
 type SubjectLimit func(context.Context, string) (bool, error)
 
 type AccountResolver struct {
@@ -47,15 +47,15 @@ func NewAccountResolver(database AccountLookupDatabase) *AccountResolver {
 	return &AccountResolver{database: database}
 }
 
-// ResolvePassword hides a shared refusal behind the missing-account path.
+// ResolveCredential hides a shared refusal behind the missing-account path.
 // The caller still performs one dummy comparison and charges the submitted name.
-func (r *AccountResolver) ResolvePassword(ctx context.Context, policy identity.Policy, identifier string) (*record.User, error) {
+func (r *AccountResolver) ResolveCredential(ctx context.Context, policy identity.Policy, identifier string) (*record.User, error) {
 	user, err := Resolve(ctx, r.database, policy, identifier)
 	if err != nil || user == nil || policy.Mode != identity.Mixed {
 		return user, err
 	}
 	if r.Limit == nil || user.Subject == "" {
-		return nil, errs.New("missing shared password limit or subject")
+		return nil, errs.New("missing shared credential limit or subject")
 	}
 	ok, err := r.Limit(ctx, user.Subject)
 	if err != nil || !ok {

@@ -1222,7 +1222,7 @@ the case-mapped comparison key is the lowercase spelling. Preserve the original 
 `@` and username otherwise. The password grant checks for a missing raw `username` before
 normalization. Whitespace alone still counts as a wrong guess.
 
-Both password paths call `AccountResolver.ResolvePassword`. They reserve by normalized input
+Both password paths call `AccountResolver.ResolveCredential`. They reserve by normalized input
 and, in mixed mode, also by permanent subject before verifying a real password. Reaching the
 subject limit alone follows the unknown-account path, including a dummy comparison. Only the
 visible typed limit can reveal a 429 for that name. This prevents a cross-name response from
@@ -2286,7 +2286,14 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
 Every method that checks a credential declares `Flow.Credential`. The registry requires
 a failure budget of 1 to 100 per typed identifier or signing-in account, enforced even when
 the rate limiter switch is off. Mount `LimitMethod` on the submission route and charge only
-a failed check. The password and password grant retain their shared reservations. Recovery
+a failed check. For a method available at both levels, the ceremony determines what
+to count. Before identification the key comes from the typed name. After identification
+the key comes from the ceremony's user ID, even if a name is submitted.
+
+Use `AccountResolver.ResolveCredential` with `middleware.ReserveCredentialSubject` supplied
+at route construction for level-1 checks. In mixed mode this reserves the same budget for
+the stable subject across both names. Treat an exhausted subject like an unknown account
+so the refusal cannot link the two names. The password and password grant retain their shared reservations. Recovery
 codes share the `otp` budget. Address-dependent tiers still follow the switch.
 
 A stored consecutive count, where declared, is separate. The enrolled authenticator disables

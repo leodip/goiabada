@@ -24,8 +24,8 @@ import (
 	"github.com/leodip/goiabada/core/metrics"
 )
 
-// authContextGetter reads the ceremony a request names (ceremony.RequestedID), whose user keys the OTP
-// budget: the ceremony the step boundary loads, and so the one whose code the step checks.
+// authContextGetter reads the same ceremony as the step boundary (ceremony.RequestedID).
+// Its user keys second-step attempts, including the OTP budget.
 //
 // The limiter's three ports are unexported, like every other port in this module: the handler
 // helper, the renderer and the audit logger satisfy them structurally, and nothing outside this
@@ -132,6 +132,9 @@ const (
 	// countedBySigningInUser is the user of the sign-in ceremony the request names, whom the
 	// ceremony has already authenticated with a password.
 	countedBySigningInUser
+	// countedBySignIn counts the typed identifier until the ceremony has
+	// identified a user. One method may be offered at both levels.
+	countedBySignIn
 	// countedByTokenUser is the subject of the access token the API authentication middleware
 	// validated.
 	countedByTokenUser
@@ -165,6 +168,8 @@ func (k countedBy) String() string {
 		return "IP address and account"
 	case countedBySigningInUser:
 		return "signing-in user"
+	case countedBySignIn:
+		return "sign-in name or signing-in user"
 	case countedByTokenUser:
 		return "access token's user"
 	}
@@ -513,8 +518,8 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		if limits == nil || method.ID() == signinmethods.IDPassword || method.IsFallback() {
 			continue
 		}
-		counted := countedByAccount
-		if limits.ByUser {
+		counted := countedBySignIn
+		if !method.AllowsLevel(signinmethods.Level1) {
 			counted = countedBySigningInUser
 		}
 		tier := limits.Failure
@@ -988,17 +993,10 @@ func (m *RateLimiter) limitFailuresPerSubject(next http.Handler, t *failureTier,
 			return
 		}
 
-		var identifier string
-		if t.countedBy == countedByAccount {
-			identifier = signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))
-		}
-		key, audited, ok := m.bucket(r, &t.tier, identifier)
+		key, audited, ok := m.bucket(r, &t.tier, "")
 		if !ok {
 			next.ServeHTTP(w, r)
 			return
-		}
-		if identifier != "" {
-			audited = map[string]any{"identifier_digest": typedAddressDigest(identifier)}
 		}
 		held, err := t.limiter.Reserve(r.Context(), key)
 		if err != nil {
@@ -1010,6 +1008,19 @@ func (m *RateLimiter) limitFailuresPerSubject(next http.Handler, t *failureTier,
 			return
 		}
 
+		if t.countedBy == countedBySignIn {
+			m.checkCredential(w, r, held, next, func(key string) (heldReservation, *tier, string, error) {
+				slot, err := t.limiter.Reserve(r.Context(), key)
+				if err != nil {
+					return nil, nil, "", err
+				}
+				if slot == nil {
+					return nil, &t.tier, key, nil
+				}
+				return slot, nil, "", nil
+			})
+			return
+		}
 		reservation := &reqctx.CredentialReservation{}
 		r = withCredentialReservation(r, reservation)
 		defer func() {
@@ -1353,10 +1364,19 @@ func (m *RateLimiter) bucket(r *http.Request, t *tier, account string) (string, 
 		return ratelimit.AccountKey(account), nil, true
 	case countedByIPAndAccount:
 		return accountNetworkRateLimitKey(r, ratelimit.AccountKey(account)), nil, true
-	case countedBySigningInUser:
+	case countedBySigningInUser, countedBySignIn:
 		authContext, err := m.ceremonyStore.GetAuthContext(r)
 		if err != nil {
 			return "", nil, false
+		}
+		if t.countedBy == countedBySignIn && authContext.UserID == 0 {
+			name := signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))
+			var details map[string]any
+			if name != "" {
+				details = map[string]any{"identifier_digest": typedAddressDigest(name)}
+			}
+			// A username like user_42 cannot spend another user's second-step budget.
+			return "name_" + ratelimit.AccountKey(name), details, true
 		}
 		return fmt.Sprintf("user_%d", authContext.UserID), map[string]interface{}{"user_id": authContext.UserID}, true
 	case countedByTokenUser:
@@ -1495,24 +1515,33 @@ func (m *RateLimiter) LimitROPC(next http.Handler) http.Handler {
 	})
 }
 
-// ReservePasswordSubject connects the password resolver to the request's
+// ReserveCredentialSubject connects the credential resolver to the request's
 // reservation without importing HTTP or request context types into authflow.
-func ReservePasswordSubject(ctx context.Context, subject string) (bool, error) {
+func ReserveCredentialSubject(ctx context.Context, subject string) (bool, error) {
 	res, ok := reqctx.CredentialReservationFrom(ctx)
 	if !ok || res.ReserveSubject == nil {
-		return false, errs.New("missing password reservation")
+		return false, errs.New("missing credential reservation")
 	}
 	return res.ReserveSubject(subject)
 }
 
 func (m *RateLimiter) checkPassword(w http.ResponseWriter, r *http.Request, typed heldReservation, next http.Handler) {
+	m.checkCredential(w, r, typed, next, func(key string) (heldReservation, *tier, string, error) {
+		return m.reserveAccountKey(r, m.pwdAccount, key)
+	})
+}
+
+// Mixed-mode lookup reserves the same budget under the account's stable
+// subject. Only the typed name can cause a visible rate-limit response.
+func (m *RateLimiter) checkCredential(w http.ResponseWriter, r *http.Request, typed heldReservation, next http.Handler,
+	reserve func(string) (heldReservation, *tier, string, error)) {
 	var shared heldReservation
 	res := &reqctx.CredentialReservation{}
 	res.ReserveSubject = func(subject string) (bool, error) {
 		if shared != nil {
-			return false, errs.New("duplicate password reservation")
+			return false, errs.New("duplicate credential reservation")
 		}
-		slot, t, key, err := m.reserveAccountKey(r, m.pwdAccount, ratelimit.SubjectKey(subject))
+		slot, t, key, err := reserve(ratelimit.SubjectKey(subject))
 		if err != nil {
 			return false, err
 		}
