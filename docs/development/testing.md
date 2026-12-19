@@ -115,6 +115,7 @@ the work is done.
 | Auth server handlers | `src/authserver/internal/handlers/` and child packages |
 | Ceremony, issuance and signing keys | `src/authserver/internal/{ceremony,issuance,signingkeys}/` |
 | Ceremony step decisions | `src/authserver/internal/authflow/` |
+| Shared account operations & freshness predicate | `src/authserver/internal/{accountops,authproof}/` |
 | Shared logic | Beside the source in `src/core/` |
 | Protocol and account validation | `src/authserver/internal/{protocol,account}validation/` |
 | Database operations and migrations | `src/authserver/tests/data/` |

@@ -56,9 +56,10 @@
 # depguard holds import boundaries, under its settings below: refusing
 # github.com/pkg/errors in every hand-written file, stopping child handler
 # packages in both applications from importing their parent internal/handlers
-# package, holding authserver/internal/record and the nine setup-wizard core
-# leaf packages to their strict allowlists, and keeping
-# authserver/internal/authflow off HTTP packages.
+# package, holding authserver/internal/record, authserver/internal/authproof
+# and the nine setup-wizard core leaf packages to their strict allowlists, and
+# keeping authserver/internal/authflow and authserver/internal/accountops off
+# HTTP packages.
 #
 # err113 is enabled for its dynamic-errors check in production code outside
 # core/errs, refusing direct stdlib errors.New calls inside functions while
@@ -426,6 +427,54 @@ linters:
               desc: "authflow operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
             - pkg: github.com/leodip/goiabada/authserver/internal/reqctx/
               desc: "authflow operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
+        # authserver/internal/authproof holds the pure freshness, ACR, and AMR
+        # predicates shared by bearer step-up middleware and browser-session
+        # account guards (#1274). Keep it a pure leaf over stdlib, oidc, and record.
+        authproof:
+          list-mode: strict
+          files:
+            - "**/src/authserver/internal/authproof/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/authserver/internal/oidc$
+            - github.com/leodip/goiabada/authserver/internal/record$
+        # authserver/internal/accountops holds shared plain-value self-service
+        # account operations called by both /api/v1/account/* handlers and
+        # browser-session account cards (#1274). Same HTTP/reqctx boundary as authflow.
+        accountops:
+          files:
+            - "**/src/authserver/internal/accountops/*.go"
+            - "!$test"
+          deny:
+            - pkg: net/http$
+              desc: "accountops operations cannot reach HTTP; pass plain values and narrow ports from the handler (docs/development/packages.md)"
+            - pkg: net/http/
+              desc: "accountops operations cannot reach HTTP; pass plain values and narrow ports from the handler (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/routing$
+              desc: "accountops operations cannot reach HTTP routing; keep routing in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/routing/
+              desc: "accountops operations cannot reach HTTP routing; keep routing in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/httpmw$
+              desc: "accountops operations cannot reach HTTP middleware; keep middleware in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/httpmw/
+              desc: "accountops operations cannot reach HTTP middleware; keep middleware in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/requestid$
+              desc: "accountops operations cannot reach core/requestid; pass plain values from the handler (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/requestid/
+              desc: "accountops operations cannot reach core/requestid; pass plain values from the handler (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers$
+              desc: "accountops operations cannot import internal/handlers; return typed results and errors for the handler to answer (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers/
+              desc: "accountops operations cannot import internal/handlers; return typed results and errors for the handler to answer (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/middleware$
+              desc: "accountops operations cannot import internal/middleware; keep request middleware out of accountops (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/middleware/
+              desc: "accountops operations cannot import internal/middleware; keep request middleware out of accountops (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/reqctx$
+              desc: "accountops operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/reqctx/
+              desc: "accountops operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
     testifylint:
       # encoded-compare turns assert.Equal into JSONEq wherever a name says
       # JSON. Every comparison it found compares exact bytes on purpose: that

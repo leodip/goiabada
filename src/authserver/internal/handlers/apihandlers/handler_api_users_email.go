@@ -157,7 +157,7 @@ func HandleUserEmailPut(
 			}
 			prior = locked
 			updated := *locked
-			setAddress(&updated, email, req.EmailVerified)
+			updated.ApplyEmailAddress(email, req.EmailVerified)
 			user = &updated
 			return database.SetUserEmail(r.Context(), tx, user)
 		})

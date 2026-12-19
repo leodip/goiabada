@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/authproof"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
@@ -20,50 +21,6 @@ const (
 	// RequireNoRememberedBrowser so clients request fresh replacement proof (#1171 decision 2).
 	stepUpDefaultMaxAge = 300 * time.Second
 )
-
-// checkAMR inspects the verified access token's amr claim (#1171 decision 2).
-//
-// It reports remembered=true when any element equals oidc.AMRRememberedBrowser (case-sensitive
-// whole element, anywhere in the array, even alongside otp or mfa). It reports malformed=true when
-// amr is present as null, a non-array, a typed nil slice, or an array containing any non-string
-// member. An absent amr claim or a string array without that element (including empty, unfamiliar
-// or near matches) adds no restriction and returns (false, false), preserving machine grants,
-// ordinary optional pwd, real otp and recovery_code without requiring mfa.
-func checkAMR(claims map[string]any) (remembered, malformed bool) {
-	raw, present := claims["amr"]
-	if !present {
-		return false, false
-	}
-	switch items := raw.(type) {
-	case []any:
-		if items == nil {
-			return false, true
-		}
-		for _, item := range items {
-			s, ok := item.(string)
-			if !ok {
-				malformed = true
-				continue
-			}
-			if s == oidc.AMRRememberedBrowser {
-				remembered = true
-			}
-		}
-		return remembered, malformed
-	case []string:
-		if items == nil {
-			return false, true
-		}
-		for _, s := range items {
-			if s == oidc.AMRRememberedBrowser {
-				return true, false
-			}
-		}
-		return false, false
-	default:
-		return false, true
-	}
-}
 
 // RequireNoRememberedBrowser is the reusable AMR step-up guard (#1171 decision 2): it inspects
 // only the verified access token's amr claim and challenges a grant that carries
@@ -82,8 +39,9 @@ func (m *BearerToken) RequireNoRememberedBrowser() func(http.Handler) http.Handl
 				return
 			}
 
-			remembered, malformed := checkAMR(jwtToken.Claims)
-			if remembered || malformed {
+			amr, amrMalformed := authproof.ParseAMRClaim(jwtToken.Claims)
+			if !authproof.SatisfiesNoRememberedBrowser(amr, amrMalformed) {
+				remembered, malformed := authproof.CheckAMR(amr, amrMalformed)
 				slog.WarnContext(r.Context(), "rejecting bearer token: its sign-in used a remembered browser or carries malformed amr",
 					"remembered_browser", remembered, "amr_malformed", malformed)
 				m.refusals.insufficientUserAuthentication(w, r,
@@ -134,14 +92,19 @@ func (m *BearerToken) RequireRecentAuthentication(maxAge time.Duration, minimum 
 			}
 
 			authTime, readable := jwtToken.IntClaim("auth_time")
-			recent := readable && now().Sub(time.Unix(authTime, 0)) <= maxAge
+			amr, amrMalformed := authproof.ParseAMRClaim(jwtToken.Claims)
 			acr := record.ACRLevel(jwtToken.StringClaim("acr"))
-			strong := acr.Priority() > 0 && acr.Priority() >= minimum.Priority()
-			remembered, malformed := checkAMR(jwtToken.Claims)
-			if !recent || !strong || remembered || malformed {
+			eval := authproof.EvaluateRecentAuthentication(authproof.Proof{
+				AuthTime:      authTime,
+				AuthTimeValid: readable,
+				ACR:           acr,
+				AMR:           amr,
+				AMRMalformed:  amrMalformed,
+			}, now(), maxAge, minimum)
+			if !eval.Satisfied {
 				slog.WarnContext(r.Context(), "rejecting bearer token: its sign-in is too old or too weak for the route",
-					"auth_time_readable", readable, "recent", recent, "acr", jwtToken.StringClaim("acr"),
-					"remembered_browser", remembered, "amr_malformed", malformed)
+					"auth_time_readable", readable, "recent", eval.Recent, "acr", jwtToken.StringClaim("acr"),
+					"remembered_browser", eval.RememberedBrowser, "amr_malformed", eval.AMRMalformed)
 				m.refusals.insufficientUserAuthentication(w, r,
 					stepUpErrorDescription, minimum.String(), maxAge,
 					schemesOf(r.Context()))
@@ -168,7 +131,7 @@ func (m *BearerToken) RequireAdminVerification(guarded, selective bool, now func
 				m.refusals.missing(w, r)
 				return
 			}
-			_, malformed := checkAMR(token.Claims)
+			_, malformed := authproof.CheckAMRClaim(token.Claims)
 			entry := settings.AdminVerification == record.AdminVerifyAtEntry
 			if (guarded && malformed) || ((entry || selective) && AdminVerificationDue(r, now())) {
 				ChallengeAdminVerification(w, r)
@@ -193,7 +156,7 @@ func AdminVerificationDue(r *http.Request, now time.Time) bool {
 	if _, user := reqctx.ActingUserIDFrom(r.Context()); !user {
 		return false
 	}
-	remembered, malformed := checkAMR(token.Claims)
+	remembered, malformed := authproof.CheckAMRClaim(token.Claims)
 	if remembered || malformed {
 		return true
 	}

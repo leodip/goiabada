@@ -370,7 +370,24 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   handler tests build every operation from (#580)
 - `internal/handlers/accounthandlers/` - Pages reached without a session: self-registration and its
   activation link, forgot password and its reset link (#435)
-- `internal/handlers/apihandlers/` - Admin API handlers
+- `internal/handlers/apihandlers/` - Admin and Account API HTTP adapters. Self-service
+  `/api/v1/account/*` handlers (except the OAuth-specific `POST /api/v1/account/logout-request`)
+  are thin HTTP adapters delegating domain logic to `internal/accountops`, keeping API-edge
+  password confirmation and response/error formatting here (#1274)
+- `internal/authproof/` - Pure authentication freshness, ACR, and AMR evaluation predicates over
+  plain values (`Proof`, `ParseAMRClaim`, `CheckAMR`, `CheckAMRClaim`,
+  `SatisfiesNoRememberedBrowser`, `EvaluateRecentAuthentication`, `SatisfiesRecentAuthentication`).
+  Held to the standard library, `internal/oidc` and `internal/record` by `depguard` in
+  `.golangci.yml` (list `authproof`), so bearer step-up middleware (`internal/middleware`) and
+  planned browser-session account guards will share one evaluation rule (#1274)
+- `internal/accountops/` - Plain-value shared self-service account operations for
+  `/api/v1/account/*` handlers and planned browser-session account cards: profile, profile picture,
+  phone, address, email change/cancel/verification, identifier changes, password change, OTP
+  enrollment and toggle, recovery codes, sessions, remembered browsers, connected clients, consents,
+  legal document acceptances, account export, and account deletion. Held off HTTP and
+  `internal/reqctx` by `depguard` in `.golangci.yml` (list `accountops`, mirroring `authflow`).
+  Operations declare narrow ports beside each function, and operations using `RunInTransaction`
+  emit audits, post-commit notices and logout deliveries only after it commits (#1274)
 - `internal/{ceremony,issuance,signingkeys}/` - Provider-side issuance: codes, tokens, key rotation,
   ceremony context
 - `internal/authflow/` - The ceremony steps' operations, one per step: its loads, the decision it
@@ -396,7 +413,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   localizer among them (#580)
 -
   `internal/{permissions,usercreation,usersession,useragent,emaildelivery,otp,imageupload}/`
-  - Application services and leaf helpers: permissions, user creation, sessions, email, OTP, image
+  - Application services and leaf helpers: permissions (including the shared last-administrator
+  guard in `permissions/last_administrator.go`), user creation, sessions (including shared
+  `BuildSessionDetails` and `SessionIsLive` in `usersession/details.go`), email, OTP, image
   uploads
 - `internal/brandthemes/` - The eight built-in themes a brand is drawn in (#810): each preset's key
   and its light and dark palettes, 23 `#rrggbb` values by token name, in display order, and the
@@ -683,9 +702,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `ListOrderByIDAsc` so ascending internal numeric row id order is applied before discarding that
   key) to their five display fields only without `managementId` (#1170 decisions 6 and 13),
   deciding each refresh token's entry from its row, code and family, and `FileName` is the
-  name it is saved as. The admin API's export route reads the parts (including direct and group
-  roles, their permissions and resources in batched reads) through `buildUserExport` in
-  `apihandlers`, beside the session, group and remembered-browser reads it reuses, and answers it (#781)
+  name it is saved as. `Load` reads the parts (including direct and group roles, their permissions
+  and resources in batched reads, live sessions through `usersession.BuildSessionDetails`, active
+  remembered browsers through `rememberedbrowser.ListActiveEntries`, and legal document
+  acceptances through `legaldocuments.AcceptedBy`) and builds the document for both the Admin API
+  export route and `accountops.PrepareAccountExport` (#781, #1274)
 - `internal/legalmarkdown/` - A legal document's Markdown rendered to HTML through goldmark, for the
   admin API's preview and the public pages alike: CommonMark and tables, raw HTML left out,
   dangerous addresses dropped, images drawn as links. Its output is one of the auth server's two

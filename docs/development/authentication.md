@@ -2596,15 +2596,24 @@ have plain names, which section 2.2.2 allows.
         emitting no audit event. Ordinary edits, removals, same-named permissions on other
         resources, `authserver:manage-account`, and former defaults no longer reached by either table
         stay under the ordinary scope, client-member, conflict, and last-administrator rules.
-  - **Last-administrator guard** (`apihandlers/last_administrator.go`): every write that can remove
-    a holder of `authserver:manage` opens its transaction with `AcquireManagePermissionRow`, decides
-    under that lock whether it removes a holder via `userHoldsManage` (direct grant, direct roles,
-    or groups' own permissions or roles) or `groupsGiveManage` (groups' own permissions or roles),
+  - **Last-administrator guard** (`permissions/last_administrator.go`, adapted for HTTP in
+    `apihandlers/last_administrator.go`): every write that can remove a holder of
+    `authserver:manage` opens its transaction with `AcquireManagePermissionRow`, decides under
+    that lock whether it removes a holder via `UserHoldsManage` (direct grant, direct roles, or
+    groups' own permissions or roles) or `GroupsGiveManage` (groups' own permissions or roles),
     and counts enabled users holding `authserver:manage` across all routes via
     `CountEnabledUsersHoldingPermission` before and after the write (clients and disabled users do
     not count). Bringing the count from above zero to zero rolls back the transaction and answers
-    `409 LAST_ADMINISTRATOR` with nothing audited (#402 decisions 10 to 12, #1116 decision 14).
-- `/api/v1/account/*` - User self-service API (requires `authserver:manage-account` permission)
+    `409 LAST_ADMINISTRATOR` with nothing audited (#402 decisions 10 to 12, #1116 decision 14,
+    #1274).
+- `/api/v1/account/*` - User self-service API (requires `authserver:manage-account` permission).
+  All self-service business logic (except the OAuth-specific `POST /api/v1/account/logout-request`)
+  lives in plain-value operations under `internal/accountops/` so `/api/v1/account/*` handlers and
+  browser-session account cards share one implementation of validation, row locks, last-administrator
+  checks, session revocation, Level 2 credential changes, audits, and post-commit notices; pure
+  freshness, ACR, and AMR step-up checks live in `internal/authproof/` and are shared by
+  `middleware.RequireRecentAuthentication`, `middleware.RequireNoRememberedBrowser`,
+  `middleware.RequireAdminVerification`, and `middleware.AdminVerificationDue` (#1274).
   - `POST /api/v1/account/deletion` also requires a token issued to `admin-console-client`:
     `RequireAdminConsoleClient` answers any other client 403 `CLIENT_NOT_ALLOWED` with the
     `insufficient_scope` challenge, and is the route guard to reuse for another console-only
