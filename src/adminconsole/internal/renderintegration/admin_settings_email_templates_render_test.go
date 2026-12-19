@@ -144,6 +144,11 @@ func TestRender_AdminSettingsEmailTemplates(t *testing.T) {
 	assert.Contains(t, welcome, `<span class="tag tag-note"><span lang="de" dir="ltr">Deutsch</span> <bdi>(German)</bdi></span>`)
 	assert.NotContains(t, welcome, "tag-caution")
 
+	assert.Contains(t, rowOf(t, out, "recovery_codes_created"),
+		"Foi criado um conjunto de códigos de recuperação para uma conta que ainda não tinha nenhum conjunto.")
+	assert.Contains(t, rowOf(t, out, "recovery_codes_lockout"),
+		"Este e-mail ainda não é enviado automaticamente.")
+
 	removed := rowOf(t, out, "recovery_codes_removed_by_administrator")
 	assert.Contains(t, removed, ">Códigos de recuperação removidos por um administrador</a>")
 	assert.Contains(t, removed, "Os códigos de recuperação foram removidos após uma alteração feita por um administrador.")
