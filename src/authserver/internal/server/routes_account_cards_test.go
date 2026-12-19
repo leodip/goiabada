@@ -68,52 +68,56 @@ func TestAccountRoutes_RouterWalkEveryRouteDeclaresAccessAndLimiter(t *testing.T
 		"/account/data":              accountcardhandlers.RateLimitExport,
 	}
 
-	wantAccessLevels := map[string]accountcardhandlers.AccessLevel{
-		"GET /account":                                          accountcardhandlers.AccessLiveSession,
-		"GET /account/deleted":                                  accountcardhandlers.AccessPublic,
-		"POST /account/cancel":                                  accountcardhandlers.AccessReturnFlow,
-		"POST /account/done":                                    accountcardhandlers.AccessReturnFlow,
-		"GET /account/password":                                 accountcardhandlers.AccessFresh,
-		"POST /account/password":                                accountcardhandlers.AccessFresh,
-		"GET /account/email":                                    accountcardhandlers.AccessFresh,
-		"POST /account/email":                                   accountcardhandlers.AccessFresh,
-		"POST /account/email/username":                          accountcardhandlers.AccessFresh,
-		"POST /account/email/remove":                            accountcardhandlers.AccessFresh,
-		"POST /account/email/pending/cancel":                    accountcardhandlers.AccessNoRememberedBrowser,
-		"GET /account/email/verify":                             accountcardhandlers.AccessNoRememberedBrowser,
-		"POST /account/email/verify":                            accountcardhandlers.AccessNoRememberedBrowser,
-		"POST /account/email/verify/send":                       accountcardhandlers.AccessNoRememberedBrowser,
-		"GET /account/otp":                                      accountcardhandlers.AccessFresh,
-		"POST /account/otp":                                     accountcardhandlers.AccessFresh,
-		"GET /account/recovery-codes":                           accountcardhandlers.AccessLiveSession,
-		"POST /account/recovery-codes":                          accountcardhandlers.AccessFresh,
-		"GET /account/data":                                     accountcardhandlers.AccessFresh,
-		"POST /account/data":                                    accountcardhandlers.AccessFresh,
-		"GET /account/delete":                                   accountcardhandlers.AccessDeleteFlow,
-		"POST /account/delete":                                  accountcardhandlers.AccessDeleteFlow,
-		"GET /account/sessions":                                 accountcardhandlers.AccessLiveSession,
-		"POST /account/sessions/end":                            accountcardhandlers.AccessLiveSession,
-		"POST /account/sessions/remembered-browsers/forget":     accountcardhandlers.AccessLiveSession,
-		"POST /account/sessions/remembered-browsers/forget-all": accountcardhandlers.AccessLiveSession,
-		"GET /account/applications":                             accountcardhandlers.AccessLiveSession,
-		"POST /account/applications/disconnect":                 accountcardhandlers.AccessLiveSession,
-		"GET /account/profile":                                  accountcardhandlers.AccessLiveSession,
-		"POST /account/profile":                                 accountcardhandlers.AccessLiveSession,
-		"GET /account/picture":                                  accountcardhandlers.AccessLiveSession,
-		"POST /account/picture":                                 accountcardhandlers.AccessLiveSession,
-		"POST /account/picture/delete":                          accountcardhandlers.AccessLiveSession,
-		"GET /account/phone":                                    accountcardhandlers.AccessLiveSession,
-		"POST /account/phone":                                   accountcardhandlers.AccessLiveSession,
-		"GET /account/address":                                  accountcardhandlers.AccessLiveSession,
-		"POST /account/address":                                 accountcardhandlers.AccessLiveSession,
-		"GET /account/legal-documents":                          accountcardhandlers.AccessLiveSession,
+	type expectedRoute struct {
+		Access accountcardhandlers.AccessLevel
+		Card   string
+	}
+	wantRoutes := map[string]expectedRoute{
+		"GET /account":                                          {accountcardhandlers.AccessLiveSession, ""},
+		"GET /account/deleted":                                  {accountcardhandlers.AccessPublic, ""},
+		"POST /account/cancel":                                  {accountcardhandlers.AccessReturnFlow, ""},
+		"POST /account/done":                                    {accountcardhandlers.AccessReturnFlow, ""},
+		"GET /account/password":                                 {accountcardhandlers.AccessFresh, accountcardhandlers.CardPassword},
+		"POST /account/password":                                {accountcardhandlers.AccessFresh, accountcardhandlers.CardPassword},
+		"GET /account/email":                                    {accountcardhandlers.AccessFresh, accountcardhandlers.CardEmail},
+		"POST /account/email":                                   {accountcardhandlers.AccessFresh, accountcardhandlers.CardEmail},
+		"POST /account/email/username":                          {accountcardhandlers.AccessFresh, accountcardhandlers.CardEmail},
+		"POST /account/email/remove":                            {accountcardhandlers.AccessFresh, accountcardhandlers.CardEmail},
+		"POST /account/email/pending/cancel":                    {accountcardhandlers.AccessNoRememberedBrowser, accountcardhandlers.CardEmail},
+		"GET /account/email/verify":                             {accountcardhandlers.AccessNoRememberedBrowser, accountcardhandlers.CardEmail},
+		"POST /account/email/verify":                            {accountcardhandlers.AccessNoRememberedBrowser, accountcardhandlers.CardEmail},
+		"POST /account/email/verify/send":                       {accountcardhandlers.AccessNoRememberedBrowser, accountcardhandlers.CardEmail},
+		"GET /account/otp":                                      {accountcardhandlers.AccessFresh, accountcardhandlers.CardOTP},
+		"POST /account/otp":                                     {accountcardhandlers.AccessFresh, accountcardhandlers.CardOTP},
+		"GET /account/recovery-codes":                           {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardRecoveryCodes},
+		"POST /account/recovery-codes":                          {accountcardhandlers.AccessFresh, accountcardhandlers.CardRecoveryCodes},
+		"GET /account/data":                                     {accountcardhandlers.AccessFresh, accountcardhandlers.CardData},
+		"POST /account/data":                                    {accountcardhandlers.AccessFresh, accountcardhandlers.CardData},
+		"GET /account/delete":                                   {accountcardhandlers.AccessDeleteFlow, accountcardhandlers.CardDelete},
+		"POST /account/delete":                                  {accountcardhandlers.AccessDeleteFlow, accountcardhandlers.CardDelete},
+		"GET /account/sessions":                                 {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardSessions},
+		"POST /account/sessions/end":                            {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardSessions},
+		"POST /account/sessions/remembered-browsers/forget":     {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardSessions},
+		"POST /account/sessions/remembered-browsers/forget-all": {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardSessions},
+		"GET /account/applications":                             {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardApplications},
+		"POST /account/applications/disconnect":                 {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardApplications},
+		"GET /account/profile":                                  {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardProfile},
+		"POST /account/profile":                                 {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardProfile},
+		"GET /account/picture":                                  {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardPicture},
+		"POST /account/picture":                                 {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardPicture},
+		"POST /account/picture/delete":                          {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardPicture},
+		"GET /account/phone":                                    {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardPhone},
+		"POST /account/phone":                                   {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardPhone},
+		"GET /account/address":                                  {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardAddress},
+		"POST /account/address":                                 {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardAddress},
+		"GET /account/legal-documents":                          {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardLegalDocuments},
 	}
 
 	launchGetSeen := map[string]bool{}
 	launchPostSeen := map[string]bool{}
 	cardGetSeen := map[string]bool{}
 	rateLimitedSeen := map[string]accountcardhandlers.RateLimitKind{}
-	accessSeen := map[string]accountcardhandlers.AccessLevel{}
+	routesSeen := map[string]expectedRoute{}
 
 	err := s.router.Walk(func(method string, route string, handler http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if route != "/account" && !strings.HasPrefix(route, "/account/") {
@@ -144,7 +148,7 @@ func TestAccountRoutes_RouterWalkEveryRouteDeclaresAccessAndLimiter(t *testing.T
 
 		assert.Equal(t, method, inspected.Meta.Method, "method mismatch on %s", route)
 		assert.Equal(t, route, inspected.Meta.Pattern, "pattern mismatch on %s", route)
-		accessSeen[method+" "+route] = inspected.Meta.AccessLevel
+		routesSeen[method+" "+route] = expectedRoute{Access: inspected.Meta.AccessLevel, Card: inspected.Meta.Card}
 
 		// Browser cards must never attach the API-only password-check failure limiter.
 		assert.NotEqual(t, "account_password", string(inspected.Meta.RateLimit), "route %s %s must not attach account_password limiter", method, route)
@@ -159,7 +163,7 @@ func TestAccountRoutes_RouterWalkEveryRouteDeclaresAccessAndLimiter(t *testing.T
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, wantAccessLevels, accessSeen)
+	assert.Equal(t, wantRoutes, routesSeen)
 	for _, slug := range accountcardhandlers.Cards() {
 		assert.True(t, launchGetSeen[slug], "missing GET /account/launch/%s", slug)
 		assert.True(t, launchPostSeen[slug], "missing POST /account/launch/%s", slug)

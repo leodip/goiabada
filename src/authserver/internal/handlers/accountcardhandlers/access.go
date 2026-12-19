@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -394,10 +395,14 @@ func (d *Deps) baseBind(r *http.Request, cc *cardContext, card string) map[strin
 }
 
 func (d *Deps) renderExpiredLaunch(w http.ResponseWriter, r *http.Request, settings *record.Settings) {
+	bodyKey := "account.error.expired_launch_body"
+	if settings.AccountHubEnabled {
+		bodyKey = "account.error.expired_launch_body_hub"
+	}
 	bind := map[string]interface{}{
 		"appName":     settings.AppName,
 		"title":       i18n.T(r.Context(), "account.error.expired_launch_title"),
-		"error":       i18n.T(r.Context(), "account.error.expired_launch_body"),
+		"error":       i18n.T(r.Context(), bodyKey),
 		"_httpStatus": http.StatusBadRequest,
 	}
 	if settings.AccountHubEnabled {
@@ -447,7 +452,9 @@ func (d *Deps) redirectClientReturn(w http.ResponseWriter, r *http.Request, cc *
 		d.Renderer.InternalServerError(w, r, err)
 		return
 	}
-	_ = d.clearRecoveryCodesFlash(w, r)
+	if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+		slog.ErrorContext(r.Context(), "unable to clear recovery codes flash on client return", "error", clearErr)
+	}
 	http.Redirect(w, r, returnURL, http.StatusSeeOther)
 }
 
@@ -537,7 +544,9 @@ func (d *Deps) peekRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, us
 	}
 	var payload recoveryCodesFlashPayload
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		_ = d.clearRecoveryCodesFlash(w, r)
+		if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+			slog.ErrorContext(r.Context(), "unable to clear malformed recovery codes flash", "error", clearErr)
+		}
 		return nil, false, nil
 	}
 	if d.now().Sub(payload.CreatedAt) > 15*time.Minute {

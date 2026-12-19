@@ -56,7 +56,7 @@ body[data-page="sign-in"] .auth-title {
 }
 ```
 
-Every Account page (including the auth server's `account-hub` and single-card account screens) begins with `account-`, and every other admin console page begins with `console-`. Use `body[data-page^="account-"]` to select every Account page, `body[data-page^="console-"]` for the admin console's non-account pages, and `body:not([data-page^="account-"], [data-page^="console-"])` for sign-in and other non-account auth server pages.
+Every Account page (including the auth server's `account-hub` Account Hub) begins with `account-`, and every other admin console page begins with `console-`. Use `body[data-page^="account-"]` to select every Account page (including the Account Hub), `body[data-page^="console-"]` for the admin console's non-account pages, and `body:not([data-page^="account-"], [data-page^="console-"])` for sign-in and other non-account auth server pages.
 
 ### Auth server pages
 
@@ -84,7 +84,7 @@ Every Account page (including the auth server's `account-hub` and single-card ac
 | `sign-out` | Asking the user to confirm signing out |
 | `sign-out-declined` | Still signed in, after declining to sign out |
 | `signed-out` | Signed out |
-| `account-hub` | Account hub |
+| `account-hub` | Account Hub |
 | `form-post` | The page that sends a sign-in's answer to the application, for `response_mode=form_post` |
 | `error` | An unexpected error |
 | `not-found` | A page that doesn't exist |

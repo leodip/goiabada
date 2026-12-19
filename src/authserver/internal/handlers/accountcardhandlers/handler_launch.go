@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
@@ -30,8 +29,8 @@ func (d *Deps) handleLaunchPost(card string) http.HandlerFunc {
 			d.renderLaunchError(w, r, settings, "account.error.invalid_launch_title", "account.error.invalid_launch_body")
 			return
 		}
-		if uiLocales := strings.TrimSpace(r.PostFormValue("ui_locales")); uiLocales != "" {
-			r = r.WithContext(i18n.WithLocale(r.Context(), false, strings.Fields(uiLocales)...))
+		if tags := i18n.SanitizeUILocales(r.PostFormValue("ui_locales")); len(tags) > 0 {
+			r = r.WithContext(i18n.WithLocale(r.Context(), true, tags...))
 		}
 
 		handle, err := accountlaunch.ParkLaunch(r.Context(), d.Database, settings, r.PostForm)
@@ -65,10 +64,10 @@ func (d *Deps) handleLaunchGet(card string) http.HandlerFunc {
 			return
 		}
 
-		if uiLocales := strings.TrimSpace(r.URL.Query().Get("ui_locales")); uiLocales != "" {
-			r = r.WithContext(i18n.WithLocale(r.Context(), false, strings.Fields(uiLocales)...))
+		resolved, parkedLocales, err := accountlaunch.ResolveLaunchWithLocales(r.Context(), d.Database, settings, r.URL.Query(), d.TokenParser, d.DataCipher, d.now())
+		if tags := i18n.SanitizeUILocales(parkedLocales); len(tags) > 0 {
+			r = r.WithContext(i18n.WithLocale(r.Context(), true, tags...))
 		}
-		resolved, err := accountlaunch.ResolveLaunch(r.Context(), d.Database, settings, r.URL.Query(), d.TokenParser, d.DataCipher, d.now())
 		if err != nil {
 			if isClientLaunchError(err) {
 				d.renderLaunchError(w, r, settings, "account.error.invalid_launch_title", "account.error.invalid_launch_body")

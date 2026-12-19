@@ -6,6 +6,8 @@
 <h1 class="auth-title">{{ T $.ctx "account.email_verification.title" }}</h1>
 {{- if .targetEmail }}
 <p class="auth-lead">{{ T $.ctx "account.email_verification.lead" "email" .targetEmail }}</p>
+{{- else if .currentEmail }}
+<p class="auth-lead">{{ T $.ctx "account.email_verification.lead_verified" "email" .currentEmail }}</p>
 {{- else }}
 <p class="auth-lead">{{ T $.ctx "account.email_verification.lead_empty" }}</p>
 {{- end }}
@@ -17,7 +19,7 @@
 </div>
 {{- end }}
 
-{{- if and .error (ne .errorField "verificationCode") }}
+{{- if and .error (or (ne .errorField "verificationCode") (not .targetEmail)) }}
 <div class="notice notice-danger mt-4" role="alert"><p>{{ .error }}</p></div>
 {{- end }}
 

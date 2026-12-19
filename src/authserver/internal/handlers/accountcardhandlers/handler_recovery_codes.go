@@ -103,7 +103,6 @@ func (d *Deps) renderRecoveryCodesCard(w http.ResponseWriter, r *http.Request, c
 	bind["lockedOut"] = status.LockedOut
 	bind["total"] = status.Total
 	bind["remaining"] = status.Remaining
-	bind["otpCardURL"] = cardURL("/account/otp", cc.flowID)
 	bind["newRecoveryCodes"] = newCodes
 	if len(newCodes) > 0 {
 		bind["newRecoveryCodesText"] = strings.Join(newCodes, "\n")

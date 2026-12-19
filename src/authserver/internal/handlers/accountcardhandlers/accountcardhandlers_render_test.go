@@ -175,6 +175,8 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 		withDeleteFlow bool
 		allowPwdInputs bool
 		mustContain    []string
+		mustContainEn  []string
+		mustContainAr  []string
 		mustNotContain []string
 	}{
 		{
@@ -215,10 +217,11 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			mustContain:  []string{`id="new-recovery-codes"`, "ABCD-1234", "EFGH-5678", `data-copy-target="new-recovery-codes"`},
 		},
 		{
-			name:        "recovery-codes",
-			path:        "/account/recovery-codes",
-			dataPage:    "account-recovery-codes",
-			mustContain: []string{"8"},
+			name:          "recovery-codes",
+			path:          "/account/recovery-codes",
+			dataPage:      "account-recovery-codes",
+			mustContainEn: []string{"8 of your 10"},
+			mustContainAr: []string{"8 من رموز الاسترداد العشرة"},
 		},
 		{
 			name:     "data",
@@ -335,6 +338,16 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 				for _, want := range tc.mustContain {
 					assert.Contains(t, html, want, "%s (%s) missing expected content %q", tc.name, lang, want)
 				}
+				switch lang {
+				case "en":
+					for _, want := range tc.mustContainEn {
+						assert.Contains(t, html, want, "%s (en) missing expected content %q", tc.name, want)
+					}
+				case "ar":
+					for _, want := range tc.mustContainAr {
+						assert.Contains(t, html, want, "%s (ar) missing expected content %q", tc.name, want)
+					}
+				}
 				for _, forbid := range tc.mustNotContain {
 					assert.NotContains(t, html, forbid, "%s (%s) contained forbidden content %q", tc.name, lang, forbid)
 				}
@@ -350,4 +363,80 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestEmailVerifyCard_R2_1VerifiedLeadAndR2_2EmptyTargetErrorVisible(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	settings := defaultSettings()
+	rend := render.New(web.TemplateFS(), web.StaticFS(), nil)
+
+	t.Run("R2-1 verified user sees verified lead with address and never lead_empty", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		ss := newMemSessionStore()
+		ls := accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName)
+		user := &record.User{
+			ID:            70,
+			Subject:       "sub-verified-70",
+			Enabled:       true,
+			Email:         "ada@example.com",
+			EmailVerified: true,
+		}
+		us := freshSession(now, user)
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, us.SessionIdentifier).Return(us, nil)
+		db.On("UserSessionLoadUser", mock.Anything, mock.Anything, us).Return(nil)
+
+		deps := &Deps{
+			Database:         db,
+			Renderer:         rend,
+			SessionStore:     ss,
+			CeremonyStore:    &stubCeremonyStore{},
+			LaunchStore:      ls,
+			AccountCeremony:  authflow.NewAccountCeremony(db, stubSessionValidator{valid: true}),
+			SessionValidator: stubSessionValidator{valid: true},
+			AuditLogger:      &stubAuditLogger{},
+			BaseURL:          "https://auth.example.com",
+			Now:              func() time.Time { return now },
+		}
+		r := routing.New()
+		Register(r, nil, deps)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email/verify", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		html := rr.Body.String()
+		assert.Contains(t, html, "ada@example.com is verified.")
+		assert.NotContains(t, html, "Your account has no email address.")
+	})
+
+	t.Run("R2-2 verificationCode field error still renders page alert when targetEmail is empty", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		ss := newMemSessionStore()
+		ls := accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName)
+		user := &record.User{
+			ID:            71,
+			Subject:       "sub-empty-71",
+			Enabled:       true,
+			Email:         "",
+			EmailVerified: false,
+		}
+		us := freshSession(now, user)
+		deps := &Deps{
+			Database:         db,
+			Renderer:         rend,
+			SessionStore:     ss,
+			CeremonyStore:    &stubCeremonyStore{},
+			LaunchStore:      ls,
+			SessionValidator: stubSessionValidator{valid: true},
+			Now:              func() time.Time { return now },
+		}
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email/verify", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		cc := &cardContext{settings: settings, session: us, user: user}
+		deps.renderEmailVerifyCard(rr, req, cc, "Email is not set.", "verificationCode", "", 0)
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		html := rr.Body.String()
+		assert.Contains(t, html, `role="alert"`)
+		assert.Contains(t, html, "Email is not set.")
+	})
 }

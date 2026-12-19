@@ -1,6 +1,7 @@
 package accountcardhandlers
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
@@ -31,7 +32,9 @@ func (d *Deps) handleFlowReturn(w http.ResponseWriter, r *http.Request, cc *card
 		d.Renderer.InternalServerError(w, r, err)
 		return
 	}
-	_ = d.clearRecoveryCodesFlash(w, r)
+	if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+		slog.ErrorContext(r.Context(), "unable to clear recovery codes flash on hub flow return", "error", clearErr)
+	}
 	if !cc.settings.AccountHubEnabled {
 		d.Renderer.NotFound(w, r)
 		return
