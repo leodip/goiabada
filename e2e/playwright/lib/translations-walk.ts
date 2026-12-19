@@ -294,7 +294,7 @@ export function walkPagesIn(translation: Translation) {
     // language in My Account, which every console page they open from then on is drawn in.
     const { context, page: own } = await signInToConsole(browser, user);
     await own.locator("#pageLanguage").selectOption(tag);
-    await own.getByRole("button", { name: "Save", exact: true }).click();
+    await own.getByRole("button", { name: "Save profile", exact: true }).click();
     await expect(own.getByText(wording.profileSaved, { exact: true })).toBeVisible();
     await own.setViewportSize({ width: 320, height: 740 });
     await own.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });

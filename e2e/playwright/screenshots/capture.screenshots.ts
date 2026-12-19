@@ -76,7 +76,7 @@ async function setUp(browser: Browser) {
   await page.locator("#givenName").fill(administrator.givenName);
   await page.locator("#familyName").fill(administrator.familyName);
   await page.locator("#username").fill(administrator.username);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect(page.getByText("Profile saved.", { exact: true })).toBeVisible();
 
   await page.goto(`${env.adminUrl}/account/phone`);
