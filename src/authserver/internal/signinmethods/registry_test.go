@@ -1,7 +1,11 @@
 package signinmethods
 
 import (
+	"context"
+	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/core/hashutil"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -980,4 +984,49 @@ func TestRegistry_ProjectAMR(t *testing.T) {
 		assert.Nil(t, reg.ProjectAMR("mfa"))
 		assert.Empty(t, reg.ProjectAMRString(""))
 	})
+}
+
+type attemptLog struct {
+	event   string
+	details map[string]any
+}
+
+func (l *attemptLog) Log(_ context.Context, event string, details map[string]any) {
+	l.event, l.details = event, details
+}
+
+func TestCredentialMethodLimitsAndAudit(t *testing.T) {
+	for _, m := range Default().Methods() {
+		require.NotNil(t, m.Flow.Credential)
+		for _, prefix := range []string{"auth_failed_", "auth_success_"} {
+			assert.Contains(t, audit.EventTypes(), prefix+m.ID())
+		}
+	}
+	t.Run("a fallback cannot share only the password account tier", func(t *testing.T) {
+		pwd, _ := Default().Method(IDPassword)
+		fallback, _ := Default().Method(IDRecoveryCode)
+		fallback.Flow.FallbackOf = IDPassword
+		fallback.Flow.AllowedLevels = 0 // inherit the new primary's placement
+		fallback.Flow.Credential.Failure = pwd.Flow.Credential.Failure
+		_, err := NewRegistry(pwd, fallback)
+		require.ErrorContains(t, err, "composite password budget")
+	})
+
+	m, _ := Default().Method(IDPassword)
+	m.Protocol.ID = "example"
+	for _, bad := range []FailureTier{{}, {Name: "example", Limit: 101, Window: time.Minute}} {
+		m.Flow.Credential = &CredentialLimits{Failure: bad}
+		_, err := NewRegistry(m)
+		require.Error(t, err)
+	}
+	m.Flow.Credential.Failure.Limit = 100
+	r, err := NewRegistry(m)
+	require.NoError(t, err)
+	log := &attemptLog{}
+	r.LogAttempt(context.Background(), log, "example", false, 0, " Ana ", nil)
+	assert.Equal(t, "auth_failed_example", log.event)
+	assert.Equal(t, map[string]any{"identifier_digest": hashutil.HashString("ana")}, log.details)
+	r.LogAttempt(context.Background(), log, "example", true, 7, "", nil)
+	assert.Equal(t, "auth_success_example", log.event)
+	assert.Equal(t, map[string]any{"user_id": int64(7)}, log.details)
 }

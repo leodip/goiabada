@@ -896,6 +896,33 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   for Western digits by name, which a tag such as `ar-EG` does not default to. All built-in
   catalogs change together.
 
+## Sign-in method entries
+
+Register a level-1 method with its own `Step` and an `EntryPartial` named `sign_in_<id>`
+under the auth server's `web/template/partials`. The renderer compiles the calls into
+`sign_in_entries` when parsing `auth_pwd.html`. Use ordinary escaped template fields.
+Keep the shared identifier (wire name `email`, label and type from the identity settings),
+ceremony marker, notices and footer on the page. A block supplies only its own controls.
+The password block also holds its Turnstile widget.
+
+- A single method keeps its dedicated page and state. The single password submit button
+  stays unnamed. With several methods the page is one form, usable without JavaScript.
+  Give each block one submit button with the method in its text, `name="method"`,
+  the registered ID as its value and the step path as its `formaction`. Give every other
+  button `type="button"`. Use an end-user `auth.*` translation for each label.
+- Source and visual order both follow the operator's order. Native Enter submits through
+  the first submit button even from a later block's field. Its name, value and action apply
+  just as on a click. Put Password first for Enter to sign in with a password.
+  Keep `data-submit-once` on the form so the named submitter stays enabled.
+- Gate the submission on the method state or `level1_choice`, check the named button with
+  `acceptEntry` and recheck the client policy. Read only the shared identifier and the
+  selected method's fields from the body. Ignore other credentials entirely, including
+  for logging, auditing and failure budgets. Give the same refusal for an unknown account
+  and a missing credential or account prerequisite.
+- At level 2 draw `level2_choices` in its own POST form after the credential form, including
+  after a refusal. The code field keeps its default Verify button. Switching sends only
+  `ceremonyId` and `method`. The one-time display of newly issued recovery codes has no switch.
+
 ## Admin route abilities
 
 Admin pages and helpers do not check raw scope strings directly; both the auth server's Admin API

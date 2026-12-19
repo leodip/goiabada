@@ -24,8 +24,8 @@ import (
 	"github.com/leodip/goiabada/core/metrics"
 )
 
-// authContextGetter reads the ceremony a request names (ceremony.RequestedID), whose user keys the OTP
-// budget: the ceremony the step boundary loads, and so the one whose code the step checks.
+// authContextGetter reads the same ceremony as the step boundary (ceremony.RequestedID).
+// Its user keys second-step attempts, including the OTP budget.
 //
 // The limiter's three ports are unexported, like every other port in this module: the handler
 // helper, the renderer and the audit logger satisfy them structurally, and nothing outside this
@@ -132,6 +132,9 @@ const (
 	// countedBySigningInUser is the user of the sign-in ceremony the request names, whom the
 	// ceremony has already authenticated with a password.
 	countedBySigningInUser
+	// countedBySignIn counts the typed identifier until the ceremony has
+	// identified a user. One method may be offered at both levels.
+	countedBySignIn
 	// countedByTokenUser is the subject of the access token the API authentication middleware
 	// validated.
 	countedByTokenUser
@@ -165,6 +168,8 @@ func (k countedBy) String() string {
 		return "IP address and account"
 	case countedBySigningInUser:
 		return "signing-in user"
+	case countedBySignIn:
+		return "sign-in name or signing-in user"
 	case countedByTokenUser:
 		return "access token's user"
 	}
@@ -437,8 +442,8 @@ type RateLimiter struct {
 	pwdIP      *failureTier
 	// pwdIPRequests is the per-address ceiling on every password check, successful ones included,
 	// beside pwdIP's budget of failures. ropcIPRequests is its twin on the password grant.
-	pwdIPRequests *requestTier
-	otp           *failureTier
+	pwdIPRequests  *requestTier
+	methodFailures map[string]*failureTier
 	// emailVerification bounds guessing at the account's own email verification code.
 	emailVerification *failureTier
 	// emailVerificationSend bounds the verification mail an account can have sent.
@@ -481,6 +486,12 @@ type RateLimiter struct {
 func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jsonWriter jsonErrorWriter,
 	auditLogger auditEventLogger, enabled bool, credentialCounts credentialCounter, reg *metrics.Registry) *RateLimiter {
 
+	return newRateLimiter(ceremonyStore, renderer, jsonWriter, auditLogger, enabled, credentialCounts, reg, signinmethods.Default())
+}
+
+func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jsonWriter jsonErrorWriter,
+	auditLogger auditEventLogger, enabled bool, credentialCounts credentialCounter, reg *metrics.Registry, methods *signinmethods.Registry) *RateLimiter {
+
 	// Every tier is built through one of these three, which is what makes the limiter label's set
 	// every tier's name: a tier built any other way would be counted as other. newFailureTier says
 	// what failure and failureInProcess each fix.
@@ -498,6 +509,27 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		return newFailureTier(name, counted, keyField, limit, window, nil)
 	}
 
+	pwdMethod, _ := methods.Method(signinmethods.IDPassword)
+	pwd := pwdMethod.Flow.Credential
+	methodFailures := map[string]*failureTier{}
+	registered := methods.Methods()
+	for _, method := range registered {
+		limits := method.Flow.Credential
+		if limits == nil || method.ID() == signinmethods.IDPassword || method.IsFallback() {
+			continue
+		}
+		counted := countedBySignIn
+		if !method.AllowsLevel(signinmethods.Level1) {
+			counted = countedBySigningInUser
+		}
+		tier := limits.Failure
+		methodFailures[method.ID()] = failure(tier.Name, counted, tier.Limit, tier.Window)
+	}
+	for _, method := range registered {
+		if method.IsFallback() && method.Flow.Credential != nil {
+			methodFailures[method.ID()] = methodFailures[method.Flow.FallbackOf]
+		}
+	}
 	m := &RateLimiter{
 		ceremonyStore: ceremonyStore,
 		renderer:      renderer,
@@ -524,8 +556,8 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// refuses and disables the authenticator at 100 until a new one is set up. Both tiers
 		// count failures only, so a user who signs in spends nothing (#219).
 		pwdAccount: newAccountTiers(
-			failure("pwd_account_net", countedByIPAndAccount, 10, 15*time.Minute),
-			failure("pwd_account", countedByAccount, 100, 60*time.Minute),
+			failure(pwd.Network.Name, countedByIPAndAccount, pwd.Network.Limit, pwd.Network.Window),
+			failure(pwd.Failure.Name, countedByAccount, pwd.Failure.Limit, pwd.Failure.Window),
 		),
 		// per-IP password failures: stops one host spraying wrong passwords across many
 		// accounts. Failures only, so an office, a school or a carrier-grade NAT signing many
@@ -533,7 +565,7 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// 31st person in a minute and everyone behind them; a check that names no account it
 		// can find counts, as on the account tiers. Counted in the process on every engine
 		// (#564 decisions 2 and 3).
-		pwdIP: failureInProcess("pwd_ip", countedByIP, "ip", 30, 1*time.Minute),
+		pwdIP: failureInProcess(pwd.IP.Name, countedByIP, "ip", pwd.IP.Limit, pwd.IP.Window),
 		// per-IP password checks, every request counted, successful ones and a disabled account's
 		// right password included. pwdIP's budget of failures leaves the checks a correct password
 		// passes unbounded, and each costs a bcrypt, an audit row and a session write: one account
@@ -548,7 +580,7 @@ func NewRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// Five rather than three because the same limiter covers enrollment, where
 		// pointing the wrong entry in an authenticator app at the form burns codes, and a
 		// resubmitted code is refused as a replay and so counts as a failure too (#219).
-		otp: failure("otp", countedBySigningInUser, 5, 15*time.Minute),
+		methodFailures: methodFailures,
 		// per-subject email verification failures. The code is four letters plus four
 		// digits, 26^4 x 10^4, so 5 failures per 15 minutes puts a hit on the far side of a
 		// human lifetime. It needs a bound at all because the chain in front of it is short:
@@ -966,7 +998,6 @@ func (m *RateLimiter) limitFailuresPerSubject(next http.Handler, t *failureTier,
 			next.ServeHTTP(w, r)
 			return
 		}
-
 		held, err := t.limiter.Reserve(r.Context(), key)
 		if err != nil {
 			m.fault(w, r, class, err)
@@ -977,6 +1008,19 @@ func (m *RateLimiter) limitFailuresPerSubject(next http.Handler, t *failureTier,
 			return
 		}
 
+		if t.countedBy == countedBySignIn {
+			m.checkCredential(w, r, held, next, func(key string) (heldReservation, *tier, string, error) {
+				slot, err := t.limiter.Reserve(r.Context(), key)
+				if err != nil {
+					return nil, nil, "", err
+				}
+				if slot == nil {
+					return nil, &t.tier, key, nil
+				}
+				return slot, nil, "", nil
+			})
+			return
+		}
 		reservation := &reqctx.CredentialReservation{}
 		r = withCredentialReservation(r, reservation)
 		defer func() {
@@ -985,6 +1029,19 @@ func (m *RateLimiter) limitFailuresPerSubject(next http.Handler, t *failureTier,
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// LimitMethod binds a registered credential check to its failure budget.
+// Password retains its composite account, network and password-grant reservations.
+func (m *RateLimiter) LimitMethod(id string) func(http.Handler) http.Handler {
+	if id == signinmethods.IDPassword {
+		return m.LimitPwd
+	}
+	t := m.methodFailures[id]
+	if t == nil {
+		panic("missing sign-in failure tier for " + id)
+	}
+	return func(next http.Handler) http.Handler { return m.limitFailuresPerSubject(next, t, rejectBrowser) }
 }
 
 // LimitOTP rate limits the OTP check, on the user of the sign-in ceremony the submitted form names:
@@ -1001,7 +1058,7 @@ func (m *RateLimiter) limitFailuresPerSubject(next http.Handler, t *failureTier,
 // key a bucket on, and the handler rejects that request before reaching the OTP secret or the
 // database.
 func (m *RateLimiter) LimitOTP(next http.Handler) http.Handler {
-	return m.limitFailuresPerSubject(next, m.otp, rejectBrowser)
+	return m.LimitMethod(signinmethods.IDOTP)(next)
 }
 
 // LimitEmailVerification rate limits the account's own email verification check, on the
@@ -1307,10 +1364,19 @@ func (m *RateLimiter) bucket(r *http.Request, t *tier, account string) (string, 
 		return ratelimit.AccountKey(account), nil, true
 	case countedByIPAndAccount:
 		return accountNetworkRateLimitKey(r, ratelimit.AccountKey(account)), nil, true
-	case countedBySigningInUser:
+	case countedBySigningInUser, countedBySignIn:
 		authContext, err := m.ceremonyStore.GetAuthContext(r)
 		if err != nil {
 			return "", nil, false
+		}
+		if t.countedBy == countedBySignIn && authContext.UserID == 0 {
+			name := signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))
+			var details map[string]any
+			if name != "" {
+				details = map[string]any{"identifier_digest": typedAddressDigest(name)}
+			}
+			// A username like user_42 cannot spend another user's second-step budget.
+			return "name_" + ratelimit.AccountKey(name), details, true
 		}
 		return fmt.Sprintf("user_%d", authContext.UserID), map[string]interface{}{"user_id": authContext.UserID}, true
 	case countedByTokenUser:
@@ -1449,24 +1515,33 @@ func (m *RateLimiter) LimitROPC(next http.Handler) http.Handler {
 	})
 }
 
-// ReservePasswordSubject connects the password resolver to the request's
+// ReserveCredentialSubject connects the credential resolver to the request's
 // reservation without importing HTTP or request context types into authflow.
-func ReservePasswordSubject(ctx context.Context, subject string) (bool, error) {
+func ReserveCredentialSubject(ctx context.Context, subject string) (bool, error) {
 	res, ok := reqctx.CredentialReservationFrom(ctx)
 	if !ok || res.ReserveSubject == nil {
-		return false, errs.New("missing password reservation")
+		return false, errs.New("missing credential reservation")
 	}
 	return res.ReserveSubject(subject)
 }
 
 func (m *RateLimiter) checkPassword(w http.ResponseWriter, r *http.Request, typed heldReservation, next http.Handler) {
+	m.checkCredential(w, r, typed, next, func(key string) (heldReservation, *tier, string, error) {
+		return m.reserveAccountKey(r, m.pwdAccount, key)
+	})
+}
+
+// Mixed-mode lookup reserves the same budget under the account's stable
+// subject. Only the typed name can cause a visible rate-limit response.
+func (m *RateLimiter) checkCredential(w http.ResponseWriter, r *http.Request, typed heldReservation, next http.Handler,
+	reserve func(string) (heldReservation, *tier, string, error)) {
 	var shared heldReservation
 	res := &reqctx.CredentialReservation{}
 	res.ReserveSubject = func(subject string) (bool, error) {
 		if shared != nil {
-			return false, errs.New("duplicate password reservation")
+			return false, errs.New("duplicate credential reservation")
 		}
-		slot, t, key, err := m.reserveAccountKey(r, m.pwdAccount, ratelimit.SubjectKey(subject))
+		slot, t, key, err := reserve(ratelimit.SubjectKey(subject))
 		if err != nil {
 			return false, err
 		}

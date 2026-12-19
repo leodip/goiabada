@@ -63,7 +63,7 @@ type pageGroup struct {
 // value and a prefix selects a group.
 var pageGroups = []pageGroup{
 	{Name: "Auth server pages", Server: AuthServer, Pages: []string{
-		"sign-in", "one-time-code", "authenticator-setup", "recovery-code", "new-recovery-codes",
+		"sign-in", "two-factor-setup-choice", "one-time-code", "authenticator-setup", "recovery-code", "new-recovery-codes",
 		"keep-signed-in", "consent", "legal-acceptance", "legal-document",
 		"register", "register-check-email", "register-success", "activation-result", "activate-account",
 		"forgot-password", "reset-password",

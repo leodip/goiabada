@@ -148,8 +148,11 @@ func TestCompletion_PausesForKeepSignedInQuestionBeforeBindingOrLegalOrConsent(t
 		sessionValid  bool
 		consentReq    bool
 		legalDocsOwed bool
+		synthetic     bool
 	}{
 		{
+			name: "another level 1 proof also owes the question", synthetic: true,
+		}, {
 			name:          "create arm with consent and legal documents owed pauses before binding",
 			consentReq:    true,
 			legalDocsOwed: true,
@@ -239,6 +242,12 @@ func TestCompletion_PausesForKeepSignedInQuestionBeforeBindingOrLegalOrConsent(t
 				KeepSignedInMaxLifetimeInSeconds: 2592000,
 			}
 
+			if tc.synthetic {
+				op.WithRegistry(activePolicyMultiMethodRegistry(t))
+				settings.SignInMethodsLevel1 = `["passkey"]`
+				ac.RecordLevel1Verified("passkey", &record.User{ID: 10, AuthStateGeneration: 3, Level2Generation: otpGen}, pwdAt)
+				ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+			}
 			result, err := op.Run(context.Background(), browser, settings, ac, sid, "198.51.100.1")
 			require.NoError(t, err)
 			assert.Equal(t, "/auth/keep-signed-in", result.NextStep)

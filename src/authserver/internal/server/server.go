@@ -35,6 +35,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/revocationmetrics"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
 	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/core/errs"
@@ -211,6 +212,9 @@ func (s *Server) Start(ctx context.Context) (drained bool, err error) {
 		return true, errs.New("no listener is enabled, so the auth server cannot start: configure at least one of the http and https listeners")
 	}
 
+	if err := render.New(s.templateFS, s.staticFS, s.database).CheckSignInEntries(signinmethods.Default()); err != nil {
+		return true, err
+	}
 	s.registerRoutes()
 
 	var listeners []listener

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/buildinfo"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -214,6 +215,29 @@ func (h *Renderer) RenderTemplateToBuffer(r *http.Request, layoutName string, te
 	return &buf, nil
 }
 
+// CheckSignInEntries checks the embedded blocks before accepting requests.
+// All registered methods must be renderable, including those currently disabled.
+func (h *Renderer) CheckSignInEntries(registry *signinmethods.Registry) error {
+	set, err := h.pageSet("layouts/auth_layout.html", "auth_pwd.html")
+	if err != nil {
+		return err
+	}
+	for _, m := range registry.Methods() {
+		if !m.IsSelectable() || !m.AllowsLevel(signinmethods.Level1) {
+			continue
+		}
+		name := m.Flow.EntryPartial
+		if !entryName(name) || set.templ.Lookup(name) == nil {
+			return errs.Errorf("missing sign-in block for %q", m.ID())
+		}
+	}
+	return nil
+}
+
+func entryName(name string) bool {
+	return strings.HasPrefix(name, "sign_in_") && name != "sign_in_entries" && !strings.HasSuffix(name, ".html")
+}
+
 // pageSet is the template set a page is drawn from, its layout, its template and every shared
 // partial, parsed the first time the page is drawn and kept.
 func (h *Renderer) pageSet(layoutName string, templateName string) (*templateSet, error) {
@@ -238,6 +262,21 @@ func (h *Renderer) pageSet(layoutName string, templateName string) (*templateSet
 		templ, err := template.New(name).Funcs(templateFuncMap).Funcs(template.FuncMap{"asset": h.assets.url}).ParseFS(h.templateFS, templateFiles...)
 		if err != nil {
 			return nil, errs.Wrap(err, "unable to render template")
+		}
+		if templateName == "auth_pwd.html" {
+			// html/template requires literal call names. Compile the calls once
+			// from the embedded partials, leaving all submitted values autoescaped.
+			var dispatch strings.Builder
+			dispatch.WriteString(`{{define "sign_in_entries"}}{{range .entries}}`)
+			for _, part := range templ.Templates() {
+				if entryName(part.Name()) {
+					fmt.Fprintf(&dispatch, `{{if eq .Method.Flow.EntryPartial %q}}{{template %q $}}{{end}}`, part.Name(), part.Name())
+				}
+			}
+			dispatch.WriteString(`{{end}}{{end}}`)
+			if _, err := templ.Parse(dispatch.String()); err != nil {
+				return nil, errs.Wrap(err, "unable to parse sign-in blocks")
+			}
 		}
 		return &templateSet{templ: templ, page: stylingcontract.PageName(templ)}, nil
 	})

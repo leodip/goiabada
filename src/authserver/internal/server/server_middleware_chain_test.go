@@ -218,7 +218,7 @@ func TestInitRoutes_TheSignInStepsNameTheirClientAheadOfTheirGuards(t *testing.T
 	// By prefix: the compiler may name the closure SignInPageClient.func1 or, inlined, .1.
 	const namer = "github.com/leodip/goiabada/authserver/internal/middleware.SignInPageClient."
 	steps := []string{
-		"GET /auth/level1", "GET /auth/level1completed", "GET /auth/level2", "GET /auth/completed",
+		"GET /auth/level1", "GET /auth/level1completed", "GET /auth/level2", "POST /auth/level2", "GET /auth/completed",
 		"GET /auth/issue", "GET /auth/pwd", "POST /auth/pwd", "GET /auth/otp", "POST /auth/otp",
 		"GET /auth/recovery-codes", "POST /auth/recovery-codes", "GET /auth/keep-signed-in",
 		"POST /auth/keep-signed-in", "GET /auth/legal-acceptance",

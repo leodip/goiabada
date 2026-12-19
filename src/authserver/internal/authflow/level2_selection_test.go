@@ -11,30 +11,13 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
-// decideLevel2Arm adapts signinmethods.Registry.SelectLevel2 to ceremony states and routes. The
-// default level-2 policy matrix lives in internal/signinmethods (TestDefaultRegistry_SelectLevel1AndLevel2);
-// this test covers the adapter's skip mapping, error propagation, and default-registry fallback,
-// while TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup covers custom verify/setup routing (#1109).
-func TestDecideLevel2Arm(t *testing.T) {
-	t.Run("nil registry uses default and maps skip to authentication_completed", func(t *testing.T) {
-		sel, state, path, err := decideLevel2Arm(nil, record.ACRLevel2Optional, &record.User{OTPEnabled: false})
-
-		require.NoError(t, err)
-		assert.Equal(t, signinmethods.Level2Skip, sel.Outcome)
-		assert.Equal(t, ceremony.AuthStateAuthenticationCompleted, state)
-		assert.Equal(t, "/auth/completed", path)
-	})
-
-	t.Run("propagates selection error with empty state and path", func(t *testing.T) {
-		_, state, path, err := decideLevel2Arm(signinmethods.Default(), record.ACRLevel1, &record.User{OTPEnabled: true})
-
-		require.EqualError(t, err, "invalid targetAcrLevel: urn:goiabada:level1")
-		assert.Empty(t, state)
-		assert.Empty(t, path)
-	})
+func TestLevel2Destination_Skip(t *testing.T) {
+	state, path := level2Destination(signinmethods.Level2Selection{Outcome: signinmethods.Level2Skip})
+	assert.Equal(t, ceremony.AuthStateAuthenticationCompleted, state)
+	assert.Equal(t, "/auth/completed", path)
 }
 
-func TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup(t *testing.T) {
+func TestLevel2Destination_SyntheticRegistry(t *testing.T) {
 	reg, err := signinmethods.NewRegistry(
 		signinmethods.Method{
 			Protocol: signinmethods.Protocol{
@@ -76,15 +59,17 @@ func TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	sel, state, path, err := decideLevel2Arm(reg, record.ACRLevel2Optional, &record.User{Username: "has-key", OTPEnabled: true})
+	sel, err := reg.SelectLevel2(record.ACRLevel2Optional, &record.User{Username: "has-key", OTPEnabled: true})
 	require.NoError(t, err)
+	state, path := level2Destination(sel)
 	assert.Equal(t, signinmethods.Level2Verify, sel.Outcome)
 	assert.Equal(t, "webauthn", sel.Method.ID())
 	assert.Equal(t, ceremony.AuthState("level2_webauthn"), state)
 	assert.Equal(t, "/auth/webauthn", path)
 
-	sel, state, path, err = decideLevel2Arm(reg, record.ACRLevel2Mandatory, &record.User{})
+	sel, err = reg.SelectLevel2(record.ACRLevel2Mandatory, &record.User{})
 	require.NoError(t, err)
+	state, path = level2Destination(sel)
 	assert.Equal(t, signinmethods.Level2Setup, sel.Outcome)
 	assert.Equal(t, signinmethods.IDOTP, sel.Method.ID())
 	assert.Equal(t, ceremony.AuthState("level2_otp_setup"), state)

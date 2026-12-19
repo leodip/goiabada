@@ -30,4 +30,5 @@
 <p class="auth-footer">
   <a class="text-link" href="/auth/otp?ceremony={{ .ceremonyId }}">{{ T $.ctx "auth.otp_recovery.back" }}</a>
 </p>
+{{ template "level2_choices" . }}
 {{end}}

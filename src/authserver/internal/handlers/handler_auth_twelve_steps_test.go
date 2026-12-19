@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ import (
 
 // The one table of #945 decision 4 (extended for /auth/keep-signed-in in #1167): walks sign-ins
 // whose proof has ended — and the cases where a condition rightly does not apply — through all
-// fourteen registered steps after level 1 is proven: the twelve steps between (on seven addresses)
+// fifteen registered steps after level 1 is proven: the thirteen steps between (on seven addresses)
 // and the two ends (/auth/completed and /auth/issue).
 //
 // Each step's expected answers are written out per proof (fresh level-1 proof vs session-backed)
@@ -456,6 +457,62 @@ func twelveSignInSteps() []twelveStepRow {
 			},
 			request: func(f *twelveStepFixture, sessionID string) *http.Request {
 				return f.getRequest("/auth/level2", sessionID)
+			},
+			armProceed: func(_ *testing.T, f *twelveStepFixture, _ bool, _ twelveStepCondition, _ *record.User, _ *record.UserSession) {
+				f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+					Return(&record.Client{ID: 10, ClientIdentifier: "test-client", Enabled: true, DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Once()
+				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+					return ac.AuthState == ceremony.AuthStateLevel2OTP
+				})).Return(nil).Once()
+			},
+			assertClean: func(t *testing.T, f *twelveStepFixture) {
+				f.database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
+			},
+		},
+
+		// 2b. POST /auth/level2 (before session)
+		{
+			name:             "2b. POST /auth/level2",
+			level1ProofState: ceremony.AuthStateRequiresLevel2,
+			sessionState:     ceremony.AuthStateRequiresLevel2,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeRestart303,
+				level1ProofTimeMissing: outcomeRestart303,
+			},
+			session: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
+			},
+			proceedStatus:   http.StatusSeeOther,
+			proceedLocation: testBaseURL + "/auth/otp?ceremony=" + testCeremonyID,
+			handler: func(f *twelveStepFixture) http.HandlerFunc {
+				return buildAuthLevel2Get(authLevel2GetDeps{
+					pageRenderer:       f.pageRenderer,
+					ceremonyStore:      f.ceremonyStore,
+					userSessionManager: f.userSessionManager,
+					database:           f.database,
+					templateFS:         fstest.MapFS{},
+					auditLogger:        f.auditLogger,
+					now:                f.nowFunc(),
+				})
+			},
+			request: func(f *twelveStepFixture, sessionID string) *http.Request {
+				return f.postRequest("/auth/level2", url.Values{"method": {"otp"}}, sessionID)
 			},
 			armProceed: func(_ *testing.T, f *twelveStepFixture, _ bool, _ twelveStepCondition, _ *record.User, _ *record.UserSession) {
 				f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
@@ -1241,14 +1298,31 @@ func twelveSignInSteps() []twelveStepRow {
 	}
 }
 
-// TestTwelveSteps_ProofTable walks all fourteen registered steps after level 1 (the twelve between
+// TestTwelveSteps_ProofTable walks all fifteen registered steps after level 1 (the thirteen between
 // and the two ends, /auth/completed and /auth/issue) across both level-1 proof sources (fresh
 // level-1 proof and session) and every proof-ending condition, holding each step to the literal
 // answer in the table of #945 decision 4 (extended in #1167, generalized in #1109 decision 5).
 func TestTwelveSteps_ProofTable(t *testing.T) {
 	steps := twelveSignInSteps()
-	require.Len(t, steps, 14, "all fourteen registered steps after level 1 must be in the table")
+	require.Len(t, steps, 15, "all fifteen registered steps after level 1 must be in the table")
 
+	covered := map[string]bool{}
+	for _, row := range steps {
+		fields := strings.Fields(row.name)
+		covered[fields[1]+" "+fields[2]] = true
+	}
+	require.True(t, covered["POST /auth/level2"])
+	for _, m := range signinmethods.Default().Methods() {
+		if m.IsSelectable() && m.AllowsLevel(signinmethods.Level2) {
+			for _, step := range []signinmethods.Step{m.Flow.Step, m.Flow.SetupStep} {
+				if step.Path != "" {
+					for _, verb := range []string{"GET", "POST"} {
+						require.True(t, covered[verb+" "+step.Path], "missing proof case for %s %s", verb, step.Path)
+					}
+				}
+			}
+		}
+	}
 	proofs := []struct {
 		name     string
 		isLevel1 bool

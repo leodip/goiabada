@@ -8,8 +8,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 )
 
-// HandleAuthLevel1Get is GET /auth/level1, which accepts requires_level_1 and runs
-// authflow.Level1Selection, then sends the browser to the method it chose.
+// HandleAuthLevel1Get is GET /auth/level1, which renders the available entries
+// or redirects to the sole remaining method. Reloads resolve the policy again.
 func HandleAuthLevel1Get(
 	boundary *CeremonyBoundary,
 	pageRenderer PageRenderer,
@@ -17,7 +17,7 @@ func HandleAuthLevel1Get(
 	level1Selection *authflow.Level1Selection,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresLevel1)
+		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresLevel1, ceremony.AuthStateLevel1Choice)
 		if !ok {
 			return
 		}
@@ -25,6 +25,10 @@ func HandleAuthLevel1Get(
 		result, err := level1Selection.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings, authContext)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
+			return
+		}
+		if len(result.Choices) > 0 && result.SaveErr == nil {
+			renderLevel1Form(w, r, pageRenderer, settings, authContext, result.Display, result.Choices, nil, "", "")
 			return
 		}
 		boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)

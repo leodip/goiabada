@@ -152,7 +152,7 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 	// raw value: normalizing first would turn a whitespace-only username from
 	// a wrong guess into invalid_request, and only a wrong guess is charged to the account's
 	// rate-limit budget.
-	user, err := val.accountResolver.ResolvePassword(ctx, settings.Identity(), input.Username)
+	user, err := val.accountResolver.ResolveCredential(ctx, settings.Identity(), input.Username)
 	if err != nil {
 		return nil, err
 	}

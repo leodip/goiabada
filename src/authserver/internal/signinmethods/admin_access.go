@@ -44,7 +44,7 @@ func (e *AdminAccessError) Error() string {
 // client and satisfy administrator verification to reach PUT /api/v1/admin/settings/sign-in-methods
 // under policy and settings (#1110 decisions 4 and 13).
 //
-// It evaluates real selection and verification rules — selection order (no hypothetical chooser),
+// It evaluates real selection and verification rules — all offered choices,
 // deployment and account prerequisites, client default ACR, verify-at-entry floor, optional skip,
 // mandatory setup, and standalone multi-factor credit — while ignoring temporary lockout status,
 // remembered-browser skips and existing sessions. Refusals point at the first blocked level (1 or
@@ -74,21 +74,24 @@ func (r *Registry) ValidateAdminSignInAccess(
 	}
 
 	policy = policy.ForClient(consoleClient)
-	l1Sel, err := r.SelectLevel1WithPolicy(policy)
-	if err != nil {
-		return errs.WithStack(&AdminAccessError{
-			Level:  1,
-			Reason: AdminAccessReasonLevel1Unusable,
-		})
+	// Any complete path suffices. Report the furthest point reached.
+	reason := &AdminAccessError{Level: 1, Reason: AdminAccessReasonLevel1Unusable}
+	for _, choice := range r.Level1Choices(policy) {
+		if !r.canCompleteLevel1Method(choice.Method, settings, user) {
+			continue
+		}
+		err := r.checkAdminPath(policy, settings, user, consoleClient, choice.Method)
+		if err == nil {
+			return nil
+		}
+		if err.Level >= reason.Level {
+			reason = err
+		}
 	}
-	l1Method := l1Sel.Method
-	if !r.canCompleteLevel1Method(l1Method, settings, user) {
-		return errs.WithStack(&AdminAccessError{
-			Level:  1,
-			Reason: AdminAccessReasonLevel1Unusable,
-		})
-	}
+	return errs.WithStack(reason)
+}
 
+func (r *Registry) checkAdminPath(policy LevelPolicy, settings *record.Settings, user *record.User, consoleClient *record.Client, l1Method Method) *AdminAccessError {
 	adminVerification := ""
 	if settings != nil {
 		adminVerification = settings.AdminVerification
@@ -97,10 +100,10 @@ func (r *Registry) ValidateAdminSignInAccess(
 	// Under selective verification, RequireAdminVerification requires fresh password proof
 	// (amr containing "pwd") within the 30-minute window.
 	if adminVerification == record.AdminSelective && !methodEmitsAMR(l1Method, oidc.AuthMethodPassword.String()) {
-		return errs.WithStack(&AdminAccessError{
+		return &AdminAccessError{
 			Level:  1,
 			Reason: AdminAccessReasonSelectiveRequiresPwd,
-		})
+		}
 	}
 
 	// Simulate fresh console entry sign-in (client default raised to level2_optional under entry).
@@ -110,10 +113,10 @@ func (r *Registry) ValidateAdminSignInAccess(
 	}
 	entryHasOTPFamily, ok := r.simulateConsoleSignInLevel2(policy, settings, user, l1Method, entryTarget)
 	if !ok {
-		return errs.WithStack(&AdminAccessError{
+		return &AdminAccessError{
 			Level:  2,
 			Reason: AdminAccessReasonLevel2Unusable,
-		})
+		}
 	}
 
 	// Trust adds no extra verification proof beyond signing in to the console.
@@ -123,10 +126,10 @@ func (r *Registry) ValidateAdminSignInAccess(
 
 	if adminVerification == record.AdminVerifyAtEntry {
 		if user.OTPEnabled && !entryHasOTPFamily {
-			return errs.WithStack(&AdminAccessError{
+			return &AdminAccessError{
 				Level:  2,
 				Reason: AdminAccessReasonVerificationRequiresOTP,
-			})
+			}
 		}
 		return nil
 	}
@@ -138,16 +141,16 @@ func (r *Registry) ValidateAdminSignInAccess(
 	stepUpTarget := record.ACRMax(consoleClient.DefaultACRLevel, record.ACRLevel2Optional)
 	stepUpHasOTPFamily, ok := r.simulateConsoleSignInLevel2(policy, settings, user, l1Method, stepUpTarget)
 	if !ok {
-		return errs.WithStack(&AdminAccessError{
+		return &AdminAccessError{
 			Level:  2,
 			Reason: AdminAccessReasonLevel2Unusable,
-		})
+		}
 	}
 	if user.OTPEnabled && !stepUpHasOTPFamily {
-		return errs.WithStack(&AdminAccessError{
+		return &AdminAccessError{
 			Level:  2,
 			Reason: AdminAccessReasonVerificationRequiresOTP,
-		})
+		}
 	}
 
 	return nil
@@ -192,24 +195,23 @@ func (r *Registry) simulateConsoleSignInLevel2(
 		return l1HasOTPFamily, true
 	}
 
-	l2Sel, err := r.SelectLevel2WithPolicy(policy, targetACR, user)
+	choices, err := r.Level2Choices(policy, targetACR, user)
 	if err != nil {
 		return false, false
 	}
-	switch l2Sel.Outcome {
-	case Level2Skip:
-		return l1HasOTPFamily, true
-	case Level2Verify, Level2Setup:
-		if !l2Sel.Method.Flow.Needs.DeploymentNeedsMet(settings) || !l2Sel.Method.Flow.Needs.AccountNeedsMet(user) {
-			return false, false
+	for _, choice := range choices {
+		if choice.Outcome == Level2Skip {
+			return l1HasOTPFamily, true
 		}
-		if !l2Sel.Step.isComplete() {
-			return false, false
+		if !choice.Method.Flow.Needs.DeploymentNeedsMet(settings) {
+			continue
 		}
-		return l1HasOTPFamily || r.methodOrFallbackHasOTPFamily(l2Sel.Method), true
-	default:
-		return false, false
+		ok = true
+		if l1HasOTPFamily || r.methodOrFallbackHasOTPFamily(choice.Method) {
+			return true, true
+		}
 	}
+	return false, ok
 }
 
 func methodEmitsAMR(m Method, amr string) bool {

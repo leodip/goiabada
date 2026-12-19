@@ -24,6 +24,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
@@ -3924,7 +3925,7 @@ func TestLimitPwd_MixedNamesShareHiddenBudget(t *testing.T) {
 		req.RemoteAddr = "203.0.113.7:5000"
 		rr := httptest.NewRecorder()
 		m.LimitPwd(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ok, err := ReservePasswordSubject(r.Context(), "stable")
+			ok, err := ReserveCredentialSubject(r.Context(), "stable")
 			if err != nil || ok != (attempt < 10) {
 				t.Fatalf("attempt %d allowed %v, error %v", attempt, ok, err)
 			}
@@ -3939,6 +3940,64 @@ func TestLimitPwd_MixedNamesShareHiddenBudget(t *testing.T) {
 		}
 		if rr.Code != want {
 			t.Fatalf("attempt %d status %d, want %d", attempt, rr.Code, want)
+		}
+	}
+}
+
+func TestDeclaredMethodChargesOnlyFailuresWithSwitchOff(t *testing.T) {
+	methods := signinmethods.Default().Methods()
+	extra := methods[0]
+	extra.Protocol.ID = "example"
+	extra.Flow.AllowedLevels = signinmethods.Level1 | signinmethods.Level2
+	extra.Flow.Credential = &signinmethods.CredentialLimits{Failure: signinmethods.FailureTier{Name: "example_name", Limit: 1, Window: time.Hour}}
+	registry, err := signinmethods.NewRegistry(append(methods, extra)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := render.New(testTemplateFS, nil, nil)
+	m := newRateLimiter(stubCeremonyStore{}, renderer, renderer, &stubAuditLogger{}, false, nil, metrics.NewRegistry(), registry)
+	limit := m.LimitMethod("example")
+	for _, tc := range []struct {
+		name, userID, typed, subject string
+		fail                         bool
+		want                         int
+	}{
+		{"first success releases both reservations", "", "ana23", "stable", false, 204},
+		{"wrong first credential", "", "ana23", "stable", true, 204},
+		{"typed budget exhausted", "", "ANA23", "", false, 429},
+		{"alias sees only a hidden refusal", "", "ana@example.org", "stable", true, 401},
+		{"username resembling a second-step key", "", "user_42", "", true, 204},
+		{"wrong second credential", "42", "", "", true, 204},
+		{"different account has its own budget", "43", "", "", false, 204},
+		{"a posted name cannot override the ceremony", "42", "other", "", false, 429},
+	} {
+
+		check := limit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tc.subject != "" {
+				allowed, err := ReserveCredentialSubject(r.Context(), tc.subject)
+				if err != nil {
+					t.Error(err)
+				}
+				if !allowed {
+					m.RecordCredentialFailure(r)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+			}
+			if tc.fail {
+				m.RecordCredentialFailure(r)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		r := limiterRequest("POST", "/auth/example?userId="+tc.userID, strings.NewReader("email="+tc.typed))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		check.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%s got %d, want %d", tc.name, w.Code, tc.want)
+		}
+		if tc.want == 401 && w.Header().Get("Retry-After") != "" {
+			t.Error("disclosed hidden limit")
 		}
 	}
 }

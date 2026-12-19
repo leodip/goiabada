@@ -21,6 +21,7 @@ type AuthState string
 const (
 	AuthStateRequiresLevel1          AuthState = "requires_level_1"
 	AuthStateRequiresLevel2          AuthState = "requires_level_2"
+	AuthStateLevel1Choice            AuthState = "level1_choice"
 	AuthStateLevel1Password          AuthState = "level1_password"
 	AuthStateLevel1Completed         AuthState = "level1_password_completed"
 	AuthStateLevel1ExistingSession   AuthState = "level1_existing_session"

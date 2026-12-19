@@ -185,7 +185,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	authorizeValidator := protocolvalidation.NewAuthorizeValidator(s.database)
 	tokenParser := signingkeys.NewTokenParser(s.database)
 	permissionChecker := permissions.NewChecker(s.database)
-	tokenValidator := protocolvalidation.NewTokenValidator(s.database, tokenParser, permissionChecker, s.dataCipher).WithSubjectLimit(middleware.ReservePasswordSubject)
+	tokenValidator := protocolvalidation.NewTokenValidator(s.database, tokenParser, permissionChecker, s.dataCipher).WithSubjectLimit(middleware.ReserveCredentialSubject)
 	emailValidator := accountvalidation.NewEmailValidator(s.database)
 	passwordValidator := accountvalidation.NewPasswordValidator()
 	profileValidator := accountvalidation.NewProfileValidator(s.database)
@@ -345,7 +345,9 @@ func (s *Server) initRoutes(branches appBranches) {
 		steps := r.With(middleware.SignInPageClient(ceremonyStore))
 		steps.Get("/level1", handlers.HandleAuthLevel1Get(ceremonyBoundary, httpHelper, ceremonyStore, authflow.NewLevel1Selection(s.database, signinmethods.Default())))
 		steps.Get("/level1completed", handlers.HandleAuthLevel1CompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel1Completion(s.database, userSessionManager, auditLogger, rememberBrowserPolicy)))
-		steps.Get("/level2", handlers.HandleAuthLevel2Get(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger, rememberBrowserPolicy)))
+		level2 := handlers.HandleAuthLevel2(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger, rememberBrowserPolicy))
+		steps.Get("/level2", level2)
+		steps.Post("/level2", level2)
 		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy)))
 		steps.Get("/issue", handlers.HandleIssueGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewIssuance(s.database, codeIssuer, tokenIssuer, userSessionManager, permissionChecker, auditLogger, tokenMetrics, rememberBrowserPolicy)))
 		passwordPrompt := authflow.NewPasswordPrompt(s.database)
@@ -353,7 +355,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// The Turnstile challenge ahead of the limiter, while it is on: a submission without a
 		// verified token is refused before any tier counts it and before any password is compared
 		// (#642 decision 5).
-		steps.With(handlers.RequirePasswordChallenge(ceremonyBoundary, httpHelper, passwordPrompt, s.challengeVerifier), rateLimiter.LimitPwd).Post("/pwd", handlers.HandleAuthPwdPost(ceremonyBoundary, httpHelper, ceremonyStore, rateLimiter, passwordPrompt, authflow.NewPasswordSubmission(s.database, s.database, auditLogger).WithSubjectLimit(middleware.ReservePasswordSubject)))
+		steps.With(handlers.RequirePasswordChallenge(ceremonyBoundary, httpHelper, passwordPrompt, s.challengeVerifier), rateLimiter.LimitPwd).Post("/pwd", handlers.HandleAuthPwdPost(ceremonyBoundary, httpHelper, ceremonyStore, rateLimiter, passwordPrompt, authflow.NewPasswordSubmission(s.database, s.database, auditLogger).WithSubjectLimit(middleware.ReserveCredentialSubject)))
 		steps.Get("/otp", handlers.HandleAuthOTPGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewOTPPrompt(s.database, userSessionManager, auditLogger, otpSecretGenerator, rememberBrowserPolicy)))
 		steps.With(rateLimiter.LimitOTP).Post("/otp", handlers.HandleAuthOTPPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rateLimiter, authflow.NewOTPSubmission(s.database, s.database, userSessionManager, auditLogger, s.dataCipher, rememberBrowserPolicy), notifier))
 		// The set of recovery codes an authenticator set up during this sign-in came with, shown once

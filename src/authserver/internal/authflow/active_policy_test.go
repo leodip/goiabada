@@ -233,6 +233,63 @@ func TestActivePolicy_Level2SelectionUsesActiveSettingsAndRefusesUnusable(t *tes
 		assert.Equal(t, ceremony.AuthState("level2_key"), ac.AuthState)
 	})
 
+	for _, tc := range []struct {
+		name         string
+		otp, key     bool
+		target       record.ACRLevel
+		from         ceremony.AuthState
+		choice, want string
+	}{
+		{"pick before enrollment", false, false, record.ACRLevel2Mandatory, ceremony.AuthStateRequiresLevel2, "", "picker"},
+		{"choose setup", false, false, record.ACRLevel2Mandatory, ceremony.AuthStateRequiresLevel2, "security_key", "/auth/key/setup"},
+		{"change setup", false, false, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "security_key", "/auth/key/setup"},
+		{"switch held method", true, true, record.ACRLevel2Optional, ceremony.AuthStateLevel2OTP, "security_key", "/auth/key"},
+		{"no setup when holding another method", true, false, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "security_key", ""},
+		{"no optional setup", false, false, record.ACRLevel2Optional, ceremony.AuthStateRequiresLevel2, "security_key", ""},
+		{"unknown choice", true, true, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "unknown", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			user := &record.User{ID: 7, Enabled: true, OTPEnabled: tc.otp, EmailVerified: tc.key}
+			client := &record.Client{ID: 1, ClientIdentifier: "app", DefaultACRLevel: tc.target}
+			db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+			db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+			ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c1", ClientID: "app"})
+			ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-time.Minute))
+			ac.AuthState = tc.from
+			if tc.from == ceremony.AuthStateLevel2OTP && !tc.otp {
+				ac.OTPKeyURL = "pending"
+			}
+			settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["security_key","otp"]`}
+			browser := &activePolicyBrowserStub{}
+			op := NewLevel2Selection(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, rbPolicy).WithRegistry(reg).WithNow(func() time.Time { return now })
+			var read func() string
+			if tc.choice != "" {
+				read = func() string { return tc.choice }
+			}
+			res, err := op.Select(t.Context(), browser, settings, ac, "", read)
+			require.NoError(t, err)
+			require.NoError(t, res.SaveErr)
+			assert.Empty(t, ac.FreshLevel2Method)
+			assert.Equal(t, tc.want == "", res.Refused)
+			switch tc.want {
+			case "", "picker":
+				assert.Empty(t, browser.saves)
+				assert.Equal(t, tc.from, ac.AuthState)
+				assert.Empty(t, res.NextStep)
+				if tc.want == "picker" {
+					require.Len(t, res.Choices, 2)
+					assert.Equal(t, "security_key", res.Choices[0].Method.ID())
+					assert.Equal(t, "otp", res.Choices[1].Method.ID())
+				}
+			default:
+				assert.Len(t, browser.saves, 1)
+				assert.Equal(t, tc.want, res.NextStep)
+				assert.Empty(t, ac.OTPKeyURL)
+			}
+		})
+	}
+
 	t.Run("unusable level 2 refuses even for optional target", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		user := &record.User{ID: 7, Enabled: true, OTPEnabled: false, AuthStateGeneration: 1}

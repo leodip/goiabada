@@ -8,12 +8,12 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 )
 
-// HandleAuthLevel2Get is GET /auth/level2, which accepts requires_level_2 and runs
+// HandleAuthLevel2 handles initial GET and explicit POST selections through
 // authflow.Level2Selection. It checks first that the sign-in's level 1 proof still stands
 // (restarting at /auth/level1 or answering access_denied for a disabled account, #945 decisions 1
-// and 2), then sends the browser to /auth/otp or, for a level2_optional ceremony whose user has no
-// authenticator, to /auth/completed.
-func HandleAuthLevel2Get(
+// and 2), then shows the setup choices, redirects to a selected step or skips
+// optional verification when the user has no eligible method.
+func HandleAuthLevel2(
 	boundary *CeremonyBoundary,
 	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
@@ -22,15 +22,27 @@ func HandleAuthLevel2Get(
 	level2Selection *authflow.Level2Selection,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateRequiresLevel2)
+		states := []ceremony.AuthState{ceremony.AuthStateRequiresLevel2}
+		var readChoice func() string
+		if r.Method == http.MethodPost {
+			states = level2Selection.ChoiceStates()
+			readChoice = func() string {
+				value := r.PostFormValue("method")
+				if len(r.PostForm["method"]) != 1 {
+					return ""
+				}
+				return value
+			}
+		}
+		settings, authContext, ok := boundary.beginStep(w, r, states...)
 		if !ok {
 			return
 		}
 
 		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-		result, err := level2Selection.Run(r.Context(),
+		result, err := level2Selection.Select(r.Context(),
 			newRememberedBrowserReadingBrowserSession(w, r, ceremonyStore, rememberedBrowserCookie),
-			settings, authContext, sessionIdentifier)
+			settings, authContext, sessionIdentifier, readChoice)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
@@ -40,6 +52,17 @@ func HandleAuthLevel2Get(
 				redirectErrorFromAuthContext(authContext, result.ClientError.Client,
 					result.ClientError.Code, result.ClientError.Description),
 				result.ClearErr)
+			return
+		}
+		if result.Refused {
+			boundary.rejectStep(w, r)
+			return
+		}
+		if len(result.Choices) > 0 {
+			bind := level2FormBind(authContext, result.Display, result.Choices, nil)
+			if err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/auth_level2.html", bind); err != nil {
+				pageRenderer.InternalServerError(w, r, err)
+			}
 			return
 		}
 		boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
