@@ -542,6 +542,23 @@ func TestOTP_ActivePolicyDisallowedRestartsWithoutReadingOrEnrolling(t *testing.
 		SignInMethodsLevel2: `["security_key"]`,
 	}
 
+	t.Run("another accepted credential became available before setup", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		user := &record.User{ID: 7, Enabled: true, PhoneNumberVerified: true}
+		db.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(&record.Client{DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Once()
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-otp-p", ClientID: "app"})
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, recentPwd)
+		ac.AuthState = ceremony.AuthStateLevel2OTP
+		op := NewOTPPrompt(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil,
+			rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).WithRegistry(reg).WithNow(func() time.Time { return now })
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","security_key"]`}
+		res, err := op.Run(t.Context(), &fakeOTPSubmissionBrowser{}, settings, ac, "", false)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Empty(t, ac.OTPKeyURL)
+	})
+
 	t.Run("OTPPrompt restarts when otp is excluded from active level 2 policy", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).

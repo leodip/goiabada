@@ -398,3 +398,7 @@ func TestPasswordPromptAndSubmission_ActivePolicyEnforcement(t *testing.T) {
 func (f *fakePasswordSubmissionDatabase) GetUserByUsername(ctx context.Context, tx *sql.Tx, username string) (*record.User, error) {
 	return f.GetUserByEmail(ctx, tx, "username:"+username)
 }
+
+func (*fakePasswordSubmissionDatabase) ClientHasLogo(context.Context, *sql.Tx, int64) (bool, error) {
+	return false, nil
+}

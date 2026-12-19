@@ -14,11 +14,11 @@ import (
 // them (#1109, #1110 decisions 1 to 3).
 type Level1Selection struct {
 	registry *signinmethods.Registry
-	database clientReader
+	database ceremonyClientDisplayDatabase
 }
 
 // NewLevel1Selection builds the operation over registry; nil uses signinmethods.Default().
-func NewLevel1Selection(database clientReader, registry *signinmethods.Registry) *Level1Selection {
+func NewLevel1Selection(database ceremonyClientDisplayDatabase, registry *signinmethods.Registry) *Level1Selection {
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
@@ -30,13 +30,15 @@ func NewLevel1Selection(database clientReader, registry *signinmethods.Registry)
 type Level1SelectionResult struct {
 	// NextStep is the route the ceremony was saved to go to, e.g. /auth/pwd.
 	NextStep string
+	Choices  []signinmethods.Level1Selection
+	Display  *ClientDisplayInfo
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
 	SaveErr error
 }
 
-// Run resolves the policy from settings and the client, selects the first usable level 1 method
-// in configured order, moves the ceremony to its step state and saves it. An unusable policy or
+// Run resolves the policy from settings and the client, offers all usable methods in order,
+// or goes directly to the only method. An unusable policy or
 // selection error saves nothing (#1110 decisions 1 and 2).
 func (o *Level1Selection) Run(ctx context.Context, browser stepSaver, settings *record.Settings,
 	authContext *ceremony.AuthContext) (Level1SelectionResult, error) {
@@ -52,10 +54,17 @@ func (o *Level1Selection) Run(ctx context.Context, browser stepSaver, settings *
 	if err != nil {
 		return Level1SelectionResult{}, err
 	}
-	selected, err := registry.SelectLevel1WithPolicy(policy.Usable)
-	if err != nil {
-		return Level1SelectionResult{}, err
+	choices := registry.Level1Choices(policy.Usable)
+	if len(choices) > 1 {
+		result := Level1SelectionResult{Choices: choices, Display: getClientDisplayInfo(ctx, o.database, client)}
+		if authContext.AuthState != ceremony.AuthStateLevel1Choice {
+			authContext.AuthState = ceremony.AuthStateLevel1Choice
+			result.SaveErr = browser.SaveAuthContext(authContext)
+		}
+		return result, nil
 	}
+	// ResolveClientPolicy requires a nonempty usable list at both levels.
+	selected := choices[0]
 	authContext.AuthState = ceremony.AuthState(selected.Step.State)
 	return Level1SelectionResult{
 		NextStep: selected.Step.Path,

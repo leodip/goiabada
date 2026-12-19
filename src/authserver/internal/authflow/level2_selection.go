@@ -20,6 +20,7 @@ import (
 // data.Database satisfies it.
 type level2SelectionDatabase interface {
 	stepProofDatabase
+	clientDisplayDatabase
 	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
 }
 
@@ -31,8 +32,7 @@ type level2SelectionBrowser interface {
 	ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool)
 }
 
-// Level2Selection is GET /auth/level2, the choice of level 2 method for a ceremony in
-// requires_level_2. The route table builds one.
+// Level2Selection handles initial selection and explicit choices at /auth/level2.
 type Level2Selection struct {
 	database        level2SelectionDatabase
 	sessions        sessionValidity
@@ -78,9 +78,11 @@ func (o *Level2Selection) WithNow(now func() time.Time) *Level2Selection {
 	return o
 }
 
-// Level2SelectionResult is what Level2Selection.Run did. Exactly one of NextStep and ClientError is
-// set when Run returns a nil error.
+// Level2SelectionResult directs a redirect, setup picker, or refusal.
 type Level2SelectionResult struct {
+	Choices []signinmethods.Level2Selection
+	Display *ClientDisplayInfo
+	Refused bool
 	// NextStep is the route the ceremony was saved to go to: /auth/level1 when the sign-in's proof
 	// no longer stands, /auth/otp, or /auth/completed when a level2_optional ceremony's user has no
 	// authenticator.
@@ -105,10 +107,10 @@ type Level2SelectionResult struct {
 //     user_disabled, clears the ceremony and answers access_denied (#945 decisions 1, 2 and 5);
 //  2. loads the client; a failed read or a client not found is returned as an error, and nothing is
 //     saved;
-//  3. captures the user's OTP configuration generation on the auth context;
-//  4. decides the arm from the active policy, target level and the user's enrolled level-2
-//     methods (decideLevel2ArmWithPolicy), an error for a target that never reaches this step;
-//  5. saves the ceremony in the arm's state.
+//  3. decides the arm from the active policy, target level and the user's enrolled level-2
+//     methods (Level2Choices), an error for a target that never reaches this step;
+//  4. returns the setup picker if a choice is needed. Otherwise captures the
+//     user's level-2 generation and saves the selected state.
 //
 // The generation is captured on every arm, the skip included. A level2_optional ceremony for a user
 // who removed their authenticator is answered by skipping the code, and that skip has to count:
@@ -119,6 +121,27 @@ type Level2SelectionResult struct {
 func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string) (Level2SelectionResult, error) {
 
+	return o.Select(ctx, browser, settings, authContext, sessionIdentifier, nil)
+}
+
+// ChoiceStates lists only initial verification and setup states. In particular,
+// viewing the new recovery codes is already beyond method selection.
+func (o *Level2Selection) ChoiceStates() []ceremony.AuthState {
+	states := []ceremony.AuthState{ceremony.AuthStateRequiresLevel2}
+	for _, m := range o.registryOrDefault().Methods() {
+		if m.IsSelectable() && m.AllowsLevel(signinmethods.Level2) {
+			states = append(states, ceremony.AuthState(m.Flow.Step.State))
+			if !m.Flow.SetupStep.IsZero() && m.Flow.SetupStep != m.Flow.Step {
+				states = append(states, ceremony.AuthState(m.Flow.SetupStep.State))
+			}
+		}
+	}
+	return states
+}
+
+// Select reads an explicit choice only after validating the proof and client.
+// A nil reader is the initial GET.
+func (o *Level2Selection) Select(ctx context.Context, browser level2SelectionBrowser, settings *record.Settings, authContext *ceremony.AuthContext, sessionIdentifier string, readChoice func() string) (Level2SelectionResult, error) {
 	now := nowUTC(o.now)
 	registry := o.registryOrDefault()
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
@@ -148,22 +171,42 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 		return Level2SelectionResult{NextStep: "/auth/level1", SaveErr: restart.SaveErr}, nil
 	}
 	user := proof.User
-	level2Generation := user.Level2Generation
-	authContext.Level2Generation = &level2Generation
-
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
-	selection, nextState, nextStep, err := decideLevel2ArmWithPolicy(registry, proof.Policy, targetACRLevel, user)
+	choices, err := registry.Level2Choices(proof.Policy, targetACRLevel, user)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
-
+	selection := choices[0]
+	if readChoice != nil {
+		id := readChoice()
+		var found bool
+		for _, c := range choices {
+			if id != "" && c.Method.ID() == id {
+				selection = c
+				found = true
+				break
+			}
+		}
+		if !found || ceremony.AuthState(selection.Step.State) == authContext.AuthState {
+			return Level2SelectionResult{Refused: true}, nil
+		}
+	} else if selection.Outcome == signinmethods.Level2Setup && len(choices) > 1 {
+		return Level2SelectionResult{Choices: choices, Display: getClientDisplayInfo(ctx, o.database, client)}, nil
+	}
 	transition := captureRememberedBrowserTransition(authContext)
+	if readChoice != nil {
+		authContext.OTPKeyURL = ""
+		authContext.RememberBrowserOffer = nil
+	}
+	level2Generation := user.Level2Generation
+	authContext.Level2Generation = &level2Generation
+	nextState, nextStep := level2Destination(selection)
 	if selection.Outcome == signinmethods.Level2Skip {
 		// An SSO ceremony that adopted a marked session before authenticator removal must not
 		// carry remembered_browser forward once the user holds no accepted level 2 method (#1172 decision 7).
 		authContext.ClearRememberedBrowserMethod()
 	}
-	if targetACRLevel == record.ACRLevel2Optional &&
+	if readChoice == nil && targetACRLevel == record.ACRLevel2Optional &&
 		selection.Outcome == signinmethods.Level2Verify &&
 		selection.Method.ID() == signinmethods.IDOTP {
 		if skip := o.selectRememberedBrowserSkip(ctx, browser, settings, client, authContext, user, now); skip != nil {
@@ -288,35 +331,9 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 	return skip
 }
 
-// decideLevel2Arm is /auth/level2's choice of second factor under the registry's default policy.
-func decideLevel2Arm(registry *signinmethods.Registry, target record.ACRLevel,
-	user *record.User) (signinmethods.Level2Selection, ceremony.AuthState, string, error) {
-	if registry == nil {
-		registry = signinmethods.Default()
-	}
-	return decideLevel2ArmWithPolicy(registry, registry.DefaultPolicy(), target, user)
-}
-
-// decideLevel2ArmWithPolicy is /auth/level2's choice of second factor under policy:
-//
-//   - a held accepted primary level-2 method whose account needs are met is selected for verification;
-//   - otherwise level2_optional skips to /auth/completed (authentication_completed);
-//   - otherwise level2_mandatory selects the first accepted enrollable primary for setup;
-//   - any other target never reaches this step and is answered with an error.
-//
-// The sign-in table on the docs' acr-and-amr page documents this function's arms (#1109, #1110
-// decision 1).
-func decideLevel2ArmWithPolicy(registry *signinmethods.Registry, policy signinmethods.LevelPolicy,
-	target record.ACRLevel, user *record.User) (signinmethods.Level2Selection, ceremony.AuthState, string, error) {
-	if registry == nil {
-		registry = signinmethods.Default()
-	}
-	selection, err := registry.SelectLevel2WithPolicy(policy, target, user)
-	if err != nil {
-		return signinmethods.Level2Selection{}, "", "", err
-	}
+func level2Destination(selection signinmethods.Level2Selection) (ceremony.AuthState, string) {
 	if selection.Outcome == signinmethods.Level2Skip {
-		return selection, ceremony.AuthStateAuthenticationCompleted, "/auth/completed", nil
+		return ceremony.AuthStateAuthenticationCompleted, "/auth/completed"
 	}
-	return selection, ceremony.AuthState(selection.Step.State), selection.Step.Path, nil
+	return ceremony.AuthState(selection.Step.State), selection.Step.Path
 }

@@ -124,6 +124,10 @@ the list, and a stylesheet it cannot read or that declares nothing.
 
 ## Styling contract guard
 
+The auth server supplies the registered level-1 partial names in `StylingContract.Dispatch`.
+Follow these calls from `sign_in_entries` just like literal template calls. The renderer
+builds that dispatcher at parse time, so the template files alone cannot show its targets.
+
 The auth server and admin console unit tiers each run `TestTemplates_KeepTheStylingContract`,
 holding their templates to `core/stylingcontract`'s lists for that server through
 `core/guard.AssertStylingContract` (#816). It reads templates alone — no handler source and no

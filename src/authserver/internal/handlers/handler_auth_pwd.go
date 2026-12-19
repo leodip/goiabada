@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
@@ -11,7 +12,7 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// HandleAuthPwdGet is GET /auth/pwd, which accepts level1_password and renders the password form
+// HandleAuthPwdGet is GET /auth/pwd, which renders the single or shared form
 // with the client block authflow.PasswordPrompt returns.
 func HandleAuthPwdGet(
 	boundary *CeremonyBoundary,
@@ -20,7 +21,7 @@ func HandleAuthPwdGet(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel1Password)
+		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel1Password, ceremony.AuthStateLevel1Choice)
 		if !ok {
 			return
 		}
@@ -35,11 +36,11 @@ func HandleAuthPwdGet(
 			return
 		}
 
-		renderPasswordForm(w, r, pageRenderer, settings, authContext, result.Display, nil, "", "")
+		renderLevel1Form(w, r, pageRenderer, settings, authContext, result.Display, result.Choices, nil, "", "")
 	}
 }
 
-// HandleAuthPwdPost is POST /auth/pwd, which accepts level1_password. It reads the form, refuses a
+// HandleAuthPwdPost is POST /auth/pwd, which accepts the dedicated state or a named password choice. It reads the form, refuses a
 // missing address or password itself, and runs authflow.PasswordSubmission on the rest, then answers
 // what it did: the form again beside a refusal, with the client block authflow.PasswordPrompt loads
 // for it, or the redirect to /auth/level1completed.
@@ -57,11 +58,14 @@ func HandleAuthPwdPost(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel1Password)
+		settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel1Password, ceremony.AuthStateLevel1Choice)
 		if !ok {
 			return
 		}
 
+		if !boundary.acceptEntry(w, r, authContext, signinmethods.IDPassword) {
+			return
+		}
 		// Normalized through the shared sign-in rule (trimmed and lowercased) so the form, rate
 		// limiter, lookup and audit digest agree on which account a request names, and mysql and
 		// mssql do not differ from postgres and sqlite (#219, #1109 decision 8).
@@ -86,7 +90,7 @@ func HandleAuthPwdPost(
 				boundary.redirectAfterSave(w, r, authContext, promptResult.NextStep, promptResult.SaveErr)
 				return
 			}
-			renderPasswordForm(w, r, pageRenderer, settings, authContext, promptResult.Display,
+			renderLevel1Form(w, r, pageRenderer, settings, authContext, promptResult.Display, promptResult.Choices,
 				i18n.NewLocalizedError(code, nil), field, email)
 		}
 
@@ -138,13 +142,13 @@ func HandleAuthPwdPost(
 	}
 }
 
-// renderPasswordForm renders the password form for the ceremony, with a refusal, the field it is
+// renderLevel1Form renders the shared sign-in form for the ceremony, with a refusal, the field it is
 // about, and the address the user typed when it is shown again. The form names its ceremony, so the
 // boundary reads the submission as that ceremony's, and refuses it once the browser no longer holds
 // it (#79, #246).
-func renderPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer PageRenderer,
+func renderLevel1Form(w http.ResponseWriter, r *http.Request, pageRenderer PageRenderer,
 	settings *record.Settings, authContext *ceremony.AuthContext, displayInfo *authflow.ClientDisplayInfo,
-	refusal *i18n.LocalizedError, errorField, email string) {
+	choices []signinmethods.Level1Selection, refusal *i18n.LocalizedError, errorField, email string) {
 
 	bind := map[string]interface{}{
 		"error":      nil,
@@ -164,6 +168,10 @@ func renderPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 		"layoutClientDescription": displayInfo.Description,
 		"layoutClientWebsiteUrl":  displayInfo.WebsiteURL,
 	}
+	if len(choices) > 0 {
+		bind["entries"] = choices
+		bind["registrationAvailable"] = settings.IsSelfRegistrationAvailable() && slices.ContainsFunc(choices, func(c signinmethods.Level1Selection) bool { return c.Method.ID() == signinmethods.IDPassword })
+	}
 	if refusal != nil {
 		bind["error"] = refusal.Localize(r.Context())
 		bind["errorField"] = errorField
@@ -175,4 +183,16 @@ func renderPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 	if err != nil {
 		pageRenderer.InternalServerError(w, r, err)
 	}
+}
+
+// acceptEntry binds a named submitter to its route. Single-method forms
+// still submit without a button name, including when sent by older pages.
+func (b *CeremonyBoundary) acceptEntry(w http.ResponseWriter, r *http.Request, ac *ceremony.AuthContext, id string) bool {
+	value := r.PostFormValue("method")
+	values := r.PostForm["method"]
+	if len(values) == 0 && ac.AuthState != ceremony.AuthStateLevel1Choice || len(values) == 1 && value == id {
+		return true
+	}
+	b.rejectStep(w, r)
+	return false
 }

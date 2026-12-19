@@ -3,6 +3,7 @@ package authflow
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -108,6 +109,7 @@ func (o *OTPPrompt) WithNow(now func() time.Time) *OTPPrompt {
 
 // OTPPromptResult is what OTPPrompt.Run prepared.
 type OTPPromptResult struct {
+	Choices []signinmethods.Level2Selection
 	Form    OTPForm
 	Display *ClientDisplayInfo
 	// EnrolmentSecret and QRCodeImage, on OTPEnrolmentForm, are the base32 secret and the base64
@@ -177,10 +179,11 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	if err != nil {
 		return OTPPromptResult{}, err
 	}
-	if !proof.applyClient(registry, client, authContext) || !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDOTP, user) {
+	if !proof.applyClient(registry, client, authContext) || !otpStepAllowed(registry, proof.Policy, authContext, client, user) {
 		restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
 		return OTPPromptResult{NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
 	}
+	choices := otherLevel2Choices(registry, proof.Policy, authContext, client, user)
 	display := getClientDisplayInfo(ctx, o.database, client)
 	if user.OTPEnabled {
 		transition := captureRememberedBrowserTransition(authContext)
@@ -195,7 +198,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 			offer = nil
 		}
 		return OTPPromptResult{
-			Form:                 OTPCodeForm,
+			Choices: choices, Form: OTPCodeForm,
 			Display:              display,
 			RememberBrowserOffer: offer,
 			SaveErr:              saveErr,
@@ -224,7 +227,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	}
 
 	return OTPPromptResult{
-		Form:            OTPEnrolmentForm,
+		Choices: choices, Form: OTPEnrolmentForm,
 		Display:         display,
 		EnrolmentSecret: secret,
 		QRCodeImage:     image,
@@ -390,7 +393,8 @@ const (
 
 // OTPSubmissionResult is what OTPSubmission.Run did.
 type OTPSubmissionResult struct {
-	Answer OTPAnswer
+	Choices []signinmethods.Level2Selection
+	Answer  OTPAnswer
 	// Display is the client block, for the form shown again beside a refusal: set on
 	// OTPCodeMissing, OTPRefused, OTPClockAhead, OTPRecoveryCodeMissing and
 	// OTPRecoveryCodeRefused, and nil on the answers that show no form.
@@ -474,7 +478,7 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 	if err != nil {
 		return OTPSubmissionResult{}, err
 	}
-	if !proof.applyClient(registry, client, authContext) || !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDOTP, proof.User) {
+	if !proof.applyClient(registry, client, authContext) || !otpStepAllowed(registry, proof.Policy, authContext, client, proof.User) {
 		restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
 		return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
 	}
@@ -596,9 +600,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 			"user_id": user.ID,
 			"step":    verified.Step,
 		})
-		o.auditLogger.Log(ctx, audit.EventAuthFailedOTP, map[string]interface{}{
-			"user_id": user.ID,
-		})
+		o.registryOrDefault().LogAttempt(ctx, o.auditLogger, signinmethods.IDOTP, false, user.ID, "", nil)
 		result = o.reportDisabled(ctx, verified, user, result)
 		return o.refuse(ctx, browser, settings, authContext, refusalUser, now, result, OTPRefused)
 	case otpcredential.OutcomeWrong:
@@ -607,9 +609,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 			refusalUser = verified.Current
 		}
 		browser.RecordCredentialFailure()
-		o.auditLogger.Log(ctx, audit.EventAuthFailedOTP, map[string]interface{}{
-			"user_id": user.ID,
-		})
+		o.registryOrDefault().LogAttempt(ctx, o.auditLogger, signinmethods.IDOTP, false, user.ID, "", nil)
 		result = o.reportDisabled(ctx, verified, user, result)
 		return o.refuse(ctx, browser, settings, authContext, refusalUser, now, result, OTPRefused)
 	case otpcredential.OutcomeClockAhead:
@@ -620,10 +620,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		if user.OTPEnabled {
 			browser.RecordCredentialFailure()
 		}
-		o.auditLogger.Log(ctx, audit.EventAuthFailedOTP, map[string]interface{}{
-			"user_id": user.ID,
-			"reason":  audit.AuthFailedOTPClockAhead,
-		})
+		o.registryOrDefault().LogAttempt(ctx, o.auditLogger, signinmethods.IDOTP, false, user.ID, "", map[string]any{"reason": audit.AuthFailedOTPClockAhead})
 		if user.OTPEnabled {
 			// Against a stored authenticator, a next-step code is indistinguishable from any wrong
 			// code in response, charge and consecutive-failure count (#950 decision 1).
@@ -670,9 +667,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		}
 	}
 
-	o.auditLogger.Log(ctx, audit.EventAuthSuccessOTP, map[string]interface{}{
-		"user_id": user.ID,
-	})
+	o.registryOrDefault().LogAttempt(ctx, o.auditLogger, signinmethods.IDOTP, true, user.ID, "", nil)
 
 	otpVerifiedAt := nowUTC(o.now)
 	var pendingOptIn *ceremony.RememberBrowserOptIn
@@ -755,16 +750,11 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 				"user_id": user.ID,
 			})
 		}
-		o.auditLogger.Log(ctx, audit.EventAuthFailedRecoveryCode, map[string]interface{}{
-			"user_id": user.ID,
-		})
+		o.registryOrDefault().LogAttempt(ctx, o.auditLogger, signinmethods.IDRecoveryCode, false, user.ID, "", nil)
 		return o.refuse(ctx, browser, settings, authContext, user, now, result, OTPRecoveryCodeRefused)
 	}
 
-	o.auditLogger.Log(ctx, audit.EventAuthSuccessRecoveryCode, map[string]interface{}{
-		"user_id":   user.ID,
-		"remaining": used.Remaining,
-	})
+	o.registryOrDefault().LogAttempt(ctx, o.auditLogger, signinmethods.IDRecoveryCode, true, user.ID, "", map[string]any{"remaining": used.Remaining})
 	result.Notice = OTPNoticeRecoveryCodeUsed
 	result.NoticeTo = used.Current
 	result.NoticeRecoveryCodesLeft = used.Remaining
@@ -814,6 +804,9 @@ func (o *OTPSubmission) refuse(ctx context.Context, browser otpSubmissionBrowser
 
 	result.Answer = answer
 	result.Display = display
+	registry := o.registryOrDefault()
+	policy := registry.ParsePolicy(settings).Usable.ForClient(client)
+	result.Choices = otherLevel2Choices(registry, policy, authContext, client, user)
 	result.RememberBrowserOffer = newOffer
 	return result, nil
 }
@@ -946,4 +939,34 @@ func (o *OTPSubmission) endLostEnrolment(ctx context.Context, browser otpSubmiss
 	result.Answer = OTPEnrolmentLost
 	result.SaveErr = browser.ClearAuthContext(ceremonyID)
 	return result
+}
+
+// On a shared setup path, another method may have become available since
+// selection. Recheck before showing an enrollment key or reading a code.
+func otpStepAllowed(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, ac *ceremony.AuthContext, client *record.Client, user *record.User) bool {
+	if !registry.AcceptsProofForUser(policy, signinmethods.Level2, signinmethods.IDOTP, user) {
+		return false
+	}
+	if user.OTPEnabled || len(policy.Level2) == 1 {
+		return true
+	}
+	choices, err := registry.Level2Choices(policy, ac.GetTargetACRLevel(client.DefaultACRLevel), user)
+	return err == nil && slices.ContainsFunc(choices, func(c signinmethods.Level2Selection) bool {
+		return c.Outcome == signinmethods.Level2Setup && c.Method.ID() == signinmethods.IDOTP
+	})
+}
+
+// otherLevel2Choices excludes the current method and never offers setup
+// alongside verification. The switch POST validates the selection afresh.
+func otherLevel2Choices(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, ac *ceremony.AuthContext, client *record.Client, user *record.User) []signinmethods.Level2Selection {
+	if len(policy.Level2) < 2 {
+		return nil
+	}
+	choices, err := registry.Level2Choices(policy, ac.GetTargetACRLevel(client.DefaultACRLevel), user)
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(choices, func(c signinmethods.Level2Selection) bool {
+		return c.Outcome == signinmethods.Level2Skip || c.Method.ID() == signinmethods.IDOTP
+	})
 }

@@ -55,7 +55,7 @@ func HandleAuthRecoveryCodesGet(
 			return
 		}
 
-		bind := otpFormBind(authContext, result.Display, nil)
+		bind := level2FormBind(authContext, result.Display, nil, nil)
 		bind["recoveryCodes"] = result.RecoveryCodes
 		if err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/auth_recovery_codes.html", bind); err != nil {
 			pageRenderer.InternalServerError(w, r, err)

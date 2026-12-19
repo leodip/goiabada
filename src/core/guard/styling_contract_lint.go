@@ -33,6 +33,8 @@ const maxClassAlternatives = 64
 // StylingContract is what one server's pages promise a brand's custom CSS (#816), as
 // core/stylingcontract lists it for that server.
 type StylingContract struct {
+	// Dispatch names the partials called by each generated template.
+	Dispatch map[string][]string
 	// Pages are the data-page values this server's pages carry, one page each.
 	Pages []string
 	// Classes are the hook classes promised on this server's pages.
@@ -248,6 +250,9 @@ func findStylingContractProblems(root string, files map[string]string, contract 
 			for len(filePartialQueue) > 0 {
 				name := filePartialQueue[0]
 				filePartialQueue = filePartialQueue[1:]
+				for _, target := range contract.Dispatch[name] {
+					enqueue(target)
+				}
 				record := !partialVisited[name]
 				partialVisited[name] = true
 				for _, scan := range partialScans[name] {

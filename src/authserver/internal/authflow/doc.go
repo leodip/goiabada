@@ -23,7 +23,7 @@
 //     still stands (checkStepProof), then delivers an authorization error parked by /auth/authorize
 //     or decides whether level 2 is owed (ceremony.StepUpOwed).
 //   - Level2Selection, GET /auth/level2: checks first that the sign-in's level 1 proof still stands
-//     (checkStepProof), then chooses the level 2 method (decideLevel2Arm) and captures the user's
+//     (checkStepProof), then offers the eligible level 2 methods and captures the user's
 //     OTP configuration generation.
 //   - OTPPrompt, GET /auth/otp: checks first that the sign-in's level 1 proof still stands
 //     (checkStepProof), then chooses the code form or the enrolment form, and keeps, or mints,

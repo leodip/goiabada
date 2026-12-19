@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -71,7 +72,7 @@ func HandleAuthOTPGet(
 			return
 		}
 
-		bind := otpFormBind(authContext, result.Display, nil)
+		bind := level2FormBind(authContext, result.Display, result.Choices, nil)
 		template := "/auth_otp.html"
 		if result.Form == authflow.OTPCodeForm && isRecoveryCodeForm {
 			template = "/auth_otp_recovery_code.html"
@@ -186,7 +187,7 @@ func HandleAuthOTPPost(
 				boundary.answerStepSaveFailure(w, r, result.SaveErr)
 				return
 			}
-			bind := otpFormBind(authContext, result.Display,
+			bind := level2FormBind(authContext, result.Display, result.Choices,
 				i18n.NewLocalizedError(errorCode, nil).Localize(r.Context()))
 			if err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html", bind); err != nil {
 				pageRenderer.InternalServerError(w, r, err)
@@ -239,13 +240,13 @@ func sendOTPNotice(r *http.Request, notifier AccountNotifier, result authflow.OT
 	}
 }
 
-// otpFormBind is the data every OTP form renders with. The form names its ceremony, so the boundary
+// level2FormBind is the data every level-2 form renders with. The form names its ceremony, so the boundary
 // reads the submission as that ceremony's, and refuses it once the browser no longer holds it (#79,
 // #246).
-func otpFormBind(authContext *ceremony.AuthContext, displayInfo *authflow.ClientDisplayInfo,
-	message interface{}) map[string]interface{} {
+func level2FormBind(authContext *ceremony.AuthContext, displayInfo *authflow.ClientDisplayInfo,
+	choices []signinmethods.Level2Selection, message interface{}) map[string]interface{} {
 
-	return map[string]interface{}{
+	bind := map[string]interface{}{
 		"error":                   message,
 		"ceremonyId":              authContext.Request().CeremonyID,
 		"layoutShowClientSection": displayInfo.ShowSection,
@@ -255,6 +256,10 @@ func otpFormBind(authContext *ceremony.AuthContext, displayInfo *authflow.Client
 		"layoutClientDescription": displayInfo.Description,
 		"layoutClientWebsiteUrl":  displayInfo.WebsiteURL,
 	}
+	if len(choices) > 0 {
+		bind["choices"] = choices
+	}
+	return bind
 }
 
 // bindRememberBrowserOffer attaches the active offer ID and localized counted checkbox label to
@@ -273,7 +278,7 @@ func bindRememberBrowserOffer(r *http.Request, bind map[string]interface{}, offe
 func renderOTPFormAgain(w http.ResponseWriter, r *http.Request, pageRenderer PageRenderer,
 	authContext *ceremony.AuthContext, result authflow.OTPSubmissionResult, message string) {
 
-	bind := otpFormBind(authContext, result.Display, message)
+	bind := level2FormBind(authContext, result.Display, result.Choices, message)
 	template := "/auth_otp.html"
 	if authContext.OTPKeyURL != "" {
 		image, err := otp.RenderQRCodeImage(authContext.OTPKeyURL)

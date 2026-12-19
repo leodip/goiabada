@@ -189,7 +189,7 @@ func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
 	if rbCookie == nil {
 		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
 	}
-	return HandleAuthLevel2Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
+	return HandleAuthLevel2(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, rbCookie,
 		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithRegistry(d.registry).WithNow(d.now))
@@ -498,4 +498,8 @@ func buildLegalAcceptancePost(d legalAcceptanceDeps) http.HandlerFunc {
 	return HandleLegalAcceptancePost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, d.step())
+}
+
+func (defaultStepClient) ClientHasLogo(context.Context, *sql.Tx, int64) (bool, error) {
+	return false, nil
 }

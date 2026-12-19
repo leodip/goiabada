@@ -41,11 +41,14 @@ func RequirePasswordChallenge(boundary *CeremonyBoundary, pageRenderer PageRende
 				return
 			}
 
-			settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel1Password)
+			settings, authContext, ok := boundary.beginStep(w, r, ceremony.AuthStateLevel1Password, ceremony.AuthStateLevel1Choice)
 			if !ok {
 				return
 			}
 
+			if !boundary.acceptEntry(w, r, authContext, signinmethods.IDPassword) {
+				return
+			}
 			outcome := verifier.Check(r.Context(), settings, turnstile.FormLogin, r.PostFormValue(turnstile.ResponseField))
 			if !outcome.Refuses() {
 				next.ServeHTTP(w, r)
@@ -64,7 +67,7 @@ func RequirePasswordChallenge(boundary *CeremonyBoundary, pageRenderer PageRende
 			// Normalized through the shared sign-in rule so the address shown again matches what a
 			// refusal by the password check shows (#1109 decision 8).
 			email := signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))
-			renderPasswordForm(w, r, pageRenderer, settings, authContext, promptResult.Display,
+			renderLevel1Form(w, r, pageRenderer, settings, authContext, promptResult.Display, promptResult.Choices,
 				i18n.NewLocalizedError(errcode.ChallengeFailed, nil), "", email)
 		})
 	}

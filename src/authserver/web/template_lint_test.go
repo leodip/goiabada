@@ -5,6 +5,8 @@ package web
 import (
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+
 	"github.com/leodip/goiabada/core/guard"
 	"github.com/leodip/goiabada/core/stylingcontract"
 )
@@ -42,7 +44,14 @@ func TestTemplates_KeepTheStylingContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var entries []string
+	for _, m := range signinmethods.Default().Methods() {
+		if m.IsSelectable() && m.AllowsLevel(signinmethods.Level1) {
+			entries = append(entries, m.Flow.EntryPartial)
+		}
+	}
 	guard.AssertStylingContract(t, templateFS, "template", css, guard.StylingContract{
+		Dispatch:  map[string][]string{"sign_in_entries": entries},
 		Pages:     stylingcontract.PagesOn(stylingcontract.AuthServer),
 		Classes:   stylingcontract.ClassesOn(stylingcontract.AuthServer),
 		Variables: stylingcontract.Variables(),

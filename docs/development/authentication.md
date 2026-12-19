@@ -811,8 +811,9 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | | `authflow.LegalAcceptance`, `authflow.ConsentPrompt`, `authflow.ConsentSubmission` | bound proof no longer stands (`checkBoundStepProof`, `authflow/step_proof.go`): resolves the active policy first, then checks that the browser's session is live and owned (without `max_age`), the user's authentication generation matches (the 30-minute level-1 proof cap no longer applies once recorded in a session), and any freshly proved method remains accepted under the active policy (`method_disallowed`), through `Restart()` (#945, #1109, #1110) |
 | | `authflow.Completion` | no reusable session and `!Level1AuthCompleted`, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's level-2 evidence no longer stands under the active policy and generation (`Level2Evidence.StandsForWithRegistry`), or a fresh level-1/level-2 proof is disallowed under the active policy (`beforeBindingFreshProofDisallowed` / `ErrFreshProofDisallowed`), or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`, #945, #1109, #1110), checked before any session is bound and again by the session write under lock (restart route 1, through `Restart()`) |
 | | `authflow.Issuance` | bound session gone, expired or foreign, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's level-2 evidence no longer stands under the active policy and generation, or a fresh proof is disallowed under the active policy (`sessionFreshProofDisallowed`), checked again by the issuer, or the ceremony's level claims a second factor its methods do not name (#199), or late remembered-browser permission loss on a marked optional code (entry, cookie, bound snapshot, or policy no longer standing under lock, #1172 decision 8), and not `prompt=none` (restart route 2, through `Restart()`) |
-| `level1_password` | `authflow.Level1Selection` | level 1 primary method selected from the active deployment policy (`signinmethods.Registry.SelectLevel1WithPolicy`, default `pwd`; unusable policy refuses sign-in with `ErrUnusablePolicy`) |
-| `level1_password_completed` | `authflow.PasswordProof` | Go constant `AuthStateLevel1Completed` (wire value `level1_password_completed`, written by `RecordLevel1Verified`, also recording `FreshLevel1Method`): a first-level proof verified — today a password verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`, gated by active policy and `MethodAccountNeedsMet`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` and active settings accept `pwd` (`accounthandlers.carryOnSignIn`, #622, #812, #1109, #1110) |
+| `level1_choice` | `authflow.Level1Selection` | several usable level-1 methods, awaiting an explicit button on the shared form |
+| `level1_password` | `authflow.Level1Selection` | password is the only usable level-1 method |
+| `level1_password_completed` | `authflow.PasswordProof` | Go constant `AuthStateLevel1Completed` (wire value `level1_password_completed`, written by `RecordLevel1Verified`, also recording `FreshLevel1Method`): a first-level proof verified — today a password verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`, gated by active policy and `MethodAccountNeedsMet`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` or `level1_choice` and active settings accept `pwd` (`accounthandlers.carryOnSignIn`, #622, #812, #1109, #1110) |
 | `level1_existing_session` | `authflow.Authorization` | valid session, hint matches, user enabled. The SSO shortcut: password entry is skipped and `/auth/level1completed` accepts this state directly |
 | `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, a required second proof excluded by client or deployment policy, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
 | | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, clears `RememberBrowserSpent`, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer; or locked optional reuse declined for an adopted marked session (`requireStepUpForDeniedReuse`, #1172 decision 6) |
@@ -823,7 +824,7 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | | `authflow.OTPSubmission` | OTP verified against the stored authenticator, or a recovery code accepted |
 | | `authflow.RecoveryCodesContinuation` | Continue on the recovery-codes page |
 | | `authflow.KeepSignedInSubmission` | valid `yes` or `no` answer recorded on the post-authentication question (`RecordKeepSignedInAnswer`, #1167) |
-| `requires_keep_signed_in` | `authflow.Completion` | before binding a session, when `Settings.KeepSignedIn` is `ask` (Let each user choose), the ceremony verified a password itself (`Level1AuthCompleted`), `AuthContext.KeepSignedIn` is still `nil`, and the user holds no administrative permission (#1167) |
+| `requires_keep_signed_in` | `authflow.Completion` | before binding a session, when `Settings.KeepSignedIn` is `ask` (Let each user choose), the ceremony proved level 1 itself with any method (`Level1AuthCompleted`), `AuthContext.KeepSignedIn` is still `nil`, and the user holds no administrative permission (#1167) |
 | `requires_legal_acceptance` | `authflow.Completion` | the user holds a requested scope other than `offline_access` and owes a legal document for the client: a must-accept document in effect for all apps or for the client whose current version the user has not accepted (`legaldocuments.Reader.Owed`); the admin console's client owes none (#622, #903) |
 | `requires_consent` | `authflow.Completion` | `prompt=consent`, or `client.ConsentRequired`, or `offline_access` in scope, or `authserver:manage-account` still in scope, the client not the admin console's, and no stored consent covering it (`userconsent.AlwaysOwed`, #509) or a client not remembering consent (`record.Client.RemembersConsent`, a public client with Remember consent off, whose stored consent is then not read, #711) |
 | | `authflow.LegalAcceptance` | the same, decided once nothing is owed |
@@ -854,11 +855,12 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 |---|---|---|---|
 | `/auth/authorize` | GET | anything, mints a new context, from the query or from a parked request | n/a |
 | `/auth/authorize` | POST | parks the request, answers 303 to the GET | n/a |
-| `/auth/level1` | GET | ceremony id first, then `requires_level_1` | 400, 400 |
-| `/auth/pwd` | GET | ceremony id first, then `level1_password` | 400, 400 |
-| `/auth/pwd` | POST | ceremony id first, then `level1_password` | 400, 400 |
+| `/auth/level1` | GET | ceremony id first, then `requires_level_1` or `level1_choice` | 400, 400 |
+| `/auth/pwd` | GET | ceremony id first, then `level1_password` or `level1_choice` | 400, 400 |
+| `/auth/pwd` | POST | ceremony id first, then `level1_password` or `level1_choice` | 400, 400 |
 | `/auth/level1completed` | GET | ceremony id first, then `level1_password_completed`, `level1_existing_session` | 400, 400 |
 | `/auth/level2` | GET | ceremony id first, then `requires_level_2` | 400, 400 |
+| `/auth/level2` | POST | ceremony id first, then `requires_level_2` or a registered primary verification or setup state (today `level2_otp`) | 400, 400 |
 | `/auth/otp` | GET | ceremony id first, then `level2_otp` | 400, 400 |
 | `/auth/otp` | POST | ceremony id first, then `level2_otp` | 400, 400 |
 | `/auth/recovery-codes` | GET | ceremony id first, then `level2_recovery_codes` | 400, 400 |
@@ -876,10 +878,10 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 | Handler | File | Purpose |
 |---------|------|---------|
 | `/auth/authorize` | `handler_authorize.go`, `authflow/authorization.go`, `authflow/silent_authentication.go` | Entry point. `authflow.Authorization` creates the ceremony, validates the request, checks the existing session and routes it to level1 or SSO; a `prompt=none` request is answered by `authflow.SilentAuthentication`, without a page. A POST (`handler_authorize_post.go`, `authflow/authorization_parking.go`) only parks the request and redirects to the GET |
-| `/auth/level1` | `handler_auth_level1.go`, `authflow/level1_selection.go` | Resolves active deployment policy (`signinmethods.Registry.ResolveUsablePolicy`) and selects level 1 auth method in settings order (`SelectLevel1WithPolicy`, default `pwd`, without checking holdings since the account is unknown; `PasswordSubmission` checks `pwd` active policy, holding and `MethodAccountNeedsMet` on submission; unusable policy answers 500 without saving) |
+| `/auth/level1` | `handler_auth_level1.go`, `authflow/level1_selection.go` | Resolves the deployment policy narrowed by the client on each GET. Redirects to the sole method (today `/auth/pwd`) or shows all usable entries in deployment order. No account lookup. An unusable policy answers 500 without saving |
 | `/auth/pwd` | `handler_auth_pwd.go`, `authflow/password.go` | Password login form. Verifies the password, then `authflow.PasswordProof` rotates the browser session's identifier and records level 1 on the ceremony. Registration, activation and a password reset reach the same operation when they carry on the sign-in the Create an account or Forgot password? link named (`accounthandlers/sign_in_continuation.go`, #622, #812); a reset proves the account as its own locked read left it, with the generation its revocation advanced to. They redirect to `/auth/level1completed` |
 | `/auth/level1completed` | `handler_auth_level1.go`, `authflow/level1_completion.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`), before delivering a parked error (RFC 9700 section 4.11.2) and restarting a session-backed ceremony with no valid owned session instead of sending it to level 2 (#945). Otherwise delivers a deferred authorization error if one is parked (see Deferred error redirects), else decides if level2 needed based on ACR and session state |
-| `/auth/level2` | `handler_auth_level2.go`, `authflow/level2_selection.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`, #945), then selects level2 auth method and captures `Level2Generation`. If `level2_optional` + no level-2 method held → skip to completed |
+| `/auth/level2` | `handler_auth_level2.go`, `authflow/level2_selection.go`, `authflow/step_proof.go` | Both methods check the level-1 proof first. GET selects the first held method, offers mandatory setup or skips optional verification. POST checks an explicit choice against the current eligible methods. A transition captures `Level2Generation` |
 | `/auth/otp` | `handler_auth_otp.go`, `authflow/otp.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`): a session-backed ceremony whose session is gone, foreign or invalid (with `max_age`), any ceremony whose user's generation moved on, or a fresh level-1 ceremony whose `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), restarts at `/auth/level1` (302 on GET, 303 on POST) with a warning naming the reason and `user_id` and leaves submitted fields unused; a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied` through `ClientErrorResponder` (#945, #1109). Otherwise OTP verification (or enrollment if user doesn't have OTP yet), or a recovery code in place of the code. Rotates the browser session's identifier, records level 2 on the ceremony (without moving `Level1VerifiedAt`). An enrolment goes on to `/auth/recovery-codes`, anything else to `/auth/completed` |
 | `/auth/recovery-codes` | `handler_auth_recovery_codes.go`, `authflow/recovery_codes_step.go`, `authflow/step_proof.go` | Both GET and POST check first that the sign-in's level 1 proof still stands (`checkStepProof`, #945): a restarted sign-in shows no codes and clears any held set via `Restart()`, and a disabled account answers `access_denied`. Otherwise GET shows an enrolment's recovery codes once, taking them off the ceremony in a save before the page renders (a reload says they were already shown), and POST (Continue, `authflow.RecoveryCodesContinuation`) moves the ceremony to `authentication_completed` and answers 303 to `/auth/completed` |
 | `/auth/completed` | `handler_auth_completed.go`, `authflow/completion.go` | Final auth check (a user who is not the id_token_hint's refused, a disabled user refused, a moved-on generation, a removed authenticator or a fresh level-1 ceremony past the 30-minute cap restarted with a warning, #945, #1109, all before any session is bound). When `Settings.KeepSignedIn` is `ask`, `Level1AuthCompleted` is true, `KeepSignedIn` is still `nil`, and the user holds no administrative permission, pauses at `requires_keep_signed_in` (`/auth/keep-signed-in`) without binding, rotating, or writing the device cookie (#1167). Otherwise, for a fresh level-1 proof, resolves the effective keep-signed-in policy (`resolveKeepSignedIn` / `keepSignedInForLevel1Auth`, marking administrators `NeverOutlives` and discarding any answer outside `ask`), runs session bump/create, scope filtering (`oidc.ScopeGrantsNothing` refuses an empty scope or `offline_access` alone with `access_denied`, #903), and legal/consent routing. The plan is one of three modes (`authflow/completion_decide.go`): reuse, which rotates the browser session's identifier before the bind when it raises the session; create, which confirms the ceremony, starts the session (`StartNewUserSession`, which writes nothing to the browser), then rotates and binds it to the browser session (`RegenerateSessionAndBind`), deletes it when that fails, and writes the device cookie only after; and restart |
@@ -903,7 +905,7 @@ keeps the request and discards the attempt: `AuthContext.Restart()` zeroes every
 puts `Scope` back from `Request().RequestedScope` and sets `requires_level_1`, so the second pass
 earns its own `amr`, scope and consent (#140, #436). Three restart routes call it:
 `authflow/step_proof.go` (`checkStepProof` on
-`/auth/level1completed`, `/auth/level2`, `/auth/otp` GET and POST, `/auth/recovery-codes` GET
+`/auth/level1completed`, `/auth/level2` GET and POST, `/auth/otp` GET and POST, `/auth/recovery-codes` GET
 and POST, and `/auth/keep-signed-in` GET and POST, where a session-backed ceremony's session is checked with `max_age` and a fresh level-1
 ceremony is capped at 30 minutes from `Level1VerifiedAt`, `ceremony.Level1ProofExpired`; and
 `checkBoundStepProof` on `/auth/legal-acceptance` GET and POST and `/auth/consent` GET and POST,
@@ -1010,11 +1012,17 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
 - Otherwise → auth completed
 
 ### Key Logic in Level2
-`authflow/level2_selection.go:Level2Selection.Run`, its arm decided from the request's active deployment policy through `signinmethods.Registry.SelectLevel2WithPolicy` (`decideLevel2ArmWithPolicy`, #1109, #1110):
+`Level2Selection.Select` uses `signinmethods.Registry.Level2Choices` with the current client policy.
 - Checks `checkStepProof` first (resolving the active policy and refusing unusable settings with `ErrUnusablePolicy` even for `level2_optional`)
 - Selects the first held accepted primary method at level 2 in active settings order whose account needs are met (`otp` in the default policy, where holding is `user.OTPEnabled` even during lockout): for `level2_optional` with `otp` selected on a fresh password attempt (`Level1AuthCompleted`) with a revision and no prior failed skip, evaluates `PurposeNewSkip` and `SelectSkipCandidate` against the presented cookie; a match stores provisional `RememberBrowserSkip` and redirects to `/auth/completed`, otherwise routes to the selected method's step (`/auth/otp`, #1172 decisions 5 and 10)
 - If no accepted primary is held and target is `level2_optional` → skip to auth completed (clearing any adopted `remembered_browser` marker)
-- If no accepted primary is held and target is `level2_mandatory` → selects the first accepted enrollable primary's setup step in active settings order (`/auth/otp` in the default policy)
+- With several held methods the first page offers the others, including on a code refusal.
+- With none held and `level2_mandatory`, go directly to the only usable setup step or show
+  the eligible methods in deployment order before creating any enrollment secret.
+- POST reads one `method` from the body after checking the proof. Recompute the choices from
+  the target, policy, account needs and holdings. Refuse an unavailable choice with 400.
+  A switch discards any pending OTP key and remembered-browser offer, saves the new step
+  and redirects with 303. It never earns proof or selects a remembered-browser skip.
 - Any other target (`level1` or unknown) returns `invalid targetAcrLevel: ...`
 
 ### Session Reuse (SSO)
@@ -1117,8 +1125,10 @@ When user has valid session (`UserSession` in DB + session cookie):
   signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a bool; no key counts as
   No). The answer travels on the ceremony (`AuthContext.KeepSignedIn`, cleared to `nil` by
   `RecordLevel1Verified` and written only by `RecordKeepSignedInAnswer`), and `/auth/completed`
-  records it only when the ceremony verified level 1 itself: the create arm in
-  `RegenerateSessionAndBind`'s write, the reuse arm (`replaceAuthentication`) through
+  records it only when the ceremony verified level 1 itself. Any fresh method qualifies.
+  The answer belongs to the original `Level1VerifiedAt`. An SSO pass leaves the stored
+  answer alone. The two paths for a fresh proof are the create arm in
+  `RegenerateSessionAndBind`'s write and the reuse arm (`replaceAuthentication`) through
   `RecordKeepSignedIn` after the bind. At that fresh level-1 proof `/auth/completed` reads the user's
   current permission scopes (`GetUserPermissionScopes`) and checks
   `permissions.IsAdministrativeScope` (the seventeen administrative permissions on `authserver`,
@@ -1164,7 +1174,7 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   error page on interactive requests (`signinmethods.ErrUnusablePolicy`) and redirecting
   `server_error` without showing a page on `prompt=none` (`SilentAuthentication` and `Issuance`,
   after redirect URI and client checks; #1110 decision 2).
-- Selection (`SelectLevel1WithPolicy`, `SelectLevel2WithPolicy`), credential prompts and
+- Selection (`Level1Choices`, `Level2Choices`), credential prompts and
   submissions (`PasswordPrompt`, `PasswordSubmission`, `accounthandlers.carryOnSignIn`,
   `OTPPrompt`, `OTPSubmission` for code, enrollment and recovery codes), `checkStepProof` /
   `checkBoundStepProof`, `Level1Completion` (`Level1ProofCompletesLevel2WithPolicy`,
@@ -1193,7 +1203,7 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   and lockout refusals -> `400` with catalog `error_code`, localized `error_description` and JSON
   Pointer `error_field`). For user-bound tokens (`liveness.IsUserBoundToken`), `PUT` locks the
   acting user, settings, and built-in `admin-console-client` (full policy share) and runs
-  `signinmethods.Registry.ValidateAdminSignInAccess` using the real selection order, account
+  `signinmethods.Registry.ValidateAdminSignInAccess` looking for any complete path through the offered methods, accounting for
   prerequisites, client default ACR, verify-at-entry floor, optional skip, mandatory setup,
   standalone multi-factor credit, and verification rules (`trust` adds no proof; `entry` requires
   genuine `otp`/`recovery_code` for OTP holders; `selective` also requires fresh `pwd` proof at
@@ -1999,8 +2009,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   terminating or modifying the session (#1169 decisions 3 and 6).
 - **Live sign-in new-skip flow (`/auth/level2` and `/auth/completed`, #1172 decisions 3, 4, 5, 8 and 9)**:
   - *Provisional selection (`authflow.Level2Selection`, `handler_auth_level2.go`)*: Runs
-    `checkStepProof` first, loads the client, captures `Level2Generation`, and checks
-    `decideLevel2Arm`. Only when `targetACRLevel == level2_optional`, `user.OTPEnabled` is true,
+    `checkStepProof` first, loads the client and checks `Level2Choices`. The initial GET
+    considers a skip only when `targetACRLevel == level2_optional`, `user.OTPEnabled` is true,
     `Level1AuthCompleted` is true (never on SSO-only step-up),
     `RememberBrowserRevision` is set, and no prior skip failed (`!RememberBrowserSkipAttempted`),
     does `Level2Selection` read any presented `__Host-authserver_remembered` cookie through
@@ -2272,6 +2282,23 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     browsers untouched.
 
 ## Rate limiting
+
+Every method that checks a credential declares `Flow.Credential`. The registry requires
+a failure budget of 1 to 100 per typed identifier or signing-in account, enforced even when
+the rate limiter switch is off. Mount `LimitMethod` on the submission route and charge only
+a failed check. The password and password grant retain their shared reservations. Recovery
+codes share the `otp` budget. Address-dependent tiers still follow the switch.
+
+A stored consecutive count, where declared, is separate. The enrolled authenticator disables
+at 100 consecutive failures. Passwords have an hourly rate under #489 and recovery codes have
+the OTP rate under #257. Neither stores a consecutive count. The password rate deliberately
+departs from [NIST SP 800-63B-4 §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#throttle).
+Decide and implement any required stored counter in the method's verifier.
+
+Use `Registry.LogAttempt` for the registered method's `auth_success_<id>` and `auth_failed_<id>`
+and list both in the audit catalog. Before identification use the normalized typed identifier's
+digest. Include `user_id` when known. Never digest an empty address. Keep method labels on
+metrics closed over registry IDs.
 
 Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP
 and email changes, account deletion, email verification and its resend, forgot/reset password, self-registration,

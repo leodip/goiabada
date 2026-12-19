@@ -130,7 +130,7 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 			`{{define "page_callback_partial"}}{{template "page_callback_helper" .}}{{end}}`)},
 		"template/sign_in.html": {Data: []byte(`{{define "title"}}Sign in{{end}}` +
 			"{{define \"data-page\"}}\n  sign-in\n{{end}}" +
-			`{{define "body"}}{{ if .x }}<h1 class="auth-title">Sign in</h1>{{ else }}<h1 class="alt-branch">Again</h1>{{ end }}{{template "outer_partial" .}}{{template "page_callback_partial" .}}{{end}}` +
+			`{{define "body"}}{{ if .x }}<h1 class="auth-title">Sign in</h1>{{ else }}<h1 class="alt-branch">Again</h1>{{ end }}{{template "dispatch" .}}{{template "page_callback_partial" .}}{{end}}` +
 			`{{define "page_callback_helper"}}<span class="partial-callback-hook">Callback</span>{{end}}`)},
 		"template/consent.html": {Data: []byte(`{{define "title"}}Consent{{end}}{{define "data-page"}}consent{{end}}` +
 			`{{define "body"}}{{ range .items }}<p class="range-hook">{{ . }}</p>{{ else }}<p class="range-else-hook">None</p>{{ end }}` +
@@ -155,6 +155,7 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 		[]string{"admin_*.html", "settings_unavailable.html", "layouts/email_layout.html", "emails/"},
 	)
 
+	contract.Dispatch = map[string][]string{"dispatch": {"outer_partial"}}
 	report := Run(func(r Reporter) {
 		assertStylingContract(r, fsys, "template", []byte(contractCSS), contract)
 	})

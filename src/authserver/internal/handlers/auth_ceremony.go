@@ -271,6 +271,11 @@ func (b *CeremonyBoundary) requireAuthState(w http.ResponseWriter, r *http.Reque
 	slog.WarnContext(r.Context(), "auth state mismatch, refusing the request",
 		"accepted_states", acceptedStates, "actual_state", string(authContext.AuthState))
 
+	b.rejectStep(w, r)
+	return false
+}
+
+func (b *CeremonyBoundary) rejectStep(w http.ResponseWriter, r *http.Request) {
 	bind := map[string]interface{}{
 		"title":       i18n.T(r.Context(), "auth_error.state_mismatch.title"),
 		"error":       i18n.T(r.Context(), "auth_error.state_mismatch.message"),
@@ -280,5 +285,4 @@ func (b *CeremonyBoundary) requireAuthState(w http.ResponseWriter, r *http.Reque
 	if err := b.pageRenderer.RenderTemplate(w, r, "/layouts/no_menu_layout.html", "/auth_error.html", bind); err != nil {
 		b.pageRenderer.InternalServerError(w, r, err)
 	}
-	return false
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
-	"github.com/leodip/goiabada/core/hashutil"
 )
 
 // PasswordPrompt is the client block of the password form, which GET /auth/pwd renders and POST
@@ -53,6 +52,7 @@ func (o *PasswordPrompt) registryOrDefault() *signinmethods.Registry {
 // password form, or NextStep ("/auth/level1") when the active policy no longer accepts password
 // at level 1 and the ceremony was restarted (#1110 decision 1).
 type PasswordPromptResult struct {
+	Choices  []signinmethods.Level1Selection
 	Display  *ClientDisplayInfo
 	NextStep string
 	SaveErr  error
@@ -103,7 +103,11 @@ func (o *PasswordPrompt) Run(ctx context.Context, browser stepSaver, settings *r
 		}, nil
 	}
 	display := getClientDisplayInfo(ctx, o.database, client)
-	return PasswordPromptResult{Display: display}, nil
+	result := PasswordPromptResult{Display: display}
+	if authContext.AuthState == ceremony.AuthStateLevel1Choice {
+		result.Choices = registry.Level1Choices(registry.ParsePolicy(settings).Usable.ForClient(client))
+	}
+	return result, nil
 }
 
 // passwordSubmissionDatabase is what PasswordSubmission reads through the shared policy-aware
@@ -244,20 +248,15 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 		}, nil
 	}
 
-	normalized := signinmethods.NormalizeSignInIdentifier(email)
 	user, err := o.accountResolver.ResolvePassword(ctx, settings.Identity(), email)
 	if err != nil {
 		return PasswordSubmissionResult{}, err
 	}
 
-	identifierDigest := hashutil.HashString(normalized)
-
 	if user == nil {
 		o.verifyPassword(passwordhash.DummyHash(), password)
 		browser.RecordCredentialFailure()
-		o.auditLogger.Log(ctx, audit.EventAuthFailedPwd, map[string]interface{}{
-			"identifier_digest": identifierDigest,
-		})
+		registry.LogAttempt(ctx, o.auditLogger, signinmethods.IDPassword, false, 0, email, nil)
 		return PasswordSubmissionResult{Answer: PasswordRefused}, nil
 	}
 
@@ -275,10 +274,7 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 	}
 	if !passwordMatches {
 		browser.RecordCredentialFailure()
-		o.auditLogger.Log(ctx, audit.EventAuthFailedPwd, map[string]interface{}{
-			"identifier_digest": identifierDigest,
-			"user_id":           user.ID,
-		})
+		registry.LogAttempt(ctx, o.auditLogger, signinmethods.IDPassword, false, user.ID, email, nil)
 		return PasswordSubmissionResult{Answer: PasswordRefused}, nil
 	}
 
@@ -348,9 +344,7 @@ type PasswordProofResult struct {
 func (o *PasswordProof) Record(ctx context.Context, browser passwordProofBrowser, authContext *ceremony.AuthContext,
 	user *record.User) PasswordProofResult {
 
-	o.auditLogger.Log(ctx, audit.EventAuthSuccessPwd, map[string]interface{}{
-		"user_id": user.ID,
-	})
+	signinmethods.Default().LogAttempt(ctx, o.auditLogger, signinmethods.IDPassword, true, user.ID, "", nil)
 
 	authContext.RecordLevel1Verified(signinmethods.IDPassword, user, nowUTC(o.now))
 

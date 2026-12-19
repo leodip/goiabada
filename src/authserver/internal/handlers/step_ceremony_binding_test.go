@@ -60,6 +60,16 @@ func everyGatedStep() []stepUnderTest {
 					auditLogger:   al,
 				})
 			}},
+		{name: "level2 POST", method: http.MethodPost, path: "/auth/level2", accepted: ceremony.AuthStateRequiresLevel2,
+			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,
+				al *handlersmocks.AuditLogger) http.Handler {
+				return buildAuthLevel2Get(authLevel2GetDeps{
+					pageRenderer:  pr,
+					ceremonyStore: cs,
+					database:      datamocks.NewDatabase(t),
+					auditLogger:   al,
+				})
+			}},
 		{name: "pwd GET", method: http.MethodGet, path: "/auth/pwd", accepted: ceremony.AuthStateLevel1Password,
 			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,
 				al *handlersmocks.AuditLogger) http.Handler {
@@ -225,14 +235,30 @@ func everyGatedStep() []stepUnderTest {
 }
 
 // Every gated route is judged by the ceremony it names, through loadAuthContext and the real ceremony
-// store's read of it, before its state is looked at and before anything else is read: thirteen
-// handlers, each in the state it accepts, so the only thing that can refuse them is the id (#246
+// store's read of it, before its state is looked at and before anything else is read.
+// Each handler is in the state it accepts, so the only thing that can refuse them is the id (#246
 // decision 22). Each case varies one thing from a
 // request that passes; the passing one is the last subtest, which reaches the state gate instead.
 func TestEveryGatedStep_IsJudgedByTheCeremonyItNames(t *testing.T) {
 	const otherID = "543210ZyXwVuTsRqPoNmLkJiHgFeDcBa"
 
-	for _, step := range everyGatedStep() {
+	steps := everyGatedStep()
+	for _, step := range steps {
+		switch step.path {
+		case "/auth/level1", "/auth/pwd":
+			step.accepted = ceremony.AuthStateLevel1Choice
+		case "/auth/level2":
+			if step.method != http.MethodPost {
+				continue
+			}
+			step.accepted = ceremony.AuthStateLevel2OTP
+		default:
+			continue
+		}
+		step.name += " from " + string(step.accepted)
+		steps = append(steps, step)
+	}
+	for _, step := range steps {
 		// A page load names the ceremony in the URL; a submission, in its body. Each is built the way
 		// its route is reached, so a route that read the other place would see nothing.
 		idIn := func(id string) *http.Request {
@@ -279,6 +305,10 @@ func TestEveryGatedStep_IsJudgedByTheCeremonyItNames(t *testing.T) {
 				ClientID:   "test-client",
 			})
 			stored.AuthState = ceremony.AuthState("not_a_state")
+			if step.path == "/auth/level2" && step.method == http.MethodPost {
+				// The one-time recovery code display is already beyond method selection.
+				stored.AuthState = ceremony.AuthStateLevel2RecoveryCodes
+			}
 			ceremonyStore.On("GetAuthContext", req).Return(stored, nil).Once()
 			expectAuthStateMismatch(t, pageRenderer, rr, req)
 

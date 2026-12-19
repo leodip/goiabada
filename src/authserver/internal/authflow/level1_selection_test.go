@@ -132,7 +132,7 @@ func TestLevel1Selection_Run(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		// With SMTP enabled and email_otp ordered first, selects email_otp.
+		// With SMTP enabled and email_otp ordered first, offers both in order.
 		saver1 := &spyLevel1StepSaver{}
 		ac1 := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c4"})
 		ac1.AuthState = ceremony.AuthStateRequiresLevel1
@@ -142,8 +142,10 @@ func TestLevel1Selection_Run(t *testing.T) {
 			SMTPEnabled:         true,
 		}, ac1)
 		require.NoError(t, err)
-		assert.Equal(t, "/auth/email-otp", res1.NextStep)
-		assert.Equal(t, ceremony.AuthState("level1_email_otp"), ac1.AuthState)
+		require.Len(t, res1.Choices, 2)
+		assert.Equal(t, "email_otp", res1.Choices[0].Method.ID())
+		assert.Equal(t, "pwd", res1.Choices[1].Method.ID())
+		assert.Equal(t, ceremony.AuthStateLevel1Choice, ac1.AuthState)
 
 		// The client excludes the first choice even while it is usable globally.
 		db := &fakePasswordSubmissionDatabase{client: record.Client{DisabledSignInMethods: `["email_otp"]`}}

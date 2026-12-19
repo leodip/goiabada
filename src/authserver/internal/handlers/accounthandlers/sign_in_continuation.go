@@ -70,7 +70,7 @@ func carryOnSignIn(w http.ResponseWriter, r *http.Request, ceremonies signInCere
 		slog.ErrorContext(r.Context(), "unable to read the sign-in a registration came from", "error", err)
 		return false
 	}
-	if !authContext.InState(ceremony.AuthStateLevel1Password) {
+	if !authContext.InState(ceremony.AuthStateLevel1Password, ceremony.AuthStateLevel1Choice) {
 		return false
 	}
 	if settings, ok := reqctx.SettingsFrom(r.Context()); ok {

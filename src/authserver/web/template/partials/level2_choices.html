@@ -1,0 +1,10 @@
+{{define "level2_choices"}}
+{{ if .choices }}
+<form method="post" action="/auth/level2" class="stacked" data-submit-once>
+  <input type="hidden" name="ceremonyId" value="{{ .ceremonyId }}">
+  {{ range .choices }}
+  <button class="button button-block" type="submit" name="method" value="{{ .Method.ID }}">{{ T $.ctx .Method.Flow.ChoiceLabel }}</button>
+  {{ end }}
+</form>
+{{ end }}
+{{end}}
