@@ -32,7 +32,7 @@ The client's [ACR level](/concepts/acr-and-amr/#levels) decides when the second 
    }
    ```
 
-   Check that `acr` is `urn:goiabada:level2_mandatory` and `amr` contains `mfa`. That protects your app if someone changes the client's level or the deployment's methods. A [recovery code](#recovery-codes) gives `recovery_code` and `mfa` instead of `otp` and `mfa`. See [ACR and AMR](/concepts/acr-and-amr/#methods).
+   Check that `acr` is `urn:goiabada:level2_mandatory`. With the default methods, that covers both an authenticator code and a [recovery code](#recovery-codes). If your app must enforce two different factor kinds regardless of the methods you allow, [check for `mfa` in `amr`](/concepts/acr-and-amr/#methods) too.
 
 4. If your app calls an API of yours, the access token carries the same `acr` and `amr`, so the API can make the same check. See [Protect an API](/guides/protect-an-api/).
 

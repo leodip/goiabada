@@ -187,7 +187,7 @@ A `403` for a missing permission carries `insufficient_scope` in the challenge o
 
 ## Require two-factor authentication or a recent sign-in
 
-For a sensitive operation, check the [sign-in claims](/concepts/acr-and-amr/#methods) in the user's access token. Check `acr` for the required level and `auth_time` for recency. If you need two different factor kinds, look for `mfa` in `amr`. A user can reach `urn:goiabada:level2_optional` without a second factor.
+For a sensitive operation, check the [sign-in claims](/concepts/acr-and-amr/#methods) in the user's access token. Check `acr` for the required level and `auth_time` for recency. With the default methods, `urn:goiabada:level2_mandatory` proves two-factor authentication. At `urn:goiabada:level2_optional`, or if the allowed methods can share a factor kind, check that `amr` contains `mfa` before relying on a second factor.
 
 If a valid token falls short, return `401 Unauthorized` with `error="insufficient_user_authentication"` in the `WWW-Authenticate` challenge for the scheme the caller used ([RFC 9470 section 3](https://www.rfc-editor.org/rfc/rfc9470#section-3)). Use `acr_values` to require a stronger sign-in and `max_age` for a time limit in seconds. This example asks for the mandatory level and a sign-in within five minutes.
 
