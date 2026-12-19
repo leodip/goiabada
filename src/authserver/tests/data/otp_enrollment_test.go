@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -300,7 +301,7 @@ func TestOTPCredentialEstablish_ClearsThePendingEnrollment(t *testing.T) {
 	// The authenticator came with its set of recovery codes, stored by their hashes (#257).
 	require.Len(t, established.RecoveryCodes, 10)
 	assert.Equal(t, 10, unusedRecoveryCodes(t, user.ID))
-	assert.True(t, useRecoveryCode(t, user.ID, otpcredential.HashRecoveryCode(strings.ToUpper(established.RecoveryCodes[0]))),
+	assert.True(t, useRecoveryCode(t, user.ID, recoverycode.HashRecoveryCode(strings.ToUpper(established.RecoveryCodes[0]))),
 		"a code shown is a code stored, however it is typed")
 
 	after := reloadUser(t, user.ID)

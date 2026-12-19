@@ -34,10 +34,20 @@ func TestMigration116_Identifiers(t *testing.T) {
 	require.ErrorContains(t, migrate(116), "invalid or inconsistently folded username")
 	mustExec(t, h.SQL, "DELETE FROM users WHERE username = 'bad name!'")
 	require.NoError(t, migrate(116))
+	// Carry a set through 117 before using the current users projection.
+	hashes := recoveryCodeHashes(1)
+	require.NoError(t, h.DB.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		return h.DB.ReplaceUserRecoveryCodes(ctx, tx, ana, hashes)
+	}))
+	require.NoError(t, migrate(117))
+	used, err := h.DB.TryUseUserRecoveryCode(ctx, nil, ana, hashes[0])
+	require.NoError(t, err)
+	require.True(t, used)
 	user, err := h.DB.GetUserByUsername(ctx, nil, "ANA23")
 	require.NoError(t, err)
 	require.NotNil(t, user)
 	require.Equal(t, ana, user.ID)
+	require.Zero(t, user.RecoveryCodeConsecutiveFailures)
 	require.Equal(t, "Ana23", user.Username)
 	user.Email = ""
 	require.NoError(t, h.DB.SetUserEmail(ctx, nil, user))

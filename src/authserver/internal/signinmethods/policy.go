@@ -122,6 +122,7 @@ type MethodDescriptor struct {
 	Kinds              []string
 	AllowedLevels      []int
 	RequiresEnrollment bool
+	Fallback           bool
 	FallbackOf         string
 	Needs              []string
 	MissingNeeds       []string
@@ -528,6 +529,7 @@ func (r *Registry) MethodDescriptors(settings *record.Settings) []MethodDescript
 			Kinds:              m.Protocol.FactorKinds.Names(),
 			AllowedLevels:      m.Flow.AllowedLevels.Numbers(),
 			RequiresEnrollment: m.Flow.RequiresEnrollment,
+			Fallback:           m.IsFallback(),
 			FallbackOf:         m.Flow.FallbackOf,
 			Needs:              m.Flow.Needs.Names(),
 			MissingNeeds:       missing,
@@ -548,6 +550,7 @@ func (r *Registry) AdviceForPolicy(policy LevelPolicy, settings *record.Settings
 			Kinds:              d.Kinds,
 			AllowedLevels:      d.AllowedLevels,
 			RequiresEnrollment: d.RequiresEnrollment,
+			Fallback:           d.Fallback,
 			FallbackOf:         d.FallbackOf,
 			Needs:              d.Needs,
 			Available:          d.Available,

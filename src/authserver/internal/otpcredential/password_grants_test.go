@@ -25,6 +25,7 @@ func TestEstablish_RevokesPasswordGrantsInSameTransaction(t *testing.T) {
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
 	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return([]*record.RefreshToken{
 		{ID: 1, RefreshTokenJTI: "jti-live", FirstRefreshTokenJTI: "fam-live", Revoked: false},
@@ -64,6 +65,7 @@ func TestEstablish_RetriesOnOverlappingFamilyRevocationConflict(t *testing.T) {
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, attempt1Tx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, attempt1Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, attempt1Tx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, attempt1Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, attempt1Tx, otpUserID, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, hashes []string) error {
 			hashesAttempt1 = hashes
@@ -81,6 +83,7 @@ func TestEstablish_RetriesOnOverlappingFamilyRevocationConflict(t *testing.T) {
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, attempt2Tx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, attempt2Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, attempt2Tx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, attempt2Tx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, attempt2Tx, otpUserID, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, hashes []string) error {
 			hashesAttempt2 = hashes
@@ -113,6 +116,7 @@ func TestEstablish_AFailedPasswordGrantRevocationRollsTheTransactionBack(t *test
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(9, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
 	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, sweepErr).Once()
 

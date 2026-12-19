@@ -1,4 +1,5 @@
-package otpcredential
+// Package recoverycode manages single-use Level 2 fallback codes for an account.
+package recoverycode
 
 import (
 	"context"
@@ -8,16 +9,12 @@ import (
 	"unicode"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/typedcode"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 )
 
-// Recovery codes (#257 decisions 1 and 2) come with the authenticator: Establish creates a set in
-// the transaction that installs one, and RemoveTx deletes it in the transaction that removes one.
-// They live here rather than in a package of their own because they share the authenticator's
-// lifecycle and its transactions, which is what this package owns.
-//
 // A code is 24 characters of the Crockford base32 alphabet in lower case, which leaves out i, l, o
 // and u, drawn from crypto/rand: 120 bits. It is shown in six groups of four,
 // 7kq2-m9xh-4trw-b3np-j6vd-egac, and stored as the SHA-256 of its 24 characters, in hex. At 120
@@ -114,7 +111,7 @@ func newRecoveryCode() (string, error) {
 type RecoveryCodeOutcome int
 
 const (
-	// RecoveryCodeWrong is the zero value on purpose, as OutcomeWrong is: a result nobody filled
+	// RecoveryCodeWrong is the zero value on purpose, so a result nobody filled
 	// in refuses. A code no set of the user's holds, one of a replaced set included.
 	RecoveryCodeWrong RecoveryCodeOutcome = iota
 	// RecoveryCodeAccepted is a code of the user's set, unused until this call claimed it. It is
@@ -130,6 +127,7 @@ const (
 // left unused after it, which the caller audits, and the user's row as the claim's transaction
 // read it under the row's lock, which the recovery-code notice addresses (#737).
 type RecoveryCodeResult struct {
+	Disabled  bool // true only on the refusal that disabled this set
 	Outcome   RecoveryCodeOutcome
 	Remaining int
 	Current   *record.User
@@ -142,127 +140,184 @@ type RecoveryCodeDatabase interface {
 	TryUseUserRecoveryCode(ctx context.Context, tx *sql.Tx, userID int64, codeHash string) (bool, error)
 	UserRecoveryCodeExists(ctx context.Context, tx *sql.Tx, userID int64, codeHash string) (bool, error)
 	CountUnusedUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (int, error)
+	IncrementUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
+	ClearUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) error
 }
 
-// UseRecoveryCode checks a recovery code, as the user typed it, against user's set and claims it:
-// one conditional write, so of two submissions of one code exactly one is accepted (#257 decision
-// 3). A user with no authenticator has no codes, so their code is wrong before anything is read.
-//
-// It leaves the authenticator as it is, whatever the outcome (#257 decisions 4 and 6): the
-// consecutive-failure count is not read, not advanced by a refusal and not cleared by an
-// acceptance, so a recovery code still signs in while the authenticator is disabled, which is the
-// self-service way out of the disable, and the authenticator stays disabled until it is rebound.
-// At 120 bits a code needs no failure count of its own; the caller charges a refusal to the otp
-// rate tier, the budget an authenticator code spends.
-//
-// A refused claim is looked up once more, to tell a used code of the current set, which the caller
-// audits as a replay, from a wrong one. The submitter is told the same for both.
-//
-// The claim and the count of codes left run in one transaction that takes the user's row first,
-// the order a removal and a new set take the row and the codes in, so an accepted code answers the
-// account as it stood when the claim committed: the address its notice goes to is that row's, not
-// one user read before (#737).
-//
-// The caller records the claim against the generation of the authenticator user was read with: the
-// codes are deleted in the removal's transaction and the generation moves with it, so a code
-// accepted from a set whose authenticator is removed meanwhile stands for nothing at
-// /auth/completed (signinmethods.Level2Evidence).
+// UseRecoveryCode serializes verification with changes of set by taking the user row first.
+// A replay and a wrong code count equally. Only the audit distinguishes them.
 func UseRecoveryCode(ctx context.Context, db RecoveryCodeDatabase, user *record.User, code string) (RecoveryCodeResult, error) {
-	if !user.OTPEnabled {
-		return RecoveryCodeResult{Outcome: RecoveryCodeWrong}, nil
+	var result RecoveryCodeResult
+	if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user) {
+		return result, nil
 	}
-
-	codeHash := HashRecoveryCode(code)
-	// Safe to rerun: used, remaining and current are the committing attempt's.
-	var used bool
-	var remaining int
-	var current *record.User
+	hash := HashRecoveryCode(code)
 	err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		used, remaining, current = false, 0, nil
-		var txErr error
-		if current, txErr = db.GetUserByIDForUpdate(ctx, tx, user.ID); txErr != nil {
-			return txErr
+		result = RecoveryCodeResult{}
+		current, err := db.GetUserByIDForUpdate(ctx, tx, user.ID)
+		if err != nil {
+			return err
 		}
-		if used, txErr = db.TryUseUserRecoveryCode(ctx, tx, user.ID, codeHash); txErr != nil || !used {
-			return txErr
+		if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, current) ||
+			current.RecoveryCodeConsecutiveFailures >= record.RecoveryCodeConsecutiveFailureLimit {
+			return nil
 		}
-		remaining, txErr = db.CountUnusedUserRecoveryCodes(ctx, tx, user.ID)
-		return txErr
+		result.Current = current
+		used, err := db.TryUseUserRecoveryCode(ctx, tx, user.ID, hash)
+		if err != nil {
+			return err
+		}
+		if !used {
+			replay, lookupErr := db.UserRecoveryCodeExists(ctx, tx, user.ID, hash)
+			if lookupErr != nil {
+				return lookupErr
+			}
+			if replay {
+				result.Outcome = RecoveryCodeReplayed
+			}
+			result.Disabled, err = db.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
+			return err
+		}
+		if current.RecoveryCodeConsecutiveFailures != 0 {
+			if err = db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID); err != nil {
+				return err
+			}
+		}
+		result.Outcome = RecoveryCodeAccepted
+		result.Remaining, err = db.CountUnusedUserRecoveryCodes(ctx, tx, user.ID)
+		return err
 	})
 	if err != nil {
 		return RecoveryCodeResult{}, err
 	}
-	if !used {
-		exists, lookupErr := db.UserRecoveryCodeExists(ctx, nil, user.ID, codeHash)
-		if lookupErr != nil {
-			return RecoveryCodeResult{}, lookupErr
-		}
-		if exists {
-			return RecoveryCodeResult{Outcome: RecoveryCodeReplayed}, nil
-		}
-		return RecoveryCodeResult{Outcome: RecoveryCodeWrong}, nil
+	return result, nil
+}
+
+// IsBlankRecoveryCode reports whether stripping spaces and hyphens leaves no code.
+func IsBlankRecoveryCode(code string) bool { return normalizeRecoveryCode(code) == "" }
+
+type SetWriter interface {
+	ReplaceUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64, hashes []string) error
+	ClearUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) error
+}
+
+type SetDeleter interface {
+	DeleteUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
+	ClearUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) error
+}
+
+// Set is drawn before a retryable transaction so every attempt installs the same hashes.
+type Set struct{ codes, hashes []string }
+
+func NewSet() (*Set, error) {
+	codes, hashes, err := newRecoveryCodes()
+	if err != nil {
+		return nil, err
 	}
-	return RecoveryCodeResult{Outcome: RecoveryCodeAccepted, Remaining: remaining, Current: current}, nil
+	return &Set{codes: codes, hashes: hashes}, nil
 }
 
-// IsBlankRecoveryCode reports whether code holds nothing once spaces and hyphens are taken out: a
-// form submitted with no code, which is asked for one rather than refused.
-func IsBlankRecoveryCode(code string) bool {
-	return normalizeRecoveryCode(code) == ""
+func (set *Set) install(ctx context.Context, db SetWriter, tx *sql.Tx, userID int64) error {
+	if err := db.ReplaceUserRecoveryCodes(ctx, tx, userID, set.hashes); err != nil {
+		return err
+	}
+	return db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, userID)
 }
 
-// ReplaceRecoveryCodesDatabase is what ReplaceRecoveryCodes reads and writes. data.Database
-// satisfies it.
-type ReplaceRecoveryCodesDatabase interface {
+// EnsureOnFirstLevel2Tx takes the pre-enrollment snapshot guarded by the caller's
+// generation check. Adding another primary leaves even a deliberately absent set alone.
+func EnsureOnFirstLevel2Tx(ctx context.Context, db SetWriter, tx *sql.Tx, registry *signinmethods.Registry, before *record.User, set *Set) ([]string, error) {
+	if registry.HoldsAnyRegisteredAtLevel(signinmethods.Level2, before) {
+		return nil, nil
+	}
+	if err := set.install(ctx, db, tx, before.ID); err != nil {
+		return nil, err
+	}
+	return set.codes, nil
+}
+
+// DeleteIfNoLevel2RemainsTx checks the post-removal holdings under the same user lock.
+func DeleteIfNoLevel2RemainsTx(ctx context.Context, db SetDeleter, tx *sql.Tx, registry *signinmethods.Registry, after *record.User) (bool, error) {
+	if registry.HoldsAnyRegisteredAtLevel(signinmethods.Level2, after) {
+		return false, nil
+	}
+	return DeleteTx(ctx, db, tx, after.ID)
+}
+
+type lockingDatabase interface {
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
-	ReplaceUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64, codeHashes []string) error
 }
 
-// ReplaceRecoveryCodes gives the user a new set of recovery codes, which replaces the set they had,
-// used and unused codes alike, and answers it as shown, with the user's row as read under the lock
-// the replacement held, which the notice of the new set addresses (#737); replaced is false, with
-// nothing written, when the user has no authenticator by the time the write lands (#257 decision 8).
-//
-// The user's row is taken first and read again under the lock, the order a removal takes it in
-// (RemoveTx's first write is to that row), so a removal committed meanwhile is seen and no set is
-// stored for a user whose codes it deleted, and one arriving later deletes the new set.
-//
-// Only the set changes. The authenticator, the OTP configuration generation and the user's
-// sessions are left as they are, since the second factor itself did not change. A sign-in that
-// accepted a code of the old set spent it before the replacement, so it stands whether it has
-// reached /auth/completed yet or not; refusing it in flight alone would end nothing, since one that
-// went straight on keeps its session. Changing the password advances auth_state_generation, which
-// ends both.
-func ReplaceRecoveryCodes(ctx context.Context, db ReplaceRecoveryCodesDatabase, user *record.User) (codes []string, current *record.User, replaced bool, err error) {
-	// Drawn before the transaction opens, so a deadlocked attempt's rerun stores the same set it
-	// returns rather than a set nobody was shown.
-	codes, codeHashes, err := newRecoveryCodes()
+type CreateDatabase interface {
+	lockingDatabase
+	SetWriter
+	CountUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (int, error)
+}
+
+// CreateOrReplace returns no codes if the locked user no longer holds a primary.
+// A fully spent set still counts as a replacement.
+func CreateOrReplace(ctx context.Context, db CreateDatabase, user *record.User) (codes []string, current *record.User, replaced bool, err error) {
+	set, err := NewSet()
 	if err != nil {
 		return nil, nil, false, err
 	}
-
 	err = db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		replaced = false
-		var readErr error
-		current, readErr = db.GetUserByIDForUpdate(ctx, tx, user.ID)
+		codes, current, replaced = nil, nil, false
+		row, readErr := db.GetUserByIDForUpdate(ctx, tx, user.ID)
 		if readErr != nil {
 			return readErr
 		}
-		if current == nil || !current.OTPEnabled {
+		if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, row) {
 			return nil
 		}
-		if writeErr := db.ReplaceUserRecoveryCodes(ctx, tx, user.ID, codeHashes); writeErr != nil {
+		total, countErr := db.CountUserRecoveryCodes(ctx, tx, user.ID)
+		if countErr != nil {
+			return countErr
+		}
+		if writeErr := set.install(ctx, db, tx, user.ID); writeErr != nil {
 			return writeErr
 		}
-		replaced = true
+		codes, current, replaced = set.codes, row, total > 0
 		return nil
 	})
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if !replaced {
-		return nil, nil, false, nil
+	return codes, current, replaced, nil
+}
+
+type DeleteDatabase interface {
+	lockingDatabase
+	SetDeleter
+}
+
+// Delete removes the current set without changing sessions or Level2Generation.
+func Delete(ctx context.Context, db DeleteDatabase, userID int64) (current *record.User, deleted bool, err error) {
+	err = db.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		deleted = false
+		var txErr error
+		current, txErr = db.GetUserByIDForUpdate(ctx, tx, userID)
+		if txErr != nil || current == nil {
+			return txErr
+		}
+		deleted, txErr = DeleteTx(ctx, db, tx, userID)
+		return txErr
+	})
+	if err != nil {
+		return nil, false, err
 	}
-	return codes, current, true, nil
+	return current, deleted, nil
+}
+
+// DeleteTx requires the caller to hold the user's row. Only an actual deletion earns an audit.
+func DeleteTx(ctx context.Context, db SetDeleter, tx *sql.Tx, userID int64) (bool, error) {
+	deleted, err := db.DeleteUserRecoveryCodes(ctx, tx, userID)
+	if err != nil {
+		return false, err
+	}
+	if err = db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, userID); err != nil {
+		return false, err
+	}
+	return deleted, nil
 }

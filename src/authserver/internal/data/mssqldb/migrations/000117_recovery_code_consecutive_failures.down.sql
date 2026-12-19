@@ -1,0 +1,2 @@
+ALTER TABLE users DROP CONSTRAINT df_users_recovery_code_consecutive_failures;
+ALTER TABLE users DROP COLUMN recovery_code_consecutive_failures;

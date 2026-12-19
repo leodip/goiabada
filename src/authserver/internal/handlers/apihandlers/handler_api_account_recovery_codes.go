@@ -10,9 +10,9 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/audit"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -20,7 +20,7 @@ import (
 // accountRecoveryCodesDatabase is what the account API's two recovery-code endpoints need: the
 // caller's user row, the count of their unused codes, and the replacement of their set.
 type accountRecoveryCodesDatabase interface {
-	otpcredential.ReplaceRecoveryCodesDatabase
+	recoverycode.CreateDatabase
 
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
 	CountUnusedUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (int, error)
@@ -120,12 +120,12 @@ func HandleAccountRecoveryCodesPost(
 			return
 		}
 
-		codes, current, replaced, err := otpcredential.ReplaceRecoveryCodes(r.Context(), database, user)
+		codes, current, _, err := recoverycode.CreateOrReplace(r.Context(), database, user)
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
 		}
-		if !replaced {
+		if len(codes) == 0 {
 			// The authenticator was removed after the read above, from another tab or client:
 			// the answer a request arriving a moment later would have got, and nothing stored.
 			writeLocalizedError(w, r, notEnabled, "OTP_NOT_ENABLED", http.StatusBadRequest)

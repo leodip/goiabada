@@ -10,14 +10,14 @@ import (
 	"github.com/leodip/goiabada/core/oauth"
 )
 
-// TestRateLimiter_EveryTierDeclaresWhatItCountsBy holds each of the twenty-two tiers the
+// TestRateLimiter_EveryTierDeclaresWhatItCountsBy holds each of the twenty-three tiers the
 // constructor builds to the kind #522 decision 11 gives it: eleven by IP address, three by the account
-// a form names, one by IP address and account, one by the signing-in user and six by the access
+// a form names, one by IP address and account, two by the signing-in user and six by the access
 // token's user, account_export among them (#782 decision 5) and logout among the IP tiers (#948
 // decision 5). The kinds are written here rather than read from the constructor so a declaration
 // changed by mistake fails this test directly.
 //
-// Found by walking the struct, as the conventional-key test beside it finds them, so a twenty-third
+// Found by walking the struct, as the conventional-key test beside it finds them, so a new
 // tier fails the count rather than going unchecked.
 func TestRateLimiter_EveryTierDeclaresWhatItCountsBy(t *testing.T) {
 	want := map[string]countedBy{
@@ -37,6 +37,7 @@ func TestRateLimiter_EveryTierDeclaresWhatItCountsBy(t *testing.T) {
 		"forgot_pwd_email":          countedByAccount,
 		"pwd_account_net":           countedByIPAndAccount,
 		"otp":                       countedBySigningInUser,
+		"recovery_code":             countedBySigningInUser,
 		"email_verification":        countedByTokenUser,
 		"email_verification_send":   countedByTokenUser,
 		"account_email_change":      countedByTokenUser,
@@ -54,7 +55,7 @@ func TestRateLimiter_EveryTierDeclaresWhatItCountsBy(t *testing.T) {
 	for _, found := range tiers {
 		kind, ok := want[found.name]
 		if !ok {
-			t.Errorf("tier %q at %s is not one of the twenty-two this test knows", found.name, found.where)
+			t.Errorf("tier %q at %s is not one of the twenty-three this test knows", found.name, found.where)
 			continue
 		}
 		if found.countedBy != kind {

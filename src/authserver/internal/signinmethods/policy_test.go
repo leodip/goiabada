@@ -612,6 +612,7 @@ func TestRegistry_MethodDescriptorsAndAdvice(t *testing.T) {
 		Kinds:              []string{signinmethodadvice.KindPossession},
 		AllowedLevels:      []int{2},
 		RequiresEnrollment: true,
+		Fallback:           true,
 		FallbackOf:         IDOTP,
 		Needs:              []string{},
 		MissingNeeds:       []string{},

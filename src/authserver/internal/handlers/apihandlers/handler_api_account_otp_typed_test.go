@@ -68,6 +68,7 @@ func TestHandleAccountOTPPut_Enable_ReadsTheDigitsOfAnyScript(t *testing.T) {
 			database.On("ClearUserOTPConsecutiveFailures", mock.Anything, tx, user.ID).Return(nil).Once()
 			database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
 			database.On("GetUserByIDForUpdate", mock.Anything, tx, user.ID).Return(user, nil).Once()
+			database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, tx, user.ID).Return(nil).Once()
 			database.On("ReplaceUserRecoveryCodes", mock.Anything, tx, user.ID, mock.Anything).Return(nil).Once()
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventEnabledOTP, mock.Anything).Return().Once()

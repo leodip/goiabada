@@ -309,6 +309,7 @@ type SignInMethodResponse struct {
 	Kinds              []string `json:"kinds"`
 	AllowedLevels      []int    `json:"allowedLevels"`
 	RequiresEnrollment bool     `json:"requiresEnrollment"`
+	Fallback           bool     `json:"fallback"`
 	FallbackOf         *string  `json:"fallbackOf"`
 	Needs              []string `json:"needs"`
 	MissingNeeds       []string `json:"missingNeeds"`

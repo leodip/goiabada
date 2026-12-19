@@ -19,8 +19,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/requestid"
 	"github.com/stretchr/testify/assert"
@@ -375,7 +375,7 @@ func TestHandleAccountDeletionPost_DeletesWithARecoveryCode(t *testing.T) {
 	note := func(edge string) { order = append(order, edge) }
 	stub := f.expectDeletionOpened(user, note)
 	f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID,
-		otpcredential.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).
+		recoverycode.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).
 		Run(func(mock.Arguments) { order = append(order, "claim") }).Once()
 	f.expectDeletionCompleted(note)
 
@@ -633,7 +633,7 @@ func TestHandleAccountDeletionPost_AWrongOrUsedRecoveryCodeIsRefused(t *testing.
 			f.expectCaller(user)
 			f.expectEarlyCheck(false, 0)
 			stub := f.expectDeletionOpened(user)
-			codeHash := otpcredential.HashRecoveryCode(deletionRecoveryCode)
+			codeHash := recoverycode.HashRecoveryCode(deletionRecoveryCode)
 			f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID, codeHash).
 				Return(false, nil).Once()
 			f.database.On("UserRecoveryCodeExists", mock.Anything, (*sql.Tx)(nil), deletionUserID, codeHash).
@@ -667,7 +667,7 @@ func TestHandleAccountDeletionPost_TheLastAdministratorUnderTheLockIsRefused(t *
 	f.expectEarlyCheck(true, 2)
 	stub := f.expectDeletionOpened(user)
 	f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID,
-		otpcredential.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).Once()
+		recoverycode.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).Once()
 	f.expectGuardReads(deletionTx, true)
 	expectHoldersCounted(f.database, deletionTx, 1, 0)
 	f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(2), nil).Once()

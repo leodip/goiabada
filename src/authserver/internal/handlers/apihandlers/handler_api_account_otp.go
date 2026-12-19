@@ -541,10 +541,12 @@ func HandleAccountOTPPut(
 				"logged_in_user": subject,
 			})
 			// Beside the enable, after the commit, and naming nothing of the codes (#257 decision 10).
-			auditLogger.Log(r.Context(), audit.EventRecoveryCodesCreated, map[string]interface{}{
-				"user_id":        user.ID,
-				"logged_in_user": subject,
-			})
+			if len(established.RecoveryCodes) > 0 {
+				auditLogger.Log(r.Context(), audit.EventRecoveryCodesCreated, map[string]interface{}{
+					"user_id":        user.ID,
+					"logged_in_user": subject,
+				})
+			}
 			// Beside the enable, after the commit, only when this call moved a password-grant
 			// refresh token from live to revoked (#949 decision 5).
 			if len(established.RevokedPasswordGrants.RevokedRefreshTokenJTIs) > 0 {
@@ -574,6 +576,12 @@ func HandleAccountOTPPut(
 				"user_id":        user.ID,
 				"logged_in_user": subject,
 			})
+			if removed.RecoveryCodesDeleted {
+				auditLogger.Log(r.Context(), audit.EventRecoveryCodesDeleted, map[string]interface{}{
+					"user_id":        user.ID,
+					"logged_in_user": subject,
+				})
+			}
 			rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
 				UserID:        user.ID,
 				Reason:        audit.RememberedBrowserReasonAuthenticatorRemoved,

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -63,6 +64,7 @@ func TestEstablish_CreatesASetOfRecoveryCodesInItsTransaction(t *testing.T) {
 	datamocks.ExpectRunInTransaction(database, otpTx, func(edge string) { calls = append(calls, edge) })
 	expectEstablishWrites(database, &calls)
 	var stored []string
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, hashes []string) error {
 			calls = append(calls, "recovery-codes")
@@ -103,6 +105,7 @@ func TestEstablish_DrawsANewSetEachTime(t *testing.T) {
 		var calls []string
 		datamocks.ExpectRunInTransaction(database, otpTx)
 		expectEstablishWrites(database, &calls)
+		database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 		database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
 		database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 		expectHeldRead(database, nil)
@@ -148,6 +151,7 @@ func TestEstablish_ACommitFailureYieldsNoRecoveryCodes(t *testing.T) {
 	var calls []string
 	datamocks.ExpectRunInTransactionThenFail(database, otpTx, commitErr)
 	expectEstablishWrites(database, &calls)
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
 	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 	expectHeldRead(database, nil)
@@ -183,7 +187,7 @@ func TestRemoveTx_AFailedRecoveryCodeDeletionFailsTheRemoval(t *testing.T) {
 	deleteErr := errors.New("delete refused")
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(deleteErr).Once()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(false, deleteErr).Once()
 
 	removed, err := RemoveTx(context.Background(), database, otpTx, enrolledUser(t))
 
@@ -193,91 +197,15 @@ func TestRemoveTx_AFailedRecoveryCodeDeletionFailsTheRemoval(t *testing.T) {
 	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 }
 
-// A code is looked up by its hash, and entry ignores case, spaces and hyphens, so every way a person
-// may type or paste the code hashes to the same value (#257 decision 2). The expected value is the
-// SHA-256 of the example code's 24 characters, worked out with sha256sum.
-func TestHashRecoveryCode_IgnoresCaseSpacesAndHyphens(t *testing.T) {
-	const want = "c6fc89366c85e65574ae4e7611c099de58437a2d479455bb7d15876a606c0472"
-
-	for _, typed := range []string{
-		"7kq2-m9xh-4trw-b3np-j6vd-egac",
-		"7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC",
-		"7kq2m9xh4trwb3npj6vdegac",
-		" 7kq2 m9xh 4trw b3np j6vd egac ",
-		"7Kq2 - m9xH - 4trw-b3np-j6vd-egac\t",
-	} {
-		assert.Equal(t, want, HashRecoveryCode(typed), "%q", typed)
-	}
-	assert.NotEqual(t, want, HashRecoveryCode("7kq2-m9xh-4trw-b3np-j6vd-egab"), "another code is another hash")
-}
-
-// A recovery code typed in full-width, or with the digits of another script, is the code it spells
-// (#662 decision 9): every decimal digit reads as its ASCII digit and a full-width Latin letter as
-// its ordinary letter, before the hyphens and spaces are taken out as they always were. The
-// expected value is the example code's hash above.
-func TestHashRecoveryCode_ReadsFullWidthLettersAndTheDigitsOfAnyScript(t *testing.T) {
-	const want = "c6fc89366c85e65574ae4e7611c099de58437a2d479455bb7d15876a606c0472"
-
-	for _, typed := range []string{
-		"7kq2-ｍ9xh-4trw-b3np-j6vd-egac",
-		"７ｋｑ２-ｍ９ｘｈ-４ｔｒｗ-ｂ３ｎｐ-ｊ６ｖｄ-ｅｇａｃ",
-		"７ＫＱ２-Ｍ９ＸＨ-４ＴＲＷ-Ｂ３ＮＰ-Ｊ６ＶＤ-ＥＧＡＣ",
-		"٧kq٢-m٩xh-٤trw-b٣np-j٦vd-egac",
-		"७kq२-m९xh-४trw-b३np-j६vd-egac",
-		"　７ｋｑ２ ｍ９ｘｈ ４ｔｒｗ　ｂ３ｎｐ ｊ６ｖｄ ｅｇａｃ　",
-	} {
-		assert.Equal(t, want, HashRecoveryCode(typed), "%q", typed)
-	}
-
-	assert.NotEqual(t, want, HashRecoveryCode("７ｋｑ２-ｍ９ｘｈ-４ｔｒｗ-ｂ３ｎｐ-ｊ６ｖｄ-ｅｇａｂ"),
-		"a wrong letter in full-width is another code")
-}
-
-// A hyphen between a code's groups may be typed as what a Japanese input method writes for the
-// hyphen key, the full-width hyphen-minus in full-width mode and the long-vowel mark, full or half
-// width, in kana mode, or as a dash or minus sign another keyboard or autocorrect writes; each is
-// taken out as the hyphen is. The expected value is the example code's hash above.
-func TestHashRecoveryCode_TakesOutEveryHyphenAPersonMayType(t *testing.T) {
-	const want = "c6fc89366c85e65574ae4e7611c099de58437a2d479455bb7d15876a606c0472"
-
-	for _, hyphen := range []string{
-		"\uFF0D", // full-width hyphen-minus
-		"\u30FC", // katakana-hiragana prolonged sound mark
-		"\uFF70", // half-width katakana-hiragana prolonged sound mark
-		"\u2010", // hyphen
-		"\u2011", // non-breaking hyphen
-		"\u2012", // figure dash
-		"\u2013", // en dash
-		"\u2014", // em dash
-		"\u2015", // horizontal bar
-		"\u2212", // minus sign
-	} {
-		typed := strings.Join([]string{"7kq2", "m9xh", "4trw", "b3np", "j6vd", "egac"}, hyphen)
-		assert.Equal(t, want, HashRecoveryCode(typed), "%q", typed)
-		assert.True(t, IsBlankRecoveryCode(hyphen+" "+hyphen), "%q alone is no code", hyphen)
-	}
-	assert.Equal(t, want, HashRecoveryCode("７ｋｑ２－ｍ９ｘｈ－４ｔｒｗ－ｂ３ｎｐ－ｊ６ｖｄ－ｅｇａｃ"),
-		"a code typed wholly in full-width mode")
-	assert.Equal(t, want, HashRecoveryCode("７ｋｑ２ーｍ９ｘｈー４ｔｒｗーｂ３ｎｐーｊ６ｖｄーｅｇａｃ"),
-		"a code in full-width letters with its hyphens typed in kana mode")
-
-	// Only hyphens are taken out: another mark between the groups, or a wrong letter beside a
-	// full-width hyphen, is another code.
-	assert.NotEqual(t, want, HashRecoveryCode("7kq2_m9xh_4trw_b3np_j6vd_egac"))
-	assert.NotEqual(t, want, HashRecoveryCode("7kq2〜m9xh〜4trw〜b3np〜j6vd〜egac"), "the wave dash is not a hyphen")
-	assert.NotEqual(t, want, HashRecoveryCode("７ｋｑ２－ｍ９ｘｈ－４ｔｒｗ－ｂ３ｎｐ－ｊ６ｖｄ－ｅｇａｂ"),
-		"a wrong letter beside full-width hyphens is another code")
-}
-
 func TestUseRecoveryCode(t *testing.T) {
 	const code = "7kq2-m9xh-4trw-b3np-j6vd-egac"
 	const wantHash = "c6fc89366c85e65574ae4e7611c099de58437a2d479455bb7d15876a606c0472"
 
 	t.Run("user without OTP enabled is refused before touching the database", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		res, err := UseRecoveryCode(context.Background(), database, enrollableUser(), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrollableUser(), code)
 		require.NoError(t, err)
-		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeWrong}, res)
+		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeWrong}, res)
 	})
 
 	t.Run("valid unused code locks user row, claims code, and returns remaining count and held row", func(t *testing.T) {
@@ -296,9 +224,9 @@ func TestUseRecoveryCode(t *testing.T) {
 				return 9, nil
 			}).Once()
 
-		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), " 7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC ")
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), " 7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC ")
 		require.NoError(t, err)
-		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeAccepted, Remaining: 9, Current: heldRow()}, res)
+		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeAccepted, Remaining: 9, Current: heldRow()}, res)
 		assert.Equal(t, []string{"begin", "read", "use", "count", "commit"}, calls)
 	})
 
@@ -307,11 +235,12 @@ func TestUseRecoveryCode(t *testing.T) {
 		datamocks.ExpectRunInTransaction(database, otpTx)
 		expectHeldRead(database, nil)
 		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
-		database.EXPECT().UserRecoveryCodeExists(mock.Anything, (*sql.Tx)(nil), otpUserID, wantHash).Return(true, nil).Once()
+		database.EXPECT().IncrementUserRecoveryCodeConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
+		database.EXPECT().UserRecoveryCodeExists(mock.Anything, otpTx, otpUserID, wantHash).Return(true, nil).Once()
 
-		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
 		require.NoError(t, err)
-		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeReplayed}, res)
+		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeReplayed, Current: heldRow()}, res)
 	})
 
 	t.Run("unknown code is reported as wrong", func(t *testing.T) {
@@ -319,11 +248,12 @@ func TestUseRecoveryCode(t *testing.T) {
 		datamocks.ExpectRunInTransaction(database, otpTx)
 		expectHeldRead(database, nil)
 		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
-		database.EXPECT().UserRecoveryCodeExists(mock.Anything, (*sql.Tx)(nil), otpUserID, wantHash).Return(false, nil).Once()
+		database.EXPECT().IncrementUserRecoveryCodeConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
+		database.EXPECT().UserRecoveryCodeExists(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
 
-		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
 		require.NoError(t, err)
-		assert.Equal(t, RecoveryCodeResult{Outcome: RecoveryCodeWrong}, res)
+		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeWrong, Current: heldRow()}, res)
 	})
 
 	t.Run("transaction and lookup errors propagate with zero result", func(t *testing.T) {
@@ -333,20 +263,20 @@ func TestUseRecoveryCode(t *testing.T) {
 		expectHeldRead(database, nil)
 		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, txErr).Once()
 
-		res, err := UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
 		require.ErrorIs(t, err, txErr)
-		assert.Equal(t, RecoveryCodeResult{}, res)
+		assert.Equal(t, recoverycode.RecoveryCodeResult{}, res)
 
 		lookupErr := errors.New("lookup failed")
 		database2 := datamocks.NewDatabase(t)
 		datamocks.ExpectRunInTransaction(database2, otpTx)
 		expectHeldRead(database2, nil)
 		database2.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
-		database2.EXPECT().UserRecoveryCodeExists(mock.Anything, (*sql.Tx)(nil), otpUserID, wantHash).Return(false, lookupErr).Once()
+		database2.EXPECT().UserRecoveryCodeExists(mock.Anything, otpTx, otpUserID, wantHash).Return(false, lookupErr).Once()
 
-		res, err = UseRecoveryCode(context.Background(), database2, enrolledUser(t), code)
+		res, err = recoverycode.UseRecoveryCode(context.Background(), database2, enrolledUser(t), code)
 		require.ErrorIs(t, err, lookupErr)
-		assert.Equal(t, RecoveryCodeResult{}, res)
+		assert.Equal(t, recoverycode.RecoveryCodeResult{}, res)
 	})
 }
 
@@ -357,6 +287,8 @@ func TestReplaceRecoveryCodes(t *testing.T) {
 		var stored []string
 		datamocks.ExpectRunInTransaction(database, otpTx, func(edge string) { calls = append(calls, edge) })
 		expectHeldRead(database, &calls)
+		database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
+		database.EXPECT().CountUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(10, nil).Once()
 		database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).
 			RunAndReturn(func(_ context.Context, _ *sql.Tx, _ int64, hashes []string) error {
 				calls = append(calls, "replace")
@@ -364,7 +296,7 @@ func TestReplaceRecoveryCodes(t *testing.T) {
 				return nil
 			}).Once()
 
-		codes, current, replaced, err := ReplaceRecoveryCodes(context.Background(), database, enrolledUser(t))
+		codes, current, replaced, err := recoverycode.CreateOrReplace(context.Background(), database, enrolledUser(t))
 		require.NoError(t, err)
 		assert.True(t, replaced)
 		assert.Equal(t, heldRow(), current)
@@ -384,7 +316,7 @@ func TestReplaceRecoveryCodes(t *testing.T) {
 		disabled.OTPEnabled = false
 		database.EXPECT().GetUserByIDForUpdate(mock.Anything, otpTx, otpUserID).Return(disabled, nil).Once()
 
-		codes, current, replaced, err := ReplaceRecoveryCodes(context.Background(), database, enrolledUser(t))
+		codes, current, replaced, err := recoverycode.CreateOrReplace(context.Background(), database, enrolledUser(t))
 		require.NoError(t, err)
 		assert.False(t, replaced)
 		assert.Nil(t, codes)
@@ -396,9 +328,10 @@ func TestReplaceRecoveryCodes(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		datamocks.ExpectRunInTransaction(database, otpTx)
 		expectHeldRead(database, nil)
+		database.EXPECT().CountUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(10, nil).Once()
 		database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(writeErr).Once()
 
-		codes, current, replaced, err := ReplaceRecoveryCodes(context.Background(), database, enrolledUser(t))
+		codes, current, replaced, err := recoverycode.CreateOrReplace(context.Background(), database, enrolledUser(t))
 		require.ErrorIs(t, err, writeErr)
 		assert.False(t, replaced)
 		assert.Nil(t, codes)

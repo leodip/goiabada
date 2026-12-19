@@ -44,6 +44,7 @@ type Method struct {
 	Kinds              []string
 	AllowedLevels      []int
 	RequiresEnrollment bool
+	Fallback           bool
 	FallbackOf         string
 	Needs              []string
 	Available          bool
@@ -187,7 +188,7 @@ func usablePrimaries(byID map[string]Method, ids []string, level int) []Method {
 			continue
 		}
 		m, ok := byID[id]
-		if !ok || m.FallbackOf != "" || !m.Available || !slices.Contains(m.AllowedLevels, level) {
+		if !ok || m.Fallback || m.FallbackOf != "" || !m.Available || !slices.Contains(m.AllowedLevels, level) {
 			continue
 		}
 		seen[id] = struct{}{}

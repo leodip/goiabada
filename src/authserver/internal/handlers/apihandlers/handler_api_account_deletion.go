@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/errcode"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -122,7 +123,7 @@ func HandleAccountDeletionPost(
 			return
 		}
 		otpCode := strings.TrimSpace(req.OTPCode)
-		recoveryCodeSent := !otpcredential.IsBlankRecoveryCode(req.RecoveryCode)
+		recoveryCodeSent := !recoverycode.IsBlankRecoveryCode(req.RecoveryCode)
 		// The shape of the request rather than a credential, so it is refused before anything is
 		// read or checked, and spends nothing.
 		if otpCode != "" && recoveryCodeSent {
@@ -195,7 +196,7 @@ func HandleAccountDeletionPost(
 			}
 		}
 
-		codeHash := otpcredential.HashRecoveryCode(req.RecoveryCode)
+		codeHash := recoverycode.HashRecoveryCode(req.RecoveryCode)
 		usedOTPCode := user.OTPEnabled && !useRecoveryCode
 		// The owner's remembered browsers are purged and counted under the held user row lock
 		// before session reads and DeleteUser's cascade (#1170 decision 4), and the apps the

@@ -27,6 +27,9 @@ func PendingEmailChangeLapsedBefore(now time.Time) time.Time {
 // turn a one-hour denial into an indefinite one (#89, #489).
 const OTPConsecutiveFailureLimit = 100
 
+// RecoveryCodeConsecutiveFailureLimit disables the current set independently of TOTP.
+const RecoveryCodeConsecutiveFailureLimit = 100
+
 type User struct {
 	ID                             int64        `db:"id" fieldtag:"pk"`
 	CreatedAt                      sql.NullTime `db:"created_at" fieldtag:"dont-update"`
@@ -119,6 +122,8 @@ type User struct {
 	// in the same statement that claims the step, IncrementUserOTPConsecutiveFailures, and
 	// ClearUserOTPConsecutiveFailures, which a fresh enrolment calls.
 	OTPConsecutiveFailures int64 `db:"otp_consecutive_failures" fieldtag:"dont-update"`
+	// RecoveryCodeConsecutiveFailures resets on a successful claim or a change of set.
+	RecoveryCodeConsecutiveFailures int64 `db:"recovery_code_consecutive_failures" fieldtag:"dont-update"`
 	// OTPEnrollmentSecretEncrypted is the AES-GCM ciphertext of a TOTP enrolment the server
 	// has issued but the user has not yet confirmed, and OTPEnrollmentIssuedAt is when it was
 	// issued. NULL in both means no enrolment is pending, which is the state of every user who

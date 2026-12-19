@@ -38,7 +38,8 @@ func enableOTPForRecoveryCodesTest(t *testing.T, accessToken string, userID int6
 	require.Len(t, enabled.RecoveryCodes, 10)
 	t.Cleanup(func() {
 		resetOTPStateForTest(t, userID)
-		require.NoError(t, database.DeleteUserRecoveryCodes(context.Background(), nil, userID))
+		_, deleteErr := database.DeleteUserRecoveryCodes(context.Background(), nil, userID)
+		require.NoError(t, deleteErr)
 	})
 	return enabled.RecoveryCodes
 }

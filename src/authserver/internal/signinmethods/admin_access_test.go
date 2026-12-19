@@ -88,7 +88,7 @@ func testAdminAccessRegistry(t *testing.T, holdsPasskey, holdsWebAuthn, holdsEma
 				AMRValues:   []string{oidc.AuthMethodRecoveryCode.String()},
 			},
 			Flow: Flow{
-				FallbackOf: IDOTP,
+				AccountFallback: true, AllowedLevels: Level2,
 			},
 		},
 		Method{
@@ -303,12 +303,16 @@ func TestRegistry_ValidateAdminSignInAccess_VerificationModesAndSyntheticMethods
 			// Even on a level1 console client, entry floor / selective challenge reaches level2_optional.
 			client := testConsoleClient(record.ACRLevel1)
 
-			// webauthn only -> OTP holder cannot produce otp/recovery_code proof -> refused at /level2.
+			// A held WebAuthn primary also permits recovery-code verification.
 			err := reg.ValidateAdminSignInAccess(
 				LevelPolicy{Level1: []string{IDPassword}, Level2: []string{"webauthn"}},
 				settings, otpUser, client,
 			)
+			require.NoError(t, err)
+			holdsWebAuthn = false
+			err = reg.ValidateAdminSignInAccess(LevelPolicy{Level1: []string{IDPassword}, Level2: []string{"webauthn"}}, settings, otpUser, client)
 			requireAdminAccessError(t, err, 2, AdminAccessReasonVerificationRequiresOTP)
+			holdsWebAuthn = true
 
 			// OTP can be selected even when another held method comes first.
 			err = reg.ValidateAdminSignInAccess(
@@ -377,7 +381,7 @@ func TestClientPolicyNarrowingAndConsoleAccess(t *testing.T) {
 	narrowed := deployment.ForClient(client)
 	assert.Equal(t, LevelPolicy{Level1: []string{"passkey"}, Level2: []string{"webauthn"}}, narrowed.Usable)
 	assert.Equal(t, []string{"pwd", "passkey"}, deployment.Usable.Level1)
-	assert.False(t, reg.AcceptsProofAtLevelWithPolicy(narrowed.Usable, Level2, IDRecoveryCode))
+	assert.True(t, reg.AcceptsProofAtLevelWithPolicy(narrowed.Usable, Level2, IDRecoveryCode))
 	selected, err := reg.SelectLevel1WithPolicy(narrowed.Usable)
 	require.NoError(t, err)
 	assert.Equal(t, "passkey", selected.Method.ID())

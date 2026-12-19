@@ -88,6 +88,12 @@ func scaffoldHeadUsersColumns(t *testing.T, h *isolatedDB) {
 				"CONSTRAINT [df_users_otp_consecutive_failures] DEFAULT 0",
 			data.SQLite: "ALTER TABLE users ADD COLUMN otp_consecutive_failures INTEGER NOT NULL DEFAULT 0",
 		}},
+		{"recovery_code_consecutive_failures", map[data.Dialect]string{
+			data.MySQL:    "ALTER TABLE users ADD recovery_code_consecutive_failures INT NOT NULL DEFAULT 0",
+			data.SQLite:   "ALTER TABLE users ADD recovery_code_consecutive_failures INT NOT NULL DEFAULT 0",
+			data.Postgres: "ALTER TABLE users ADD recovery_code_consecutive_failures INT NOT NULL DEFAULT 0",
+			data.MSSQL:    "ALTER TABLE users ADD recovery_code_consecutive_failures INT NOT NULL CONSTRAINT df_users_recovery_code_consecutive_failures DEFAULT 0",
+		}},
 		{"page_language", map[data.Dialect]string{
 			data.MySQL:    "ALTER TABLE `users` ADD COLUMN `page_language` varchar(32) NOT NULL DEFAULT ''",
 			data.Postgres: "ALTER TABLE users ADD COLUMN page_language varchar(32) NOT NULL DEFAULT ''",

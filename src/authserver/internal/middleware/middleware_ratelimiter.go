@@ -515,7 +515,7 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 	registered := methods.Methods()
 	for _, method := range registered {
 		limits := method.Flow.Credential
-		if limits == nil || method.ID() == signinmethods.IDPassword || method.IsFallback() {
+		if limits == nil || method.ID() == signinmethods.IDPassword || method.Flow.FallbackOf != "" {
 			continue
 		}
 		counted := countedBySignIn
@@ -526,7 +526,7 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		methodFailures[method.ID()] = failure(tier.Name, counted, tier.Limit, tier.Window)
 	}
 	for _, method := range registered {
-		if method.IsFallback() && method.Flow.Credential != nil {
+		if method.Flow.FallbackOf != "" && method.Flow.Credential != nil {
 			methodFailures[method.ID()] = methodFailures[method.Flow.FallbackOf]
 		}
 	}
@@ -1058,7 +1058,17 @@ func (m *RateLimiter) LimitMethod(id string) func(http.Handler) http.Handler {
 // key a bucket on, and the handler rejects that request before reaching the OTP secret or the
 // database.
 func (m *RateLimiter) LimitOTP(next http.Handler) http.Handler {
-	return m.LimitMethod(signinmethods.IDOTP)(next)
+	otp := m.LimitMethod(signinmethods.IDOTP)(next)
+	recovery := m.LimitMethod(signinmethods.IDRecoveryCode)(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Match the handler's body-only discriminator, including blank and mixed forms.
+		r.PostFormValue("recoveryCode")
+		if _, ok := r.PostForm["recoveryCode"]; ok {
+			recovery.ServeHTTP(w, r)
+			return
+		}
+		otp.ServeHTTP(w, r)
+	})
 }
 
 // LimitEmailVerification rate limits the account's own email verification check, on the

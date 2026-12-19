@@ -439,10 +439,12 @@ type Database interface {
 	// so the old set goes only if the whole new one lands. The hashes are the codes' SHA-256 in
 	// lowercase hex; the data tier never sees a code (#257 decisions 2 and 3).
 	ReplaceUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64, codeHashes []string) error
-	// DeleteUserRecoveryCodes deletes every recovery code the user has. Called in the transaction
-	// that removes the authenticator (otpcredential.RemoveTx), so every path that removes one
-	// clears its codes (#257 decision 3).
-	DeleteUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) error
+	// DeleteUserRecoveryCodes reports whether the account had a set, including spent codes.
+	DeleteUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
+	CountUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (int, error)
+	// IncrementUserRecoveryCodeConsecutiveFailures reports only the transition to lockout.
+	IncrementUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
+	ClearUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) error
 	// TryUseUserRecoveryCode marks the user's code with the hash codeHash used, only while it is
 	// unused, and reports whether this call did: one conditional write, so of two submissions of
 	// one code exactly one is accepted. False means the user's set holds no such unused code: a

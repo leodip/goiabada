@@ -1572,7 +1572,6 @@ func TestToSettingsNewUserDefaultsResponse_SortsByIdentifierAndReturnsEmptyArray
 }
 
 func TestToSettingsSignInMethodsResponse_DefaultDiagnosticsAndSyntheticRegistry(t *testing.T) {
-	otpPrimary := signinmethods.IDOTP
 
 	t.Run("default shipped settings return ordered methods, password hint, empty warnings and diagnostics", func(t *testing.T) {
 		got := ToSettingsSignInMethodsResponse(&record.Settings{
@@ -1608,7 +1607,7 @@ func TestToSettingsSignInMethodsResponse_DefaultDiagnosticsAndSyntheticRegistry(
 					Kinds:              []string{"possession"},
 					AllowedLevels:      []int{2},
 					RequiresEnrollment: true,
-					FallbackOf:         &otpPrimary,
+					Fallback:           true,
 					Needs:              []string{},
 					MissingNeeds:       []string{},
 					Available:          true,

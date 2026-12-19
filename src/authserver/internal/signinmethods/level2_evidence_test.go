@@ -94,7 +94,7 @@ func TestLevel2Evidence_StandsFor(t *testing.T) {
 			},
 			Method{
 				Protocol: Protocol{ID: IDRecoveryCode, FactorKinds: FactorPossession, AMRValues: []string{"recovery_code"}},
-				Flow:     Flow{FallbackOf: IDOTP},
+				Flow:     Flow{AccountFallback: true, AllowedLevels: Level2, Step: Step{State: "level2_recovery_code", Path: "/auth/recovery-code"}},
 			},
 			Method{
 				Protocol: Protocol{ID: "sms_code", FactorKinds: FactorPossession, AMRValues: []string{"sms"}},
@@ -121,17 +121,22 @@ func TestLevel2Evidence_StandsFor(t *testing.T) {
 		// User holds sms_code and VerifiedPhone is met -> stands.
 		assert.True(t, ev.StandsForWithPolicy(reg, smsOnly, &record.User{PhoneNumber: "+15551234", PhoneNumberVerified: true, Level2Generation: 4}))
 
-		// Fresh otp or recovery_code proof is rejected when active policy switched to sms_code,
+		// Fresh otp proof is rejected when active policy switched to sms_code,
 		// even if the user also holds sms_code with VerifiedPhone=true.
 		bothUser := &record.User{OTPEnabled: true, PhoneNumber: "+15551234", PhoneNumberVerified: true, Level2Generation: 4}
 		freshOTP := Level2Evidence{Claimed: true, Generation: generation(4), Policy: &smsOnly, FreshMethods: []string{IDOTP}}
 		assert.False(t, freshOTP.StandsForWithRegistry(reg, bothUser))
 		freshRecovery := Level2Evidence{Claimed: true, Generation: generation(4), Policy: &smsOnly, FreshMethods: []string{IDRecoveryCode}}
-		assert.False(t, freshRecovery.StandsForWithRegistry(reg, bothUser))
+		assert.True(t, freshRecovery.StandsForWithRegistry(reg, bothUser))
+		assert.True(t, freshRecovery.StandsForWithRegistry(reg, &record.User{PhoneNumberVerified: true, PhoneNumber: "+15551234", Level2Generation: 4}))
+		assert.False(t, freshRecovery.StandsForWithRegistry(reg, &record.User{OTPEnabled: true, Level2Generation: 4}))
 
-		// Fresh recovery_code stands when its primary (otp) is active and held.
+		// The last code still stands even when the accepted primary is locked out.
 		freshRecoveryAllowed := Level2Evidence{Claimed: true, Generation: generation(4), Policy: &otpOnly, FreshMethods: []string{IDRecoveryCode}}
+		bothUser.OTPConsecutiveFailures = 100
 		assert.True(t, freshRecoveryAllowed.StandsForWithRegistry(reg, bothUser))
+		bothUser.Level2Generation++
+		assert.False(t, freshRecoveryAllowed.StandsForWithRegistry(reg, bothUser))
 	})
 }
 

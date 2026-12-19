@@ -964,6 +964,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			db.EXPECT().ClearPendingOTPEnrollment(mock.Anything, tx, user.ID).Return(nil).Once()
 			db.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, tx, user.ID).Return(nil).Once()
 			db.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, tx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()
+			db.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, tx, user.ID).Return(nil).Once()
 			db.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, tx, user.ID, mock.Anything).Return(nil).Once()
 			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(&record.User{ID: user.ID, Email: user.Email, OTPEnabled: true}, nil).Once()
 			auditLog.EXPECT().Log(mock.Anything, "enabled_otp", mock.Anything).Once()

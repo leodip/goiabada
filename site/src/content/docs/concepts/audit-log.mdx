@@ -309,7 +309,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `otp_code_replay_detected` | An authenticator code that had already been used was sent again — at sign-in, while turning on two-factor authentication, or on account deletion — and was refused. |
 | `otp_authenticator_disabled` | A user's authenticator was disabled after 100 consecutive refused codes, at sign-in or on account deletion. Written once, on the refusal that reached 100. |
 | `auth_success_recovery_code` | A recovery code was accepted at sign-in in place of an authenticator code. `remaining` is how many of the user's codes are left unused. |
-| `auth_failed_recovery_code` | A recovery code was refused at sign-in, because it was wrong, from a set that was replaced, or already used. |
+| `auth_failed_recovery_code` | A recovery code was refused at sign-in, because it was wrong, from a set that was replaced, already used, or disabled. |
 | `recovery_code_replay_detected` | A recovery code from the user's current set that had already been used was sent again, at sign-in or on account deletion, and was refused. At sign-in, it's written beside that refusal's `auth_failed_recovery_code`. |
 | `user_disabled` | A disabled user was refused: at sign-in, when reusing a session, before a code or tokens were issued, at the token endpoint or at `/userinfo`. |
 | `rate_limit_exceeded` | A rate limiter started refusing requests from an IP address block, for a sign-in name or for a user, written at most once per key per window on each instance. With `reason` `limiter_full`, `forgot_pwd_email` or `register_email` reached its 100,000-entry per-window cap and refused a sign-in name not yet counted in the current window; that entry carries `limiter` and `reason` with no `identifier_digest` or `ip`, written at most once per limiter per window on each instance. |
@@ -399,7 +399,9 @@ These come from the Account API, which users reach through the admin console's a
 | `deleted_own_profile_picture` | A user removed their own profile picture. |
 | `changed_password` | A user changed their own password, after confirming the current one. |
 | `enabled_otp` | A user set up an authenticator for two-factor authentication, on their account page or when a sign-in required it. |
-| `disabled_otp` | A user's authenticator was removed, by the user, by an administrator or by the `recover` command. Its recovery codes were deleted with it. |
+| `disabled_otp` | A user's authenticator was removed, by the user, by an administrator or by the `recover` command. If it was the user's last level 2 method, any recovery codes were deleted too. |
+| `recovery_codes_deleted` | Removing the last level 2 method deleted the account’s recovery codes. |
+| `recovery_codes_disabled` | The account reached 100 consecutive failed recovery code attempts. The user needs a new set to sign in with a recovery code again. |
 | `recovery_codes_created` | A user got a new set of recovery codes: with the authenticator they set up on their account page or when a sign-in required it, or on their own, from their account page, replacing the set they had. The codes aren't recorded. |
 | `deleted_own_user_consent` | A user withdrew the consent they had given a client. |
 | `deleted_own_account` | A user deleted their own account from their account pages. An administrator deleting a user writes `deleted_user` instead, so watch both to see every deletion. |

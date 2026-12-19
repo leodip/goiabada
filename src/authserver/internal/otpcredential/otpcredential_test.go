@@ -134,6 +134,7 @@ func TestEstablish_WritesTheAuthenticatorTheGenerationAndTheClearInOneTransactio
 		}).Once()
 
 	// The authenticator's recovery codes, in the same transaction (#257).
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).
 		RunAndReturn(func(context.Context, *sql.Tx, int64, []string) error {
 			calls = append(calls, "recovery-codes")
@@ -225,6 +226,7 @@ func TestEstablish_ACommitFailureYieldsNoGeneration(t *testing.T) {
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(11, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
 	database.EXPECT().GetPasswordGrantRefreshTokensByUserID(mock.Anything, otpTx, otpUserID).Return(nil, nil).Once()
 	expectHeldRead(database, nil)
@@ -281,10 +283,11 @@ func TestRemove_ClearsDisablesResetsAndAdvancesInOneTransaction(t *testing.T) {
 			return nil
 		}).Once()
 
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).
-		RunAndReturn(func(context.Context, *sql.Tx, int64) error {
+		RunAndReturn(func(context.Context, *sql.Tx, int64) (bool, error) {
 			calls = append(calls, "delete-codes")
-			return nil
+			return true, nil
 		}).Once()
 
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).
@@ -358,7 +361,8 @@ func TestRemove_AFailedLoweringFailsTheRemoval(t *testing.T) {
 	stub := datamocks.ExpectRunInTransaction(database, otpTx)
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(2, nil).Once()
 	database.EXPECT().LowerUserSessions(mock.Anything, otpTx, otpUserID, "pwd", record.ACRLevel2Optional).Return(writeErr).Once()
@@ -380,7 +384,8 @@ func TestRemove_AFailedRememberedBrowserPurgeFailsTheRemoval(t *testing.T) {
 	stub := datamocks.ExpectRunInTransaction(database, otpTx)
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(0, purgeErr).Once()
 
@@ -403,7 +408,8 @@ func TestRemove_ACommitFailureYieldsNoResult(t *testing.T) {
 	datamocks.ExpectRunInTransactionThenFail(database, otpTx, commitErr)
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(2, nil).Once()
 	database.EXPECT().LowerUserSessions(mock.Anything, otpTx, otpUserID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
@@ -425,7 +431,8 @@ func TestRemove_ADeadlockRerunReportsOnlyTheCommittingAttempt(t *testing.T) {
 	datamocks.ExpectRunInTransactionRerun(database, otpTx)
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Twice()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Twice()
-	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Twice()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Twice()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(false, nil).Twice()
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Twice()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(3, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(0, nil).Once()
@@ -449,7 +456,8 @@ func TestRemove_AFailedGenerationAdvanceFailsTheRemoval(t *testing.T) {
 	stub := datamocks.ExpectRunInTransaction(database, otpTx)
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
 	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).
 		Return(0, incrementErr).Once()
 

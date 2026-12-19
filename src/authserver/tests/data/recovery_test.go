@@ -277,7 +277,7 @@ func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
 				want = append(want, audit.EventUpdatedUserAuthentication)
 			}
 			if req.RemoveOTP {
-				want = append(want, audit.EventDisabledOTP)
+				want = append(want, audit.EventDisabledOTP, audit.EventRecoveryCodesDeleted)
 			}
 			if req.GrantManage {
 				want = append(want, audit.EventAddedUserPermission, audit.EventAdministrativePermissionChanged)

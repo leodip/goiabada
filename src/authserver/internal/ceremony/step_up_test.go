@@ -596,13 +596,13 @@ func TestSessionMethodFitMultiFactorAndDualLevel(t *testing.T) {
 }
 
 // A client cannot exclude TOTP in the built-in registry. Give both clients a
-// usable enrollment route and keep the real TOTP/recovery-code relationship.
+// usable enrollment route. An account fallback can stand in for the held passkey.
 func TestClientSecondMethodFitAndClaims(t *testing.T) {
 	methods := append(signinmethods.Default().Methods(), signinmethods.Method{
 		Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
 		Flow: signinmethods.Flow{
 			AllowedLevels: signinmethods.Level2, RequiresEnrollment: true,
-			Held:      func(user *record.User) bool { return user != nil },
+			Held:      func(user *record.User) bool { return user != nil && user.PhoneNumberVerified },
 			Step:      signinmethods.Step{State: "level2_passkey", Path: "/auth/passkey"},
 			SetupStep: signinmethods.Step{State: "setup_passkey", Path: "/auth/setup-passkey"},
 		},
@@ -617,21 +617,36 @@ func TestClientSecondMethodFitAndClaims(t *testing.T) {
 	require.Equal(t, []string{"passkey"}, noOTP.Level2)
 	first := time.Unix(1700000000, 0).UTC()
 	last := first.Add(10 * time.Minute)
-	for _, proof := range []string{"otp", "recovery_code", "otp recovery_code"} {
+	for _, tc := range []struct {
+		proof    string
+		acr      record.ACRLevel
+		amr      string
+		authTime time.Time
+		step     StepUp
+	}{
+		{"otp", record.ACRLevel1, "pwd", first, StepUpLevel2Method},
+		{"recovery_code", record.ACRLevel2Mandatory, "pwd recovery_code mfa", last, StepUpNone},
+		{"otp recovery_code", record.ACRLevel2Mandatory, "pwd recovery_code mfa", first, StepUpNone},
+	} {
+		proof := tc.proof
 		t.Run(proof, func(t *testing.T) {
-			session := &record.UserSession{ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd " + proof, Level1AuthTime: first, AuthTime: last, User: record.User{OTPEnabled: true}}
+			session := &record.UserSession{
+				ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd " + proof,
+				Level1AuthTime: first, AuthTime: last,
+				User: record.User{ID: 1, OTPEnabled: true, PhoneNumberVerified: true},
+			}
 			original := *session
 			owed, err := StepUpOwedWithPolicy(reg, noOTP, record.ACRLevel1, session, false)
 			require.NoError(t, err)
 			assert.Equal(t, StepUpNone, owed)
 			grant := SessionForGrant(reg, noOTP, session)
-			assert.Equal(t, record.ACRLevel1, grant.ACRLevel)
-			assert.Equal(t, []string{"pwd"}, reg.ProjectAMR(grant.AuthMethods))
-			assert.Equal(t, first, grant.AuthTime)
+			assert.Equal(t, tc.acr, grant.ACRLevel)
+			assert.Equal(t, tc.amr, reg.ProjectAMRString(grant.AuthMethods))
+			assert.Equal(t, tc.authTime, grant.AuthTime)
 			for _, target := range []record.ACRLevel{record.ACRLevel2Optional, record.ACRLevel2Mandatory} {
 				owed, err = StepUpOwedWithPolicy(reg, noOTP, target, session, false)
 				require.NoError(t, err)
-				assert.Equal(t, StepUpLevel2Method, owed)
+				assert.Equal(t, tc.step, owed)
 			}
 			owed, err = StepUpOwedWithPolicy(reg, deployment, record.ACRLevel2Mandatory, session, false)
 			require.NoError(t, err)
@@ -642,6 +657,17 @@ func TestClientSecondMethodFitAndClaims(t *testing.T) {
 			assert.Equal(t, original, *session)
 		})
 	}
+
+	// A policy that accepts only passkeys cannot use recovery proof from
+	// someone whose only enrollment is the excluded authenticator.
+	otpOnly := &record.UserSession{
+		ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd recovery_code",
+		User: record.User{ID: 1, OTPEnabled: true}, Level1AuthTime: first, AuthTime: last,
+	}
+	lowered := SessionForGrant(reg, noOTP, otpOnly)
+	assert.Equal(t, "pwd", lowered.AuthMethods)
+	assert.Equal(t, record.ACRLevel1, lowered.ACRLevel)
+	assert.Equal(t, first, lowered.AuthTime)
 
 	// The passkey could have been repeated after TOTP without moving in the list.
 	for _, proofs := range []string{"pwd otp passkey", "pwd passkey otp"} {

@@ -242,7 +242,12 @@ func TestDeleteUserRecoveryCodes(t *testing.T) {
 	replaceRecoveryCodes(t, other.ID, recoveryCodeHashes(10))
 	require.True(t, useRecoveryCode(t, user.ID, hashes[0]))
 
-	require.NoError(t, database.DeleteUserRecoveryCodes(context.Background(), nil, user.ID))
+	total, err := database.CountUserRecoveryCodes(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 10, total)
+	deleted, err := database.DeleteUserRecoveryCodes(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.True(t, deleted)
 
 	assert.Equal(t, 0, unusedRecoveryCodes(t, user.ID))
 	for _, hash := range hashes[1:] {
@@ -254,8 +259,9 @@ func TestDeleteUserRecoveryCodes(t *testing.T) {
 	assert.Equal(t, 1, unusedRecoveryCodes(t, user.ID))
 	assert.Equal(t, 10, unusedRecoveryCodes(t, other.ID), "another user's set stays")
 
-	require.NoError(t, database.DeleteUserRecoveryCodes(context.Background(), nil, createTestUser(t).ID),
-		"a user with no codes is no error")
+	deleted, err = database.DeleteUserRecoveryCodes(context.Background(), nil, createTestUser(t).ID)
+	require.NoError(t, err)
+	assert.False(t, deleted)
 }
 
 // The codes go with their user, as every table hanging off a user does.
@@ -300,4 +306,29 @@ func TestUserRecoveryCodeExists(t *testing.T) {
 	require.Error(t, err, "a zero user id is a caller bug")
 	_, err = database.UserRecoveryCodeExists(ctx, nil, user.ID, "")
 	require.Error(t, err, "an empty hash is a caller bug")
+}
+
+func TestRecoveryCodeConsecutiveFailures(t *testing.T) {
+	ctx := context.Background()
+	user := createTestUser(t)
+	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		for i := 1; i <= 101; i++ {
+			disabled, err := database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
+			if err != nil {
+				return err
+			}
+			assert.Equal(t, i == 100, disabled, "attempt %d", i)
+		}
+		return nil
+	}))
+	current, err := database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 100, current.RecoveryCodeConsecutiveFailures)
+	assert.Zero(t, current.OTPConsecutiveFailures)
+	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		return database.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
+	}))
+	current, err = database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.Zero(t, current.RecoveryCodeConsecutiveFailures)
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
@@ -74,8 +75,8 @@ type Database interface {
 	TryEstablishUserOTP(ctx context.Context, tx *sql.Tx, userID int64, expectedGeneration int64,
 		secretEncrypted []byte) (bool, error)
 	TryRemoveUserOTP(ctx context.Context, tx *sql.Tx, userID int64, expectedGeneration int64) (bool, error)
-	ReplaceUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64, codeHashes []string) error
-	DeleteUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) error
+	recoverycode.SetWriter
+	recoverycode.SetDeleter
 }
 
 // VerifyOutcome is what a passcode check concluded. The first three values are the three arms
@@ -146,8 +147,9 @@ type EstablishResult struct {
 // Establish installs a user's authenticator: it encrypts the seed at rest and, only while OTP is
 // still off at the otp_config_generation user was read with, stores it and turns otp_enabled on,
 // advances the generation, discards any pending enrolment, clears the consecutive-failure count,
-// replaces recovery codes, and revokes every live password-grant refresh token the user holds at
-// every client, recording their families revoked under revocation.ReasonTwoFactorEnabled (#949
+// creates recovery codes on first Level 2 enrollment, and revokes every live password-grant
+// refresh token the user holds at every client, recording their families revoked under
+// revocation.ReasonTwoFactorEnabled (#949
 // decision 5). It reports whether it did and, when it did, the generation that landed, the set of
 // recovery codes created with the authenticator, which the caller shows once: only their hashes
 // are stored (#257 decision 1), the password-grant revocation result, and the user's row as the
@@ -201,7 +203,7 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 	}
 	// Drawn before the transaction opens, so a deadlocked or conflict-retried attempt's rerun
 	// stores the same set it returns rather than a set nobody was shown.
-	codes, codeHashes, err := newRecoveryCodes()
+	set, err := recoverycode.NewSet()
 	if err != nil {
 		return EstablishResult{}, err
 	}
@@ -254,10 +256,8 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 			if clearErr := db.ClearUserOTPConsecutiveFailures(ctx, tx, user.ID); clearErr != nil {
 				return false, clearErr
 			}
-			// The new authenticator's recovery codes, replacing any set the user still had, in the
-			// same transaction: whatever the path, a committed authenticator comes with its set and a
-			// rolled back one leaves none behind (#257 decision 1). Only their hashes are stored.
-			if writeErr = db.ReplaceUserRecoveryCodes(ctx, tx, user.ID, codeHashes); writeErr != nil {
+			codes, writeErr := recoverycode.EnsureOnFirstLevel2Tx(ctx, db, tx, signinmethods.Default(), user, set)
+			if writeErr != nil {
 				return false, writeErr
 			}
 			result = EstablishResult{
@@ -295,7 +295,8 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 type RemoveResult struct {
 	// Removed is true when this call removed the authenticator; false when the user's
 	// authenticator state had already moved past the generation read before the transaction.
-	Removed bool
+	Removed              bool
+	RecoveryCodesDeleted bool
 	// Current is the user's row as Remove's committing transaction read it after its writes, under
 	// the lock they hold, which a caller notifying the user addresses (#724). RemoveTx leaves it
 	// nil because its callers either hold their own locked row or tell nobody.
@@ -309,7 +310,7 @@ type RemoveResult struct {
 
 // Remove removes a user's authenticator: only while OTP is still on at the otp_config_generation
 // user was read with, it clears the secret, turns otp_enabled off, returns the consumed-step marker
-// to 0, deletes recovery codes, advances the generation, purges the user's remembered browsers,
+// to 0, deletes codes on last Level 2 removal, advances the generation, purges the user's remembered browsers,
 // and lowers the user's sessions to what a password alone earns. It reports what committed in
 // RemoveResult.
 //
@@ -428,10 +429,10 @@ func RemoveTx(ctx context.Context, db Database, tx *sql.Tx, user *record.User) (
 	if err = db.ResetUserOTPStep(ctx, tx, user.ID); err != nil {
 		return RemoveResult{}, err
 	}
-	// The authenticator's recovery codes go with it, used and unused, so every path that removes
-	// one, the account page, the administrator's and the recover command's, clears them; the next
-	// authenticator comes with a set of its own (#257 decision 3).
-	if err = db.DeleteUserRecoveryCodes(ctx, tx, user.ID); err != nil {
+	after := *user
+	after.OTPEnabled = false
+	deleted, err := recoverycode.DeleteIfNoLevel2RemainsTx(ctx, db, tx, signinmethods.Default(), &after)
+	if err != nil {
 		return RemoveResult{}, err
 	}
 	// The counter that tells every one of this user's sessions they owe a second factor
@@ -465,6 +466,7 @@ func RemoveTx(ctx context.Context, db Database, tx *sql.Tx, user *record.User) (
 	}
 	return RemoveResult{
 		Removed:                         true,
+		RecoveryCodesDeleted:            deleted,
 		ForgottenRememberedBrowserCount: forgottenBrowsers,
 	}, nil
 }

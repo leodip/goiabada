@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
@@ -242,7 +243,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 type otpSubmissionDatabase interface {
 	otpStepDatabase
 	otpcredential.Database
-	otpcredential.RecoveryCodeDatabase
+	recoverycode.RecoveryCodeDatabase
 }
 
 // otpSubmissionBrowser is what OTPSubmission does through the handler's per-request adapter: charge
@@ -361,7 +362,7 @@ const (
 	// OTPAccepted is a code or recovery code accepted, and for an enrolling user the authenticator
 	// stored: the ceremony recorded it, the browser session's identifier was rotated, and the
 	// ceremony saved in authentication_completed, or, for an enrolling user, in
-	// level2_recovery_codes holding the new authenticator's set of recovery codes.
+	// level2_recovery_codes holding the account's first set of recovery codes.
 	OTPAccepted
 	// OTPRecoveryCodeMissing is a recovery-code submission with no code. The recovery-code form is
 	// shown again asking for one.
@@ -484,7 +485,10 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 	}
 	submitted := readSubmission()
 	if submitted.Kind == OTPFormRecoveryCode {
-		if !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDRecoveryCode, proof.User) {
+		// A submission during setup with no held primary gets the same generic refusal
+		// as a wrong code. The verifier checks holdings again under the user lock.
+		if registry.HoldsAnyRegisteredAtLevel(signinmethods.Level2, proof.User) &&
+			!registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDRecoveryCode, proof.User) {
 			restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
 			return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
 		}
@@ -654,11 +658,12 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		o.auditLogger.Log(ctx, audit.EventEnabledOTP, map[string]interface{}{
 			"user_id": user.ID,
 		})
-		// The new authenticator came with a set of recovery codes, created in Establish's
-		// transaction as on the account page (#257 decisions 1 and 10).
-		o.auditLogger.Log(ctx, audit.EventRecoveryCodesCreated, map[string]interface{}{
-			"user_id": user.ID,
-		})
+		// Only the first Level 2 enrollment creates the account's recovery codes.
+		if len(established.RecoveryCodes) > 0 {
+			o.auditLogger.Log(ctx, audit.EventRecoveryCodesCreated, map[string]interface{}{
+				"user_id": user.ID,
+			})
+		}
 		// Beside the enable, after the commit, only when this call moved a password-grant
 		// refresh token from live to revoked (#949 decision 5).
 		if len(established.RevokedPasswordGrants.RevokedRefreshTokenJTIs) > 0 {
@@ -706,18 +711,18 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 //  1. An enrolment key on the ceremony for a user who has an authenticator now: ends the lost
 //     enrolment, as runCode does.
 //  2. No code, once spaces and hyphens are taken out: OTPRecoveryCodeMissing.
-//  3. Checks and claims the code (otpcredential.UseRecoveryCode), which leaves the authenticator and
+//  3. Checks and claims the code (recoverycode.UseRecoveryCode), which leaves the authenticator and
 //     its consecutive-failure count alone, so it works while the authenticator is disabled. A failed
 //     read or write is returned as an error.
 //  4. A used code of the current set: charges it to the rate limiter, audits
 //     EventRecoveryCodeReplayDetected and EventAuthFailedRecoveryCode, and answers
 //     OTPRecoveryCodeRefused. A wrong code, one of a replaced set included, and any code of a user
 //     with no authenticator: charges it, audits EventAuthFailedRecoveryCode, and answers the same.
-//     The otp tier is the budget an authenticator code spends, so alternating buys no extra guesses.
+//     The recovery_code tier and the stored lockout count are independent of OTP.
 //  5. Accepted: audits EventAuthSuccessRecoveryCode with the unused codes left, and reports
 //     OTPNoticeRecoveryCodeUsed with that count for the handler to send (#737), whatever the rotation
 //     and the save then do: the code is spent. Records recovery_code on the ceremony
-//     (RecordRecoveryCodeVerified) with the generation of the authenticator the user was read with,
+//     (RecordRecoveryCodeVerified) with the locked account generation,
 //     rotates the browser session's identifier, and only then saves the ceremony in
 //     authentication_completed. It goes on to /auth/completed with no extra page (decision 7).
 //
@@ -734,18 +739,21 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 		return o.endLostEnrolment(ctx, browser, result, user.ID, ceremonyID), nil
 	}
 
-	if otpcredential.IsBlankRecoveryCode(code) {
+	if recoverycode.IsBlankRecoveryCode(code) {
 		return o.refuse(ctx, browser, settings, authContext, user, now, result, OTPRecoveryCodeMissing)
 	}
 
-	used, err := otpcredential.UseRecoveryCode(ctx, o.database, user, code)
+	used, err := recoverycode.UseRecoveryCode(ctx, o.database, user, code)
 	if err != nil {
 		return OTPSubmissionResult{}, err
 	}
 
-	if used.Outcome != otpcredential.RecoveryCodeAccepted {
+	if used.Outcome != recoverycode.RecoveryCodeAccepted {
 		browser.RecordCredentialFailure()
-		if used.Outcome == otpcredential.RecoveryCodeReplayed {
+		if used.Disabled {
+			o.auditLogger.Log(ctx, audit.EventRecoveryCodesDisabled, map[string]interface{}{"user_id": user.ID})
+		}
+		if used.Outcome == recoverycode.RecoveryCodeReplayed {
 			o.auditLogger.Log(ctx, audit.EventRecoveryCodeReplayDetected, map[string]interface{}{
 				"user_id": user.ID,
 			})
@@ -760,7 +768,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 	result.NoticeRecoveryCodesLeft = used.Remaining
 
 	transition := captureRememberedBrowserTransition(authContext)
-	authContext.RecordRecoveryCodeVerified(nowUTC(o.now), user.Level2Generation)
+	authContext.RecordRecoveryCodeVerified(nowUTC(o.now), used.Current.Level2Generation)
 
 	result.Answer = OTPAccepted
 	result.NextStep = "/auth/completed"

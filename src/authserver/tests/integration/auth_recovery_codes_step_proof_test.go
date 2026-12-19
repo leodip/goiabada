@@ -17,8 +17,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/sqlitedb"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -284,7 +284,7 @@ func TestAuthRecoveryCodes_SessionEndedBeforeContinueRestartsWith303(t *testing.
 		"the original recovery code hashes and unused state must remain untouched after Continue restart")
 	for _, code := range displayedCodes {
 		exists, existsErr := database.UserRecoveryCodeExists(context.Background(), nil, user.ID,
-			otpcredential.HashRecoveryCode(code))
+			recoverycode.HashRecoveryCode(code))
 		require.NoError(t, existsErr)
 		assert.True(t, exists, "every displayed recovery code must still be stored after Continue restart")
 	}
