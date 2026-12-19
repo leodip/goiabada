@@ -107,7 +107,7 @@ func newRecoveryCode() (string, error) {
 	return b.String(), nil
 }
 
-// RecoveryCodeOutcome is what checking a recovery code at sign-in concluded.
+// RecoveryCodeOutcome is what checking a recovery code concluded.
 type RecoveryCodeOutcome int
 
 const (
@@ -153,46 +153,66 @@ func UseRecoveryCode(ctx context.Context, db RecoveryCodeDatabase, user *record.
 	if !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, user) {
 		return result, nil
 	}
-	hash := HashRecoveryCode(code)
+
 	err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		result = RecoveryCodeResult{}
 		current, err := db.GetUserByIDForUpdate(ctx, tx, user.ID)
 		if err != nil {
 			return err
 		}
-		if !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, current) ||
-			current.RecoveryCodeConsecutiveFailures >= record.RecoveryCodeConsecutiveFailureLimit {
+		if !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, current) {
+			result = RecoveryCodeResult{}
 			return nil
 		}
-		result.Current = current
-		used, err := db.TryUseUserRecoveryCode(ctx, tx, user.ID, hash)
-		if err != nil {
-			return err
-		}
-		if !used {
-			replay, lookupErr := db.UserRecoveryCodeExists(ctx, tx, user.ID, hash)
-			if lookupErr != nil {
-				return lookupErr
-			}
-			if replay {
-				result.Outcome = RecoveryCodeReplayed
-			}
-			result.Disabled, err = db.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
-			return err
-		}
-		if current.RecoveryCodeConsecutiveFailures != 0 {
-			if err = db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID); err != nil {
-				return err
-			}
-		}
-		result.Outcome = RecoveryCodeAccepted
-		result.Remaining, err = db.CountUnusedUserRecoveryCodes(ctx, tx, user.ID)
+		result, err = verifyLocked(ctx, db, tx, current, code)
 		return err
 	})
 	if err != nil {
 		return RecoveryCodeResult{}, err
 	}
 	return result, nil
+}
+
+// UseRecoveryCodeTx verifies a code for account deletion under the caller's user row lock.
+// Any registered second factor qualifies here, independent of sign-in policy.
+// Commit a refusal to record its failure. A successful claim rolls back with the caller's write.
+func UseRecoveryCodeTx(ctx context.Context, db RecoveryCodeDatabase, tx *sql.Tx, current *record.User, code string) (RecoveryCodeResult, error) {
+	if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, current) {
+		return RecoveryCodeResult{}, nil
+	}
+	return verifyLocked(ctx, db, tx, current, code)
+}
+
+// verifyLocked applies the shared counter and claim after the caller checks the locked holdings.
+func verifyLocked(ctx context.Context, db RecoveryCodeDatabase, tx *sql.Tx, current *record.User, code string) (RecoveryCodeResult, error) {
+	var result RecoveryCodeResult
+	if current.RecoveryCodeConsecutiveFailures >= record.RecoveryCodeConsecutiveFailureLimit {
+		return result, nil
+	}
+	result.Current = current
+	hash := HashRecoveryCode(code)
+	used, err := db.TryUseUserRecoveryCode(ctx, tx, current.ID, hash)
+	if err != nil {
+		return result, err
+	}
+	if !used {
+		replay, lookupErr := db.UserRecoveryCodeExists(ctx, tx, current.ID, hash)
+		if lookupErr != nil {
+			return RecoveryCodeResult{}, lookupErr
+		}
+		if replay {
+			result.Outcome = RecoveryCodeReplayed
+		}
+		result.Disabled, err = db.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, current.ID)
+		return result, err
+	}
+	if current.RecoveryCodeConsecutiveFailures != 0 {
+		if err = db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, current.ID); err != nil {
+			return result, err
+		}
+	}
+	result.Outcome = RecoveryCodeAccepted
+	result.Remaining, err = db.CountUnusedUserRecoveryCodes(ctx, tx, current.ID)
+	return result, err
 }
 
 // IsBlankRecoveryCode reports whether stripping spaces and hyphens leaves no code.
@@ -303,7 +323,11 @@ func Delete(ctx context.Context, db DeleteDatabase, userID int64) (current *reco
 		if txErr != nil || current == nil {
 			return txErr
 		}
-		deleted, txErr = DeleteTx(ctx, db, tx, userID)
+		// A stale explicit delete leaves even a nonzero failure count alone.
+		deleted, txErr = db.DeleteUserRecoveryCodes(ctx, tx, userID)
+		if txErr == nil && deleted {
+			txErr = db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, userID)
+		}
 		return txErr
 	})
 	if err != nil {
