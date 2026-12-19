@@ -59,8 +59,10 @@ type pageGroup struct {
 	Pages   []string
 }
 
-// pageGroups are the contract's pages. Every console value has a prefix, so no two pages share a
-// value and a prefix selects a group.
+// pageGroups are the contract's pages. Every Account page begins with account- (served on the
+// auth server's Account Hub and single-card screens, and on the admin console's Account pages
+// until #1277), and every other console page begins with console-, so no two pages share a value
+// and each prefix selects its group.
 var pageGroups = []pageGroup{
 	{Name: "Auth server pages", Servers: authServer, Pages: []string{
 		"sign-in", "two-factor-setup-choice", "one-time-code", "authenticator-setup", "recovery-code", "new-recovery-codes",

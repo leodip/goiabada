@@ -1,0 +1,353 @@
+package accountcardhandlers
+
+import (
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"testing"
+	"time"
+
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
+	"github.com/leodip/goiabada/authserver/internal/authflow"
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/render"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/web"
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/routing"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+var rawCatalogKeyPattern = regexp.MustCompile(`\b(account|handler|error|logout_consent)\.[a-z0-9_.]+\b`)
+
+// TestAccountCardHandlers_RenderRealTemplatesThroughHandlers exercises every single account card,
+// Hub, and /account/deleted GET handler through the REAL authserver Renderer and real templates in
+// both English (LTR) and Arabic (RTL), asserting data-dependent HTML output (C1, C2, C4, C12).
+func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+
+	user := &record.User{
+		ID:                            42,
+		Subject:                       "sub-render-42",
+		Enabled:                       true,
+		Email:                         "ada@example.com",
+		EmailVerified:                 false,
+		PendingEmail:                  sql.NullString{String: "ada.new@example.com", Valid: true},
+		EmailVerificationCodeIssuedAt: sql.NullTime{Time: now.Add(-1 * time.Minute), Valid: true},
+		Username:                      "ada",
+		GivenName:                     "Ada",
+		FamilyName:                    "Lovelace",
+		Gender:                        "female",
+		ZoneInfoCountryName:           "Germany",
+		ZoneInfo:                      "Europe/Berlin",
+		Locale:                        "en-US",
+		PhoneNumberCountryUniqueID:    "USA_0",
+		PhoneNumberCountryCallingCode: "+1",
+		PhoneNumber:                   "555-0100",
+		AddressLine1:                  "123 Analytical Engine Way",
+		PasswordHash:                  "hashed",
+		OTPEnabled:                    true,
+		OTPSecretEncrypted:            []byte("enc"),
+	}
+	us := freshSession(now, user)
+	us.DeviceName = "Chrome"
+	us.DeviceType = "desktop"
+	us.DeviceOS = "Linux"
+	us.IPAddress = "198.51.100.10"
+
+	settings := defaultSettings()
+	settings.ID = 1
+	settings.RememberBrowserEnabled = true
+	settings.RememberBrowserLifetimeDays = 30
+
+	newRealRouter := func(t *testing.T, withOTPFlash, withTx bool) (*routing.Router, *accountlaunch.Store, *Deps) {
+		t.Helper()
+		db := datamocks.NewDatabase(t)
+		ss := newMemSessionStore()
+		ls := accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName)
+		audit := &stubAuditLogger{}
+		rend := render.New(web.TemplateFS(), web.StaticFS(), nil)
+
+		uCopy := *user
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, us.SessionIdentifier).Return(us, nil).Maybe()
+		db.On("UserSessionLoadUser", mock.Anything, mock.Anything, us).Return(nil).Maybe()
+		db.On("GetUserBySubject", mock.Anything, mock.Anything, uCopy.Subject).Return(&uCopy, nil).Maybe()
+		db.On("UserHasProfilePicture", mock.Anything, mock.Anything, uCopy.ID).Return(true, nil).Maybe()
+		db.On("GetUserSessionsByUserID", mock.Anything, mock.Anything, uCopy.ID).Return([]record.UserSession{*us}, nil).Maybe()
+		db.On("UserSessionsLoadClients", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+		db.On("GetSettingsByIDForShare", mock.Anything, mock.Anything, int64(1)).Return(settings, nil).Maybe()
+		db.On("GetUserByIDForShare", mock.Anything, mock.Anything, uCopy.ID).Return(&uCopy, nil).Maybe()
+		db.On("GetRememberedBrowsersByUserIDForUpdate", mock.Anything, mock.Anything, uCopy.ID).Return([]record.RememberedBrowser{{
+			ID:                  1,
+			UserID:              uCopy.ID,
+			ManagementID:        "0123456789abcdef0123456789abcdef",
+			BrowserName:         "Firefox",
+			BrowserOS:           "Linux",
+			CreatedAt:           now.Add(-24 * time.Hour),
+			ExpiresAt:           now.Add(24 * time.Hour),
+			AuthStateGeneration: uCopy.AuthStateGeneration,
+		}}, nil).Maybe()
+		db.On("GetConsentsByUserID", mock.Anything, mock.Anything, uCopy.ID).Return([]record.UserConsent{{
+			ID:        1,
+			UserID:    uCopy.ID,
+			ClientID:  77,
+			Scope:     "openid profile",
+			GrantedAt: sql.NullTime{Time: now.Add(-1 * time.Hour), Valid: true},
+		}}, nil).Maybe()
+		db.On("UserConsentsLoadClients", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			consents := args.Get(2).([]record.UserConsent)
+			for i := range consents {
+				consents[i].Client = record.Client{
+					ID:               77,
+					ClientIdentifier: "dcr-demo-app",
+					Description:      "Self-Registered Demo",
+					CreatedViaDCR:    true,
+				}
+			}
+		}).Return(nil).Maybe()
+		db.On("GetClientsByIDs", mock.Anything, mock.Anything, []int64{77}).Return([]record.Client{{
+			ID:               77,
+			ClientIdentifier: "dcr-demo-app",
+			Description:      "Self-Registered Demo",
+			CreatedViaDCR:    true,
+		}}, nil).Maybe()
+		db.On("GetLiveGrantsByUserID", mock.Anything, mock.Anything, uCopy.ID, mock.Anything).Return([]record.LiveGrant{}, nil).Maybe()
+		db.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, uCopy.ID).Return([]record.LegalDocumentAcceptance{{
+			ID:                     1,
+			UserID:                 uCopy.ID,
+			LegalDocumentVersionID: 1,
+			AcceptedAt:             now.Add(-2 * time.Hour),
+		}}, nil).Maybe()
+		db.On("GetLegalDocumentVersionsByIDs", mock.Anything, mock.Anything, []int64{1}).Return([]record.LegalDocumentVersion{{
+			ID:              1,
+			LegalDocumentID: 10,
+			VersionNumber:   1,
+			Title:           "Platform Terms of Service",
+			PublishedAt:     now.Add(-48 * time.Hour),
+		}}, nil).Maybe()
+		db.On("GetAllLegalDocuments", mock.Anything, mock.Anything).Return([]record.LegalDocument{{
+			ID:        10,
+			ShortName: "platform-terms",
+			Kind:      "must_accept",
+		}}, nil).Maybe()
+		db.On("GetUserByIDForUpdate", mock.Anything, mock.Anything, uCopy.ID).Return(&uCopy, nil).Maybe()
+		db.On("CountUserRecoveryCodes", mock.Anything, mock.Anything, uCopy.ID).Return(10, nil).Maybe()
+		db.On("CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, uCopy.ID).Return(8, nil).Maybe()
+		if withTx {
+			datamocks.ExpectRunInTransaction(db, new(sql.Tx))
+		}
+		db.On("AcquireManagePermissionRow", mock.Anything, mock.Anything).Return(int64(100), nil).Maybe()
+		db.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, mock.Anything, uCopy.ID, int64(100)).Return(nil, nil).Maybe()
+		db.On("GetUserRolesByUserID", mock.Anything, mock.Anything, uCopy.ID).Return([]record.UserRole{}, nil).Maybe()
+		db.On("GetUserGroupsByUserID", mock.Anything, mock.Anything, uCopy.ID).Return([]record.UserGroup{}, nil).Maybe()
+
+		deps := &Deps{
+			Database:                   db,
+			Renderer:                   rend,
+			SessionStore:               ss,
+			CeremonyStore:              &stubCeremonyStore{},
+			LaunchStore:                ls,
+			AccountCeremony:            authflow.NewAccountCeremony(db, stubSessionValidator{valid: true}),
+			SessionValidator:           stubSessionValidator{valid: true},
+			AuditLogger:                audit,
+			BaseURL:                    "https://auth.example.com",
+			ProfilePictureMaxSizeBytes: 3 * 1024 * 1024,
+			Now:                        func() time.Time { return now },
+		}
+		if withOTPFlash {
+			require.NoError(t, deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), uCopy.ID, "", CardOTP, []string{"ABCD-1234", "EFGH-5678"}))
+		}
+		r := routing.New()
+		Register(r, nil, deps)
+		return r, ls, deps
+	}
+
+	routes := []struct {
+		name           string
+		path           string
+		dataPage       string
+		withOTPFlash   bool
+		withDeleteFlow bool
+		allowPwdInputs bool
+		mustContain    []string
+		mustNotContain []string
+	}{
+		{
+			name:        "hub",
+			path:        "/account",
+			dataPage:    "account-hub",
+			mustContain: []string{"<bdi", "ada@example.com", `href="/auth/logout"`, `href="/account/password"`},
+		},
+		{
+			name:     "deleted",
+			path:     "/account/deleted",
+			dataPage: "account-deleted",
+		},
+		{
+			name:           "password",
+			path:           "/account/password",
+			dataPage:       "account-password",
+			allowPwdInputs: true,
+			mustContain:    []string{`id="newPassword"`, `id="confirmPassword"`, `aria-controls="newPassword"`},
+		},
+		{
+			name:        "email",
+			path:        "/account/email",
+			dataPage:    "account-email",
+			mustContain: []string{"ada@example.com", "ada.new@example.com", `name="confirmEmail"`},
+		},
+		{
+			name:        "email-verify",
+			path:        "/account/email/verify",
+			dataPage:    "account-email-verification",
+			mustContain: []string{"ada.new@example.com", `id="verificationCode"`},
+		},
+		{
+			name:         "otp-with-recovery-codes-flash",
+			path:         "/account/otp",
+			dataPage:     "account-authenticator",
+			withOTPFlash: true,
+			mustContain:  []string{`id="new-recovery-codes"`, "ABCD-1234", "EFGH-5678", `data-copy-target="new-recovery-codes"`},
+		},
+		{
+			name:        "recovery-codes",
+			path:        "/account/recovery-codes",
+			dataPage:    "account-recovery-codes",
+			mustContain: []string{"8"},
+		},
+		{
+			name:     "data",
+			path:     "/account/data",
+			dataPage: "account-data",
+		},
+		{
+			name:           "delete",
+			path:           "/account/delete",
+			dataPage:       "account-delete",
+			withDeleteFlow: true,
+			mustNotContain: []string{"/account/cancel"},
+		},
+		{
+			name:        "sessions",
+			path:        "/account/sessions",
+			dataPage:    "account-sessions",
+			mustContain: []string{"198.51.100.10", "Firefox", `name="sessionId"`, `name="managementId"`},
+		},
+		{
+			name:        "applications-unverified",
+			path:        "/account/applications",
+			dataPage:    "account-applications",
+			mustContain: []string{"Self-Registered Demo", "tag-caution"},
+		},
+		{
+			name:     "profile-gender-and-shared-timezone",
+			path:     "/account/profile",
+			dataPage: "account-profile",
+			mustContain: []string{
+				`value="0" selected`,
+				`value="Germany___Europe/Berlin" selected`,
+				`value="Ada"`,
+				`value="Lovelace"`,
+			},
+			mustNotContain: []string{
+				`value="Sweden___Europe/Berlin" selected`,
+				`value="Denmark___Europe/Berlin" selected`,
+			},
+		},
+		{
+			name:        "picture",
+			path:        "/account/picture",
+			dataPage:    "account-picture",
+			mustContain: []string{`id="pictureInput"`, `id="cropDialog"`, `id="confirmCropBtn"`, `/userinfo/picture/`},
+		},
+		{
+			name:        "phone",
+			path:        "/account/phone",
+			dataPage:    "account-phone",
+			mustContain: []string{`value="USA_0" selected`, `value="555-0100"`},
+		},
+		{
+			name:        "address",
+			path:        "/account/address",
+			dataPage:    "account-address",
+			mustContain: []string{"123 Analytical Engine Way"},
+		},
+		{
+			name:        "legal-documents",
+			path:        "/account/legal-documents",
+			dataPage:    "account-legal-documents",
+			mustContain: []string{"Platform Terms of Service"},
+		},
+	}
+
+	for _, tc := range routes {
+		for _, lang := range []string{"en", "ar"} {
+			t.Run(tc.name+"/"+lang, func(t *testing.T) {
+				router, ls, _ := newRealRouter(t, tc.withOTPFlash, tc.withDeleteFlow || tc.path == "/account/recovery-codes" || tc.path == "/account/sessions")
+
+				targetPath := tc.path
+				if tc.withDeleteFlow {
+					flowID, err := accountlaunch.NewFlowID()
+					require.NoError(t, err)
+					require.NoError(t, ls.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+						FlowID: flowID,
+						Card:   CardDelete,
+					}))
+					require.NoError(t, ls.RecordDeletionProof(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.DeletionProof{
+						FlowID:              flowID,
+						UserID:              user.ID,
+						SessionIdentifier:   us.SessionIdentifier,
+						AuthStateGeneration: user.AuthStateGeneration,
+						VerifiedAt:          now,
+						ExpiresAt:           now.Add(5 * time.Minute),
+					}))
+					targetPath = tc.path + "?flow=" + flowID
+				}
+
+				req := httptest.NewRequest(http.MethodGet, targetPath, nil)
+				ctx := i18n.WithLocale(req.Context(), true, lang)
+				ctx = reqctx.WithSettings(ctx, settings)
+				if tc.path != "/account/deleted" {
+					ctx = reqctx.WithSessionIdentifier(ctx, us.SessionIdentifier)
+				}
+				req = req.WithContext(ctx)
+
+				rr := httptest.NewRecorder()
+				router.ServeHTTP(rr, req)
+				require.Equal(t, http.StatusOK, rr.Code, "expected 200 on %s (%s), body: %s", targetPath, lang, rr.Body.String())
+
+				html := rr.Body.String()
+				wantDir := "ltr"
+				if lang == "ar" {
+					wantDir = "rtl"
+				}
+				assert.Contains(t, html, `<html lang="`+lang+`" dir="`+wantDir+`"`)
+				assert.Contains(t, html, `data-page="`+tc.dataPage+`"`)
+
+				matches := rawCatalogKeyPattern.FindAllString(html, -1)
+				assert.Empty(t, matches, "raw catalog keys leaked in %s (%s): %v", tc.name, lang, matches)
+
+				for _, want := range tc.mustContain {
+					assert.Contains(t, html, want, "%s (%s) missing expected content %q", tc.name, lang, want)
+				}
+				for _, forbid := range tc.mustNotContain {
+					assert.NotContains(t, html, forbid, "%s (%s) contained forbidden content %q", tc.name, lang, forbid)
+				}
+
+				// Zero password-confirmation inputs on any card.
+				assert.NotContains(t, html, `name="currentPassword"`)
+				assert.NotContains(t, html, `name="password"`)
+				if !tc.allowPwdInputs {
+					assert.NotContains(t, html, `type="password"`)
+				}
+				// Sanity check: confirm non-empty body and no missingkey artifacts.
+				assert.NotContains(t, html, "<no value>")
+			})
+		}
+	}
+}

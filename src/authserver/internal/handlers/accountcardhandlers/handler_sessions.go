@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/accountops"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/i18n"
@@ -62,7 +64,7 @@ func (d *Deps) handleSessionsEndPost() cardHandlerFunc {
 				})
 			}
 			if cc.isClientLaunched() {
-				d.redirectClientReturn(w, r, cc, "done")
+				d.redirectClientReturn(w, r, cc, accountlaunch.StatusDone)
 				return
 			}
 			http.Redirect(w, r, "/account/sessions", http.StatusSeeOther)
@@ -82,7 +84,7 @@ func (d *Deps) handleRememberedBrowserForgetPost() cardHandlerFunc {
 		ctx := r.Context()
 		// P8: managementId is read strictly from POST form body, never URL paths.
 		managementID := strings.TrimSpace(r.PostFormValue("managementId"))
-		if !isCanonicalHex32(managementID) {
+		if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
 			d.renderSessionsCard(w, r, cc, i18n.T(ctx, "account.sessions.error_invalid_browser"), "")
 			return
 		}
@@ -190,17 +192,4 @@ func (d *Deps) renderSessionsCard(w http.ResponseWriter, r *http.Request, cc *ca
 	if err := d.Renderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/account_sessions.html", bind); err != nil {
 		d.Renderer.InternalServerError(w, r, err)
 	}
-}
-
-func isCanonicalHex32(s string) bool {
-	if len(s) != 32 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

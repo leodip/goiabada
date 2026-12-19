@@ -362,7 +362,7 @@ func TestRender_AdminSettingsGeneralShowsAccountHubAfterAccountDeletion(t *testi
 		text := html.UnescapeString(out)
 
 		deletion := strings.Index(out, `<h2 class="panel-title">Account deletion</h2>`)
-		section := strings.Index(out, `<h2 class="panel-title">Account hub</h2>`)
+		section := strings.Index(out, `<h2 class="panel-title">Account Hub</h2>`)
 		flows := strings.Index(out, `<h2 class="panel-title">OAuth2 flows</h2>`)
 		require.NotEqual(t, -1, deletion)
 		require.NotEqual(t, -1, section)

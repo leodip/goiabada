@@ -111,9 +111,18 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 			return
 		}
 
-		// Non-client-launched visits (direct Hub or Hub delete marker) require AccountHubEnabled.
-		if !cc.isClientLaunched() && !settings.AccountHubEnabled {
+		// C5: The Account Hub (GET /account) is ALWAYS 404 when AccountHubEnabled is false,
+		// even if a client flow parameter is passed. Non-client-launched visits to any card also
+		// require AccountHubEnabled.
+		if !settings.AccountHubEnabled && (meta.Pattern == "/account" || !cc.isClientLaunched()) {
 			d.Renderer.NotFound(w, r)
+			return
+		}
+
+		// C5: A launch flow is bound to the card it was created for (and that card's sub-routes).
+		// Reject reuse of a flow on any different card so a client launch cannot open arbitrary cards.
+		if cc.launch != nil && cc.launch.Card != "" && meta.Card != "" && cc.launch.Card != meta.Card {
+			d.renderExpiredLaunch(w, r, settings)
 			return
 		}
 
@@ -137,6 +146,7 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 			}
 			marker := accountlaunch.StoredLaunch{
 				FlowID:   newFlowID,
+				Card:     CardDelete,
 				SafeMode: reqctx.BrandSafeMode(r.Context()),
 			}
 			if err := d.LaunchStore.SaveLaunch(w, r, marker); err != nil {
@@ -173,7 +183,7 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 		if r.Method == http.MethodGet &&
 			(meta.Pattern == "/account/otp" || meta.Pattern == "/account/recovery-codes") &&
 			session != nil && user != nil && (expectedSub == "" || sessionSub == expectedSub) {
-			codes, found, flashErr := d.peekRecoveryCodesFlash(r, user.ID, cc.flowID, meta.Card)
+			codes, found, flashErr := d.peekRecoveryCodesFlash(w, r, user.ID, cc.flowID, meta.Card)
 			if flashErr != nil {
 				d.Renderer.InternalServerError(w, r, flashErr)
 				return
@@ -437,6 +447,7 @@ func (d *Deps) redirectClientReturn(w http.ResponseWriter, r *http.Request, cc *
 		d.Renderer.InternalServerError(w, r, err)
 		return
 	}
+	_ = d.clearRecoveryCodesFlash(w, r)
 	http.Redirect(w, r, returnURL, http.StatusSeeOther)
 }
 
@@ -515,7 +526,7 @@ func (d *Deps) setRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, use
 	})
 }
 
-func (d *Deps) peekRecoveryCodesFlash(r *http.Request, userID int64, flowID, card string) ([]string, bool, error) {
+func (d *Deps) peekRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, userID int64, flowID, card string) ([]string, bool, error) {
 	sess, err := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName)
 	if err != nil {
 		return nil, false, err
@@ -526,12 +537,17 @@ func (d *Deps) peekRecoveryCodesFlash(r *http.Request, userID int64, flowID, car
 	}
 	var payload recoveryCodesFlashPayload
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return nil, false, nil
-	}
-	if payload.UserID != userID || payload.FlowID != flowID || payload.Card != card || len(payload.Codes) == 0 {
+		_ = d.clearRecoveryCodesFlash(w, r)
 		return nil, false, nil
 	}
 	if d.now().Sub(payload.CreatedAt) > 15*time.Minute {
+		// C11: purge expired plaintext recovery codes from server-side session storage immediately.
+		if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+			return nil, false, clearErr
+		}
+		return nil, false, nil
+	}
+	if payload.UserID != userID || payload.FlowID != flowID || payload.Card != card || len(payload.Codes) == 0 {
 		return nil, false, nil
 	}
 	return payload.Codes, true, nil

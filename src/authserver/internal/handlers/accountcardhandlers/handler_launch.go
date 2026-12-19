@@ -4,10 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
 // handleLaunchPost handles POST /account/launch/{card}. It is CSRF-exempt by exact path, never
@@ -27,6 +29,9 @@ func (d *Deps) handleLaunchPost(card string) http.HandlerFunc {
 		if err := r.ParseForm(); err != nil {
 			d.renderLaunchError(w, r, settings, "account.error.invalid_launch_title", "account.error.invalid_launch_body")
 			return
+		}
+		if uiLocales := strings.TrimSpace(r.PostFormValue("ui_locales")); uiLocales != "" {
+			r = r.WithContext(i18n.WithLocale(r.Context(), false, strings.Fields(uiLocales)...))
 		}
 
 		handle, err := accountlaunch.ParkLaunch(r.Context(), d.Database, settings, r.PostForm)
@@ -60,6 +65,9 @@ func (d *Deps) handleLaunchGet(card string) http.HandlerFunc {
 			return
 		}
 
+		if uiLocales := strings.TrimSpace(r.URL.Query().Get("ui_locales")); uiLocales != "" {
+			r = r.WithContext(i18n.WithLocale(r.Context(), false, strings.Fields(uiLocales)...))
+		}
 		resolved, err := accountlaunch.ResolveLaunch(r.Context(), d.Database, settings, r.URL.Query(), d.TokenParser, d.DataCipher, d.now())
 		if err != nil {
 			if isClientLaunchError(err) {
@@ -77,6 +85,7 @@ func (d *Deps) handleLaunchGet(card string) http.HandlerFunc {
 		}
 		stored := accountlaunch.StoredLaunch{
 			FlowID:          flowID,
+			Card:            card,
 			ClientID:        resolved.ClientID,
 			ExpectedSubject: resolved.ExpectedSubject,
 			ReturnTo:        resolved.ReturnTo,

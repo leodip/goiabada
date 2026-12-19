@@ -29,12 +29,20 @@ func (d *Deps) handleEmailPost() cardHandlerFunc {
 			d.renderEmailCard(w, r, cc, newEmail, cc.user.Username, i18n.T(ctx, "account.email.error_email_required"), "email", "")
 			return
 		}
-		if confirmEmail != "" && !strings.EqualFold(newEmail, confirmEmail) {
+		// C7: require confirmEmail unconditionally whenever submitting an email change.
+		if !strings.EqualFold(newEmail, confirmEmail) {
 			d.renderEmailCard(w, r, cc, newEmail, cc.user.Username, i18n.T(ctx, "account.email.error_email_mismatch"), "confirmEmail", "")
 			return
 		}
 
-		updated, err := accountops.RequestEmailChange(
+		// C7: submitting the current email is always a no-op (even while a different change is
+		// pending), so never flash "verification sent" when no email was dispatched.
+		if strings.EqualFold(newEmail, cc.user.Email) {
+			d.finishMutation(w, r, cc, CardEmail, "/account/email", i18n.T(ctx, "account.email.unchanged"))
+			return
+		}
+
+		_, err := accountops.RequestEmailChange(
 			ctx,
 			d.Database,
 			d.EmailValidator,
@@ -56,12 +64,6 @@ func (d *Deps) handleEmailPost() cardHandlerFunc {
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
-			return
-		}
-
-		// If the submitted email equals the current address, no pending change was created.
-		if updated != nil && updated.ActivePendingEmail(d.now()) == "" {
-			d.finishMutation(w, r, cc, CardEmail, "/account/email", i18n.T(ctx, "account.email.unchanged"))
 			return
 		}
 
@@ -139,18 +141,20 @@ func (d *Deps) handleEmailPendingCancelPost() cardHandlerFunc {
 		ctx := r.Context()
 		if _, err := accountops.CancelPendingEmailChange(ctx, d.Database, d.AuditLogger, cc.user.Subject); err != nil {
 			if msg, ok := localizeDomainError(ctx, err); ok {
-				d.renderEmailVerifyCard(w, r, cc, msg, "", 0)
+				d.renderEmailVerifyCard(w, r, cc, msg, "", "", 0)
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
 
+		// C6: pending/cancel is AccessNoRememberedBrowser; redirect to /account/email/verify
+		// (also AccessNoRememberedBrowser) so sessions >5m old never hit an unexpected step-up.
 		if err := d.setCardFlash(w, r, CardEmail, cc.flowID, i18n.T(ctx, "account.email.pending_cancelled")); err != nil {
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, cardURL("/account/email", cc.flowID), http.StatusSeeOther)
+		http.Redirect(w, r, cardURL("/account/email/verify", cc.flowID), http.StatusSeeOther)
 	}
 }
 
@@ -165,7 +169,7 @@ func (d *Deps) handleEmailVerifyGet() cardHandlerFunc {
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
-		d.renderEmailVerifyCard(w, r, cc, "", flash, 0)
+		d.renderEmailVerifyCard(w, r, cc, "", "", flash, 0)
 	}
 }
 
@@ -187,18 +191,19 @@ func (d *Deps) handleEmailVerifySendPost() cardHandlerFunc {
 		)
 		if err != nil {
 			if msg, ok := localizeDomainError(ctx, err); ok {
-				d.renderEmailVerifyCard(w, r, cc, msg, "", 0)
+				d.renderEmailVerifyCard(w, r, cc, msg, "", "", 0)
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
 		if res.TooManyRequests {
-			d.renderEmailVerifyCard(w, r, cc, i18n.T(ctx, "account.email_verification.cooldown", map[string]any{"seconds": res.WaitInSeconds}), "", res.WaitInSeconds)
+			d.renderEmailVerifyCard(w, r, cc, i18n.T(ctx, "account.email_verification.cooldown", map[string]any{"seconds": res.WaitInSeconds}), "", "", res.WaitInSeconds)
 			return
 		}
 		if res.EmailVerified {
-			d.finishMutation(w, r, cc, CardEmail, "/account/email", i18n.T(ctx, "account.email_verification.already_verified"))
+			// C6: stay on AccessNoRememberedBrowser /account/email/verify for Hub flows.
+			d.finishMutation(w, r, cc, CardEmail, "/account/email/verify", i18n.T(ctx, "account.email_verification.already_verified"))
 			return
 		}
 		if err := d.setCardFlash(w, r, CardEmail, cc.flowID, i18n.T(ctx, "account.email.verification_sent")); err != nil {
@@ -214,7 +219,7 @@ func (d *Deps) handleEmailVerifyPost() cardHandlerFunc {
 		ctx := r.Context()
 		code := strings.TrimSpace(r.PostFormValue("verificationCode"))
 		if code == "" {
-			d.renderEmailVerifyCard(w, r, cc, i18n.T(ctx, "account.email_verification.error_code_required"), "", 0)
+			d.renderEmailVerifyCard(w, r, cc, i18n.T(ctx, "account.email_verification.error_code_required"), "verificationCode", "", 0)
 			return
 		}
 
@@ -236,14 +241,16 @@ func (d *Deps) handleEmailVerifyPost() cardHandlerFunc {
 		)
 		if err != nil {
 			if msg, ok := localizeDomainError(ctx, err); ok {
-				d.renderEmailVerifyCard(w, r, cc, msg, "", 0)
+				d.renderEmailVerifyCard(w, r, cc, msg, "verificationCode", "", 0)
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
 
-		d.finishMutation(w, r, cc, CardEmail, "/account/email", i18n.T(ctx, "account.email_verification.verified"))
+		// C6: stay on AccessNoRememberedBrowser /account/email/verify for Hub flows so
+		// sessions >5m old see the verified confirmation without a surprise step-up.
+		d.finishMutation(w, r, cc, CardEmail, "/account/email/verify", i18n.T(ctx, "account.email_verification.verified"))
 	}
 }
 
@@ -286,11 +293,13 @@ func (d *Deps) renderEmailCard(w http.ResponseWriter, r *http.Request, cc *cardC
 	}
 }
 
-func (d *Deps) renderEmailVerifyCard(w http.ResponseWriter, r *http.Request, cc *cardContext, errMsg, successMsg string, waitSeconds int) {
+func (d *Deps) renderEmailVerifyCard(w http.ResponseWriter, r *http.Request, cc *cardContext, errMsg, errorField, successMsg string, waitSeconds int) {
 	pendingEmail := cc.user.ActivePendingEmail(d.now())
-	targetEmail := cc.user.Email
+	targetEmail := ""
 	if pendingEmail != "" {
 		targetEmail = pendingEmail
+	} else if cc.user.Email != "" && !cc.user.EmailVerified {
+		targetEmail = cc.user.Email
 	}
 	bind := d.baseBind(r, cc, CardEmail)
 	bind["currentEmail"] = cc.user.Email
@@ -304,7 +313,7 @@ func (d *Deps) renderEmailVerifyCard(w http.ResponseWriter, r *http.Request, cc 
 	bind["waitSeconds"] = waitSeconds
 	if errMsg != "" {
 		bind["error"] = errMsg
-		bind["errorField"] = "verificationCode"
+		bind["errorField"] = errorField
 		bind["_httpStatus"] = http.StatusBadRequest
 	}
 	if successMsg != "" {

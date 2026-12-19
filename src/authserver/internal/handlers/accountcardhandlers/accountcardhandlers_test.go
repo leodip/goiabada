@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
+	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
@@ -142,6 +143,7 @@ func newTestHarness(t *testing.T) *testHarness {
 		AccountCeremony:  authflow.NewAccountCeremony(db, stubSessionValidator{valid: true}),
 		SessionValidator: stubSessionValidator{valid: true},
 		AuditLogger:      audit,
+		ProfileValidator: accountvalidation.NewProfileValidator(db),
 		BaseURL:          "https://auth.example.com",
 		Now:              func() time.Time { return h.now },
 	}
@@ -154,15 +156,18 @@ func newTestHarness(t *testing.T) *testHarness {
 
 func defaultSettings() *record.Settings {
 	return &record.Settings{
-		AppName:                "Acme",
-		Issuer:                 "https://auth.example.com",
-		AccountHubEnabled:      true,
-		AccountDeletionEnabled: true,
-		SMTPEnabled:            true,
-		SignInIdentifier:       identity.Email,
-		EmailCollection:        identity.Required,
-		SignInMethodsLevel1:    `["pwd"]`,
-		SignInMethodsLevel2:    `["otp"]`,
+		ID:                              1,
+		AppName:                         "Acme",
+		Issuer:                          "https://auth.example.com",
+		AccountHubEnabled:               true,
+		AccountDeletionEnabled:          true,
+		SMTPEnabled:                     true,
+		SignInIdentifier:                identity.Email,
+		EmailCollection:                 identity.Required,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
+		UserSessionIdleTimeoutInSeconds: 7200,
+		UserSessionMaxLifetimeInSeconds: 86400,
 	}
 }
 
@@ -595,4 +600,168 @@ func TestSessionsActions_IgnoreQueryStringIDsAndReadPostFormOnly(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rrForget.Code)
 	assert.Equal(t, "/account_sessions.html", h.renderer.last.template)
 	assert.NotEmpty(t, h.renderer.last.data["error"])
+}
+
+func TestAccessControl_C5_HubAlways404WhenDisabledAndFlowBoundToCard(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	settings.AccountHubEnabled = false
+
+	user := &record.User{ID: 11, Subject: "sub-11", Enabled: true, Email: "ada@example.com"}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+	h.db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "portal").Return(&record.Client{ID: 7, ClientIdentifier: "portal"}, nil).Maybe()
+	h.db.On("ClientHasLogo", mock.Anything, mock.Anything, int64(7)).Return(false, nil).Maybe()
+
+	// Save a client launch explicitly bound to CardPassword.
+	pwdFlowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+	require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+		FlowID:          pwdFlowID,
+		Card:            CardPassword,
+		ClientID:        "portal",
+		ReturnTo:        "https://portal.example/cb",
+		ExpectedSubject: user.Subject,
+	}))
+
+	// C5: GET /account?flow=<client-flow> MUST still return 404 when AccountHubEnabled is false!
+	reqHub := withRequestContext(httptest.NewRequest(http.MethodGet, "/account?flow="+pwdFlowID, nil), settings, us.SessionIdentifier)
+	rrHub := httptest.NewRecorder()
+	h.router.ServeHTTP(rrHub, reqHub)
+	assert.Equal(t, http.StatusNotFound, rrHub.Code)
+
+	// C5: Reusing a password flow on /account/profile MUST be refused (400 expired-launch)!
+	reqCrossCard := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow="+pwdFlowID, nil), settings, us.SessionIdentifier)
+	rrCrossCard := httptest.NewRecorder()
+	h.router.ServeHTTP(rrCrossCard, reqCrossCard)
+	assert.Equal(t, http.StatusBadRequest, rrCrossCard.Code)
+	assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+
+	// Sub-route of a launched card (/account/email/verify for CardEmail) IS allowed.
+	emailFlowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+	require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+		FlowID:          emailFlowID,
+		Card:            CardEmail,
+		ClientID:        "portal",
+		ReturnTo:        "https://portal.example/cb",
+		ExpectedSubject: user.Subject,
+	}))
+	reqSub := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email/verify?flow="+emailFlowID, nil), settings, us.SessionIdentifier)
+	rrSub := httptest.NewRecorder()
+	h.router.ServeHTTP(rrSub, reqSub)
+	assert.Equal(t, http.StatusOK, rrSub.Code)
+	assert.Equal(t, "/account_email_verification.html", h.renderer.last.template)
+}
+
+func TestEmailHandlers_C6StaleSessionNoStepUpAndC7ConfirmRequiredAndUnchanged(t *testing.T) {
+	t.Run("C6 pending cancel on >5m session redirects to /account/email/verify without step-up", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{
+			ID:                            12,
+			Subject:                       "sub-12",
+			Enabled:                       true,
+			Email:                         "ada@example.com",
+			PendingEmail:                  sql.NullString{String: "new@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: h.now.Add(-2 * time.Minute), Valid: true},
+		}
+		stale := freshSession(h.now, user)
+		stale.AuthTime = h.now.Add(-10 * time.Minute)
+		stale.Level1AuthTime = h.now.Add(-10 * time.Minute)
+		h.stubLiveSession(stale)
+		h.db.On("TryCancelPendingEmailChange", mock.Anything, mock.Anything, user.ID, user.Email, "new@example.com", mock.Anything, mock.Anything).Return(true, h.now, nil)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email/pending/cancel", nil), settings, stale.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, "/account/email/verify", rr.Header().Get("Location"))
+	})
+
+	t.Run("C7 missing confirmEmail refused and current email unchanged even with pending change", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{
+			ID:                            13,
+			Subject:                       "sub-13",
+			Enabled:                       true,
+			Email:                         "ada@example.com",
+			PendingEmail:                  sql.NullString{String: "other@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: h.now.Add(-2 * time.Minute), Valid: true},
+		}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		// Missing confirmEmail is refused.
+		reqMissing := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email", strings.NewReader("email=new@example.com")), settings, us.SessionIdentifier)
+		reqMissing.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrMissing := httptest.NewRecorder()
+		h.router.ServeHTTP(rrMissing, reqMissing)
+		assert.Equal(t, http.StatusBadRequest, rrMissing.Code)
+		assert.Equal(t, "confirmEmail", h.renderer.last.data["errorField"])
+
+		// Resubmitting current email while a change is pending redirects to /account/email (NOT /account/email/verify).
+		reqSame := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email", strings.NewReader("email=ada@example.com&confirmEmail=ada@example.com")), settings, us.SessionIdentifier)
+		reqSame.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrSame := httptest.NewRecorder()
+		h.router.ServeHTTP(rrSame, reqSame)
+		assert.Equal(t, http.StatusSeeOther, rrSame.Code)
+		assert.Equal(t, "/account/email", rrSame.Header().Get("Location"))
+	})
+}
+
+func TestProfilePost_C1GenderAndC2SharedTimezoneCountryPreserved(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	user := &record.User{
+		ID:                  14,
+		Subject:             "sub-14",
+		Enabled:             true,
+		Email:               "ada@example.com",
+		Gender:              "female",
+		ZoneInfoCountryName: "Germany",
+		ZoneInfo:            "Europe/Berlin",
+	}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+	datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+	h.db.On("GetUserByIDForUpdate", mock.Anything, mock.Anything, user.ID).Return(user, nil)
+	h.db.On("GetSettingsByIDForShare", mock.Anything, mock.Anything, int64(1)).Return(settings, nil)
+	h.db.On("SetUserProfile", mock.Anything, mock.Anything, mock.MatchedBy(func(u *record.User) bool {
+		return u.Gender == "female" && u.ZoneInfoCountryName == "Germany" && u.ZoneInfo == "Europe/Berlin"
+	}), true).Return(nil)
+
+	form := url.Values{
+		"givenName": {"Ada"},
+		"gender":    {"0"},
+		"zoneInfo":  {"Germany___Europe/Berlin"},
+	}
+	req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/profile", strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	h.router.ServeHTTP(rr, req)
+	assert.Equal(t, http.StatusSeeOther, rr.Code)
+	assert.Equal(t, "/account/profile", rr.Header().Get("Location"))
+}
+
+func TestRecoveryCodesFlash_C11ExpiredEntryPurgedFromSession(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	user := &record.User{ID: 15, Subject: "sub-15", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+
+	require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user.ID, "", CardOTP, []string{"EXPIRED-1"}))
+	// Advance past 15-minute expiration.
+	h.now = h.now.Add(16 * time.Minute)
+
+	req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+	rr := httptest.NewRecorder()
+	h.router.ServeHTTP(rr, req)
+	// Session is now >5m stale so step-up fires, AND the expired flash entry was purged!
+	assert.Equal(t, http.StatusFound, rr.Code)
+	sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+	require.NoError(t, err)
+	assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "expired recovery codes flash must be purged from session storage")
 }

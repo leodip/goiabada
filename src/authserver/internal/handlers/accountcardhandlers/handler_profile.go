@@ -92,9 +92,13 @@ func (d *Deps) handleProfilePost() cardHandlerFunc {
 			username = strings.TrimSpace(r.PostFormValue("username"))
 		}
 
-		zoneInfo := strings.TrimSpace(r.PostFormValue("zoneInfo"))
+		rawZone := strings.TrimSpace(r.PostFormValue("zoneInfo"))
 		zoneCountry := strings.TrimSpace(r.PostFormValue("zoneInfoCountryName"))
-		if zoneInfo != "" && zoneCountry == "" {
+		zoneInfo := rawZone
+		if country, zone, ok := strings.Cut(rawZone, "___"); ok {
+			zoneCountry = strings.TrimSpace(country)
+			zoneInfo = strings.TrimSpace(zone)
+		} else if zoneInfo != "" && zoneCountry == "" {
 			if matches := timezones.ByName(zoneInfo); len(matches) > 0 {
 				zoneCountry = matches[0].CountryName
 			}

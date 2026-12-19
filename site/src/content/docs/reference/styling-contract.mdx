@@ -56,7 +56,7 @@ body[data-page="sign-in"] .auth-title {
 }
 ```
 
-Every name on the admin console begins with `account-` or `console-`, so `body[data-page^="account-"]` selects every Account page, and `body:not([data-page^="account-"], [data-page^="console-"])` keeps a rule to the auth server's pages.
+Every Account page (including the auth server's `account-hub` and single-card account screens) begins with `account-`, and every other admin console page begins with `console-`. Use `body[data-page^="account-"]` to select every Account page, `body[data-page^="console-"]` for the admin console's non-account pages, and `body:not([data-page^="account-"], [data-page^="console-"])` for sign-in and other non-account auth server pages.
 
 ### Auth server pages
 

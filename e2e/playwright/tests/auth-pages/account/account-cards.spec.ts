@@ -70,14 +70,14 @@ test("Profile picture card crops progressively with cropperjs and removes pictur
     await expect(tab.locator('body[data-page="account-picture"]')).toBeVisible();
 
     // Selecting an image opens the progressive crop dialog from vendored cropperjs.
-    await tab.locator("#pictureFileInput").setInputFiles({
+    await tab.locator("#pictureInput").setInputFiles({
       name: "avatar.png",
       mimeType: "image/png",
       buffer: solidPng(640, 640, [32, 110, 210]),
     });
     const cropDialog = tab.locator("#cropDialog");
     await expect(cropDialog).toBeVisible();
-    await cropDialog.locator("#cropConfirmBtn").click();
+    await cropDialog.locator("#confirmCropBtn").click();
     await expect(tab.locator('[role="status"]')).toBeVisible();
     await expect(tab.locator(".image-preview img")).toBeVisible();
 
@@ -103,9 +103,9 @@ test("Change password card toggles password visibility, requires no current pass
     // Password visibility toggle button switches input type between password and text.
     const newInput = tab.locator("#newPassword");
     await expect(newInput).toHaveAttribute("type", "password");
-    await tab.locator('[data-password-toggle="newPassword"]').click();
+    await tab.locator('[data-password-toggle][aria-controls="newPassword"]').click();
     await expect(newInput).toHaveAttribute("type", "text");
-    await tab.locator('[data-password-toggle="newPassword"]').click();
+    await tab.locator('[data-password-toggle][aria-controls="newPassword"]').click();
     await expect(newInput).toHaveAttribute("type", "password");
 
     await newInput.fill(newPassword);
@@ -130,8 +130,8 @@ test("Two-factor OTP enrollment flashes ten recovery codes with copy button and 
     await tab.locator('button[type="submit"]').click();
 
     // First-time enable flashes the 10 one-time recovery codes with copy control.
-    await expect(tab.locator("#account-otp-recovery-codes")).toBeVisible();
-    await expect(tab.locator('[data-copy-target="account-otp-recovery-codes"]')).toBeVisible();
+    await expect(tab.locator("#new-recovery-codes")).toBeVisible();
+    await expect(tab.locator('[data-copy-target="new-recovery-codes"]')).toBeVisible();
 
     await tab.goto(`${env.authUrl}/account/recovery-codes`);
     await expect(tab.locator('body[data-page="account-recovery-codes"]')).toBeVisible();

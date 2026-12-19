@@ -1,6 +1,7 @@
 package accountcardhandlers
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
@@ -71,18 +72,22 @@ func (d *Deps) handleDeletePost() cardHandlerFunc {
 
 		// Clear the authserver browser session's SessionIdentifier after deletion.
 		sess, sessErr := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName)
-		if sessErr == nil {
-			_ = d.SessionStore.ChangeAndSave(r, w, sess, func(values map[string]any) error {
-				delete(values, sessionkeys.SessionIdentifier)
-				return nil
-			})
+		if sessErr != nil {
+			slog.ErrorContext(ctx, "unable to load session after account deletion", "error", sessErr)
+		} else if saveErr := d.SessionStore.ChangeAndSave(r, w, sess, func(values map[string]any) error {
+			delete(values, sessionkeys.SessionIdentifier)
+			return nil
+		}); saveErr != nil {
+			slog.ErrorContext(ctx, "unable to clear session identifier after account deletion", "error", saveErr)
 		}
 
 		if cc.isClientLaunched() {
 			d.redirectClientReturn(w, r, cc, accountlaunch.StatusDeleted)
 			return
 		}
-		_ = d.LaunchStore.DeleteLaunch(w, r, cc.flowID)
+		if delErr := d.LaunchStore.DeleteLaunch(w, r, cc.flowID); delErr != nil {
+			slog.ErrorContext(ctx, "unable to delete hub delete marker after account deletion", "error", delErr)
+		}
 		http.Redirect(w, r, "/account/deleted", http.StatusSeeOther)
 	}
 }

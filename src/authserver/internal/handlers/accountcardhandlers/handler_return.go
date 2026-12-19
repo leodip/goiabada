@@ -31,6 +31,7 @@ func (d *Deps) handleFlowReturn(w http.ResponseWriter, r *http.Request, cc *card
 		d.Renderer.InternalServerError(w, r, err)
 		return
 	}
+	_ = d.clearRecoveryCodesFlash(w, r)
 	if !cc.settings.AccountHubEnabled {
 		d.Renderer.NotFound(w, r)
 		return

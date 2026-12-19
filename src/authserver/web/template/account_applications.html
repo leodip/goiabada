@@ -25,9 +25,12 @@
       <div class="min-w-0 flex-1">
         <p class="font-medium text-ink">
           <bdi>{{ .ClientName }}</bdi>
+          {{- if .ClientNameUnverified }} <span class="tag tag-caution">{{ T $.ctx "account.applications.unverified_tag" }}</span>{{ end }}
           {{- if .IsCurrent }} <span class="field-hint">({{ T $.ctx "account.applications.current_badge" }})</span>{{ end }}
         </p>
-        {{- if .ClientDescription }}
+        {{- if .ClientNameUnverified }}
+        <p class="field-hint mt-1">{{ T $.ctx "account.applications.unverified_note" }}</p>
+        {{- else if .ClientDescription }}
         <p class="field-hint mt-1"><bdi>{{ .ClientDescription }}</bdi></p>
         {{- end }}
         {{- if and .Consent .Consent.GrantedAt }}

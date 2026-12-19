@@ -71,9 +71,9 @@
       <label class="field-label" for="gender">{{ T $.ctx "account.profile.field_gender" }}</label>
       <select class="control" id="gender" name="gender">
         <option value=""{{ if eq .form.Gender "" }} selected{{ end }}>{{ T $.ctx "account.profile.gender_none" }}</option>
-        <option value="0"{{ if eq .form.Gender "0" }} selected{{ end }}>{{ T $.ctx "account.profile.gender_female" }}</option>
-        <option value="1"{{ if eq .form.Gender "1" }} selected{{ end }}>{{ T $.ctx "account.profile.gender_male" }}</option>
-        <option value="2"{{ if eq .form.Gender "2" }} selected{{ end }}>{{ T $.ctx "account.profile.gender_other" }}</option>
+        <option value="0"{{ if or (eq .form.Gender "female") (eq .form.Gender "0") }} selected{{ end }}>{{ T $.ctx "account.profile.gender_female" }}</option>
+        <option value="1"{{ if or (eq .form.Gender "male") (eq .form.Gender "1") }} selected{{ end }}>{{ T $.ctx "account.profile.gender_male" }}</option>
+        <option value="2"{{ if or (eq .form.Gender "other") (eq .form.Gender "2") }} selected{{ end }}>{{ T $.ctx "account.profile.gender_other" }}</option>
       </select>
     </div>
     <div class="field">
@@ -87,7 +87,7 @@
     <select class="control" id="zoneInfo" name="zoneInfo">
       <option value="">{{ T $.ctx "account.profile.option_none" }}</option>
       {{- range .timezones }}
-      <option value="{{ .Name }}"{{ if eq $.form.ZoneInfo .Name }} selected{{ end }}>{{ RefTimezone $.ctx .Name .CountryCode .CountryName .Comments }}</option>
+      <option value="{{ .CountryName }}___{{ .Name }}"{{ if and (eq $.form.ZoneInfoCountryName .CountryName) (eq $.form.ZoneInfo .Name) }} selected{{ end }}>{{ RefTimezone $.ctx .Name .CountryCode .CountryName .Comments }}</option>
       {{- end }}
     </select>
   </div>
