@@ -124,6 +124,7 @@ func TestHandleAuthOTPGet_RememberBrowserOffer(t *testing.T) {
 				store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
 				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+				db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 
 				var savedOffer *ceremony.RememberBrowserOffer
 				store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
@@ -169,9 +170,9 @@ func TestHandleAuthOTPGet_RememberBrowserOffer(t *testing.T) {
 			policy      *rememberbrowser.SignInPolicy
 			settings    *record.Settings
 			clientAllow bool
-			query       string
-			mutateAC    func(*ceremony.AuthContext, *record.User)
-			wantTpl     string
+
+			mutateAC func(*ceremony.AuthContext, *record.User)
+			wantTpl  string
 		}{
 			{
 				name:        "plain HTTP transport",
@@ -193,14 +194,6 @@ func TestHandleAuthOTPGet_RememberBrowserOffer(t *testing.T) {
 				settings:    newEligibleRememberBrowserSettings(true, 30),
 				clientAllow: false,
 				wantTpl:     "/auth_otp.html",
-			},
-			{
-				name:        "recovery code form invalidates obsolete offer",
-				policy:      enabledRememberBrowserHTTPSPolicy(),
-				settings:    newEligibleRememberBrowserSettings(true, 30),
-				clientAllow: true,
-				query:       "&form=recovery-code",
-				wantTpl:     "/auth_otp_recovery_code.html",
 			},
 			{
 				name:        "locked-out authenticator",
@@ -243,6 +236,7 @@ func TestHandleAuthOTPGet_RememberBrowserOffer(t *testing.T) {
 				store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
 				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(tc.clientAllow), nil).Once()
+				db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 				store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
 					return got.RememberBrowserOffer == nil
 				})).Return(nil).Once()
@@ -263,7 +257,7 @@ func TestHandleAuthOTPGet_RememberBrowserOffer(t *testing.T) {
 					now:                func() time.Time { return now },
 				})
 
-				req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+ac.Request().CeremonyID+tc.query, nil)
+				req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+ac.Request().CeremonyID, nil)
 				req = req.WithContext(i18n.WithLocale(reqctx.WithSettings(req.Context(), tc.settings), true, "en"))
 				rr := httptest.NewRecorder()
 				handler.ServeHTTP(rr, req)
@@ -520,6 +514,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
 			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+			db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 
 			var nextOfferID string
 			store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
@@ -622,6 +617,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 				db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.Level2Generation).Return(false, nil).Once()
 				auditLog.EXPECT().Log(mock.Anything, audit.EventAuthFailedOTP, refusal.wantAuditDetail(user.ID)).Once()
 				db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+				db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 
 				var nextOfferID string
 				store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
@@ -698,6 +694,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
 			auditLog.EXPECT().Log(mock.Anything, "otp_authenticator_disabled", mock.Anything).Once()
 			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+			db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 			store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
 				return got.RememberBrowserOffer == nil
 			})).Return(nil).Once()
@@ -760,6 +757,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			auditLog.EXPECT().Log(mock.Anything, "otp_code_replay_detected", mock.Anything).Once()
 			auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
 			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+			db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 
 			var nextOfferID string
 			store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
@@ -830,6 +828,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
 			auditLog.EXPECT().Log(mock.Anything, "otp_authenticator_disabled", mock.Anything).Once()
 			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+			db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 			store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.Anything).Return(ceremony.ErrCeremonyReplaced).Once()
 			renderer.EXPECT().RenderTemplate(mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/auth_error.html", mock.MatchedBy(func(b map[string]interface{}) bool {
 				return b["_httpStatus"] == http.StatusBadRequest
@@ -1006,6 +1005,7 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			t.Parallel()
 			user, _ := newEnrolledOTPUserForRememberBrowser(t)
 			ac := newEligibleOTPRememberBrowserContext(now, 30, user)
+			ac.AuthState = ceremony.AuthStateLevel2RecoveryCode
 			ac.RememberBrowserOffer = &ceremony.RememberBrowserOffer{OfferID: "offer-rec", DisplayedDays: 30}
 			expectedBefore, ok := ac.RememberBrowserExpectation()
 			require.True(t, ok)
@@ -1031,7 +1031,8 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 					got.RememberBrowserOptIn == nil
 			})).Return(nil).Once()
 
-			handler := buildAuthOTPPost(authOTPPostDeps{
+			db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+			handler := buildAuthRecoveryCodePost(authOTPPostDeps{
 				pageRenderer:       renderer,
 				ceremonyStore:      store,
 				userSessionManager: sessions,
@@ -1043,12 +1044,11 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 
 			body := url.Values{
 				"ceremonyId":           {ac.Request().CeremonyID},
-				"form":                 {"recovery-code"},
 				"recoveryCode":         {"ABCD-EFGH"},
 				"rememberBrowser":      {"yes"},
 				"rememberBrowserOffer": {"offer-rec"},
 			}.Encode()
-			req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(body))
+			req := httptest.NewRequest(http.MethodPost, "/auth/recovery-code", strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req = req.WithContext(i18n.WithLocale(reqctx.WithSettings(req.Context(), newEligibleRememberBrowserSettings(true, 30)), true, "en"))
 			rr := httptest.NewRecorder()
@@ -1188,6 +1188,7 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 		auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
 		auditLog.EXPECT().Log(mock.Anything, "otp_authenticator_disabled", mock.Anything).Once()
 		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(0, nil).Once()
 		renderer.EXPECT().RenderTemplate(mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/auth_otp.html",
 			mock.MatchedBy(func(bind map[string]interface{}) bool {
 				_, hasOffer := bind["rememberBrowserOffer"]
@@ -1258,7 +1259,9 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 				got.AuthenticatedAt != nil && got.AuthenticatedAt.Equal(now)
 		})).Return(nil).Once()
 
-		handler := buildAuthOTPPost(authOTPPostDeps{
+		ac.AuthState = ceremony.AuthStateLevel2RecoveryCode
+		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+		handler := buildAuthRecoveryCodePost(authOTPPostDeps{
 			pageRenderer:       renderer,
 			ceremonyStore:      store,
 			userSessionManager: sessions,
@@ -1270,10 +1273,9 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 
 		body := url.Values{
 			"ceremonyId":   {ac.Request().CeremonyID},
-			"form":         {"recovery-code"},
 			"recoveryCode": {"ABCD-EFGH"},
 		}.Encode()
-		req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, "/auth/recovery-code", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req = req.WithContext(i18n.WithLocale(
 			reqctx.WithSessionIdentifier(reqctx.WithSettings(req.Context(), settings), sessionID),

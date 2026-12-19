@@ -1058,17 +1058,7 @@ func (m *RateLimiter) LimitMethod(id string) func(http.Handler) http.Handler {
 // key a bucket on, and the handler rejects that request before reaching the OTP secret or the
 // database.
 func (m *RateLimiter) LimitOTP(next http.Handler) http.Handler {
-	otp := m.LimitMethod(signinmethods.IDOTP)(next)
-	recovery := m.LimitMethod(signinmethods.IDRecoveryCode)(next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Match the handler's body-only discriminator, including blank and mixed forms.
-		r.PostFormValue("recoveryCode")
-		if _, ok := r.PostForm["recoveryCode"]; ok {
-			recovery.ServeHTTP(w, r)
-			return
-		}
-		otp.ServeHTTP(w, r)
-	})
+	return m.LimitMethod(signinmethods.IDOTP)(next)
 }
 
 // LimitEmailVerification rate limits the account's own email verification check, on the

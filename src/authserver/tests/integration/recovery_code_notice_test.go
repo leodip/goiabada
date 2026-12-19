@@ -2,12 +2,14 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -274,4 +276,32 @@ func TestAuthOTP_TheRefusalThatDisablesTheAuthenticatorTellsTheUserOnce(t *testi
 			assert.Len(t, messagesTo(t, user.Email), 2, "the lockout and the recovery-code sign-in, nothing more")
 		})
 	}
+}
+
+func TestRecoveryCode_LockoutTellsTheUserOnce(t *testing.T) {
+	useMailpitSMTP(t)
+	requireDatabaseAuditLogs(t)
+	client, redirect, user, password, _, codes := enrolledNoticeUser(t, "en", true)
+	// Start one failure short without waiting for the 15-minute windows.
+	require.NoError(t, database.RunInTransaction(t.Context(), func(tx *sql.Tx) error {
+		if _, err := database.GetUserByIDForUpdate(t.Context(), tx, user.ID); err != nil {
+			return err
+		}
+		for range 99 {
+			disabled, err := database.IncrementUserRecoveryCodeConsecutiveFailures(t.Context(), tx, user.ID)
+			if err != nil {
+				return err
+			}
+			assert.False(t, disabled)
+		}
+		return nil
+	}))
+	for _, code := range []string{"wrong", codes[0]} {
+		_, resp, _ := recoveryCodeSignInTo(t, client, redirect, user, password, code)
+		assertRecoveryCodeRefused(t, resp)
+	}
+	assert.Equal(t, 10, unusedRecoveryCodesForTest(t, user.ID))
+	assert.Len(t, recoveryCodeEventsFor(t, audit.EventRecoveryCodesDisabled, user.ID), 1)
+	assert.Len(t, recoveryCodeEventsFor(t, audit.EventAuthFailedRecoveryCode, user.ID), 2)
+	require.Len(t, awaitMailWithSubject(t, user.Email, "Your recovery codes were disabled", 1), 1)
 }

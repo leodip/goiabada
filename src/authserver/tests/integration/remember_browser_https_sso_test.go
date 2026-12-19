@@ -901,15 +901,8 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			otpLoc := assertRedirect(t, resp, "/auth/otp")
 			_ = resp.Body.Close()
 
-			recFormPage := fx.loadPageRaw(browser, otpLoc+"&form=recovery-code")
-			require.Equal(t, http.StatusOK, recFormPage.StatusCode)
-			cerID := getCeremonyIDFromPage(t, recFormPage)
-			_ = recFormPage.Body.Close()
-
-			resp = fx.postForm(browser, otpLoc, url.Values{
-				"recoveryCode": {recoveryCodes[0]},
-				"ceremonyId":   {cerID},
-			})
+			recFormPage := fx.openRecoveryCodeForm(browser, fx.loadPageRaw(browser, otpLoc))
+			resp = fx.submitRecoveryCode(browser, recFormPage, recoveryCodes[0])
 			compLoc := assertRedirect(t, resp, "/auth/completed")
 			_ = resp.Body.Close()
 			resp = fx.loadPageRaw(browser, compLoc)

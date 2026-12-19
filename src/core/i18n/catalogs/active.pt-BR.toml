@@ -161,14 +161,13 @@
 "auth.otp.remember_browser.other" = "Lembrar este navegador por {{.count}} dias"
 "auth.otp.remember_browser_hint" = "Não use em navegadores compartilhados. Um cookie pode pular o código mesmo após sair."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Usar um código de recuperação"
 "auth.otp_recovery.title" = "Use um código de recuperação"
 "auth.otp_recovery.instructions" = "Digite um dos códigos de recuperação que você guardou ao configurar a autenticação de dois fatores. Cada código funciona uma vez."
 "auth.otp_recovery.code_label" = "Código de recuperação"
 "auth.otp_recovery.button" = "Verificar"
-"auth.otp_recovery.back" = "Usar o aplicativo autenticador"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -512,7 +511,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Códigos de recuperação removidos por um administrador"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "Os códigos de recuperação foram removidos após uma alteração feita por um administrador."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Códigos de recuperação desativados"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Os códigos de recuperação foram desativados após 100 tentativas consecutivas sem sucesso. Este e-mail ainda não é enviado automaticamente."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Os códigos de recuperação foram desativados após 100 tentativas consecutivas sem sucesso de entrar com um código de recuperação."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Códigos de recuperação substituídos"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Avisa o usuário de que um novo conjunto de códigos de recuperação substituiu o anterior."
 "adminconsole.email_templates.email.new_user_setup.name" = "Configuração de novo usuário"

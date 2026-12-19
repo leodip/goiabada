@@ -386,6 +386,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `/auth/level1` (`Level1Selection`), `/auth/level1completed` (`Level1Completion`),
   `/auth/level2` (`Level2Selection`), `/auth/pwd` (`PasswordPrompt` on the GET and beside a refusal,
   `PasswordSubmission` on the POST), `/auth/otp` (`OTPPrompt` on the GET, `OTPSubmission` on the
+  POST), `/auth/recovery-code` (`RecoveryCodePrompt` on the GET, `RecoveryCodeSubmission` on the
   POST), `/auth/recovery-codes` (`RecoveryCodesPrompt` on the GET, `RecoveryCodesContinuation` on
   the POST), `/auth/completed` (`Completion`), `/auth/consent` (`ConsentPrompt` on the GET,
   `ConsentSubmission` on the POST), `/auth/issue` (`Issuance`) and a `prompt=none` request at
@@ -535,7 +536,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   production code (including subdirectories of `internal/reqctx`) (#433, #439, #1119)
 - `internal/recoverycode/` - Account recovery codes (#1259). Generates ten 120-bit codes,
   normalizes input and stores only hashes. `UseRecoveryCode` serializes the single-use claim,
-  replay check and consecutive-failure counter under the user lock. `CreateOrReplace` counts
+  replay check and consecutive-failure counter under the user lock. It rechecks that the user
+  holds a primary accepted by the effective policy. `CreateOrReplace` counts
   spent codes too when identifying an existing set. `Delete` and `DeleteTx` report actual
   deletions. Every level-2 primary calls `EnsureOnFirstLevel2Tx` with pre-enrollment holdings
   and `DeleteIfNoLevel2RemainsTx` with post-removal holdings in its own transaction.

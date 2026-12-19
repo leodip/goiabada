@@ -27,7 +27,7 @@ import (
 
 // The one table of #945 decision 4 (extended for /auth/keep-signed-in in #1167): walks sign-ins
 // whose proof has ended — and the cases where a condition rightly does not apply — through all
-// fifteen registered steps after level 1 is proven: the thirteen steps between (on seven addresses)
+// seventeen registered steps after level 1 is proven: the fifteen steps between (on eight addresses)
 // and the two ends (/auth/completed and /auth/issue).
 //
 // Each step's expected answers are written out per proof (fresh level-1 proof vs session-backed)
@@ -645,6 +645,126 @@ func twelveSignInSteps() []twelveStepRow {
 				f.database.AssertNotCalled(t, "TryConsumeUserOTPStep", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				f.database.AssertNotCalled(t, "TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				f.database.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				f.database.AssertNotCalled(t, "TryUseUserRecoveryCode", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				f.database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
+				f.database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			},
+		},
+
+		// 4a. GET /auth/recovery-code (before session)
+		{
+			name:             "4a. GET /auth/recovery-code",
+			level1ProofState: ceremony.AuthStateLevel2RecoveryCode,
+			sessionState:     ceremony.AuthStateLevel2RecoveryCode,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeRestart302,
+				level1ProofTimeMissing: outcomeRestart302,
+			},
+			session: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
+			},
+			proceedStatus: http.StatusOK,
+			handler: func(f *twelveStepFixture) http.HandlerFunc {
+				return buildAuthRecoveryCodeGet(authOTPGetDeps{
+					pageRenderer:       f.pageRenderer,
+					ceremonyStore:      f.ceremonyStore,
+					userSessionManager: f.userSessionManager,
+					database:           f.database,
+					templateFS:         fstest.MapFS{},
+					auditLogger:        f.auditLogger,
+					now:                f.nowFunc(),
+				})
+			},
+			request: func(f *twelveStepFixture, sessionID string) *http.Request {
+				return f.getRequest("/auth/recovery-code", sessionID)
+			},
+			armProceed: func(_ *testing.T, f *twelveStepFixture, _ bool, _ twelveStepCondition, user *record.User, _ *record.UserSession) {
+				f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+					Return(&record.Client{ID: 10, ClientIdentifier: "test-client", Enabled: true, DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Once()
+				f.pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything,
+					"/layouts/auth_layout.html", "/auth_recovery_code.html", mock.Anything).Return(nil).Once()
+			},
+			assertClean: func(t *testing.T, f *twelveStepFixture) {
+				f.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything,
+					"/layouts/auth_layout.html", "/auth_recovery_code.html", mock.Anything)
+			},
+		},
+
+		// 4b. POST /auth/recovery-code (before session)
+		{
+			name:             "4b. POST /auth/recovery-code",
+			level1ProofState: ceremony.AuthStateLevel2RecoveryCode,
+			sessionState:     ceremony.AuthStateLevel2RecoveryCode,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeRestart303,
+				level1ProofTimeMissing: outcomeRestart303,
+			},
+			session: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
+			},
+			proceedStatus:   http.StatusSeeOther,
+			proceedLocation: testBaseURL + "/auth/completed?ceremony=" + testCeremonyID,
+			handler: func(f *twelveStepFixture) http.HandlerFunc {
+				return buildAuthRecoveryCodePost(authOTPPostDeps{
+					pageRenderer:       f.pageRenderer,
+					ceremonyStore:      f.ceremonyStore,
+					userSessionManager: f.userSessionManager,
+					database:           f.database,
+					templateFS:         fstest.MapFS{},
+					auditLogger:        f.auditLogger,
+					credentialFailures: f.credentialFailures,
+					now:                f.nowFunc(),
+				})
+			},
+			request: func(f *twelveStepFixture, sessionID string) *http.Request {
+				return f.postRequest("/auth/recovery-code", url.Values{"recoveryCode": {recoveryCodeTyped}}, sessionID)
+			},
+			armProceed: func(_ *testing.T, f *twelveStepFixture, _ bool, _ twelveStepCondition, user *record.User, _ *record.UserSession) {
+				f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{ID: 10, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Once()
+				expectOTPWriteTransactions(f.database)
+				expectUserRowLocked(f.database, user)
+				f.database.On("TryUseUserRecoveryCode", mock.Anything, otpWriteTx, int64(1), recoveryCodeHashForTest(recoveryCodeNormalized)).Return(true, nil).Once()
+				f.database.On("CountUnusedUserRecoveryCodes", mock.Anything, otpWriteTx, int64(1)).Return(0, nil).Once()
+				f.auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessRecoveryCode, map[string]any{"user_id": int64(1), "remaining": 0}).Return().Once()
+				f.ceremonyStore.On("RegenerateSession", mock.Anything, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
+				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+					return ac.AuthState == ceremony.AuthStateAuthenticationCompleted
+				})).Return(nil).Once()
+			},
+			assertClean: func(t *testing.T, f *twelveStepFixture) {
+				assert.Empty(t, f.credentialFailures.requests)
 				f.database.AssertNotCalled(t, "TryUseUserRecoveryCode", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				f.database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 				f.database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
@@ -1298,13 +1418,13 @@ func twelveSignInSteps() []twelveStepRow {
 	}
 }
 
-// TestTwelveSteps_ProofTable walks all fifteen registered steps after level 1 (the thirteen between
+// TestTwelveSteps_ProofTable walks all seventeen registered steps after level 1 (the fifteen between
 // and the two ends, /auth/completed and /auth/issue) across both level-1 proof sources (fresh
 // level-1 proof and session) and every proof-ending condition, holding each step to the literal
 // answer in the table of #945 decision 4 (extended in #1167, generalized in #1109 decision 5).
 func TestTwelveSteps_ProofTable(t *testing.T) {
 	steps := twelveSignInSteps()
-	require.Len(t, steps, 15, "all fifteen registered steps after level 1 must be in the table")
+	require.Len(t, steps, 17, "all seventeen registered steps after level 1 must be in the table")
 
 	covered := map[string]bool{}
 	for _, row := range steps {
@@ -1313,7 +1433,7 @@ func TestTwelveSteps_ProofTable(t *testing.T) {
 	}
 	require.True(t, covered["POST /auth/level2"])
 	for _, m := range signinmethods.Default().Methods() {
-		if m.IsSelectable() && m.AllowsLevel(signinmethods.Level2) {
+		if m.AllowsLevel(signinmethods.Level2) {
 			for _, step := range []signinmethods.Step{m.Flow.Step, m.Flow.SetupStep} {
 				if step.Path != "" {
 					for _, verb := range []string{"GET", "POST"} {

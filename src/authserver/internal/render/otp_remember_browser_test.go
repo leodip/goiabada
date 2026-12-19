@@ -194,7 +194,7 @@ func TestAuthOTPPage_NoOfferAndExcludedFormsOmitRememberBrowserControl(t *testin
 		},
 		{
 			name:     "OTP recovery-code form",
-			template: "/auth_otp_recovery_code.html",
+			template: "/auth_recovery_code.html",
 			bind:     map[string]interface{}{"ceremonyId": "cer-3"},
 		},
 		{

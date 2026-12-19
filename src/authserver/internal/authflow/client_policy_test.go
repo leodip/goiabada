@@ -267,7 +267,7 @@ func TestClientPolicy(t *testing.T) {
 		db, ac := afterPassword(t, ceremony.AuthStateLevel2OTP)
 		op := NewOTPPrompt(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil, rb).
 			WithRegistry(reg).WithNow(clock)
-		res, err := op.Run(ctx, &fakeOTPSubmissionBrowser{}, settings, ac, "", false)
+		res, err := op.Run(ctx, &fakeOTPSubmissionBrowser{}, settings, ac, "")
 		require.NoError(t, err)
 		assert.Equal(t, "/auth/level1", res.NextStep)
 	})

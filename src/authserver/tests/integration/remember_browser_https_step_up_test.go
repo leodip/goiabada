@@ -516,10 +516,10 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		// 5. Real step-up with the single last unused recovery code over HTTPS succeeds while TOTP
 		//    is locked, issuing an unmarked ["pwd", "recovery_code", "mfa"] console grant.
-		otpPage, otpLoc, recVerifier, recState := fx.startStepUpToOTP(
+		otpPage, _, recVerifier, recState := fx.startStepUpToOTP(
 			browser, consoleClient, consoleRedirect, accountScope, user, password)
 		recForm := fx.openRecoveryCodeForm(browser, otpPage)
-		recPostResp := fx.submitRecoveryCode(browser, otpLoc, recForm, lastCode)
+		recPostResp := fx.submitRecoveryCode(browser, recForm, lastCode)
 		recoveryTokens := fx.finishCeremonyFromOTPPost(
 			browser, consoleClient, consoleSecret, consoleRedirect, recPostResp, recVerifier, recState)
 

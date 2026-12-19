@@ -26,7 +26,7 @@ func TestRender_CredentialFormsAreSentOnce(t *testing.T) {
 		{"auth_pwd.html", map[string]interface{}{}},
 		{"auth_otp.html", map[string]interface{}{}},
 		{"auth_otp_enrollment.html", map[string]interface{}{"base64Image": "iVBORw0KGgo=", "secretKey": "JBSWY3DPEHPK3PXP"}},
-		{"auth_otp_recovery_code.html", map[string]interface{}{}},
+		{"auth_recovery_code.html", map[string]interface{}{}},
 		{"auth_recovery_codes.html", map[string]interface{}{"recoveryCodes": []string{"ABCD-EFGH"}}},
 		{"auth_keep_signed_in.html", map[string]interface{}{"ceremonyId": "cer-1", "keepSignedInNote": "note"}},
 	} {
@@ -58,7 +58,7 @@ func TestRender_Level2ChoiceForms(t *testing.T) {
 	renderer := New(web.TemplateFS(), web.StaticFS(), nil)
 	m, ok := signinmethods.Default().Method(signinmethods.IDOTP)
 	require.True(t, ok)
-	for _, page := range []string{"auth_otp.html", "auth_otp_enrollment.html", "auth_otp_recovery_code.html", "auth_level2.html"} {
+	for _, page := range []string{"auth_otp.html", "auth_otp_enrollment.html", "auth_recovery_code.html", "auth_level2.html"} {
 		t.Run(page, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/auth/level2", nil)
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "Test"}))
@@ -91,7 +91,7 @@ func TestRender_RegisteredSignInEntries(t *testing.T) {
 	registry := signinmethods.Default()
 	require.NoError(t, renderer.CheckSignInEntries(registry))
 	for _, m := range registry.Methods() {
-		if m.IsSelectable() && m.AllowsLevel(signinmethods.Level2) {
+		if m.AllowsLevel(signinmethods.Level2) && (m.IsSelectable() || m.Flow.AccountFallback) {
 			key := m.Flow.ChoiceLabel
 			require.NotEmpty(t, key)
 			assert.NotEqual(t, key, i18n.T(t.Context(), key))

@@ -15,19 +15,12 @@ import (
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
-
-// Signing in with a recovery code (#257 decisions 4, 6, 7 and 10). The code form links to a
-// recovery-code form on the same step, GET /auth/otp with form=recovery-code, which posts to the
-// same POST /auth/otp under its own field, recoveryCode. A recovery code is a full second factor:
-// it records recovery_code on the ceremony, tied to the authenticator's generation as a code is,
-// and goes on to /auth/completed. A refusal is charged to the otp tier, whether the code was wrong
-// or already used, and the submitter is told the same for both; the authenticator's
-// consecutive-failure count is never touched, either way.
 
 const (
 	// recoveryCodeTyped is a code as a person might type it: upper case, a space for a hyphen.
@@ -49,7 +42,7 @@ func recoveryCodePostRequest(code string) *http.Request {
 	form := url.Values{}
 	form.Add(ceremony.IDField, testCeremonyID)
 	form.Add("recoveryCode", code)
-	req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/auth/recovery-code", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 }
@@ -65,26 +58,32 @@ func enrolledUserForRecovery(t *testing.T) *record.User {
 	}
 }
 
-// The code form for a user with an authenticator links to the recovery-code form, and the link
-// asks for it on this same step: GET /auth/otp with form=recovery-code renders it, naming the
-// ceremony as every form of the step does.
-func TestHandleAuthOTPGet_TheRecoveryCodeForm(t *testing.T) {
-	m := newOTPStepMocks(t)
-	authContext := m.armOTPCeremony("")
-	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true})
-	m.armClient()
-	m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, authContext).Return(nil).Once()
+func (m otpStepMocks) recoveryPost() http.HandlerFunc {
+	return buildAuthRecoveryCodePost(authOTPPostDeps{pageRenderer: m.pageRenderer, ceremonyStore: m.ceremonyStore, userSessionManager: m.userSessionManager, database: m.database, auditLogger: m.auditLogger})
+}
 
-	req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID+"&form=recovery-code", nil)
+func (m otpStepMocks) armRecoveryCeremony() *ceremony.AuthContext {
+	ac := m.armOTPCeremony("")
+	ac.AuthState = ceremony.AuthStateLevel2RecoveryCode
+	m.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Once()
+	return ac
+}
+
+func TestHandleAuthRecoveryCodeGet(t *testing.T) {
+	m := newOTPStepMocks(t)
+	m.armRecoveryCeremony()
+	m.armUser(&record.User{ID: 1, Enabled: true, OTPEnabled: true})
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/recovery-code?ceremony="+testCeremonyID, nil)
 	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AppName: "TestApp"}))
 	rr := httptest.NewRecorder()
 
-	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_recovery_code.html",
 		mock.MatchedBy(func(bind map[string]interface{}) bool {
 			return bind["ceremonyId"] == testCeremonyID && bind["error"] == nil
 		})).Return(nil).Once()
 
-	m.get().ServeHTTP(rr, req)
+	buildAuthRecoveryCodeGet(authOTPGetDeps{pageRenderer: m.pageRenderer, ceremonyStore: m.ceremonyStore, database: m.database, auditLogger: m.auditLogger}).ServeHTTP(rr, req)
 
 	m.pageRenderer.AssertExpectations(t)
 }
@@ -96,6 +95,7 @@ func TestHandleAuthOTPGet_TheRecoveryCodeFormIsNeverTheSetupForm(t *testing.T) {
 	m.armOTPCeremony(otpTestKeyURL(otpTestMintedSecret(t)))
 	m.armUser(&record.User{ID: 1, Enabled: true, Email: "user@example.com"})
 	m.armClient()
+
 	m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID+"&form=recovery-code", nil)
@@ -116,10 +116,10 @@ func TestHandleAuthOTPGet_TheRecoveryCodeFormIsNeverTheSetupForm(t *testing.T) {
 // /auth/completed with no extra page (decision 7). The audit record says how many unused codes are
 // left, never the code (decision 10). The mocks carry no step claim and no consecutive-failure
 // write, so touching the authenticator fails the case.
-func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
+func TestHandleAuthRecoveryCodePost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 	logged := logtest.CaptureSlog(t)
 	m := newOTPStepMocks(t)
-	authContext := m.armOTPCeremony("")
+	authContext := m.armRecoveryCeremony()
 	authContext.Level1AuthCompleted = false
 	authContext.AuthMethods = "pwd"
 	sess := &record.UserSession{ID: 7, SessionIdentifier: otpProofSessionID, UserID: 1}
@@ -156,12 +156,12 @@ func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 			!ac.Level1AuthCompleted
 	})).Return(nil).Once().Run(func(mock.Arguments) { saved = true })
 
-	m.post().ServeHTTP(rr, req)
+	m.recoveryPost().ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusSeeOther, rr.Code)
 	assert.Equal(t, testBaseURL+"/auth/completed?ceremony="+testCeremonyID, rr.Header().Get("Location"))
 	assert.True(t, saved)
-	assert.True(t, authContext.ClaimsLevel2(), "a recovery code is a claim the authenticator backs, as a code is")
+	assert.True(t, authContext.ClaimsLevel2())
 	assertNoRecoveryCodeLogged(t, logged)
 	m.database.AssertExpectations(t)
 	m.auditLogger.AssertExpectations(t)
@@ -171,10 +171,10 @@ func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 // self-service way out of the disable, and the count stays where it is: neither a correct
 // recovery code nor a wrong one moves it (decision 6). The strict mocks hold both: neither
 // IncrementUserOTPConsecutiveFailures nor any clear is armed.
-func TestHandleAuthOTPPost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
+func TestHandleAuthRecoveryCodePost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
 	t.Run("a correct code signs in", func(t *testing.T) {
 		m := newOTPStepMocks(t)
-		m.armOTPCeremony("")
+		m.armRecoveryCeremony()
 		user := enrolledUserForRecovery(t)
 		user.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
 		m.armUser(user)
@@ -189,7 +189,7 @@ func TestHandleAuthOTPPost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *
 		m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 		rr := httptest.NewRecorder()
-		m.post().ServeHTTP(rr, recoveryCodePostRequest(recoveryCodeTyped))
+		m.recoveryPost().ServeHTTP(rr, recoveryCodePostRequest(recoveryCodeTyped))
 
 		assert.Equal(t, http.StatusSeeOther, rr.Code)
 		assert.EqualValues(t, record.OTPConsecutiveFailureLimit, user.OTPConsecutiveFailures)
@@ -197,11 +197,10 @@ func TestHandleAuthOTPPost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *
 
 	t.Run("a wrong code is refused and counts nothing against the authenticator", func(t *testing.T) {
 		m := newOTPStepMocks(t)
-		m.armOTPCeremony("")
+		m.armRecoveryCeremony()
 		user := enrolledUserForRecovery(t)
 		user.OTPConsecutiveFailures = 7
 		m.armUser(user)
-		m.armClient()
 
 		expectOTPWriteTransactions(m.database)
 		held := enrolledUserForRecovery(t)
@@ -217,10 +216,10 @@ func TestHandleAuthOTPPost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *
 
 		req := recoveryCodePostRequest(recoveryCodeTyped)
 		rr := httptest.NewRecorder()
-		m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+		m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_recovery_code.html",
 			mock.Anything).Return(nil).Once()
 
-		m.post().ServeHTTP(rr, req)
+		m.recoveryPost().ServeHTTP(rr, req)
 
 		m.database.AssertNotCalled(t, "IncrementUserOTPConsecutiveFailures",
 			mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -232,7 +231,7 @@ func TestHandleAuthOTPPost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *
 // code that was never in the set, one of a replaced set and one already used, so the submitter
 // cannot tell which it was (decision 6). Only a used code of the current set is audited as a
 // replay, beside the failure, and before it (decision 10). Nothing is saved.
-func TestHandleAuthOTPPost_ARefusedRecoveryCode(t *testing.T) {
+func TestHandleAuthRecoveryCodePost_ARefusedRecoveryCode(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// exists is whether the user's current set holds the code, used: false for a wrong code
@@ -245,9 +244,8 @@ func TestHandleAuthOTPPost_ARefusedRecoveryCode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logged := logtest.CaptureSlog(t)
 			m := newOTPStepMocks(t)
-			m.armOTPCeremony("")
+			m.armRecoveryCeremony()
 			m.armUser(enrolledUserForRecovery(t))
-			m.armClient()
 
 			hash := recoveryCodeHashForTest(recoveryCodeNormalized)
 			expectOTPWriteTransactions(m.database)
@@ -271,12 +269,12 @@ func TestHandleAuthOTPPost_ARefusedRecoveryCode(t *testing.T) {
 
 			req := recoveryCodePostRequest(recoveryCodeTyped)
 			rr := httptest.NewRecorder()
-			m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+			m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_recovery_code.html",
 				mock.MatchedBy(func(bind map[string]interface{}) bool {
 					return bind["error"] == incorrectRecoveryCodeMessage && bind["ceremonyId"] == testCeremonyID
 				})).Return(nil).Once()
 
-			m.post().ServeHTTP(rr, req)
+			m.recoveryPost().ServeHTTP(rr, req)
 
 			if tc.exists {
 				assert.Equal(t, []string{audit.EventRecoveryCodeReplayDetected, audit.EventAuthFailedRecoveryCode}, events)
@@ -293,56 +291,43 @@ func TestHandleAuthOTPPost_ARefusedRecoveryCode(t *testing.T) {
 
 // A blank recovery-code form is asked for a code, on the recovery-code form, and nothing is looked
 // up, charged or audited.
-func TestHandleAuthOTPPost_ABlankRecoveryCodeIsAskedForOne(t *testing.T) {
+func TestHandleAuthRecoveryCodePost_ABlankRecoveryCodeIsAskedForOne(t *testing.T) {
 	for _, blank := range []string{"", "  - -  "} {
 		m := newOTPStepMocks(t)
-		m.armOTPCeremony("")
+		m.armRecoveryCeremony()
 		m.armUser(enrolledUserForRecovery(t))
-		m.armClient()
 
 		req := recoveryCodePostRequest(blank)
+		req.URL.RawQuery = "recoveryCode=ignored"
 		rr := httptest.NewRecorder()
-		m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+		m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_recovery_code.html",
 			mock.MatchedBy(func(bind map[string]interface{}) bool {
 				return bind["error"] == recoveryCodeRequiredMessage
 			})).Return(nil).Once()
 
-		m.post().ServeHTTP(rr, req)
+		m.recoveryPost().ServeHTTP(rr, req)
 
 		m.pageRenderer.AssertExpectations(t)
 		m.assertRefusalSavedNothing(t)
 	}
 }
 
-// A user with no authenticator has no recovery codes, so a recovery code posted for them is a
-// wrong one, refused without a lookup: the setup form offers no recovery-code form (decision 7).
-func TestHandleAuthOTPPost_ARecoveryCodeForAUserWithNoAuthenticatorIsRefused(t *testing.T) {
+// Losing the last primary before submission restarts sign-in without spending the code.
+func TestHandleAuthRecoveryCodePost_NoPrimary(t *testing.T) {
 	m := newOTPStepMocks(t)
-	m.armOTPCeremony("")
-	m.armUser(&record.User{ID: 1, Enabled: true, Level2Generation: 2})
-	m.armClient()
-	m.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedRecoveryCode, map[string]interface{}{
-		"user_id": int64(1),
-	}).Return().Once()
-
-	req := recoveryCodePostRequest(recoveryCodeTyped)
+	ac := m.armRecoveryCeremony()
+	m.armUser(&record.User{ID: 1, Enabled: true})
+	m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, ac).Return(nil).Once()
 	rr := httptest.NewRecorder()
-	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
-		mock.MatchedBy(func(bind map[string]interface{}) bool {
-			return bind["error"] == incorrectRecoveryCodeMessage
-		})).Return(nil).Once()
-
-	m.post().ServeHTTP(rr, req)
-
-	m.database.AssertNotCalled(t, "TryUseUserRecoveryCode", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	m.pageRenderer.AssertExpectations(t)
-	m.assertRefusalSavedNothing(t)
+	m.recoveryPost().ServeHTTP(rr, recoveryCodePostRequest(recoveryCodeTyped))
+	assert.Equal(t, http.StatusSeeOther, rr.Code)
+	assert.Contains(t, rr.Header().Get("Location"), "/auth/level1")
 }
 
 // Wrong and used recovery codes charge the recovery_code tier. A correct one spends nothing.
-// Driven through a real limiter for the reason TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly
+// Driven through a real limiter for the reason TestHandleAuthRecoveryCodePost_SpendsTheLimiterBudgetOnFailuresOnly
 // gives.
-func TestHandleAuthOTPPost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testing.T) {
+func TestHandleAuthRecoveryCodePost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testing.T) {
 	const budget = 5
 
 	newHandler := func(t *testing.T, used bool, exists bool) (http.Handler, *ceremony.AuthContext) {
@@ -355,7 +340,7 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testin
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
 		})
-		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthState = ceremony.AuthStateLevel2RecoveryCode
 		authContext.UserID = 1
 		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
@@ -365,7 +350,7 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testin
 		ceremonyStore.On("RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enrolledUserForRecovery(t), nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-			Return(&record.Client{ClientIdentifier: "test-client"}, nil).Maybe()
+			Return(&record.Client{ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Maybe()
 		expectOTPWriteTransactions(database)
 		expectUserRowLocked(database, enrolledUserForRecovery(t))
 		database.On("TryUseUserRecoveryCode", mock.Anything, mock.Anything, int64(1), mock.Anything).Return(used, nil)
@@ -375,17 +360,17 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testin
 		database.On("CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, int64(1)).Return(5, nil).Maybe()
 		auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
-			"/auth_otp_recovery_code.html", mock.Anything).Return(nil).Maybe()
+			"/auth_recovery_code.html", mock.Anything).Return(nil).Maybe()
 
 		rateLimiter := newTestRateLimiter(ceremonyStore)
-		handler := buildAuthOTPPost(authOTPPostDeps{
+		handler := buildAuthRecoveryCodePost(authOTPPostDeps{
 			pageRenderer:       pageRenderer,
 			ceremonyStore:      ceremonyStore,
 			database:           database,
 			auditLogger:        auditLogger,
 			credentialFailures: rateLimiter,
 		})
-		return rateLimiter.LimitOTP(handler), authContext
+		return rateLimiter.LimitMethod(signinmethods.IDRecoveryCode)(handler), authContext
 	}
 
 	post := func(handler http.Handler) int {
@@ -416,7 +401,7 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testin
 	t.Run("a correct recovery code spends nothing", func(t *testing.T) {
 		handler, authContext := newHandler(t, true, true)
 		for i := 0; i < budget*2; i++ {
-			authContext.AuthState = ceremony.AuthStateLevel2OTP
+			authContext.AuthState = ceremony.AuthStateLevel2RecoveryCode
 			assert.Equal(t, http.StatusSeeOther, post(handler), "sign-in %d should succeed", i+1)
 		}
 	})
@@ -438,4 +423,19 @@ func assertNoRecoveryCodeLogged(t *testing.T, logged *logtest.SlogCapture) {
 		recoveryCodeHashForTest(recoveryCodeNormalized), "egac"} {
 		assert.NotContains(t, text, secret)
 	}
+}
+
+// The former recovery field and query must never select another credential at /auth/otp.
+func TestHandleAuthOTPPost_IgnoresRecoveryCode(t *testing.T) {
+	m := newOTPStepMocks(t)
+	m.armOTPCeremony("")
+	m.armUser(enrolledUserForRecovery(t))
+	m.armClient()
+	req := recoveryCodePostRequest(recoveryCodeTyped)
+	req.URL.Path = "/auth/otp"
+	req.URL.RawQuery = "form=recovery-code"
+	rr := httptest.NewRecorder()
+	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp.html", mock.MatchedBy(func(bind map[string]any) bool { return bind["error"] != nil })).Return(nil).Once()
+	m.post().ServeHTTP(rr, req)
+	m.assertRefusalSavedNothing(t)
 }

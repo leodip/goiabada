@@ -220,8 +220,6 @@ func (f *httpsAuthServerFixture) startStepUpToOTP(browser *http.Client, client *
 	return otpPage, otpLoc, codeVerifier, state
 }
 
-// openRecoveryCodeForm follows the OTP form's "Use a recovery code instead" link over the isolated
-// HTTPS fixture and returns the rendered recovery-code form. codePage is closed.
 func (f *httpsAuthServerFixture) openRecoveryCodeForm(browser *http.Client, codePage *http.Response) *http.Response {
 	f.t.Helper()
 
@@ -231,18 +229,19 @@ func (f *httpsAuthServerFixture) openRecoveryCodeForm(browser *http.Client, code
 	require.Equal(f.t, 1, doc.Find(`input[name="otp"]`).Length(), "expected OTP form")
 	assert.Zero(f.t, doc.Find(`input[type="checkbox"][name="rememberBrowser"]`).Length(),
 		"step-up OTP form must never offer rememberBrowser")
-	link := doc.Find(`a[href*="form=recovery-code"]`)
-	require.Equal(f.t, 1, link.Length(), "OTP form must link to the recovery-code form")
-	href, _ := link.Attr("href")
-
-	form := f.loadPageRaw(browser, f.baseURL+href)
+	choice := doc.Find(`form[action="/auth/level2"]`)
+	require.Equal(f.t, 1, choice.Find(`button[value="recovery_code"]`).Length())
+	id := choice.Find(`input[name="ceremonyId"]`).AttrOr("value", "")
+	resp := f.postForm(browser, f.baseURL+"/auth/level2", url.Values{"method": {"recovery_code"}, "ceremonyId": {id}})
+	defer func() { _ = resp.Body.Close() }()
+	form := f.loadPageRaw(browser, assertRedirect(f.t, resp, "/auth/recovery-code"))
 	require.Equal(f.t, http.StatusOK, form.StatusCode)
 	return form
 }
 
-// submitRecoveryCode posts recoveryCode from formPage to otpURL over HTTPS with matching Origin
+// submitRecoveryCode posts recoveryCode from formPage over HTTPS with matching Origin
 // and Referer headers and verifies that no rememberBrowser checkbox is offered on recovery.
-func (f *httpsAuthServerFixture) submitRecoveryCode(browser *http.Client, otpURL string,
+func (f *httpsAuthServerFixture) submitRecoveryCode(browser *http.Client,
 	formPage *http.Response, recoveryCode string) *http.Response {
 	f.t.Helper()
 
@@ -255,7 +254,7 @@ func (f *httpsAuthServerFixture) submitRecoveryCode(browser *http.Client, otpURL
 	ceremonyID := doc.Find(`input[name="ceremonyId"]`).AttrOr("value", "")
 	require.NotEmpty(f.t, ceremonyID)
 
-	return f.postForm(browser, otpURL, url.Values{
+	return f.postForm(browser, formPage.Request.URL.String(), url.Values{
 		"recoveryCode": {recoveryCode},
 		"ceremonyId":   {ceremonyID},
 	})

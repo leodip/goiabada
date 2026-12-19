@@ -162,14 +162,13 @@
 "auth.otp.remember_browser.other" = "Recordar este navegador durante {{.count}} días"
 "auth.otp.remember_browser_hint" = "No lo uses en navegadores compartidos. Una cookie puede permitirte omitir el código incluso después de cerrar sesión."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Usar un código de recuperación"
 "auth.otp_recovery.title" = "Usa un código de recuperación"
 "auth.otp_recovery.instructions" = "Escribe uno de los códigos de recuperación que guardaste al configurar la autenticación de dos factores. Cada código funciona una vez."
 "auth.otp_recovery.code_label" = "Código de recuperación"
 "auth.otp_recovery.button" = "Verificar"
-"auth.otp_recovery.back" = "Usar la aplicación de autenticación"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -527,7 +526,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Códigos de recuperación eliminados por un administrador"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "Se han eliminado los códigos de recuperación tras un cambio de un administrador."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Códigos de recuperación bloqueados"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Se han bloqueado los códigos de recuperación tras 100 intentos fallidos consecutivos. Este correo aún no se envía automáticamente."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Se han bloqueado los códigos de recuperación tras 100 intentos fallidos consecutivos de iniciar sesión con un código de recuperación."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Códigos de recuperación reemplazados"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Avisa a un usuario de que un nuevo conjunto de códigos de recuperación reemplazó al anterior."
 "adminconsole.email_templates.email.new_user_setup.name" = "Configuración de un usuario nuevo"

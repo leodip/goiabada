@@ -111,6 +111,26 @@ func everyGatedStep() []stepUnderTest {
 					auditLogger:   al,
 				})
 			}},
+		{name: "recovery-code GET", method: http.MethodGet, path: "/auth/recovery-code", accepted: ceremony.AuthStateLevel2RecoveryCode,
+			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,
+				al *handlersmocks.AuditLogger) http.Handler {
+				return buildAuthRecoveryCodeGet(authOTPGetDeps{
+					pageRenderer:  pr,
+					ceremonyStore: cs,
+					database:      datamocks.NewDatabase(t),
+					auditLogger:   al,
+				})
+			}},
+		{name: "recovery-code POST", method: http.MethodPost, path: "/auth/recovery-code", accepted: ceremony.AuthStateLevel2RecoveryCode,
+			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,
+				al *handlersmocks.AuditLogger) http.Handler {
+				return buildAuthRecoveryCodePost(authOTPPostDeps{
+					pageRenderer:  pr,
+					ceremonyStore: cs,
+					database:      datamocks.NewDatabase(t),
+					auditLogger:   al,
+				})
+			}},
 		{name: "recovery-codes GET", method: http.MethodGet, path: "/auth/recovery-codes",
 			accepted: ceremony.AuthStateLevel2RecoveryCodes,
 			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,

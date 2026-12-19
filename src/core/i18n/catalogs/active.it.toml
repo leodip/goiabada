@@ -166,14 +166,13 @@
 "auth.otp.remember_browser.other" = "Ricorda questo browser per {{.count}} giorni"
 "auth.otp.remember_browser_hint" = "Non usare questa opzione su browser condivisi. Un cookie può farti saltare il codice anche dopo che esci."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Usa un codice di recupero"
 "auth.otp_recovery.title" = "Usa un codice di recupero"
 "auth.otp_recovery.instructions" = "Inserisci uno dei codici di recupero che hai salvato quando hai configurato l'autenticazione a due fattori. Ogni codice funziona una sola volta."
 "auth.otp_recovery.code_label" = "Codice di recupero"
 "auth.otp_recovery.button" = "Verifica"
-"auth.otp_recovery.back" = "Usa invece l'app di autenticazione"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -531,7 +530,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Codici di recupero rimossi da un amministratore"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "I codici di recupero sono stati rimossi in seguito a una modifica di un amministratore."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Codici di recupero bloccati"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "I codici di recupero sono stati bloccati dopo 100 tentativi consecutivi non riusciti. Questa email non viene ancora inviata automaticamente."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "I codici di recupero sono stati bloccati dopo 100 tentativi consecutivi di accesso non riusciti con un codice di recupero."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Codici di recupero sostituiti"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Avvisa un utente che un nuovo set di codici di recupero ha sostituito il precedente."
 "adminconsole.email_templates.email.new_user_setup.name" = "Configurazione di un nuovo utente"

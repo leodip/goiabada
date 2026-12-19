@@ -196,14 +196,13 @@
 "auth.otp.remember_browser.other" = "Zapamiętaj tę przeglądarkę na {{.count}} dnia"
 "auth.otp.remember_browser_hint" = "Nie używaj tej opcji we współdzielonych przeglądarkach. Plik cookie może pozwolić na pominięcie kodu nawet po wylogowaniu."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Użyj kodu odzyskiwania"
 "auth.otp_recovery.title" = "Użyj kodu odzyskiwania"
 "auth.otp_recovery.instructions" = "Wpisz jeden z kodów odzyskiwania zapisanych podczas konfiguracji uwierzytelniania dwuskładnikowego. Każdy kod działa tylko raz."
 "auth.otp_recovery.code_label" = "Kod odzyskiwania"
 "auth.otp_recovery.button" = "Zweryfikuj"
-"auth.otp_recovery.back" = "Użyj aplikacji uwierzytelniającej"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -561,7 +560,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Usunięcie kodów odzyskiwania przez administratora"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "W wyniku działania administratora usunięto kody odzyskiwania."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Wyłączenie kodów odzyskiwania"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Po 100 nieudanych próbach z rzędu wyłączono kody odzyskiwania. Ta wiadomość nie jest jeszcze wysyłana automatycznie."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Po 100 nieudanych próbach logowania z kodem odzyskiwania z rzędu wyłączono kody odzyskiwania."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Wymiana kodów odzyskiwania"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Informuje użytkownika, że nowy zestaw kodów odzyskiwania zastąpił poprzedni."
 "adminconsole.email_templates.email.new_user_setup.name" = "Konfiguracja nowego użytkownika"

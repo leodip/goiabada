@@ -358,6 +358,9 @@ func (s *Server) initRoutes(branches appBranches) {
 		steps.With(handlers.RequirePasswordChallenge(ceremonyBoundary, httpHelper, passwordPrompt, s.challengeVerifier), rateLimiter.LimitPwd).Post("/pwd", handlers.HandleAuthPwdPost(ceremonyBoundary, httpHelper, ceremonyStore, rateLimiter, passwordPrompt, authflow.NewPasswordSubmission(s.database, s.database, auditLogger).WithSubjectLimit(middleware.ReserveCredentialSubject)))
 		steps.Get("/otp", handlers.HandleAuthOTPGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewOTPPrompt(s.database, userSessionManager, auditLogger, otpSecretGenerator, rememberBrowserPolicy)))
 		steps.With(rateLimiter.LimitOTP).Post("/otp", handlers.HandleAuthOTPPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rateLimiter, authflow.NewOTPSubmission(s.database, s.database, userSessionManager, auditLogger, s.dataCipher, rememberBrowserPolicy), notifier))
+		recoveryPrompt := authflow.NewRecoveryCodePrompt(s.database, userSessionManager, auditLogger)
+		steps.Get("/recovery-code", handlers.HandleAuthRecoveryCodeGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, recoveryPrompt))
+		steps.With(rateLimiter.LimitMethod(signinmethods.IDRecoveryCode)).Post("/recovery-code", handlers.HandleAuthRecoveryCodePost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rateLimiter, authflow.NewRecoveryCodeSubmission(s.database, recoveryPrompt), notifier))
 		// The set of recovery codes an authenticator set up during this sign-in came with, shown once
 		// after the accepted setup code, and the Continue that goes on to /auth/completed (#257
 		// decision 14). It checks no credential, so neither method is behind a limiter.

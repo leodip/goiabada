@@ -503,3 +503,11 @@ func buildLegalAcceptancePost(d legalAcceptanceDeps) http.HandlerFunc {
 func (defaultStepClient) ClientHasLogo(context.Context, *sql.Tx, int64) (bool, error) {
 	return false, nil
 }
+
+func buildAuthRecoveryCodeGet(d authOTPGetDeps) http.HandlerFunc {
+	return HandleAuthRecoveryCodeGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger), testClientErrorResponder(d.database, d.pageRenderer, d.templateFS), d.pageRenderer, d.ceremonyStore, authflow.NewRecoveryCodePrompt(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+}
+func buildAuthRecoveryCodePost(d authOTPPostDeps) http.HandlerFunc {
+	prompt := authflow.NewRecoveryCodePrompt(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now)
+	return HandleAuthRecoveryCodePost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger), testClientErrorResponder(d.database, d.pageRenderer, d.templateFS), d.pageRenderer, d.ceremonyStore, credentialFailuresOrNone(d.credentialFailures), authflow.NewRecoveryCodeSubmission(d.database, prompt), notifierOrNone(d.notifier))
+}

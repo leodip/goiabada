@@ -220,6 +220,7 @@ func TestInitRoutes_TheSignInStepsNameTheirClientAheadOfTheirGuards(t *testing.T
 	steps := []string{
 		"GET /auth/level1", "GET /auth/level1completed", "GET /auth/level2", "POST /auth/level2", "GET /auth/completed",
 		"GET /auth/issue", "GET /auth/pwd", "POST /auth/pwd", "GET /auth/otp", "POST /auth/otp",
+		"GET /auth/recovery-code", "POST /auth/recovery-code",
 		"GET /auth/recovery-codes", "POST /auth/recovery-codes", "GET /auth/keep-signed-in",
 		"POST /auth/keep-signed-in", "GET /auth/legal-acceptance",
 		"POST /auth/legal-acceptance", "GET /auth/consent", "POST /auth/consent",

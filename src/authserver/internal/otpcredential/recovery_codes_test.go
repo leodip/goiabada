@@ -12,6 +12,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/recoverycode"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -198,12 +199,13 @@ func TestRemoveTx_AFailedRecoveryCodeDeletionFailsTheRemoval(t *testing.T) {
 }
 
 func TestUseRecoveryCode(t *testing.T) {
+	registry := signinmethods.Default()
 	const code = "7kq2-m9xh-4trw-b3np-j6vd-egac"
 	const wantHash = "c6fc89366c85e65574ae4e7611c099de58437a2d479455bb7d15876a606c0472"
 
 	t.Run("user without OTP enabled is refused before touching the database", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrollableUser(), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrollableUser(), code, registry, registry.DefaultPolicy())
 		require.NoError(t, err)
 		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeWrong}, res)
 	})
@@ -224,7 +226,7 @@ func TestUseRecoveryCode(t *testing.T) {
 				return 9, nil
 			}).Once()
 
-		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), " 7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC ")
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), " 7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC ", registry, registry.DefaultPolicy())
 		require.NoError(t, err)
 		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeAccepted, Remaining: 9, Current: heldRow()}, res)
 		assert.Equal(t, []string{"begin", "read", "use", "count", "commit"}, calls)
@@ -238,7 +240,7 @@ func TestUseRecoveryCode(t *testing.T) {
 		database.EXPECT().IncrementUserRecoveryCodeConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
 		database.EXPECT().UserRecoveryCodeExists(mock.Anything, otpTx, otpUserID, wantHash).Return(true, nil).Once()
 
-		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code, registry, registry.DefaultPolicy())
 		require.NoError(t, err)
 		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeReplayed, Current: heldRow()}, res)
 	})
@@ -251,7 +253,7 @@ func TestUseRecoveryCode(t *testing.T) {
 		database.EXPECT().IncrementUserRecoveryCodeConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(false, nil).Once()
 		database.EXPECT().UserRecoveryCodeExists(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
 
-		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code, registry, registry.DefaultPolicy())
 		require.NoError(t, err)
 		assert.Equal(t, recoverycode.RecoveryCodeResult{Outcome: recoverycode.RecoveryCodeWrong, Current: heldRow()}, res)
 	})
@@ -263,7 +265,7 @@ func TestUseRecoveryCode(t *testing.T) {
 		expectHeldRead(database, nil)
 		database.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, txErr).Once()
 
-		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code)
+		res, err := recoverycode.UseRecoveryCode(context.Background(), database, enrolledUser(t), code, registry, registry.DefaultPolicy())
 		require.ErrorIs(t, err, txErr)
 		assert.Equal(t, recoverycode.RecoveryCodeResult{}, res)
 
@@ -274,7 +276,7 @@ func TestUseRecoveryCode(t *testing.T) {
 		database2.EXPECT().TryUseUserRecoveryCode(mock.Anything, otpTx, otpUserID, wantHash).Return(false, nil).Once()
 		database2.EXPECT().UserRecoveryCodeExists(mock.Anything, otpTx, otpUserID, wantHash).Return(false, lookupErr).Once()
 
-		res, err = recoverycode.UseRecoveryCode(context.Background(), database2, enrolledUser(t), code)
+		res, err = recoverycode.UseRecoveryCode(context.Background(), database2, enrolledUser(t), code, registry, registry.DefaultPolicy())
 		require.ErrorIs(t, err, lookupErr)
 		assert.Equal(t, recoverycode.RecoveryCodeResult{}, res)
 	})

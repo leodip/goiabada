@@ -1710,25 +1710,25 @@ func TestLimitOTP_PerUserAndMissingAuthContext(t *testing.T) {
 
 	t.Run("recovery codes have an independent budget even with the switch off", func(t *testing.T) {
 		m := newTestMiddleware(stubCeremonyStore{}, false)
-		handler := m.LimitOTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			m.RecordCredentialFailure(r)
 			w.WriteHeader(http.StatusTeapot)
-		}))
-		post := func(body string) int {
-			req := limiterRequest(http.MethodPost, "/auth/otp?userId=42&recoveryCode=query", strings.NewReader(body))
+		})
+		post := func(method string) int {
+			req := limiterRequest(http.MethodPost, "/auth/"+method+"?userId=42", strings.NewReader("otp=wrong&recoveryCode=wrong"))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, req)
+			m.LimitMethod(method)(next).ServeHTTP(rr, req)
 			return rr.Code
 		}
-		for _, form := range []string{"otp=wrong", "otp=wrong&recoveryCode=wrong"} {
+		for _, method := range []string{signinmethods.IDOTP, signinmethods.IDRecoveryCode} {
 			for range budget {
-				if got := post(form); got != http.StatusTeapot {
-					t.Fatalf("%s was limited early: %d", form, got)
+				if got := post(method); got != http.StatusTeapot {
+					t.Fatalf("%s was limited early: %d", method, got)
 				}
 			}
-			if got := post(form); got != http.StatusTooManyRequests {
-				t.Fatalf("%s did not reach its limit: %d", form, got)
+			if got := post(method); got != http.StatusTooManyRequests {
+				t.Fatalf("%s did not reach its limit: %d", method, got)
 			}
 		}
 	})

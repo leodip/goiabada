@@ -164,14 +164,13 @@
 "auth.otp.remember_browser.other" = "Mémoriser ce navigateur pendant {{.count}} jours"
 "auth.otp.remember_browser_hint" = "N’utilisez pas cette option sur des navigateurs partagés. Un cookie peut vous permettre d’ignorer le code même après votre déconnexion."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Utiliser un code de récupération"
 "auth.otp_recovery.title" = "Utiliser un code de récupération"
 "auth.otp_recovery.instructions" = "Saisissez l’un des codes de récupération que vous avez enregistrés lors de la configuration de l’authentification à deux facteurs. Chaque code ne fonctionne qu’une fois."
 "auth.otp_recovery.code_label" = "Code de récupération"
 "auth.otp_recovery.button" = "Vérifier"
-"auth.otp_recovery.back" = "Utiliser plutôt l’application d’authentification"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -528,7 +527,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Codes de récupération supprimés par un administrateur"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "Les codes de récupération ont été supprimés à la suite d’une modification par un administrateur."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Codes de récupération bloqués"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Les codes de récupération ont été bloqués après 100 échecs consécutifs. Cet e-mail n’est pas encore envoyé automatiquement."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Les codes de récupération ont été bloqués après 100 échecs consécutifs de connexion avec un code de récupération."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Codes de récupération remplacés"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Informe un utilisateur qu’un nouveau jeu de codes de récupération a remplacé l’ancien."
 "adminconsole.email_templates.email.new_user_setup.name" = "Configuration d’un nouvel utilisateur"

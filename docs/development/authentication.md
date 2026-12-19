@@ -818,10 +818,12 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, a required second proof excluded by client or deployment policy, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
 | | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, clears `RememberBrowserSpent`, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer; or locked optional reuse declined for an adopted marked session (`requireStepUpForDeniedReuse`, #1172 decision 6) |
 | `level2_otp` | `authflow.Level2Selection` | `level2_optional` with OTP enabled (when no provisional remembered-browser skip was selected), or `level2_mandatory` (enrolment happens at `/auth/otp` if needed) |
-| `level2_recovery_codes` | `authflow.OTPSubmission` | OTP enrolled: the ceremony holds the account's new recovery codes (`RecoveryCodes`) until `/auth/recovery-codes` first renders them; that render takes them off in one conditional write (`ceremony.Store.TakeRecoveryCodes`) and shows only what it took, so a reload or an overlapping load shows them no more (#257) |
+| `level2_recovery_code` | `authflow.Level2Selection` | The user chose a recovery code at `/auth/level2` while holding an accepted primary and at least one unused code |
+| `level2_recovery_codes` | `authflow.OTPSubmission` | First Level 2 enrollment created a set: the ceremony holds the account's new recovery codes (`RecoveryCodes`) until `/auth/recovery-codes` first renders them; that render takes them off in one conditional write (`ceremony.Store.TakeRecoveryCodes`) and shows only what it took, so a reload or an overlapping load shows them no more (#257) |
 | `authentication_completed` | `authflow.Level1Completion` | no step-up needed |
 | | `authflow.Level2Selection` | `level2_optional` and no OTP enrolled (ordinary skip bypassing `/auth/otp`), or an eligible fresh-password `level2_optional` sign-in with an active remembered-browser candidate selected (`PurposeNewSkip`, `SelectSkipCandidate`, saving `RememberBrowserSkip` provisionally without modifying `AuthMethods` or `last_used_at`, #1172 decision 5) |
-| | `authflow.OTPSubmission` | OTP verified against the stored authenticator, or a recovery code accepted |
+| | `authflow.OTPSubmission` | OTP verified or enrollment completed without creating a recovery set |
+| | `authflow.RecoveryCodeSubmission` | A recovery code was accepted |
 | | `authflow.RecoveryCodesContinuation` | Continue on the recovery-codes page |
 | | `authflow.KeepSignedInSubmission` | valid `yes` or `no` answer recorded on the post-authentication question (`RecordKeepSignedInAnswer`, #1167) |
 | `requires_keep_signed_in` | `authflow.Completion` | before binding a session, when `Settings.KeepSignedIn` is `ask` (Let each user choose), the ceremony proved level 1 itself with any method (`Level1AuthCompleted`), `AuthContext.KeepSignedIn` is still `nil`, and the user holds no administrative permission (#1167) |
@@ -860,9 +862,11 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 | `/auth/pwd` | POST | ceremony id first, then `level1_password` or `level1_choice` | 400, 400 |
 | `/auth/level1completed` | GET | ceremony id first, then `level1_password_completed`, `level1_existing_session` | 400, 400 |
 | `/auth/level2` | GET | ceremony id first, then `requires_level_2` | 400, 400 |
-| `/auth/level2` | POST | ceremony id first, then `requires_level_2` or a registered primary verification or setup state (today `level2_otp`) | 400, 400 |
+| `/auth/level2` | POST | ceremony id first, then `requires_level_2` or a registered verification or setup state (today `level2_otp` or `level2_recovery_code`) | 400, 400 |
 | `/auth/otp` | GET | ceremony id first, then `level2_otp` | 400, 400 |
 | `/auth/otp` | POST | ceremony id first, then `level2_otp` | 400, 400 |
+| `/auth/recovery-code` | GET | ceremony id first, then `level2_recovery_code` | 400, 400 |
+| `/auth/recovery-code` | POST | ceremony id first, then `level2_recovery_code` | 400, 400 |
 | `/auth/recovery-codes` | GET | ceremony id first, then `level2_recovery_codes` | 400, 400 |
 | `/auth/recovery-codes` | POST | ceremony id first, then `level2_recovery_codes` | 400, 400 |
 | `/auth/completed` | GET | ceremony id first, then `authentication_completed` | 400, 400 |
@@ -882,7 +886,8 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 | `/auth/pwd` | `handler_auth_pwd.go`, `authflow/password.go` | Password login form. Verifies the password, then `authflow.PasswordProof` rotates the browser session's identifier and records level 1 on the ceremony. Registration, activation and a password reset reach the same operation when they carry on the sign-in the Create an account or Forgot password? link named (`accounthandlers/sign_in_continuation.go`, #622, #812); a reset proves the account as its own locked read left it, with the generation its revocation advanced to. They redirect to `/auth/level1completed` |
 | `/auth/level1completed` | `handler_auth_level1.go`, `authflow/level1_completion.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`), before delivering a parked error (RFC 9700 section 4.11.2) and restarting a session-backed ceremony with no valid owned session instead of sending it to level 2 (#945). Otherwise delivers a deferred authorization error if one is parked (see Deferred error redirects), else decides if level2 needed based on ACR and session state |
 | `/auth/level2` | `handler_auth_level2.go`, `authflow/level2_selection.go`, `authflow/step_proof.go` | Both methods check the level-1 proof first. GET selects the first held method, offers mandatory setup or skips optional verification. POST checks an explicit choice against the current eligible methods. A transition captures `Level2Generation` |
-| `/auth/otp` | `handler_auth_otp.go`, `authflow/otp.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`): a session-backed ceremony whose session is gone, foreign or invalid (with `max_age`), any ceremony whose user's generation moved on, or a fresh level-1 ceremony whose `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), restarts at `/auth/level1` (302 on GET, 303 on POST) with a warning naming the reason and `user_id` and leaves submitted fields unused; a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied` through `ClientErrorResponder` (#945, #1109). Otherwise OTP verification (or enrollment if user doesn't have OTP yet), or a recovery code in place of the code. Rotates the browser session's identifier, records level 2 on the ceremony (without moving `Level1VerifiedAt`). An enrolment goes on to `/auth/recovery-codes`, anything else to `/auth/completed` |
+| `/auth/otp` | `handler_auth_otp.go`, `authflow/otp.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`): a session-backed ceremony whose session is gone, foreign or invalid (with `max_age`), any ceremony whose user's generation moved on, or a fresh level-1 ceremony whose `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), restarts at `/auth/level1` (302 on GET, 303 on POST) with a warning naming the reason and `user_id` and leaves submitted fields unused; a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied` through `ClientErrorResponder` (#945, #1109). Otherwise OTP verification (or enrollment if user doesn't have OTP yet). Rotates the browser session's identifier, records level 2 on the ceremony (without moving `Level1VerifiedAt`). Only an enrollment that created a set goes on to `/auth/recovery-codes`, anything else to `/auth/completed` |
+| `/auth/recovery-code` | `handler_auth_recovery_code.go`, `authflow/recovery_code.go` | GET and POST call `checkStepProof` under the same 30-minute cap and restart and disabled-account rules as OTP. Both require a held primary accepted by the deployment and client. A successful submission records `recovery_code` with the locked generation, rotates the browser session identifier and redirects to `/auth/completed` with 303. |
 | `/auth/recovery-codes` | `handler_auth_recovery_codes.go`, `authflow/recovery_codes_step.go`, `authflow/step_proof.go` | Both GET and POST check first that the sign-in's level 1 proof still stands (`checkStepProof`, #945): a restarted sign-in shows no codes and clears any held set via `Restart()`, and a disabled account answers `access_denied`. Otherwise GET shows an enrolment's recovery codes once, taking them off the ceremony in a save before the page renders (a reload says they were already shown), and POST (Continue, `authflow.RecoveryCodesContinuation`) moves the ceremony to `authentication_completed` and answers 303 to `/auth/completed` |
 | `/auth/completed` | `handler_auth_completed.go`, `authflow/completion.go` | Final auth check (a user who is not the id_token_hint's refused, a disabled user refused, a moved-on generation, a removed authenticator or a fresh level-1 ceremony past the 30-minute cap restarted with a warning, #945, #1109, all before any session is bound). When `Settings.KeepSignedIn` is `ask`, `Level1AuthCompleted` is true, `KeepSignedIn` is still `nil`, and the user holds no administrative permission, pauses at `requires_keep_signed_in` (`/auth/keep-signed-in`) without binding, rotating, or writing the device cookie (#1167). Otherwise, for a fresh level-1 proof, resolves the effective keep-signed-in policy (`resolveKeepSignedIn` / `keepSignedInForLevel1Auth`, marking administrators `NeverOutlives` and discarding any answer outside `ask`), runs session bump/create, scope filtering (`oidc.ScopeGrantsNothing` refuses an empty scope or `offline_access` alone with `access_denied`, #903), and legal/consent routing. The plan is one of three modes (`authflow/completion_decide.go`): reuse, which rotates the browser session's identifier before the bind when it raises the session; create, which confirms the ceremony, starts the session (`StartNewUserSession`, which writes nothing to the browser), then rotates and binds it to the browser session (`RegenerateSessionAndBind`), deletes it when that fails, and writes the device cookie only after; and restart |
 | `/auth/keep-signed-in` | `handler_auth_keep_signed_in.go`, `authflow/keep_signed_in_step.go`, `authflow/step_proof.go` | Both GET and POST check first that the sign-in's level 1 proof still stands (`checkStepProof`, even on a malformed POST body, #1167): a restarted sign-in discards the attempt (`AuthContext.Restart`), saves the restarted ceremony before redirecting to `/auth/level1` (302 on GET, 303 on POST) without recording an answer, and a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied`. Otherwise GET renders the branded "Stay signed in on this browser?" page with two equal non-primary buttons (`Yes`/`No`), and POST reads `answer` from the POST body alone (never query parameters), accepting only a single literal `"yes"` or `"no"`: any other input redraws the page at HTTP 400 with a localized alert without mutating or saving the ceremony, and a valid answer calls `RecordKeepSignedInAnswer`, saves the ceremony and answers 303 to `/auth/completed` |
@@ -905,7 +910,8 @@ keeps the request and discards the attempt: `AuthContext.Restart()` zeroes every
 puts `Scope` back from `Request().RequestedScope` and sets `requires_level_1`, so the second pass
 earns its own `amr`, scope and consent (#140, #436). Three restart routes call it:
 `authflow/step_proof.go` (`checkStepProof` on
-`/auth/level1completed`, `/auth/level2` GET and POST, `/auth/otp` GET and POST, `/auth/recovery-codes` GET
+`/auth/level1completed`, `/auth/level2` GET and POST, `/auth/otp` GET and POST,
+`/auth/recovery-code` GET and POST, `/auth/recovery-codes` GET
 and POST, and `/auth/keep-signed-in` GET and POST, where a session-backed ceremony's session is checked with `max_age` and a fresh level-1
 ceremony is capped at 30 minutes from `Level1VerifiedAt`, `ceremony.Level1ProofExpired`; and
 `checkBoundStepProof` on `/auth/legal-acceptance` GET and POST and `/auth/consent` GET and POST,
@@ -1017,6 +1023,9 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
 - Selects the first held accepted primary method at level 2 in active settings order whose account needs are met (`otp` in the default policy, where holding is `user.OTPEnabled` even during lockout): for `level2_optional` with `otp` selected on a fresh password attempt (`Level1AuthCompleted`) with a revision and no prior failed skip, evaluates `PurposeNewSkip` and `SelectSkipCandidate` against the presented cookie; a match stores provisional `RememberBrowserSkip` and redirects to `/auth/completed`, otherwise routes to the selected method's step (`/auth/otp`, #1172 decisions 5 and 10)
 - If no accepted primary is held and target is `level2_optional` → skip to auth completed (clearing any adopted `remembered_browser` marker)
 - With several held methods the first page offers the others, including on a code refusal.
+  Verification pages also offer recovery when at least one code is unused. The switch
+  POST checks availability again. Lockout of either method leaves the choices unchanged.
+  The recovery form offers the accepted held primaries and never offers to remember a browser.
 - With none held and `level2_mandatory`, go directly to the only usable setup step or show
   the eligible methods in deployment order before creating any enrollment secret.
 - POST reads one `method` from the body after checking the proof. Recompute the choices from
@@ -1162,7 +1171,7 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
 - `otp` (possession, level 2, requires enrollment, held when `OTPEnabled` even during lockout, step
   and setup step `level2_otp` / `/auth/otp`)
 - `recovery_code` (possession, account fallback at level 2 only, never independently selectable).
-  It can have its own verification step. It cannot provide setup, appear in either policy list
+  Its verification step is `level2_recovery_code` at `/auth/recovery-code`. It cannot provide setup, appear in either policy list
   or be excluded directly by a client. The admin API marks it with `fallback: true` and
   `fallbackOf: null`. A linked fallback instead names its primary and shares its failure tier.
   Recovery codes are neither phishing-resistant nor eligible for remembered-browser enrollment.
@@ -1179,7 +1188,7 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   after redirect URI and client checks; #1110 decision 2).
 - Selection (`Level1Choices`, `Level2Choices`), credential prompts and
   submissions (`PasswordPrompt`, `PasswordSubmission`, `accounthandlers.carryOnSignIn`,
-  `OTPPrompt`, `OTPSubmission` for code, enrollment and recovery codes), `checkStepProof` /
+  `OTPPrompt`, `OTPSubmission`, `RecoveryCodePrompt`, `RecoveryCodeSubmission`), `checkStepProof` /
   `checkBoundStepProof`, `Level1Completion` (`Level1ProofCompletesLevel2WithPolicy`,
   `StepUpOwedWithPolicy`), `SilentAuthentication`, `Completion` and `Issuance` all evaluate the
   request's active usable policy. `AuthContext.FreshLevel1Method` and `FreshLevel2Method` record
@@ -1340,8 +1349,7 @@ The following rules limit what the grant inherits while preserving the session.
 - `ceremony.SessionForGrant` removes proofs excluded by the destination before projecting
   `amr` and computing `mfa`. If only the first proof still fits a level 1 request, the grant
   carries `urn:goiabada:level1`, the accepted first method and its original `Level1AuthTime`.
-  A recovery code follows TOTP for both session fit and token claims. Excluding TOTP
-  removes both methods before computing `mfa`.
+  With TOTP as the only primary, excluding it also removes recovery-code credit before computing `mfa`.
 - A grant inherits `level2_mandatory` only while its proofs still earn level 2. If a
   dual-level method remains accepted only at level 1, its ID stays in `amr` but it
   cannot count as the second proof. Issuance rechecks this if policy changed after
@@ -2307,11 +2315,11 @@ at route construction for level-1 checks. In mixed mode this reserves the same b
 the stable subject across both names. Treat an exhausted subject like an unknown account
 so the refusal cannot link the two names. The password and password grant retain their shared reservations. Address-dependent tiers still follow the switch.
 
-On `POST /auth/otp`, the presence of the `recoveryCode` body field selects `recovery_code`.
-It and `otp` each allow five failures per signing-in user in 15 minutes, even with the switch off.
+`POST /auth/recovery-code` uses the `recovery_code` tier and `POST /auth/otp` uses `otp`.
+Both allow five failures per signing-in user in 15 minutes, even with the switch off.
 Each has a separate stored limit of 100 consecutive failures. Wrong and replayed recovery codes
 advance `users.recovery_code_consecutive_failures` under the user lock. Only the transition to
-100 emits `recovery_codes_disabled`. A successful claim or set change clears the counter.
+100 emits `recovery_codes_disabled` and requests the `recovery_codes_lockout` notice. A successful claim or set change clears the counter.
 A disabled set cannot accept further claims. Passwords have an hourly rate under #489 and
 no stored consecutive count. The password rate deliberately
 departs from [NIST SP 800-63B-4 §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#throttle).
