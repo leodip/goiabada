@@ -16,14 +16,12 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
-	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
 	accounthandlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
-	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/requestid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -114,7 +112,7 @@ func stubSignInEnrolment(database *datamocks.Database, auditLogger *handlersmock
 	auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessOTP, mock.Anything).Return().Once()
 }
 
-func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testing.T) {
+func TestHandleAuthOTPPost_TellsTheUserAboutTheAppAndRecoveryCodes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// saveErr is the rotation's failure, nil for a sign-in that goes on.
@@ -171,34 +169,26 @@ func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testi
 			if tc.saveErr == nil {
 				require.Equal(t, http.StatusSeeOther, rr.Code)
 			}
-			require.Len(t, jobs.jobs, 1, "the step hands off exactly one notice")
-			assert.Equal(t, afterresponse.ClassSecurityNotice, jobs.classes[0])
-			codes := append([]string(nil), authContext.RecoveryCodes...)
-
-			var renderLocale string
-			var values emailtemplate.Values
-			pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.OTPEnabled, mock.Anything).
-				Run(func(args mock.Arguments) {
-					renderLocale = i18n.LocaleTag(args.Get(0).(*http.Request).Context())
-					values = args.Get(2).(emailtemplate.Values)
-				}).Return(renderedNotice, nil).Once()
-			var sent *emaildelivery.SendEmailInput
-			emailSender.On("SendEmail", mock.Anything,
-				emaildelivery.SMTPConfig{Host: "smtp.example.com", Port: 587, FromEmail: "noreply@example.com"},
-				mock.Anything).
-				Run(func(args mock.Arguments) { sent = args.Get(2).(*emaildelivery.SendEmailInput) }).
-				Return(emaildelivery.SendResult{}, nil).Once()
-
-			jobs.jobs[0](jobs.ctxs[0])
-
-			require.NotNil(t, sent)
-			assert.Equal(t, signInNoticeAddress, sent.To)
-			assert.Equal(t, "A autenticação de dois fatores foi configurada", sent.Subject)
-			assert.Equal(t, "pt-BR", renderLocale, "the notice is rendered in the user's language")
-			assert.Equal(t, "Joana Reis", values.Name)
-			assert.Empty(t, values.Link, "the notice carries no link")
-			for _, code := range codes {
-				assert.NotContains(t, fmt.Sprintf("%+v", values), code, "the notice carries no recovery code")
+			require.Len(t, jobs.jobs, 2, "the step hands off both notices")
+			for i, notice := range []struct {
+				email   *emailtemplate.Email
+				subject string
+			}{
+				{emailtemplate.OTPEnabled, "Um aplicativo autenticador foi configurado"},
+				{emailtemplate.RecoveryCodesCreated, "Seus códigos de recuperação foram criados"},
+			} {
+				assert.Equal(t, afterresponse.ClassSecurityNotice, jobs.classes[i])
+				captured := expectSignInNotice(pageRenderer, emailSender, notice.email)
+				jobs.jobs[i](jobs.ctxs[i])
+				require.NotNil(t, captured.sent)
+				assert.Equal(t, signInNoticeAddress, captured.sent.To)
+				assert.Equal(t, notice.subject, captured.sent.Subject)
+				assert.Equal(t, "pt-BR", captured.renderLocale)
+				assert.Equal(t, "Joana Reis", captured.values.Name)
+				assert.Empty(t, captured.values.Link)
+				for _, code := range authContext.RecoveryCodes {
+					assert.NotContains(t, fmt.Sprintf("%+v", captured.values), code, "the notice carries no recovery code")
+				}
 			}
 		})
 	}

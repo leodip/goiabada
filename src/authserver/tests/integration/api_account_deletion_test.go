@@ -197,8 +197,7 @@ func TestAPIAccountDeletion_DeletesWithARecoveryCode(t *testing.T) {
 	user := consoleSignInUser(t, "en")
 	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	_, codes := enableAuthenticatorOverAPI(t, accessToken)
-	// The enable's own notice, read before the deletion so the count below is the deletion's.
-	require.Len(t, awaitMailTo(t, user.Email), 1)
+	checkNoticeMail(t, user.Email, codes, otpEnabledSubjectEn, recoveryCodesCreatedSubjectEn)
 
 	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{
 		Password: deletionUserPassword, RecoveryCode: codes[3]})
@@ -206,14 +205,14 @@ func TestAPIAccountDeletion_DeletesWithARecoveryCode(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, "body: %v", body)
 	assert.False(t, userExists(t, user.ID))
 	assertTokenRefused(t, accessToken)
-	require.Eventually(t, func() bool { return len(sentTo(t, user.Email)) == 2 }, afterResponseWait, 100*time.Millisecond,
+	require.Eventually(t, func() bool { return len(sentTo(t, user.Email)) == 3 }, afterResponseWait, 100*time.Millisecond,
 		"the deletion's notice arrives beside the enable's")
 	time.Sleep(time.Second)
 	subjects := []string{}
 	for _, summary := range sentTo(t, user.Email) {
 		subjects = append(subjects, summary.Subject)
 	}
-	assert.ElementsMatch(t, []string{"Two-factor authentication was set up", "Your account was deleted"}, subjects,
+	assert.ElementsMatch(t, []string{otpEnabledSubjectEn, recoveryCodesCreatedSubjectEn, "Your account was deleted"}, subjects,
 		"one email for the deletion, and no recovery-code notice beside it")
 }
 

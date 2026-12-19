@@ -45,7 +45,7 @@ func (j *inlineNoticeJobs) Go(ctx context.Context, class afterresponse.Class, jo
 	job(ctx)
 }
 
-func TestNotifier_UsernameChangedAndEmptyEmail(t *testing.T) {
+func TestNotifier_AccountNotices(t *testing.T) {
 	smtpSettings := &record.Settings{
 		AppName:       "Acme Portal",
 		SMTPEnabled:   true,
@@ -83,6 +83,17 @@ func TestNotifier_UsernameChangedAndEmptyEmail(t *testing.T) {
 		assert.Contains(t, sender.sent[0].HTMLBody, "Hello Ana Silva,")
 		assert.NotContains(t, sender.sent[0].Subject+sender.sent[0].HTMLBody, "old_handle_secret")
 		assert.NotContains(t, sender.sent[0].Subject+sender.sent[0].HTMLBody, "new_handle_secret")
+	})
+
+	t.Run("recovery code lockout uses the recipient language and security budget", func(t *testing.T) {
+		sender, jobs := &recordingNoticeSender{}, &inlineNoticeJobs{}
+		notifier := New(render.New(web.TemplateFS(), web.StaticFS(), nil), sender, jobs)
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), smtpSettings))
+		notifier.Send(req, RecoveryCodesLockout, Recipient{Email: "ana@example.com", EmailVerified: true, PageLanguage: "fr", Locale: "en"})
+		require.Equal(t, []afterresponse.Class{afterresponse.ClassSecurityNotice}, jobs.classes)
+		require.Len(t, sender.sent, 1)
+		assert.Equal(t, "Vos codes de récupération ont été bloqués", sender.sent[0].Subject)
 	})
 
 	t.Run("empty email suppresses delivery even when SMTP is enabled", func(t *testing.T) {
