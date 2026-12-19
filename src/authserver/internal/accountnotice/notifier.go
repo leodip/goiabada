@@ -1,10 +1,7 @@
 // Package accountnotice is the one notifier that emails a user about a change to their account:
 // the email change or removal notice to the previous address (#404 decisions 9 and 11), and the
-// security notices that tell a user their sign-in username or password was changed, by them or an
-// administrator, or reset, that
-// their two-factor authentication was set up or turned off, that their authenticator was disabled
-// after too many wrong codes, that a recovery code signed in, that a new set of recovery codes
-// was made (#724, #737), and that they or an administrator deleted their account (#783).
+// security notices about username and password changes, authenticator apps, recovery codes
+// and account deletion.
 //
 // Every notice follows the same rules, which is why they live here once rather than beside each
 // handler. A handler calls Send after its change has committed, and only for the request whose
@@ -80,14 +77,11 @@ const (
 	// PasswordReset tells a user their password was reset through a forgot-password link. The
 	// setup link an administrator emails a new user sets a first password and sends none (#724).
 	PasswordReset Notice = "password_reset"
-	// OTPEnabled tells a user an authenticator was set up for their account, on the Account pages
-	// or while signing in, and mentions the set of recovery codes it came with, so that one event
-	// sends one email (#724 decision 1). Only the user can set one up.
+	// OTPEnabled reports authenticator app setup, during sign-in or on the Account pages.
 	OTPEnabled Notice = "otp_enabled"
-	// OTPDisabled tells a user they turned two-factor authentication off on the Account pages.
+	// OTPDisabled reports removal of the user's authenticator app.
 	OTPDisabled Notice = "otp_disabled"
-	// OTPDisabledByAdministrator tells a user an administrator turned their two-factor
-	// authentication off.
+	// OTPDisabledByAdministrator reports removal of the app by an administrator.
 	OTPDisabledByAdministrator Notice = "otp_disabled_by_administrator"
 	// OTPLockout tells a user their authenticator was disabled after record.OTPConsecutiveFailureLimit
 	// wrong codes in a row, at sign-in or confirming the account's deletion, which only someone holding the password reaches (#489, #724
@@ -96,8 +90,16 @@ const (
 	// RecoveryCodeUsed tells a user a recovery code signed in, with how many unused codes are left
 	// (#737), as {{codes_left}}. SendRecoveryCodeUsed sends it, since it carries the count.
 	RecoveryCodeUsed Notice = "recovery_code_used"
+	// RecoveryCodesCreated reports a new set when the account had none.
+	RecoveryCodesCreated Notice = "recovery_codes_created"
+	// RecoveryCodesRemoved reports codes deleted by a user action.
+	RecoveryCodesRemoved Notice = "recovery_codes_removed"
+	// RecoveryCodesRemovedByAdministrator reports codes deleted by an administrator action.
+	RecoveryCodesRemovedByAdministrator Notice = "recovery_codes_removed_by_administrator"
+	// RecoveryCodesLockout reports the transition to the consecutive failure limit.
+	RecoveryCodesLockout Notice = "recovery_codes_lockout"
 	// RecoveryCodesReplaced tells a user a new set of recovery codes was made on the Account pages,
-	// which voids the old set (#737). The set an authenticator comes with is OTPEnabled's.
+	// which voids the old set (#737). A first set gets its own notice.
 	RecoveryCodesReplaced Notice = "recovery_codes_replaced"
 	// AccountDeleted tells a user they deleted their own account on the Account pages (#783
 	// decision 9). The recipient is captured from the row the deletion's transaction read, so the
@@ -212,6 +214,14 @@ func emailOf(notice Notice) *emailtemplate.Email {
 		return emailtemplate.OTPLockout
 	case RecoveryCodeUsed:
 		return emailtemplate.RecoveryCodeUsed
+	case RecoveryCodesCreated:
+		return emailtemplate.RecoveryCodesCreated
+	case RecoveryCodesRemoved:
+		return emailtemplate.RecoveryCodesRemoved
+	case RecoveryCodesRemovedByAdministrator:
+		return emailtemplate.RecoveryCodesRemovedByAdministrator
+	case RecoveryCodesLockout:
+		return emailtemplate.RecoveryCodesLockout
 	case RecoveryCodesReplaced:
 		return emailtemplate.RecoveryCodesReplaced
 	case AccountDeleted:

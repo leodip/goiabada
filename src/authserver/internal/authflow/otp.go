@@ -380,8 +380,7 @@ type OTPNotice int
 const (
 	// OTPNoNotice is a submission that changed nothing worth telling the user.
 	OTPNoNotice OTPNotice = iota
-	// OTPNoticeAuthenticatorSetUp is an enrolling user's authenticator stored, with the set of
-	// recovery codes it came with, committed.
+	// OTPNoticeAuthenticatorSetUp reports a committed authenticator enrollment.
 	OTPNoticeAuthenticatorSetUp
 	// OTPNoticeAuthenticatorLockedOut is the refused code whose count reached
 	// record.OTPConsecutiveFailureLimit, which disabled the authenticator. Only that refusal reports
@@ -434,6 +433,8 @@ type OTPSubmissionResult struct {
 	// lock, so the notice goes to the address the change committed beside, not one read before
 	// (#724); nil with OTPNoNotice.
 	NoticeTo *record.User
+	// RecoveryCodesCreated reports whether enrollment also created a set of recovery codes.
+	RecoveryCodesCreated bool
 	// NoticeRecoveryCodesLeft is how many of the set's codes are unused after the one claimed, with
 	// OTPNoticeRecoveryCodeUsed.
 	NoticeRecoveryCodesLeft int
@@ -526,13 +527,12 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 //  6. An enrolling user: stores the key as the user's authenticator (otpcredential.Establish), which
 //     lands only while the user's OTP configuration generation is still the one read with the proof.
 //     A failed write is returned as an error; a write that did not land ends the lost enrolment
-//     (below). Audits EventEnabledOTP, and reports OTPNoticeAuthenticatorSetUp for the handler to
-//     send (#724).
+//     (below). Audits and reports the enrollment and any recovery codes created with it.
 //  7. Accepted: audits EventAuthSuccessOTP, records the code on the ceremony (RecordOTPVerified) with
 //     the generation of the authenticator it was checked against, rotates the browser session's
 //     identifier, and only then saves the ceremony in authentication_completed, for /auth/completed.
 //     An enrolling user's ceremony is saved instead in level2_recovery_codes, holding the set of
-//     recovery codes the authenticator came with, for /auth/recovery-codes, which shows it once
+//     recovery codes created on first enrollment, for /auth/recovery-codes, which shows it once
 //     before the sign-in goes on (#257 decision 14).
 //
 // An answer that shows the form again, OTPCodeMissing, OTPRefused or OTPClockAhead, loads the client
@@ -659,7 +659,8 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 			"user_id": user.ID,
 		})
 		// Only the first Level 2 enrollment creates the account's recovery codes.
-		if len(established.RecoveryCodes) > 0 {
+		result.RecoveryCodesCreated = len(established.RecoveryCodes) > 0
+		if result.RecoveryCodesCreated {
 			o.auditLogger.Log(ctx, audit.EventRecoveryCodesCreated, map[string]interface{}{
 				"user_id": user.ID,
 			})
@@ -693,7 +694,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 	result.Answer = OTPAccepted
 	result.NextStep = "/auth/completed"
 	if enrolled {
-		// The set the authenticator came with waits on the ceremony for the page that shows it
+		// The new set of recovery codes waits on the ceremony for the page that shows it
 		// once, the step before /auth/completed (#257 decision 14).
 		holdRecoveryCodes(authContext, recoveryCodes)
 		result.NextStep = recoveryCodesStep

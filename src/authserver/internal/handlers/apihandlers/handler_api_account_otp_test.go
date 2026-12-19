@@ -1111,7 +1111,7 @@ func TestHandleAccountOTPPut_Disable_ALostCompareAndSetIsAnsweredFromARead(t *te
 // administrator or from another of its own sessions, after this request's enable or disable
 // committed and before the read its response is built from. The request answers 404, as one
 // arriving a moment later would, and what the committed change did stands: its audit events and
-// its notice (#796 decision 3). SMTP is on and the address verified, so a notice could have gone.
+// both notices (#796 decision 3). SMTP is on and the address verified.
 func TestHandleAccountOTPPut_AnAccountDeletedAfterTheChangeCommitted(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -1131,7 +1131,7 @@ func TestHandleAccountOTPPut_AnAccountDeletedAfterTheChangeCommitted(t *testing.
 			name: "a disable",
 			arrange: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User) {
 				user.OTPEnabled = true
-				stubOTPRemoveAnswering(database, auditLogger, user, "GetUserBySubject", otpNoticeSubject, nil)
+				stubOTPRemoveAnswering(database, auditLogger, user, "GetUserBySubject", otpNoticeSubject, nil, true)
 			},
 			request: func(t *testing.T) *http.Request {
 				return accountOTPDisableRequest(t, otpNoticeSubject, otpNoticePassword)
@@ -1155,7 +1155,7 @@ func TestHandleAccountOTPPut_AnAccountDeletedAfterTheChangeCommitted(t *testing.
 			assert.Equal(t, "User not found", description)
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
-			assert.Len(t, jobs.jobs, 1, "the committed change's notice stands")
+			assert.Len(t, jobs.jobs, 2, "both committed changes are reported")
 		})
 	}
 }

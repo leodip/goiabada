@@ -54,12 +54,16 @@ func TestItalian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChanged, "La tua password è stata cambiata", "Altrimenti, qualcun altro potrebbe usare il tuo account."},
 		{emailtemplate.PasswordChangedByAdministrator, "Un amministratore ha cambiato la tua password", "Se non te lo aspettavi, contatta il tuo amministratore."},
 		{emailtemplate.PasswordReset, "La tua password è stata reimpostata", "Altrimenti, qualcun altro potrebbe leggere la tua email e usare il tuo account."},
-		{emailtemplate.OTPEnabled, "L'autenticazione a due fattori è stata configurata", "Insieme è stato creato un nuovo set di codici di recupero"},
-		{emailtemplate.OTPDisabled, "L'autenticazione a due fattori è stata disattivata", "configura di nuovo l'autenticazione a due fattori"},
-		{emailtemplate.OTPDisabledByAdministrator, "Un amministratore ha disattivato la tua autenticazione a due fattori", "Puoi configurare una nuova app di autenticazione"}, //nolint:misspell // the it catalog's text: "configurare" is Italian, not a misspelling of "configure"
+		{emailtemplate.OTPEnabled, "È stata configurata un'app di autenticazione", "È stata configurata un'app di autenticazione per il tuo account"},
+		{emailtemplate.OTPDisabled, "La tua app di autenticazione è stata rimossa", "L'app di autenticazione è stata rimossa dal tuo account"},
+		{emailtemplate.OTPDisabledByAdministrator, "Un amministratore ha rimosso la tua app di autenticazione", "Un amministratore ha rimosso l'app di autenticazione dal tuo account"}, //nolint:misspell // the it catalog's text: "configurare" is Italian, not a misspelling of "configure"
 		{emailtemplate.RecoveryCodeUsed, "È stato usato un codice di recupero per accedere", "Codici di recupero inutilizzati rimasti: 3."},
+		{emailtemplate.RecoveryCodesCreated, "I tuoi codici di recupero sono stati creati", "È stato creato un set di codici di recupero per il tuo account"},
+		{emailtemplate.RecoveryCodesRemoved, "I tuoi codici di recupero sono stati rimossi", "I codici di recupero sono stati rimossi dal tuo account"},
+		{emailtemplate.RecoveryCodesRemovedByAdministrator, "Un amministratore ha rimosso i tuoi codici di recupero", "Un amministratore ha rimosso i codici di recupero dal tuo account"},
+		{emailtemplate.RecoveryCodesLockout, "I tuoi codici di recupero sono stati bloccati", "sono stati bloccati dopo 100 tentativi consecutivi non riusciti. Anche i codici di recupero validi vengono rifiutati."},
 		{emailtemplate.RecoveryCodesReplaced, "I tuoi codici di recupero sono stati sostituiti", "I codici di recupero precedenti non funzionano più"},
-		{emailtemplate.OTPLockout, "La tua app di autenticazione è stata bloccata dopo troppi codici errati", "Accedi con uno dei tuoi codici di recupero"},
+		{emailtemplate.OTPLockout, "La tua app di autenticazione è stata bloccata dopo troppi codici errati", "Accedi con un altro metodo di accesso, se ne hai uno, o con un codice di recupero."},
 		{emailtemplate.AccountDeleted, "Il tuo account è stato eliminato", "Altrimenti, qualcun altro conosceva la tua password."},                                //nolint:misspell // the it catalog's text: "eliminato" is Italian, not a misspelling of "elimination"
 		{emailtemplate.AccountDeletedByAdministrator, "Un amministratore ha eliminato il tuo account", "Se non te lo aspettavi, contatta il tuo amministratore."}, //nolint:misspell // the it catalog's text: "eliminato" is Italian, not a misspelling of "elimination"
 	})

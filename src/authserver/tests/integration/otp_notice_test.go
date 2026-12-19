@@ -14,18 +14,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The two-factor notices over real SMTP (#724). Setting up an authenticator, on the Account pages
-// or during a level 3 sign-in, tells the account's verified address, mentioning the recovery codes
-// it came with. Turning it off on the Account pages tells it, and an administrator turning it off
-// tells it an administrator did. Each arrives once, in the user's language, with no link and no
-// code. An address the account never verified is told nothing.
-
+// SMTP delivery order is independent of the order the changes were committed.
 const (
-	otpEnabledSubjectEn             = "Two-factor authentication was set up"
-	otpDisabledSubjectEn            = "Two-factor authentication was turned off"
-	otpDisabledByAdminSubjectEn     = "An administrator turned off your two-factor authentication"
-	otpEnabledRecoveryCodesSentence = "It came with a new set of recovery codes"
+	otpEnabledSubjectEn           = "An authenticator app was set up"
+	otpDisabledSubjectEn          = "Your authenticator app was removed"
+	otpDisabledByAdminSubjectEn   = "An administrator removed your authenticator app"
+	recoveryCodesCreatedSubjectEn = "Your recovery codes were created"
 )
+
+func checkNoticeMail(t *testing.T, address string, codes []string, subjects ...string) {
+	t.Helper()
+	for _, subject := range subjects {
+		messages := awaitMailWithSubject(t, address, subject, 1)
+		require.Len(t, messages, 1, subject)
+		assertCarriesNoLink(t, messages[0].HTML)
+		assertNoCodeIn(t, messages[0].HTML, messages[0].Text, codes)
+	}
+}
 
 // setUpAuthenticatorOnTheAccountPages enables two-factor authentication through the Account API, as
 // the console does, requires the 200 and returns the recovery codes it answered.
@@ -42,20 +47,18 @@ func setUpAuthenticatorOnTheAccountPages(t *testing.T, accessToken string) []str
 	return enabled.RecoveryCodes
 }
 
-func TestAPIAccountOTPPut_TellsTheUserTwoFactorWasSetUpAndTurnedOff(t *testing.T) {
+func TestAPIAccountOTPPut_TellsTheUserAboutTheAuthenticatorAndRecoveryCodes(t *testing.T) {
 	useMailpitSMTP(t)
 
 	for _, tc := range []struct {
-		locale       string
-		setUp        string
-		codes        string
-		turnedOff    string
-		turnedOffMsg string
+		locale    string
+		setUp     string
+		codes     string
+		turnedOff string
+		removed   string
 	}{
-		{"en", otpEnabledSubjectEn, otpEnabledRecoveryCodesSentence,
-			otpDisabledSubjectEn, "Your authenticator app and your recovery codes no longer work for signing in."},
-		{"pt-BR", "A autenticação de dois fatores foi configurada", "Ela veio com um novo conjunto de códigos de recuperação",
-			"A autenticação de dois fatores foi desativada", "O seu aplicativo autenticador e os seus códigos de recuperação não servem mais para entrar."},
+		{"en", otpEnabledSubjectEn, recoveryCodesCreatedSubjectEn, otpDisabledSubjectEn, "Your recovery codes were removed"},
+		{"pt-BR", "Um aplicativo autenticador foi configurado", "Seus códigos de recuperação foram criados", "Seu aplicativo autenticador foi removido", "Seus códigos de recuperação foram removidos"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			_, u := passwordNoticeUser(t, tc.locale, true)
@@ -63,23 +66,14 @@ func TestAPIAccountOTPPut_TellsTheUserTwoFactorWasSetUpAndTurnedOff(t *testing.T
 
 			codes := setUpAuthenticatorOnTheAccountPages(t, accessToken)
 
-			setUp := awaitMailWithSubject(t, u.Email, tc.setUp, 1)
-			require.Len(t, setUp, 1, "the account's address is told exactly once")
-			assert.Contains(t, setUp[0].HTML, tc.codes, "the notice mentions the recovery codes it came with")
-			assertCarriesNoLink(t, setUp[0].HTML)
-			for _, code := range codes {
-				assert.NotContains(t, setUp[0].HTML+setUp[0].Text, code, "the notice carries no recovery code")
-			}
+			checkNoticeMail(t, u.Email, codes, tc.setUp, tc.codes)
 
 			status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
 				Enabled: false, Password: passwordNoticeCurrent})
 			require.Equal(t, http.StatusOK, status, body)
 
-			turnedOff := awaitMailWithSubject(t, u.Email, tc.turnedOff, 1)
-			require.Len(t, turnedOff, 1, "the account's address is told exactly once")
-			assert.Contains(t, turnedOff[0].HTML, tc.turnedOffMsg)
-			assertCarriesNoLink(t, turnedOff[0].HTML)
-			assert.Len(t, messagesTo(t, u.Email), 2, "one notice for each change")
+			checkNoticeMail(t, u.Email, codes, tc.turnedOff, tc.removed)
+			assert.Len(t, sentTo(t, u.Email), 4, "one notice for each change")
 		})
 	}
 }
@@ -104,17 +98,18 @@ func TestAPIAccountOTPPut_SendsNoNoticeToAnUnverifiedAddress(t *testing.T) {
 	assert.Empty(t, sentTo(t, unverified.Email), "an unverified address is sent nothing")
 }
 
-func TestAPIUserOTPPut_TellsTheUserAnAdministratorTurnedItOff(t *testing.T) {
+func TestAPIUserOTPPut_TellsTheUserWhatAnAdministratorRemoved(t *testing.T) {
 	useMailpitSMTP(t)
 
 	for _, tc := range []struct {
-		locale  string
-		subject string
-		advice  string
+		locale       string
+		subject      string
+		advice       string
+		codesRemoved string
 	}{
-		{"en", otpDisabledByAdminSubjectEn, "If you weren't expecting it, contact your administrator."},
-		{"fr", "Un administrateur a désactivé votre authentification à deux facteurs",
-			"Si vous ne vous y attendiez pas, contactez votre administrateur."},
+		{"en", otpDisabledByAdminSubjectEn, "If you weren't expecting it, contact your administrator.", "An administrator removed your recovery codes"},
+		{"fr", "Un administrateur a supprimé votre application d’authentification",
+			"Si vous ne vous y attendiez pas, contactez votre administrateur.", ""},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			user := adminNoticeUser(t, tc.locale, "the-hash")
@@ -122,13 +117,24 @@ func TestAPIUserOTPPut_TellsTheUserAnAdministratorTurnedItOff(t *testing.T) {
 			user.OTPSecretEncrypted = encryptOTPSecretForTest(t, newOTPSecretForTest(t, user.Email))
 			require.NoError(t, database.UpdateUser(context.Background(), nil, user))
 
+			var codes []string
+			if tc.codesRemoved != "" {
+				codes = giveRecoveryCodes(t, user.ID)
+			}
 			removeAuthenticatorAsAdministrator(t, user.ID)
 
-			messages := awaitMailTo(t, user.Email)
+			messages := awaitMailWithSubject(t, user.Email, tc.subject, 1)
 			require.Len(t, messages, 1, "the account's address is told exactly once")
 			assert.Equal(t, tc.subject, messages[0].Subject)
 			assert.Contains(t, messages[0].HTML, tc.advice)
 			assertCarriesNoLink(t, messages[0].HTML)
+			assertNoCodeIn(t, messages[0].HTML, messages[0].Text, codes)
+			if tc.codesRemoved != "" {
+				checkNoticeMail(t, user.Email, codes, tc.codesRemoved)
+				assert.Len(t, sentTo(t, user.Email), 2)
+			} else {
+				assert.Len(t, sentTo(t, user.Email), 1, "no set was deleted")
+			}
 		})
 	}
 }
@@ -172,22 +178,16 @@ func TestOTPCeremony_SettingUpAnAuthenticatorDuringTheSignInTellsTheUser(t *test
 		subject string
 		codes   string
 	}{
-		{"en", otpEnabledSubjectEn, otpEnabledRecoveryCodesSentence},
-		{"de", "Die Zwei-Faktor-Authentifizierung wurde eingerichtet", "Dazu wurde ein neuer Satz Wiederherstellungscodes erstellt"},
+		{"en", otpEnabledSubjectEn, recoveryCodesCreatedSubjectEn},
+		{"de", "Eine Authenticator-App wurde eingerichtet", "Ihre Wiederherstellungscodes wurden erstellt"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			client, redirectURI, user, password := level3NoticeUser(t, tc.locale, true)
 
 			codes := signInSettingUpAnAuthenticator(t, client, redirectURI, user, password)
 
-			messages := awaitMailTo(t, user.Email)
-			require.Len(t, messages, 1, "the account's address is told exactly once")
-			assert.Equal(t, tc.subject, messages[0].Subject)
-			assert.Contains(t, messages[0].HTML, tc.codes, "the notice mentions the recovery codes it came with")
-			assertCarriesNoLink(t, messages[0].HTML)
-			for _, code := range codes {
-				assert.NotContains(t, messages[0].HTML+messages[0].Text, code, "the notice carries no recovery code")
-			}
+			checkNoticeMail(t, user.Email, codes, tc.subject, tc.codes)
+			assert.Len(t, sentTo(t, user.Email), 2)
 		})
 	}
 }

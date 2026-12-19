@@ -191,12 +191,17 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 					assert.Empty(t, jobs.jobs, "the address the change committed beside is unverified")
 					return
 				}
-				require.Len(t, jobs.jobs, 1, "the step hands off exactly one notice")
-				captured := expectSignInNotice(pageRenderer, emailSender, path.email)
-				jobs.jobs[0](jobs.ctxs[0])
-				require.NotNil(t, captured.sent)
-				assert.Equal(t, currentAddress, captured.sent.To,
-					"the notice goes to the address the account had when the change committed")
+				emails := []*emailtemplate.Email{path.email}
+				if path.email == emailtemplate.OTPEnabled {
+					emails = append(emails, emailtemplate.RecoveryCodesCreated)
+				}
+				require.Len(t, jobs.jobs, len(emails))
+				for i, email := range emails {
+					captured := expectSignInNotice(pageRenderer, emailSender, email)
+					jobs.jobs[i](jobs.ctxs[i])
+					require.NotNil(t, captured.sent)
+					assert.Equal(t, currentAddress, captured.sent.To)
+				}
 			})
 		}
 	}

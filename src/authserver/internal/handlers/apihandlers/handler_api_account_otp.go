@@ -392,14 +392,9 @@ func HandleAccountOTPPut(
 		// The set of recovery codes an enable created, answered once; a disable answers none.
 		var recoveryCodes []string
 
-		// The account's address is told of a change that committed, so a user whose authenticator
-		// someone else set up or removed learns of it (#724). Each branch defers the notice as soon
-		// as its change has committed, so it is handed off after the response, the success or the
-		// error a failed read for it answers. It goes to the user's row as the change's own
-		// transaction read it under its lock, not as read before the password was checked. The
-		// set-up notice mentions the recovery codes and carries none of them. The notifier sends
-		// only with SMTP on and to a verified address. A change refused, lost to a concurrent one or
-		// rolled back returns before its branch defers anything, and tells nobody.
+		// Defer one notice per committed change, using the same locked recipient even
+		// if the final read for the response fails. Only the first enrollment or last
+		// removal can also change the account's recovery codes.
 
 		// Branch by operation
 		if req.Enabled {
@@ -534,7 +529,8 @@ func HandleAccountOTPPut(
 				writeLostOTPChange(w, r, database, user.ID, true)
 				return
 			}
-			defer notifier.Send(r, accountnotice.OTPEnabled, accountnotice.To(established.Current))
+			to := accountnotice.To(established.Current)
+			defer notifier.Send(r, accountnotice.OTPEnabled, to)
 
 			auditLogger.Log(r.Context(), audit.EventEnabledOTP, map[string]interface{}{
 				"user_id":        user.ID,
@@ -542,6 +538,7 @@ func HandleAccountOTPPut(
 			})
 			// Beside the enable, after the commit, and naming nothing of the codes (#257 decision 10).
 			if len(established.RecoveryCodes) > 0 {
+				defer notifier.Send(r, accountnotice.RecoveryCodesCreated, to)
 				auditLogger.Log(r.Context(), audit.EventRecoveryCodesCreated, map[string]interface{}{
 					"user_id":        user.ID,
 					"logged_in_user": subject,
@@ -570,13 +567,15 @@ func HandleAccountOTPPut(
 				writeLostOTPChange(w, r, database, user.ID, false)
 				return
 			}
-			defer notifier.Send(r, accountnotice.OTPDisabled, accountnotice.To(removed.Current))
+			to := accountnotice.To(removed.Current)
+			defer notifier.Send(r, accountnotice.OTPDisabled, to)
 
 			auditLogger.Log(r.Context(), audit.EventDisabledOTP, map[string]interface{}{
 				"user_id":        user.ID,
 				"logged_in_user": subject,
 			})
 			if removed.RecoveryCodesDeleted {
+				defer notifier.Send(r, accountnotice.RecoveryCodesRemoved, to)
 				auditLogger.Log(r.Context(), audit.EventRecoveryCodesDeleted, map[string]interface{}{
 					"user_id":        user.ID,
 					"logged_in_user": subject,

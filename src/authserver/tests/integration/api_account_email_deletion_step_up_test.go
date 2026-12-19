@@ -242,8 +242,8 @@ func TestAPIAccountEmailAndDeletion_RememberedBrowserChallengedBeforeEffects(t *
 		assert.True(t, userExists(t, user.ID), "account was not deleted")
 		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventDeletedOwnAccount))
 		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventAuthFailedPwd))
-		// Only the OTP-enabled notice from setup was mailed, no deletion notice.
-		assert.Len(t, awaitMailTo(t, user.Email), 1)
+		checkNoticeMail(t, user.Email, recoveryCodes, otpEnabledSubjectEn, recoveryCodesCreatedSubjectEn)
+		assert.Len(t, sentTo(t, user.Email), 2, "only setup notices, no deletion notice")
 
 		// Another client carrying remembered_browser still gets 403 CLIENT_NOT_ALLOWED first.
 		thirdPartyUser := consoleSignInUser(t, "en")

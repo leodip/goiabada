@@ -23,7 +23,7 @@ import {
 } from "../../../lib/brands";
 import { continuePastRecoveryCodes, declineKeepSignedInIfShown, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { expect, test } from "../../../lib/fixtures";
-import { type Mail, waitForMail } from "../../../lib/mailpit";
+import { waitForSubject } from "../../../lib/mailpit";
 import { authorizeEndpoint, codeRequest } from "../../../lib/rfc6749";
 import { browserSignInClient } from "../../../lib/test-clients";
 import { freshTotp } from "../../../lib/totp";
@@ -51,13 +51,6 @@ async function expectStepInBrand(page: Page, brandId: number, dataPage: string) 
   expect(outline, `${dataPage}: the brand's custom CSS for the page`).toBe(outlines[dataPage]);
   const footer = await drawnFooter(page);
   expect(footer?.links.map((link) => link.href), `${dataPage}: the brand's footer`).toEqual(["https://example.com/help"]);
-}
-
-// The email to the user whose subject is this one.
-async function mailWithSubject(request: Parameters<typeof waitForMail>[0], address: string, subject: string, count: number): Promise<Mail> {
-  const mail = await waitForMail(request, address, count);
-  expect(mail.subject).toBe(subject);
-  return mail;
 }
 
 test("a client's sign-in steps past the password, its consent and its form_post page are drawn in its brand, its CSS and its footer, and so are the emails they send", async ({
@@ -116,7 +109,7 @@ test("a client's sign-in steps past the password, its consent and its form_post 
 
     // The authenticator set up during the sign-in is said in the client's brand, a Dark brand's
     // email in its dark palette.
-    const setUp = await mailWithSubject(request, user.email, "Two-factor authentication was set up", 1);
+    const setUp = await waitForSubject(request, user.email, "An authenticator app was set up");
     expect(mailLook(setUp.html)).toMatchObject({ canvas: plumDarkMail.canvas, colorScheme: "dark" });
     expect(setUp.html).toContain('<a href="https://example.com/help" style="color: ' + plumDarkMail.brand);
 
@@ -144,7 +137,7 @@ test("a client's sign-in steps past the password, its consent and its form_post 
       await second.close();
     }
 
-    const used = await mailWithSubject(request, user.email, "A recovery code was used to sign in", 2);
+    const used = await waitForSubject(request, user.email, "A recovery code was used to sign in");
     expect(mailLook(used.html)).toMatchObject({ canvas: plumDarkMail.canvas, colorScheme: "dark" });
   });
 });

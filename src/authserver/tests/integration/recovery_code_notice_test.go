@@ -55,16 +55,17 @@ func TestRecoveryCode_SigningInTellsTheUserHowManyCodesAreLeft(t *testing.T) {
 	useMailpitSMTP(t)
 
 	for _, tc := range []struct {
-		locale  string
-		subject string
-		lang    string
-		left    string
-		advice  string
+		locale   string
+		subject  string
+		lang     string
+		left     string
+		advice   string
+		fallback string
 	}{
 		{"en", recoveryCodeUsedSubjectEn, "en", "Unused recovery codes left: 9.",
-			"If you still have the app, get a new set of recovery codes there, so you can still sign in if you lose it."},
+			"If it was you, check your sign-in methods and get a new set of recovery codes in your account settings if needed.", "in place of your second sign-in method"},
 		{"es-MX", "Se ha usado un código de recuperación para iniciar sesión", "es", "Códigos de recuperación sin usar restantes: 9.",
-			"Si aún tienes la aplicación, obtén en la configuración de tu cuenta un nuevo conjunto de códigos de recuperación, para poder iniciar sesión si la pierdes."},
+			"Si has sido tú, revisa tus métodos de inicio de sesión y obtén un nuevo conjunto de códigos de recuperación en la configuración de tu cuenta si lo necesitas.", "en lugar de tu segundo método de inicio de sesión"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			client, redirectURI, user, password, _, codes := enrolledNoticeUser(t, tc.locale, true)
@@ -79,6 +80,7 @@ func TestRecoveryCode_SigningInTellsTheUserHowManyCodesAreLeft(t *testing.T) {
 			title, lang, text := readEmail(t, messages[0])
 			assert.Equal(t, tc.subject, title, "the title is the subject")
 			assert.Equal(t, tc.lang, lang)
+			assert.Contains(t, text, tc.fallback)
 			assert.Contains(t, text, tc.left, "the notice says how many unused codes are left")
 			assert.Contains(t, text, tc.advice, "the advice holds for any count")
 			assertCarriesNoLink(t, messages[0].HTML)
@@ -108,7 +110,7 @@ func TestRecoveryCode_SigningInWithTheLastCodeSaysNoneAreLeft(t *testing.T) {
 	_, _, text := readEmail(t, messages[0])
 	assert.True(t, strings.HasPrefix(text, "Hello "+user.Email+",\n"), "greeted by the address: %q", text)
 	assert.Contains(t, text, "Unused recovery codes left: 0.")
-	assert.Contains(t, text, "If you still have the app, get a new set of recovery codes there, so you can still sign in if you lose it.")
+	assert.Contains(t, text, "If it was you, check your sign-in methods and get a new set of recovery codes in your account settings if needed.")
 	assert.NotContains(t, text, "no unused recovery codes left", "the wording does not change with the count")
 }
 
@@ -163,13 +165,14 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 	useMailpitSMTP(t)
 
 	for _, tc := range []struct {
-		locale   string
-		subject  string
-		sentence string
+		locale     string
+		subject    string
+		sentence   string
+		app, codes string
 	}{
-		{"en", recoveryCodesReplacedSubjectEn, "Your previous recovery codes no longer work, used or not."},
-		{"it", "I tuoi codici di recupero sono stati sostituiti", "I codici di recupero precedenti non funzionano più, usati o no."},
-		{"id-ID", "Kode pemulihan Anda telah diganti", "Kode pemulihan Anda sebelumnya tidak lagi berlaku, baik yang sudah digunakan maupun belum."},
+		{"en", recoveryCodesReplacedSubjectEn, "Your previous recovery codes no longer work, used or not.", otpEnabledSubjectEn, recoveryCodesCreatedSubjectEn},
+		{"it", "I tuoi codici di recupero sono stati sostituiti", "I codici di recupero precedenti non funzionano più, usati o no.", "È stata configurata un'app di autenticazione", "I tuoi codici di recupero sono stati creati"},
+		{"id-ID", "Kode pemulihan Anda telah diganti", "Kode pemulihan Anda sebelumnya tidak lagi berlaku, baik yang sudah digunakan maupun belum.", "Aplikasi autentikator telah disiapkan", "Kode pemulihan Anda telah dibuat"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			accessToken, u := consoleNoticeUser(t, tc.locale, true)
@@ -186,7 +189,8 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 			assert.Contains(t, replaced[0].HTML, tc.sentence)
 			assertCarriesNoLink(t, replaced[0].HTML)
 			assertNoCodeIn(t, replaced[0].HTML, replaced[0].Text, append(oldCodes, created.RecoveryCodes...))
-			assert.Len(t, messagesTo(t, u.Email), 2, "the set-up notice, then this one")
+			checkNoticeMail(t, u.Email, oldCodes, tc.app, tc.codes)
+			assert.Len(t, sentTo(t, u.Email), 3, "both setup notices and the replacement")
 		})
 	}
 }
@@ -232,9 +236,9 @@ func TestAuthOTP_TheRefusalThatDisablesTheAuthenticatorTellsTheUserOnce(t *testi
 		recoverySignIn string
 		advice         string
 	}{
-		{"en", otpLockoutSubjectEn, recoveryCodeUsedSubjectEn, "Sign in with one of your recovery codes"},
+		{"en", otpLockoutSubjectEn, recoveryCodeUsedSubjectEn, "Sign in with another of your sign-in methods, if you have one, or a recovery code."},
 		{"fr", "Votre application d’authentification a été bloquée après trop de codes erronés",
-			"Un code de récupération a été utilisé pour vous connecter", "Connectez-vous avec l’un de vos codes de récupération"},
+			"Un code de récupération a été utilisé pour vous connecter", "Connectez-vous avec une autre méthode de connexion si vous en avez une, ou avec un code de récupération."},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			client, redirectURI, user, password, secret, codes := enrolledNoticeUser(t, tc.locale, true)

@@ -222,8 +222,8 @@ func HandleAuthOTPPost(
 	}
 }
 
-// sendOTPNotice hands the notice the submission reported to the notifier, after the response:
-// the operation committed the change and names it as a plain value, and sends nothing itself
+// sendOTPNotice hands the submission's notices to the notifier after the response.
+// The operation reports committed changes as plain values and sends nothing itself
 // (#724). A submission that changed nothing, or lost its change, reports none. The recipient is the
 // user's row as the committing transaction read it, which a committed change always has.
 func sendOTPNotice(r *http.Request, notifier AccountNotifier, result authflow.OTPSubmissionResult) {
@@ -232,7 +232,11 @@ func sendOTPNotice(r *http.Request, notifier AccountNotifier, result authflow.OT
 	}
 	switch result.Notice {
 	case authflow.OTPNoticeAuthenticatorSetUp:
-		notifier.Send(r, accountnotice.OTPEnabled, accountnotice.To(result.NoticeTo))
+		to := accountnotice.To(result.NoticeTo)
+		notifier.Send(r, accountnotice.OTPEnabled, to)
+		if result.RecoveryCodesCreated {
+			notifier.Send(r, accountnotice.RecoveryCodesCreated, to)
+		}
 	case authflow.OTPNoticeAuthenticatorLockedOut:
 		notifier.Send(r, accountnotice.OTPLockout, accountnotice.To(result.NoticeTo))
 	case authflow.OTPNoticeRecoveryCodeUsed:

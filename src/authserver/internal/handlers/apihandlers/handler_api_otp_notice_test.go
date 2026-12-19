@@ -31,12 +31,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The two-factor notices (#724): setting up an authenticator on the Account pages tells the user,
-// mentioning the recovery codes it came with; turning it off there tells them; an administrator
-// turning it off tells them an administrator did. Each is sent after the change commits and after
-// the response, to the account's verified address, in the user's language, with no link and no
-// code, against the security_notice budget. A refusal, a lost compare-and-set or a rollback sends
-// nothing.
+// Each committed credential change gets its own notice. These removal cases
+// have no recovery codes to delete. The paired notices are exercised by noticeRoutes.
 
 const (
 	otpNoticeSubject   = "the-subject"
@@ -96,19 +92,22 @@ func stubOTPEnableAnswering(database *datamocks.Database, auditLogger *handlersm
 // readKey: the removal transaction, the audit event and the read the response is built from.
 func stubOTPRemove(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User,
 	readMethod string, readKey interface{}) {
-	stubOTPRemoveAnswering(database, auditLogger, user, readMethod, readKey, user)
+	stubOTPRemoveAnswering(database, auditLogger, user, readMethod, readKey, user, false)
 }
 
 // stubOTPRemoveAnswering is stubOTPRemove whose read for the response finds answered: nil for an
 // account deleted after the removal committed.
 func stubOTPRemoveAnswering(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User,
-	readMethod string, readKey interface{}, answered *record.User) {
+	readMethod string, readKey interface{}, answered *record.User, codesDeleted bool) {
 	database.On(readMethod, mock.Anything, (*sql.Tx)(nil), readKey).Return(user, nil).Once()
 	datamocks.ExpectRunInTransaction(database, otpDisableTx)
 	database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 	database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
-	database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(false, nil).Once()
+	database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(codesDeleted, nil).Once()
+	if codesDeleted {
+		auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesDeleted, mock.Anything).Return().Once()
+	}
 	database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
 	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
 	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
@@ -157,15 +156,15 @@ func accountOTPNoticeHandler(database *datamocks.Database, auditLogger *handlers
 		accountnotice.New(pageRenderer, emailSender, jobs), admitEveryClient, admitEveryClient)
 }
 
-func TestHandleAccountOTPPut_TellsTheUserTwoFactorWasSetUp(t *testing.T) {
+func TestHandleAccountOTPPut_TellsTheUserAnAuthenticatorWasSetUp(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		locale        string
 		expectSubject string
 	}{
-		{"an English user", "en", "Two-factor authentication was set up"},
-		{"a Brazilian Portuguese user", "pt-BR", "A autenticação de dois fatores foi configurada"},
-		{"a French user", "fr", "L’authentification à deux facteurs a été configurée"},
+		{"an English user", "en", "An authenticator app was set up"},
+		{"a Brazilian Portuguese user", "pt-BR", "Um aplicativo autenticador foi configurado"},
+		{"a French user", "fr", "Une application d’authentification a été configurée"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -189,8 +188,13 @@ func TestHandleAccountOTPPut_TellsTheUserTwoFactorWasSetUp(t *testing.T) {
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			require.Len(t, body.RecoveryCodes, 10)
 
+			created := expectNotice(pageRenderer, emailSender, emailtemplate.RecoveryCodesCreated)
 			captured := expectNotice(pageRenderer, emailSender, emailtemplate.OTPEnabled)
-			jobs.runAll(t, afterresponse.ClassSecurityNotice)
+			jobs.runCount(t, afterresponse.ClassSecurityNotice, 2)
+			require.NotNil(t, created.sent)
+			assert.Equal(t, otpNoticeAddress, created.sent.To)
+			assert.Equal(t, tc.locale, created.renderLocale)
+			assert.Equal(t, emailtemplate.Values{Name: "Carla Mendes"}, created.values)
 
 			require.NotNil(t, captured.sent)
 			assert.Equal(t, otpNoticeAddress, captured.sent.To)
@@ -206,14 +210,14 @@ func TestHandleAccountOTPPut_TellsTheUserTwoFactorWasSetUp(t *testing.T) {
 	}
 }
 
-func TestHandleAccountOTPPut_TellsTheUserTwoFactorWasTurnedOff(t *testing.T) {
+func TestHandleAccountOTPPut_TellsTheUserAnAuthenticatorWasRemoved(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		locale        string
 		expectSubject string
 	}{
-		{"an English user", "en", "Two-factor authentication was turned off"},
-		{"a German user", "de", "Die Zwei-Faktor-Authentifizierung wurde deaktiviert"},
+		{"an English user", "en", "Your authenticator app was removed"},
+		{"a German user", "de", "Ihre Authenticator-App wurde entfernt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -407,15 +411,15 @@ func adminOTPNoticeHandler(database *datamocks.Database, auditLogger *handlersmo
 	return HandleUserOTPPut(database, auditLogger, accountnotice.New(pageRenderer, emailSender, jobs))
 }
 
-func TestHandleUserOTPPut_TellsTheUserAnAdministratorTurnedItOff(t *testing.T) {
+func TestHandleUserOTPPut_TellsTheUserAnAdministratorRemovedTheApp(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		locale        string
 		expectSubject string
 	}{
-		{"an English user", "en", "An administrator turned off your two-factor authentication"},
-		{"an Italian user", "it", "Un amministratore ha disattivato la tua autenticazione a due fattori"},
-		{"an Indonesian user", "id", "Administrator telah menonaktifkan autentikasi dua faktor Anda"},
+		{"an English user", "en", "An administrator removed your authenticator app"},
+		{"an Italian user", "it", "Un amministratore ha rimosso la tua app di autenticazione"},
+		{"an Indonesian user", "id", "Administrator telah menghapus aplikasi autentikator Anda"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)

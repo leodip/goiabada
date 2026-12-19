@@ -60,8 +60,8 @@ func HandleAccountRecoveryCodesGet(database accountRecoveryCodesDatabase) http.H
 
 // HandleAccountRecoveryCodesPost - POST /api/v1/account/otp/recovery-codes
 //
-// Replaces the caller's set of recovery codes with a new one, given their password, and answers it:
-// this response is the one time the new set is shown (#257 decision 8). The old codes stop working
+// Creates or replaces the caller's recovery codes after verifying their password.
+// The response shows the new set once (#257 decision 8). Any previous codes stop working
 // at once. No session ends and no generation moves, since the authenticator did not change.
 //
 // Mounted behind the account_password limiter, and a wrong password is the one refusal that spends
@@ -120,7 +120,7 @@ func HandleAccountRecoveryCodesPost(
 			return
 		}
 
-		codes, current, _, err := recoverycode.CreateOrReplace(r.Context(), database, user)
+		codes, current, replaced, err := recoverycode.CreateOrReplace(r.Context(), database, user)
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -139,9 +139,13 @@ func HandleAccountRecoveryCodesPost(
 		})
 
 		writeJSON(w, r, http.StatusOK, api.CreateAccountRecoveryCodesResponse{RecoveryCodes: codes})
-		// To the account as the replacement's transaction read it under the row's lock, not as
+		// To the account as the transaction read it under the row's lock, not as
 		// read before the password was checked: an address changed or (un)verified meanwhile is
 		// the one the new set committed beside (#737).
-		notifier.Send(r, accountnotice.RecoveryCodesReplaced, accountnotice.To(current))
+		notice := accountnotice.RecoveryCodesCreated
+		if replaced {
+			notice = accountnotice.RecoveryCodesReplaced
+		}
+		notifier.Send(r, notice, accountnotice.To(current))
 	}
 }

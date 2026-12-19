@@ -86,7 +86,8 @@ func allEmailSummaries() []api.EmailTemplateSummaryResponse {
 	ids := []string{"password_reset_link", "activation_link", "welcome", "registration_existing_account", "new_user_setup",
 		"verification_code", "test", "email_address_changed", "username_changed", "password_changed", "password_changed_by_administrator",
 		"password_reset", "otp_enabled", "otp_disabled", "otp_disabled_by_administrator", "otp_lockout",
-		"recovery_code_used", "recovery_codes_replaced", "account_deleted", "account_deleted_by_administrator"}
+		"recovery_code_used", "recovery_codes_created", "recovery_codes_removed",
+		"recovery_codes_removed_by_administrator", "recovery_codes_lockout", "recovery_codes_replaced", "account_deleted", "account_deleted_by_administrator"}
 	list := make([]api.EmailTemplateSummaryResponse, 0, len(ids))
 	for _, id := range ids {
 		switch id {
@@ -130,7 +131,7 @@ func TestRender_AdminSettingsEmailTemplates(t *testing.T) {
 		headings = append(headings, m[1])
 	}
 	assert.Equal(t, []string{"Cadastro", "Senha", "Verificação de e-mail", "Autenticação de dois fatores", "Conta", "E-mail de teste"}, headings)
-	assert.Equal(t, 20, strings.Count(out, `<a class="text-link" href="/admin/settings/email/templates/`), "every email is listed once")
+	assert.Equal(t, 24, strings.Count(out, `<a class="text-link" href="/admin/settings/email/templates/`), "every email is listed once")
 
 	reset := rowOf(t, out, "password_reset_link")
 	assert.Contains(t, reset, ">Link de redefinição de senha</a>")
@@ -142,6 +143,15 @@ func TestRender_AdminSettingsEmailTemplates(t *testing.T) {
 	welcome := rowOf(t, out, "welcome")
 	assert.Contains(t, welcome, `<span class="tag tag-note"><span lang="de" dir="ltr">Deutsch</span> <bdi>(German)</bdi></span>`)
 	assert.NotContains(t, welcome, "tag-caution")
+
+	assert.Contains(t, rowOf(t, out, "recovery_codes_created"),
+		"Foi criado um conjunto de códigos de recuperação para uma conta que ainda não tinha nenhum conjunto.")
+	assert.Contains(t, rowOf(t, out, "recovery_codes_lockout"),
+		"Este e-mail ainda não é enviado automaticamente.")
+
+	removed := rowOf(t, out, "recovery_codes_removed_by_administrator")
+	assert.Contains(t, removed, ">Códigos de recuperação removidos por um administrador</a>")
+	assert.Contains(t, removed, "Os códigos de recuperação foram removidos após uma alteração feita por um administrador.")
 
 	plain := rowOf(t, out, "otp_lockout")
 	assert.Contains(t, plain, ">Autenticador desativado</a>")

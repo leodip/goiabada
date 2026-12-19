@@ -30,8 +30,9 @@ import (
 // noticeRoute is one notifying route, armed for a change that commits.
 type noticeRoute struct {
 	name string
-	// page is the notice's email page, the one literal the route's notice renders.
+	// An OTP change can also create or delete recovery codes.
 	email *emailtemplate.Email
+	codes *emailtemplate.Email
 	// arm stubs the change for before, the user the request reads first, and returns the handler
 	// and the request that make it.
 	arm func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
@@ -65,7 +66,7 @@ func noticeRoutes() []noticeRoute {
 			},
 		},
 		{
-			name: "an authenticator set up on the account", email: emailtemplate.OTPEnabled,
+			name: "an authenticator set up on the account", email: emailtemplate.OTPEnabled, codes: emailtemplate.RecoveryCodesCreated,
 			user: otpNoticeUser,
 			arm: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, before *record.User,
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
@@ -76,21 +77,21 @@ func noticeRoutes() []noticeRoute {
 			},
 		},
 		{
-			name: "an authenticator removed on the account", email: emailtemplate.OTPDisabled,
+			name: "an authenticator removed on the account", email: emailtemplate.OTPDisabled, codes: emailtemplate.RecoveryCodesRemoved,
 			user: enrolledOTPNoticeUser,
 			arm: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, before *record.User,
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
-				stubOTPRemove(database, auditLogger, before, "GetUserBySubject", otpNoticeSubject)
+				stubOTPRemoveAnswering(database, auditLogger, before, "GetUserBySubject", otpNoticeSubject, before, true)
 				return accountOTPNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
 					withNoticeContext(accountOTPDisableRequest(t, otpNoticeSubject, otpNoticePassword), passwordNoticeSettings())
 			},
 		},
 		{
-			name: "an authenticator an administrator removed", email: emailtemplate.OTPDisabledByAdministrator,
+			name: "an authenticator an administrator removed", email: emailtemplate.OTPDisabledByAdministrator, codes: emailtemplate.RecoveryCodesRemovedByAdministrator,
 			user: enrolledOTPNoticeUser,
 			arm: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, before *record.User,
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
-				stubOTPRemove(database, auditLogger, before, "GetUserByID", before.ID)
+				stubOTPRemoveAnswering(database, auditLogger, before, "GetUserByID", before.ID, before, true)
 				return adminOTPNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
 					adminOTPNoticeRequest(t, passwordNoticeSettings(), before.ID)
 			},
@@ -111,7 +112,7 @@ func noticeRoutes() []noticeRoute {
 			user: recoveryNoticeUser,
 			arm: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, before *record.User,
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
-				stubNewRecoveryCodes(database, auditLogger, before)
+				stubNewRecoveryCodes(database, auditLogger, before, 10)
 				return recoveryNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
 					recoveryNoticeRequest(t, passwordNoticeSettings(), recoveryCodesPassword)
 			},
@@ -171,12 +172,21 @@ func TestCredentialNotices_ACommittedChangeIsToldWhenItsResponseCannotBeRead(t *
 			handler.ServeHTTP(rr, req)
 
 			require.Equal(t, http.StatusInternalServerError, rr.Code)
-			require.Len(t, jobs.jobs, 1, "the change committed, so a failed read for its response loses no notice")
-			captured := expectNotice(pageRenderer, emailSender, route.email)
-			jobs.runAll(t, afterresponse.ClassSecurityNotice)
-			require.NotNil(t, captured.sent)
-			assert.Equal(t, before.Email, captured.sent.To)
+			route.checkDelivery(t, jobs, pageRenderer, emailSender, before.Email)
 		})
+	}
+}
+
+func (route noticeRoute) checkDelivery(t *testing.T, jobs *heldJobs, renderer *handlersmocks.PageRenderer, sender *accounthandlersmocks.EmailSender, address string) {
+	t.Helper()
+	captured := []*capturedNotice{expectNotice(renderer, sender, route.email)}
+	if route.codes != nil {
+		captured = append(captured, expectNotice(renderer, sender, route.codes))
+	}
+	jobs.runCount(t, afterresponse.ClassSecurityNotice, len(captured))
+	for _, notice := range captured {
+		require.NotNil(t, notice.sent)
+		assert.Equal(t, address, notice.sent.To)
 	}
 }
 
@@ -216,11 +226,7 @@ func TestCredentialNotices_GoToTheRowTheChangeCommittedBeside(t *testing.T) {
 					assert.Empty(t, jobs.jobs, "the address the change committed beside is unverified")
 					return
 				}
-				captured := expectNotice(pageRenderer, emailSender, route.email)
-				jobs.runAll(t, afterresponse.ClassSecurityNotice)
-				require.NotNil(t, captured.sent)
-				assert.Equal(t, currentAddress, captured.sent.To,
-					"the notice goes to the address the account had when the change committed")
+				route.checkDelivery(t, jobs, pageRenderer, emailSender, currentAddress)
 			})
 		}
 	}

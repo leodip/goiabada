@@ -460,12 +460,13 @@ func HandleUserOTPPut(
 			return
 		}
 
-		// The account's address is told an administrator turned two-factor authentication off,
+		// The account's address is told an administrator removed the authenticator app,
 		// naming no administrator, once this request has been answered, whatever the answer: the
 		// removal has committed, so a failed read for the response below loses no notice (#724).
 		// It goes to the user's row as the removal's transaction read it under its lock. A removal
 		// refused or lost to a concurrent change above returned before this, and tells nobody.
-		defer notifier.Send(r, accountnotice.OTPDisabledByAdministrator, accountnotice.To(removed.Current))
+		to := accountnotice.To(removed.Current)
+		defer notifier.Send(r, accountnotice.OTPDisabledByAdministrator, to)
 
 		// Log audit events
 		loggedInUser := callerSubject(r)
@@ -474,6 +475,7 @@ func HandleUserOTPPut(
 			"logged_in_user": loggedInUser,
 		})
 		if removed.RecoveryCodesDeleted {
+			defer notifier.Send(r, accountnotice.RecoveryCodesRemovedByAdministrator, to)
 			auditLogger.Log(r.Context(), audit.EventRecoveryCodesDeleted, map[string]interface{}{
 				"user_id":        user.ID,
 				"logged_in_user": loggedInUser,

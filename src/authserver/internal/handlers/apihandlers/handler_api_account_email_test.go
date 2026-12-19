@@ -110,11 +110,15 @@ func (h *heldJobs) Go(ctx context.Context, class afterresponse.Class, job func(c
 	h.jobs = append(h.jobs, job)
 }
 
-// runAll runs every job held and requires exactly one, admitted against class: a completed change
-// hands off its one notice or nothing.
+// runAll checks a change that hands off one job.
 func (h *heldJobs) runAll(t *testing.T, class afterresponse.Class) {
 	t.Helper()
-	require.Len(t, h.jobs, 1, "a completed change hands exactly one job to run after its response")
+	h.runCount(t, class, 1)
+}
+
+func (h *heldJobs) runCount(t *testing.T, class afterresponse.Class, count int) {
+	t.Helper()
+	require.Len(t, h.jobs, count)
 	for i, job := range h.jobs {
 		assert.Equal(t, class, h.classes[i], "the notice is admitted against its class's budget")
 		job(h.ctxs[i])

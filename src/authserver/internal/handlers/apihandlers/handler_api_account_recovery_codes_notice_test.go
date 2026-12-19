@@ -45,11 +45,11 @@ func recoveryNoticeUser(t *testing.T) *record.User {
 
 // stubNewRecoveryCodes answers a new set that commits: the read, the replacement under the
 // user's row and the audit event, the logger's only expectation.
-func stubNewRecoveryCodes(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User) {
+func stubNewRecoveryCodes(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, total int) {
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 	datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
 	database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
-	database.On("CountUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(10, nil).Once()
+	database.On("CountUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(total, nil).Once()
 	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, recoveryCodesTx, user.ID).Return(nil).Once()
 	database.On("ReplaceUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID, mock.Anything).Return(nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
@@ -71,11 +71,13 @@ func TestHandleAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T)
 		name          string
 		locale        string
 		expectSubject string
+		total         int
 	}{
-		{"an English user", "en", "Your recovery codes were replaced"},
-		{"an Italian user", "it", "I tuoi codici di recupero sono stati sostituiti"},
-		{"a Spanish user", "es", "Se han sustituido tus códigos de recuperación"},
-		{"an Indonesian user", "id-ID", "Kode pemulihan Anda telah diganti"},
+		{"a first set", "en", "Your recovery codes were created", 0},
+		{"an English user", "en", "Your recovery codes were replaced", 10},
+		{"an Italian user", "it", "I tuoi codici di recupero sono stati sostituiti", 10},
+		{"a Spanish user", "es", "Se han sustituido tus códigos de recuperación", 10},
+		{"an Indonesian user", "id-ID", "Kode pemulihan Anda telah diganti", 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -85,7 +87,7 @@ func TestHandleAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T)
 			jobs := &heldJobs{}
 			user := recoveryNoticeUser(t)
 			user.Locale = tc.locale
-			stubNewRecoveryCodes(database, auditLogger, user)
+			stubNewRecoveryCodes(database, auditLogger, user, tc.total)
 
 			rr := httptest.NewRecorder()
 			recoveryNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).
@@ -98,7 +100,11 @@ func TestHandleAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T)
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			require.Len(t, body.RecoveryCodes, 10)
 
-			captured := expectNotice(pageRenderer, emailSender, emailtemplate.RecoveryCodesReplaced)
+			email := emailtemplate.RecoveryCodesReplaced
+			if tc.total == 0 {
+				email = emailtemplate.RecoveryCodesCreated
+			}
+			captured := expectNotice(pageRenderer, emailSender, email)
 			jobs.runAll(t, afterresponse.ClassSecurityNotice)
 
 			require.NotNil(t, captured.sent)
@@ -128,12 +134,12 @@ func TestHandleAccountRecoveryCodesPost_SendsNoNoticeWhereNoneMayGo(t *testing.T
 		{"SMTP is off", recoveryCodesPassword, http.StatusOK,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				settings.SMTPEnabled = false
-				stubNewRecoveryCodes(database, auditLogger, user)
+				stubNewRecoveryCodes(database, auditLogger, user, 10)
 			}},
 		{"the address is unverified", recoveryCodesPassword, http.StatusOK,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.EmailVerified = false
-				stubNewRecoveryCodes(database, auditLogger, user)
+				stubNewRecoveryCodes(database, auditLogger, user, 10)
 			}},
 		{"a wrong password", "Wr0ng!pass", http.StatusBadRequest,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
@@ -190,7 +196,7 @@ func TestHandleAccountRecoveryCodesPost_AFailedNoticeIsOneErrorRecord(t *testing
 	emailSender := accounthandlersmocks.NewEmailSender(t)
 	jobs := &heldJobs{}
 	user := recoveryNoticeUser(t)
-	stubNewRecoveryCodes(database, auditLogger, user)
+	stubNewRecoveryCodes(database, auditLogger, user, 10)
 
 	rr := httptest.NewRecorder()
 	recoveryNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).

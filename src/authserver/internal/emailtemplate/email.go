@@ -144,7 +144,8 @@ func RecipientName(fullName, address string) string {
 var builtIns = []*Email{
 	PasswordResetLink, ActivationLink, Welcome, RegistrationExistingAccount, NewUserSetup, VerificationCode, TestEmail,
 	EmailAddressChanged, UsernameChanged, PasswordChanged, PasswordChangedByAdministrator, PasswordReset,
-	OTPEnabled, OTPDisabled, OTPDisabledByAdministrator, OTPLockout, RecoveryCodeUsed, RecoveryCodesReplaced,
+	OTPEnabled, OTPDisabled, OTPDisabledByAdministrator, OTPLockout, RecoveryCodeUsed,
+	RecoveryCodesCreated, RecoveryCodesRemoved, RecoveryCodesRemovedByAdministrator, RecoveryCodesLockout, RecoveryCodesReplaced,
 	AccountDeleted, AccountDeletedByAdministrator,
 }
 
