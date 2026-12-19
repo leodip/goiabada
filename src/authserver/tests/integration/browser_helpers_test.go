@@ -105,6 +105,7 @@ var ceremonyRoutes = map[string]bool{
 	"/auth/level1completed": true,
 	"/auth/level2":          true,
 	"/auth/otp":             true,
+	"/auth/recovery-code":   true,
 	"/auth/recovery-codes":  true,
 	"/auth/keep-signed-in":  true,
 	"/auth/completed":       true,
@@ -325,7 +326,8 @@ func getCeremonyIDFromPage(t *testing.T, response *http.Response) string {
 		t.Fatal(err)
 	}
 
-	field := doc.Find(`form input[name="ceremonyId"]`)
+	// A separate switch form carries its own copy of the ceremony marker.
+	field := doc.Find(`form:not([action="/auth/level2"]) input[name="ceremonyId"]`)
 	if field.Length() != 1 {
 		t.Fatalf("expecting exactly one ceremonyId input inside the form, found %d", field.Length())
 	}

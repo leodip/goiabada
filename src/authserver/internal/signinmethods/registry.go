@@ -290,6 +290,8 @@ var defaultRegistry = sync.OnceValue(func() *Registry {
 				AllowedLevels:      Level2,
 				RequiresEnrollment: true,
 				AccountFallback:    true,
+				Step:               Step{State: "level2_recovery_code", Path: "/auth/recovery-code"},
+				ChoiceLabel:        "auth.otp.use_recovery_code",
 			},
 		},
 	)

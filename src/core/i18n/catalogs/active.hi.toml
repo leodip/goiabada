@@ -210,14 +210,13 @@
 "auth.otp.remember_browser.other" = "इस ब्राउज़र को {{.count}} दिनों तक याद रखें"
 "auth.otp.remember_browser_hint" = "साझा ब्राउज़र पर इसका उपयोग न करें। एक कुकी से आपके लॉग आउट करने के बाद भी कोड छोड़ा जा सकता है।"
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "रिकवरी कोड का उपयोग करें"
 "auth.otp_recovery.title" = "रिकवरी कोड का उपयोग करें"
 "auth.otp_recovery.instructions" = "टू-फ़ैक्टर ऑथेंटिकेशन सेट अप करते समय सेव किए गए रिकवरी कोड में से कोई एक दर्ज करें। हर कोड एक ही बार काम करता है।"
 "auth.otp_recovery.code_label" = "रिकवरी कोड"
 "auth.otp_recovery.button" = "पुष्टि करें"
-"auth.otp_recovery.back" = "इसके बजाय ऑथेंटिकेटर ऐप का उपयोग करें"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -575,7 +574,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "एडमिन ने रिकवरी कोड हटाए"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "एडमिन के बदलाव से रिकवरी कोड हट गए।"
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "रिकवरी कोड बंद किए गए"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "लगातार 100 असफल कोशिशों के बाद रिकवरी कोड बंद कर दिए गए। यह ईमेल अभी स्वचालित रूप से नहीं भेजा जाता।"
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "रिकवरी कोड से लॉग इन करने की लगातार 100 असफल कोशिशों के बाद रिकवरी कोड बंद कर दिए गए।"
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "रिकवरी कोड बदले गए"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "उपयोगकर्ता को बताता है कि रिकवरी कोड के एक नए सेट ने पुराने सेट की जगह ले ली है।"
 "adminconsole.email_templates.email.new_user_setup.name" = "नए उपयोगकर्ता का सेटअप"

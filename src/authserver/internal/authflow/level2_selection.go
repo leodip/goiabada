@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
@@ -19,6 +20,7 @@ import (
 // entry matching a presented cookie digest for eligible fresh-password skip selection.
 // data.Database satisfies it.
 type level2SelectionDatabase interface {
+	recoveryCodeCounter
 	stepProofDatabase
 	clientDisplayDatabase
 	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
@@ -84,7 +86,7 @@ type Level2SelectionResult struct {
 	Display *ClientDisplayInfo
 	Refused bool
 	// NextStep is the route the ceremony was saved to go to: /auth/level1 when the sign-in's proof
-	// no longer stands, /auth/otp, or /auth/completed when a level2_optional ceremony's user has no
+	// no longer stands, the selected method step, or /auth/completed when a level2_optional ceremony's user has no
 	// authenticator.
 	NextStep string
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
@@ -129,7 +131,7 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 func (o *Level2Selection) ChoiceStates() []ceremony.AuthState {
 	states := []ceremony.AuthState{ceremony.AuthStateRequiresLevel2}
 	for _, m := range o.registryOrDefault().Methods() {
-		if m.IsSelectable() && m.AllowsLevel(signinmethods.Level2) {
+		if m.AllowsLevel(signinmethods.Level2) && !m.Flow.Step.IsZero() {
 			states = append(states, ceremony.AuthState(m.Flow.Step.State))
 			if !m.Flow.SetupStep.IsZero() && m.Flow.SetupStep != m.Flow.Step {
 				states = append(states, ceremony.AuthState(m.Flow.SetupStep.State))
@@ -179,6 +181,12 @@ func (o *Level2Selection) Select(ctx context.Context, browser level2SelectionBro
 	selection := choices[0]
 	if readChoice != nil {
 		id := readChoice()
+		if id == signinmethods.IDRecoveryCode {
+			choices, err = withRecoveryCode(ctx, o.database, registry, user, choices)
+			if err != nil {
+				return Level2SelectionResult{}, err
+			}
+		}
 		var found bool
 		for _, c := range choices {
 			if id != "" && c.Method.ID() == id {
@@ -336,4 +344,42 @@ func level2Destination(selection signinmethods.Level2Selection) (ceremony.AuthSt
 		return ceremony.AuthStateAuthenticationCompleted, "/auth/completed"
 	}
 	return ceremony.AuthState(selection.Step.State), selection.Step.Path
+}
+
+type recoveryCodeCounter interface {
+	CountUnusedUserRecoveryCodes(context.Context, *sql.Tx, int64) (int, error)
+}
+
+// Only a held primary in the effective policy can offer recovery. Neither
+// lockout changes the choices, and the fallback never becomes the default.
+func withRecoveryCode(ctx context.Context, db recoveryCodeCounter, registry *signinmethods.Registry,
+	user *record.User, choices []signinmethods.Level2Selection) ([]signinmethods.Level2Selection, error) {
+	method, ok := registry.Method(signinmethods.IDRecoveryCode)
+	if !ok || !method.Flow.AccountFallback || method.Flow.Step.IsZero() || choices[0].Outcome != signinmethods.Level2Verify {
+		return choices, nil
+	}
+	count, err := db.CountUnusedUserRecoveryCodes(ctx, nil, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	if count > 0 {
+		choices = append(choices, signinmethods.Level2Selection{Method: method, Step: method.Flow.Step, Outcome: signinmethods.Level2Verify})
+	}
+	return choices, nil
+}
+
+// Recompute alternatives on every render, including after a refused code.
+func otherLevel2Choices(ctx context.Context, db recoveryCodeCounter, registry *signinmethods.Registry,
+	policy signinmethods.LevelPolicy, ac *ceremony.AuthContext, client *record.Client, user *record.User) ([]signinmethods.Level2Selection, error) {
+	choices, err := registry.Level2Choices(policy, ac.GetTargetACRLevel(client.DefaultACRLevel), user)
+	if err != nil {
+		return nil, nil
+	}
+	choices, err = withRecoveryCode(ctx, db, registry, user, choices)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(choices, func(c signinmethods.Level2Selection) bool {
+		return c.Outcome == signinmethods.Level2Skip || ceremony.AuthState(c.Step.State) == ac.AuthState
+	}), nil
 }

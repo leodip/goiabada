@@ -260,14 +260,13 @@
 "auth.otp.remember_browser.other" = "تذكر هذا المتصفح لمدة {{.count}} يوم"
 "auth.otp.remember_browser_hint" = "يرجى عدم استخدام هذا الخيار على المتصفحات المشتركة. قد يتيح ملف تعريف ارتباط تخطي الرمز حتى بعد تسجيل الخروج."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "استخدام رمز استرداد"
 "auth.otp_recovery.title" = "استخدام رمز استرداد"
 "auth.otp_recovery.instructions" = "يرجى إدخال أحد رموز الاسترداد التي حفظتها عند إعداد المصادقة الثنائية. يعمل كل رمز مرة واحدة."
 "auth.otp_recovery.code_label" = "رمز الاسترداد"
 "auth.otp_recovery.button" = "التحقق"
-"auth.otp_recovery.back" = "استخدام تطبيق المصادقة بدلًا من ذلك"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -625,7 +624,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "إزالة رموز الاسترداد بواسطة مسؤول"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "تمت إزالة رموز الاسترداد نتيجة إجراء قام به أحد المسؤولين."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "تعطيل رموز الاسترداد"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "تم تعطيل رموز الاسترداد بعد 100 محاولة فاشلة متتالية. لا يتم إرسال هذا البريد الإلكتروني تلقائيًا حتى الآن."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "تم تعطيل رموز الاسترداد بعد 100 محاولة فاشلة متتالية لتسجيل الدخول باستخدام رمز استرداد."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "تم استبدال رموز الاسترداد"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "إبلاغ المستخدم بأن رموز استرداد جديدة حلت محل الرموز السابقة."
 "adminconsole.email_templates.email.new_user_setup.name" = "إعداد المستخدم الجديد"

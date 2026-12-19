@@ -145,7 +145,7 @@ func TestRender_EveryValueAPageShowsOrTakesIsMarkedByItsDirection(t *testing.T) 
 				{`input#otp[autocomplete="one-time-code"]`, "ltr", ""},
 				{"code#otp-secret", "ltr", "JBSWY3DPEHPK3PXP"},
 			}},
-		{"the recovery code page", "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+		{"the recovery code page", "/layouts/auth_layout.html", "/auth_recovery_code.html",
 			map[string]interface{}{},
 			[]valueMark{{"input#recoveryCode", "ltr", ""}}},
 		{"the new recovery codes page", "/layouts/auth_layout.html", "/auth_recovery_codes.html",

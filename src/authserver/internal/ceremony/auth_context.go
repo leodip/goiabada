@@ -26,6 +26,7 @@ const (
 	AuthStateLevel1Completed         AuthState = "level1_password_completed"
 	AuthStateLevel1ExistingSession   AuthState = "level1_existing_session"
 	AuthStateLevel2OTP               AuthState = "level2_otp"
+	AuthStateLevel2RecoveryCode      AuthState = "level2_recovery_code"
 	AuthStateLevel2RecoveryCodes     AuthState = "level2_recovery_codes"
 	AuthStateAuthenticationCompleted AuthState = "authentication_completed"
 	AuthStateRequiresKeepSignedIn    AuthState = "requires_keep_signed_in"

@@ -189,7 +189,7 @@ func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 			readCalls := 0
 			readSubmission := func() OTPFormSubmission {
 				readCalls++
-				return OTPFormSubmission{Kind: OTPFormCode, Code: "123456"}
+				return OTPFormSubmission{Code: "123456"}
 			}
 
 			op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: tc.sessionValid}, auditLogger, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
@@ -210,8 +210,6 @@ func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 	}
 }
 
-// When proof stands, OTPSubmission.Run calls readSubmission once and dispatches to the selected
-// form arm.
 func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	recentPwd := now.Add(-5 * time.Minute)
@@ -222,56 +220,37 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 		SignInMethodsLevel2:             `["otp"]`,
 	}
 
-	for _, tc := range []struct {
-		name       string
-		submission OTPFormSubmission
-		wantAnswer OTPAnswer
-	}{
-		{
-			name:       "code form",
-			submission: OTPFormSubmission{Kind: OTPFormCode, Code: ""},
-			wantAnswer: OTPCodeMissing,
-		},
-		{
-			name:       "recovery-code form",
-			submission: OTPFormSubmission{Kind: OTPFormRecoveryCode, Code: ""},
-			wantAnswer: OTPRecoveryCodeMissing,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := datamocks.NewDatabase(t)
-			db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
-				Return(&record.User{ID: 7, Enabled: true, OTPEnabled: true, AuthStateGeneration: 3}, nil).Once()
-			db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-client").
-				Return(&record.Client{ID: 10, ClientIdentifier: "app-client", Enabled: true}, nil).Once()
+	db := datamocks.NewDatabase(t)
+	db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
+		Return(&record.User{ID: 7, Enabled: true, OTPEnabled: true, AuthStateGeneration: 3}, nil).Once()
+	db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-client").
+		Return(&record.Client{ID: 10, ClientIdentifier: "app-client", Enabled: true}, nil).Once()
 
-			ac := ceremony.NewAuthContext(ceremony.Request{
-				CeremonyID: "ceremony-1",
-				ClientID:   "app-client",
-			})
-			ac.AuthState = ceremony.AuthStateLevel2OTP
-			ac.UserID = 7
-			ac.AuthMethods = "pwd"
-			ac.Level1AuthCompleted = true
-			ac.Level1VerifiedAt = &recentPwd
-			ac.AuthStateGeneration = 3
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: "ceremony-1",
+		ClientID:   "app-client",
+	})
+	ac.AuthState = ceremony.AuthStateLevel2OTP
+	ac.UserID = 7
+	ac.AuthMethods = "pwd"
+	ac.Level1AuthCompleted = true
+	ac.Level1VerifiedAt = &recentPwd
+	ac.AuthStateGeneration = 3
 
-			readCalls := 0
-			readSubmission := func() OTPFormSubmission {
-				readCalls++
-				return tc.submission
-			}
-
-			op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
-				WithNow(func() time.Time { return now })
-			res, err := op.Run(context.Background(), &fakeOTPSubmissionBrowser{}, settings, ac, "", readSubmission)
-
-			require.NoError(t, err)
-			assert.Equal(t, 1, readCalls, "readSubmission must be called exactly once when proof stands")
-			assert.Equal(t, tc.wantAnswer, res.Answer)
-			db.AssertExpectations(t)
-		})
+	readCalls := 0
+	readSubmission := func() OTPFormSubmission {
+		readCalls++
+		return OTPFormSubmission{}
 	}
+
+	op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+		WithNow(func() time.Time { return now })
+	res, err := op.Run(context.Background(), &fakeOTPSubmissionBrowser{}, settings, ac, "", readSubmission)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, readCalls, "readSubmission must be called exactly once when proof stands")
+	assert.Equal(t, OTPCodeMissing, res.Answer)
+	db.AssertExpectations(t)
 }
 
 // Against a stored authenticator, a code from the next step gets the same answer, the same rate
@@ -362,7 +341,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 			op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
-				return OTPFormSubmission{Kind: OTPFormCode, Code: tc.code}
+				return OTPFormSubmission{Code: tc.code}
 			})
 
 			require.NoError(t, err)
@@ -423,7 +402,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 			WithNow(func() time.Time { return now })
 		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
-			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}
+			return OTPFormSubmission{Code: nextStepCode}
 		})
 
 		require.NoError(t, err)
@@ -479,7 +458,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		op := NewOTPSubmission(db, &fakePasswordSubmissionDatabase{}, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 			WithNow(func() time.Time { return now })
 		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
-			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}
+			return OTPFormSubmission{Code: nextStepCode}
 		})
 
 		require.NoError(t, err)
@@ -553,7 +532,7 @@ func TestOTP_ActivePolicyDisallowedRestartsWithoutReadingOrEnrolling(t *testing.
 		op := NewOTPPrompt(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil,
 			rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).WithRegistry(reg).WithNow(func() time.Time { return now })
 		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","security_key"]`}
-		res, err := op.Run(t.Context(), &fakeOTPSubmissionBrowser{}, settings, ac, "", false)
+		res, err := op.Run(t.Context(), &fakeOTPSubmissionBrowser{}, settings, ac, "")
 		require.NoError(t, err)
 		assert.Equal(t, "/auth/level1", res.NextStep)
 		assert.Empty(t, ac.OTPKeyURL)
@@ -578,7 +557,7 @@ func TestOTP_ActivePolicyDisallowedRestartsWithoutReadingOrEnrolling(t *testing.
 			rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 			WithRegistry(reg).WithNow(func() time.Time { return now })
 
-		res, err := op.Run(context.Background(), browser, keyOnlySettings, ac, "", false)
+		res, err := op.Run(context.Background(), browser, keyOnlySettings, ac, "")
 		require.NoError(t, err)
 		assert.Equal(t, "/auth/level1", res.NextStep)
 		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
@@ -588,12 +567,11 @@ func TestOTP_ActivePolicyDisallowedRestartsWithoutReadingOrEnrolling(t *testing.
 
 	for _, kind := range []struct {
 		name string
-		form OTPFormKind
-		key  string
+
+		key string
 	}{
-		{"code submission", OTPFormCode, ""},
-		{"setup submission", OTPFormCode, "otpauth://totp/Goiabada:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Goiabada"},
-		{"recovery-code submission", OTPFormRecoveryCode, ""},
+		{"code submission", ""},
+		{"setup submission", "otpauth://totp/Goiabada:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Goiabada"},
 	} {
 		t.Run("OTPSubmission "+kind.name+" restarts before reading submission when otp is disallowed", func(t *testing.T) {
 			db := datamocks.NewDatabase(t)
@@ -618,7 +596,7 @@ func TestOTP_ActivePolicyDisallowedRestartsWithoutReadingOrEnrolling(t *testing.
 
 			res, err := op.Run(context.Background(), browser, keyOnlySettings, ac, "", func() OTPFormSubmission {
 				readCalls++
-				return OTPFormSubmission{Kind: kind.form, Code: "123456"}
+				return OTPFormSubmission{Code: "123456"}
 			})
 			require.NoError(t, err)
 			assert.Equal(t, OTPRestarted, res.Answer)

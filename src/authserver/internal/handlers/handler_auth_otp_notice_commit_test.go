@@ -144,7 +144,7 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 				ceremonyStore *handlersmocks.CeremonyStore, pageRenderer *handlersmocks.PageRenderer,
 				rr *httptest.ResponseRecorder, before *record.User) *http.Request {
 				req := recoveryNoticeRequest(t, signInNoticeSettings(), recoveryCodeTyped)
-				ceremonyStore.On("GetAuthContext", mock.Anything).Return(otpNoticeCeremony(), nil)
+				ceremonyStore.On("GetAuthContext", mock.Anything).Return(recoveryNoticeCeremony(), nil)
 				stubAcceptedRecoveryCode(database, auditLogger, before, 3)
 				ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
 				ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(nil).Once()
@@ -169,7 +169,11 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				emailSender := accounthandlersmocks.NewEmailSender(t)
 				jobs := &signInNoticeJobs{}
-				handler := buildAuthOTPPost(authOTPPostDeps{
+				build := buildAuthOTPPost
+				if path.email == emailtemplate.RecoveryCodeUsed {
+					build = buildAuthRecoveryCodePost
+				}
+				handler := build(authOTPPostDeps{
 					pageRenderer:  pageRenderer,
 					ceremonyStore: ceremonyStore,
 					database:      database,

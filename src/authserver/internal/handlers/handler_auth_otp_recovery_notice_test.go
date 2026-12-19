@@ -56,7 +56,7 @@ func recoveryNoticeRequest(t *testing.T, settings *record.Settings, code string)
 	form := url.Values{}
 	form.Add(ceremony.IDField, testCeremonyID)
 	form.Add("recoveryCode", code)
-	req, err := http.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, "/auth/recovery-code", strings.NewReader(form.Encode()))
 	require.NoError(t, err)
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 	ctx := requestid.NewContext(req.Context(), signInNoticeRequestID)
@@ -77,9 +77,16 @@ func otpNoticeCeremony() *ceremony.AuthContext {
 	return ac
 }
 
+func recoveryNoticeCeremony() *ceremony.AuthContext {
+	ac := otpNoticeCeremony()
+	ac.AuthState = ceremony.AuthStateLevel2RecoveryCode
+	return ac
+}
+
 // stubAcceptedRecoveryCode answers a recovery code that is claimed, leaving remaining unused.
 func stubAcceptedRecoveryCode(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
 	user *record.User, remaining int) {
+	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Once()
 	database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil)
 	expectOTPWriteTransactions(database)
 	expectUserRowLocked(database, user)
@@ -123,7 +130,7 @@ func expectSignInNotice(pageRenderer *handlersmocks.PageRenderer, emailSender *a
 	return captured
 }
 
-func TestHandleAuthOTPPost_TellsTheUserARecoveryCodeSignedIn(t *testing.T) {
+func TestHandleAuthRecoveryCodePost_TellsTheUserARecoveryCodeSignedIn(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		locale        string
@@ -145,7 +152,7 @@ func TestHandleAuthOTPPost_TellsTheUserARecoveryCodeSignedIn(t *testing.T) {
 			emailSender := accounthandlersmocks.NewEmailSender(t)
 			jobs := &signInNoticeJobs{}
 
-			handler := buildAuthOTPPost(authOTPPostDeps{
+			handler := buildAuthRecoveryCodePost(authOTPPostDeps{
 				pageRenderer:  pageRenderer,
 				ceremonyStore: ceremonyStore,
 				database:      database,
@@ -155,7 +162,7 @@ func TestHandleAuthOTPPost_TellsTheUserARecoveryCodeSignedIn(t *testing.T) {
 
 			req := recoveryNoticeRequest(t, signInNoticeSettings(), recoveryCodeTyped)
 			rr := httptest.NewRecorder()
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(otpNoticeCeremony(), nil)
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(recoveryNoticeCeremony(), nil)
 			stubAcceptedRecoveryCode(database, auditLogger, enrolledNoticeUser(t, tc.locale), tc.remaining)
 			ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(tc.saveErr).Once()
 			if tc.saveErr == nil {
@@ -191,7 +198,7 @@ func TestHandleAuthOTPPost_TellsTheUserARecoveryCodeSignedIn(t *testing.T) {
 
 // Where no recovery-code notice may go, the step hands nothing off: a wrong code, a used one, no
 // code, and an accepted code with SMTP off or to an unverified address.
-func TestHandleAuthOTPPost_SendsNoRecoveryCodeNoticeWhereNoneMayGo(t *testing.T) {
+func TestHandleAuthRecoveryCodePost_SendsNoRecoveryCodeNoticeWhereNoneMayGo(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		code    string
@@ -210,9 +217,9 @@ func TestHandleAuthOTPPost_SendsNoRecoveryCodeNoticeWhereNoneMayGo(t *testing.T)
 				database.On("IncrementUserRecoveryCodeConsecutiveFailures", mock.Anything, otpWriteTx, user.ID).Return(false, nil).Once()
 				database.On("UserRecoveryCodeExists", mock.Anything, otpWriteTx, user.ID, mock.Anything).Return(false, nil).Once()
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-					Return(&record.Client{ClientIdentifier: "test-client"}, nil)
+					Return(&record.Client{ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Mandatory}, nil)
 				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedRecoveryCode, mock.Anything).Return().Once()
-				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_recovery_code.html",
 					mock.Anything).Return(nil).Once()
 			}},
 		{"a code already used", recoveryCodeTyped,
@@ -226,10 +233,10 @@ func TestHandleAuthOTPPost_SendsNoRecoveryCodeNoticeWhereNoneMayGo(t *testing.T)
 				database.On("IncrementUserRecoveryCodeConsecutiveFailures", mock.Anything, otpWriteTx, user.ID).Return(false, nil).Once()
 				database.On("UserRecoveryCodeExists", mock.Anything, otpWriteTx, user.ID, mock.Anything).Return(true, nil).Once()
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-					Return(&record.Client{ClientIdentifier: "test-client"}, nil)
+					Return(&record.Client{ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Mandatory}, nil)
 				auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodeReplayDetected, mock.Anything).Return().Once()
 				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedRecoveryCode, mock.Anything).Return().Once()
-				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_recovery_code.html",
 					mock.Anything).Return(nil).Once()
 			}},
 		{"no code", "  ",
@@ -238,8 +245,8 @@ func TestHandleAuthOTPPost_SendsNoRecoveryCodeNoticeWhereNoneMayGo(t *testing.T)
 				ceremonyStore *handlersmocks.CeremonyStore, pageRenderer *handlersmocks.PageRenderer) {
 				database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
-					Return(&record.Client{ClientIdentifier: "test-client"}, nil)
-				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
+					Return(&record.Client{ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Mandatory}, nil)
+				pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_recovery_code.html",
 					mock.Anything).Return(nil).Once()
 			}},
 		{"an accepted code with SMTP off", recoveryCodeTyped,
@@ -268,7 +275,7 @@ func TestHandleAuthOTPPost_SendsNoRecoveryCodeNoticeWhereNoneMayGo(t *testing.T)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			jobs := &signInNoticeJobs{}
 
-			handler := buildAuthOTPPost(authOTPPostDeps{
+			handler := buildAuthRecoveryCodePost(authOTPPostDeps{
 				pageRenderer:  pageRenderer,
 				ceremonyStore: ceremonyStore,
 				database:      database,
@@ -279,7 +286,7 @@ func TestHandleAuthOTPPost_SendsNoRecoveryCodeNoticeWhereNoneMayGo(t *testing.T)
 			settings := signInNoticeSettings()
 			req := recoveryNoticeRequest(t, settings, tc.code)
 			rr := httptest.NewRecorder()
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(otpNoticeCeremony(), nil)
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(recoveryNoticeCeremony(), nil)
 			tc.arrange(rr, req, enrolledNoticeUser(t, "en"), settings, database, auditLogger, ceremonyStore, pageRenderer)
 
 			handler.ServeHTTP(rr, req)

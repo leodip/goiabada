@@ -192,14 +192,13 @@
 "auth.otp.remember_browser.other" = "{{.count}}일 동안 이 브라우저 기억하기"
 "auth.otp.remember_browser_hint" = "공유 브라우저에서는 사용하지 마세요. 쿠키를 통해 로그아웃한 후에도 코드 입력을 건너뛸 수 있습니다."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "복구 코드 사용"
 "auth.otp_recovery.title" = "복구 코드 사용"
 "auth.otp_recovery.instructions" = "2단계 인증을 설정할 때 저장한 복구 코드 중 하나를 입력하세요. 각 코드는 한 번만 사용할 수 있습니다."
 "auth.otp_recovery.code_label" = "복구 코드"
 "auth.otp_recovery.button" = "확인"
-"auth.otp_recovery.back" = "인증 앱 사용"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -557,7 +556,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "관리자의 복구 코드 삭제"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "관리자의 작업으로 복구 코드가 삭제되면 보냅니다."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "복구 코드 사용 중지"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "100회 연속으로 시도에 실패하여 복구 코드 사용이 중지되었습니다. 이 이메일은 아직 자동으로 전송되지 않습니다."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "복구 코드로 로그인하는 데 100회 연속 실패하여 복구 코드 사용이 중지되었습니다."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "복구 코드 교체"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "새 복구 코드 세트가 이전 세트를 대체했음을 사용자에게 알립니다."
 "adminconsole.email_templates.email.new_user_setup.name" = "새 사용자 설정"

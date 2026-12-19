@@ -162,14 +162,13 @@
 "auth.otp.remember_browser.other" = "Diesen Browser für {{.count}} Tage merken"
 "auth.otp.remember_browser_hint" = "Verwenden Sie dies nicht in gemeinsam genutzten Browsern. Mit einem Cookie kann der Code auch nach dem Abmelden übersprungen werden."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Wiederherstellungscode verwenden"
 "auth.otp_recovery.title" = "Wiederherstellungscode verwenden"
 "auth.otp_recovery.instructions" = "Geben Sie einen der Wiederherstellungscodes ein, die Sie bei der Einrichtung der Zwei-Faktor-Authentifizierung gespeichert haben. Jeder Code funktioniert einmal."
 "auth.otp_recovery.code_label" = "Wiederherstellungscode"
 "auth.otp_recovery.button" = "Bestätigen"
-"auth.otp_recovery.back" = "Stattdessen die Authenticator-App verwenden"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -527,7 +526,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Wiederherstellungscodes durch die Administration entfernt"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "Durch eine Änderung der Administration wurden die Wiederherstellungscodes entfernt."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Wiederherstellungscodes deaktiviert"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Die Wiederherstellungscodes wurden nach 100 Fehlversuchen in Folge deaktiviert. Diese E-Mail wird noch nicht automatisch versendet."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Die Wiederherstellungscodes wurden nach 100 fehlgeschlagenen Anmeldeversuchen mit einem Wiederherstellungscode in Folge deaktiviert."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Wiederherstellungscodes ersetzt"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Teilt einem Benutzer mit, dass neue Wiederherstellungscodes die alten ersetzt haben."
 "adminconsole.email_templates.email.new_user_setup.name" = "Einrichtung eines neuen Benutzers"

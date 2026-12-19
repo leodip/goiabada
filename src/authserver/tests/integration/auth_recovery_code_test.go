@@ -12,19 +12,19 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// Signing in with a recovery code, end to end (#257 decisions 4 to 7 and 10): the code form's
-// "Use a recovery code instead" link, the recovery-code form it opens on the same step, and a code
-// taken there in place of the authenticator's, down to the tokens' acr and amr. A recovery code is
+// Switching from OTP to recovery at Level 2, through token issuance. A recovery code is
 // a full second factor, claimed once, refused alike whether wrong or spent, working while the
 // authenticator is disabled, and backed by the authenticator as a code is, so removing the
 // authenticator lowers its sessions and restarts a sign-in in flight (#542).
@@ -80,39 +80,52 @@ func createPublicClientAt(t *testing.T, level record.ACRLevel) (*record.Client, 
 	return client, redirectURI
 }
 
-// openRecoveryCodeForm follows the code form's "Use a recovery code instead" link, which the code
-// form shows to every user with an authenticator, and returns the recovery-code form. codePage is
-// closed.
-func openRecoveryCodeForm(t *testing.T, httpClient *http.Client, codePage *http.Response) *http.Response {
+func selectLevel2(t *testing.T, browser *http.Client, id, method string) *http.Response {
 	t.Helper()
-
-	defer func() { _ = codePage.Body.Close() }()
-	require.Equal(t, http.StatusOK, codePage.StatusCode)
-	doc, err := goquery.NewDocumentFromReader(codePage.Body)
+	req, err := http.NewRequest(http.MethodPost, appConfig.AuthServer.BaseURL+"/auth/level2", strings.NewReader(url.Values{"method": {method}, "ceremonyId": {id}}.Encode()))
 	require.NoError(t, err)
-	require.Equal(t, 1, doc.Find(`input[name="otp"]`).Length(), "the code form")
-	link := doc.Find(`a[href*="form=recovery-code"]`)
-	require.Equal(t, 1, link.Length(), "the code form links to the recovery-code form")
-	assert.Equal(t, "Use a recovery code instead", strings.TrimSpace(link.Text()))
-	href, _ := link.Attr("href")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", appConfig.AuthServer.BaseURL)
+	resp, err := browser.Do(req)
+	require.NoError(t, err)
+	return resp
+}
 
-	form := loadPage(t, httpClient, appConfig.AuthServer.BaseURL+href)
-	require.Equal(t, http.StatusOK, form.StatusCode)
-	return form
+func switchLevel2(t *testing.T, browser *http.Client, page *http.Response, method, path string) *http.Response {
+	t.Helper()
+	defer func() { _ = page.Body.Close() }()
+	require.Equal(t, http.StatusOK, page.StatusCode)
+	doc, err := goquery.NewDocumentFromReader(page.Body)
+	require.NoError(t, err)
+	form := doc.Find(`form[action="/auth/level2"]`)
+	require.Equal(t, 1, form.Find(`button[name="method"][value="`+method+`"]`).Length())
+	id := form.Find(`input[name="ceremonyId"]`).AttrOr("value", "")
+	require.NotEmpty(t, id)
+	resp := selectLevel2(t, browser, id, method)
+	defer func() { _ = resp.Body.Close() }()
+	location := assertRedirect(t, resp, path)
+	result := loadPage(t, browser, location)
+	require.Equal(t, http.StatusOK, result.StatusCode)
+	return result
+}
+
+func openRecoveryCodeForm(t *testing.T, browser *http.Client, page *http.Response) *http.Response {
+	t.Helper()
+	return switchLevel2(t, browser, page, "recovery_code", "/auth/recovery-code")
 }
 
 // submitRecoveryCode posts code from the recovery-code form, naming the ceremony the form names.
-func submitRecoveryCode(t *testing.T, httpClient *http.Client, otpURL string, formPage *http.Response,
+func submitRecoveryCode(t *testing.T, httpClient *http.Client, formPage *http.Response,
 	code string) *http.Response {
 	t.Helper()
 
-	resp, err := httpClient.Do(recoveryCodeRequest(t, otpURL, formPage, code))
+	resp, err := httpClient.Do(recoveryCodeRequest(t, formPage, code))
 	require.NoError(t, err)
 	return resp
 }
 
 // recoveryCodeRequest is the POST submitRecoveryCode sends.
-func recoveryCodeRequest(t *testing.T, otpURL string, formPage *http.Response, code string) *http.Request {
+func recoveryCodeRequest(t *testing.T, formPage *http.Response, code string) *http.Request {
 	t.Helper()
 
 	body, err := io.ReadAll(formPage.Body)
@@ -123,7 +136,7 @@ func recoveryCodeRequest(t *testing.T, otpURL string, formPage *http.Response, c
 	require.Equal(t, 1, doc.Find(`input[name="recoveryCode"]`).Length(), "the recovery-code form")
 	formPage.Body = io.NopCloser(bytes.NewReader(body))
 
-	request, err := http.NewRequest(http.MethodPost, otpURL, strings.NewReader(url.Values{
+	request, err := http.NewRequest(http.MethodPost, formPage.Request.URL.String(), strings.NewReader(url.Values{
 		"recoveryCode": {code},
 		"ceremonyId":   {getCeremonyIDFromPage(t, formPage)},
 	}.Encode()))
@@ -151,11 +164,11 @@ func recoveryCodeSignInTo(t *testing.T, client *record.Client, redirectURI *reco
 	password string, code string) (*http.Client, *http.Response, string) {
 	t.Helper()
 
-	httpClient, codePage, otpURL := startOTPCeremony(t, client, redirectURI, user, password, "")
+	httpClient, codePage, _ := startOTPCeremony(t, client, redirectURI, user, password, "")
 	form := openRecoveryCodeForm(t, httpClient, codePage)
-	resp := submitRecoveryCode(t, httpClient, otpURL, form, code)
+	resp := submitRecoveryCode(t, httpClient, form, code)
 	_ = form.Body.Close()
-	return httpClient, resp, otpURL
+	return httpClient, resp, form.Request.URL.String()
 }
 
 // finishSignIn follows an accepted code through /auth/completed and /auth/issue, and redeems the
@@ -293,18 +306,17 @@ func TestRecoveryCode_OfTwoSubmissionsOfOneCodeExactlyOneSignsIn(t *testing.T) {
 	type browser struct {
 		httpClient *http.Client
 		form       *http.Response
-		otpURL     string
 	}
 	browsers := make([]browser, 2)
 	for i := range browsers {
-		httpClient, codePage, otpURL := startOTPCeremony(t, client, redirectURI, user, password, "")
-		browsers[i] = browser{httpClient, openRecoveryCodeForm(t, httpClient, codePage), otpURL}
+		httpClient, codePage, _ := startOTPCeremony(t, client, redirectURI, user, password, "")
+		browsers[i] = browser{httpClient, openRecoveryCodeForm(t, httpClient, codePage)}
 	}
 
 	// The requests are built here, so the goroutines only send them.
 	requests := make([]*http.Request, 2)
 	for i, b := range browsers {
-		requests[i] = recoveryCodeRequest(t, b.otpURL, b.form, codes[1])
+		requests[i] = recoveryCodeRequest(t, b.form, codes[1])
 		_ = b.form.Body.Close()
 	}
 	statuses := make([]int, 2)
@@ -362,9 +374,9 @@ func TestRecoveryCode_WorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
 	}
 
 	// A wrong recovery code first, which counts nothing against the authenticator either.
-	httpClient, codePage, otpURL := startOTPCeremony(t, client, redirectURI, user, password, "")
+	httpClient, codePage, _ := startOTPCeremony(t, client, redirectURI, user, password, "")
 	form := openRecoveryCodeForm(t, httpClient, codePage)
-	refused := submitRecoveryCode(t, httpClient, otpURL, form, strings.Repeat("0", 24))
+	refused := submitRecoveryCode(t, httpClient, form, strings.Repeat("0", 24))
 	_ = form.Body.Close()
 	body, err := io.ReadAll(refused.Body)
 	require.NoError(t, err)
@@ -372,7 +384,7 @@ func TestRecoveryCode_WorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
 	again := io.NopCloser(bytes.NewReader(body))
 	assertRecoveryCodeRefused(t, refused)
 
-	resp := submitRecoveryCode(t, httpClient, otpURL, &http.Response{StatusCode: http.StatusOK, Body: again}, codes[2])
+	resp := submitRecoveryCode(t, httpClient, &http.Response{StatusCode: http.StatusOK, Body: again, Request: refused.Request}, codes[2])
 	assertRedirect(t, resp, "/auth/completed")
 	_ = resp.Body.Close()
 
@@ -431,25 +443,25 @@ func TestRecoveryCode_ASignInInFlightWhenTheAuthenticatorIsRemovedStartsOver(t *
 	assert.Empty(t, sessions, "no session was created on the removed authenticator's claim")
 }
 
-// TestRecoveryCode_TheFormLinksBackToTheCodeForm: the recovery-code form links back to the code form
-// of the same step, so a user who finds their phone can still use it.
-func TestRecoveryCode_TheFormLinksBackToTheCodeForm(t *testing.T) {
-	client, redirectURI, user, password, _ := createLevel2MandatoryUser(t, true)
-	httpClient, codePage, _ := startOTPCeremony(t, client, redirectURI, user, password, "")
-	form := openRecoveryCodeForm(t, httpClient, codePage)
-	defer func() { _ = form.Body.Close() }()
-
-	doc, err := goquery.NewDocumentFromReader(form.Body)
-	require.NoError(t, err)
-	back := doc.Find(`a[href^="/auth/otp"]`)
-	require.Equal(t, 1, back.Length())
-	href, _ := back.Attr("href")
-	assert.NotContains(t, href, "form=recovery-code")
-
-	resp := loadPage(t, httpClient, appConfig.AuthServer.BaseURL+href)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	codeForm, err := goquery.NewDocumentFromReader(resp.Body)
-	require.NoError(t, err)
-	assert.Equal(t, 1, codeForm.Find(`input[name="otp"]`).Length())
+// The integration server has address limits off. Exhaust only the recovery
+// budget, then switch back and check that the OTP budget is still available.
+func TestRecoveryCode_SwitchAndIndependentLimits(t *testing.T) {
+	client, redirectURI, user, password, secret := createLevel2MandatoryUser(t, true)
+	codes := giveRecoveryCodes(t, user.ID)
+	browser, otpPage, otpURL := startOTPCeremony(t, client, redirectURI, user, password, "")
+	form := openRecoveryCodeForm(t, browser, otpPage)
+	for range 5 {
+		refused := submitRecoveryCode(t, browser, form, "wrong")
+		_ = refused.Body.Close()
+		require.Equal(t, http.StatusOK, refused.StatusCode)
+	}
+	limited := submitRecoveryCode(t, browser, form, codes[0])
+	_ = limited.Body.Close()
+	require.Equal(t, http.StatusTooManyRequests, limited.StatusCode)
+	assert.Equal(t, 10, unusedRecoveryCodesForTest(t, user.ID))
+	otpPage = switchLevel2(t, browser, form, "otp", "/auth/otp")
+	defer func() { _ = otpPage.Body.Close() }()
+	accepted := authenticateWithOTP(t, browser, otpURL, otpPage, otptest.Code(t, secret, time.Now()))
+	defer func() { _ = accepted.Body.Close() }()
+	assertRedirect(t, accepted, "/auth/completed")
 }

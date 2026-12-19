@@ -76,7 +76,10 @@ func activePolicyMultiMethodRegistry(t *testing.T) *signinmethods.Registry {
 				AMRValues:   []string{"recovery_code"},
 			},
 			Flow: signinmethods.Flow{
-				FallbackOf: signinmethods.IDOTP,
+				AllowedLevels:      signinmethods.Level2,
+				AccountFallback:    true,
+				RequiresEnrollment: true,
+				Step:               signinmethods.Step{State: "level2_recovery_code", Path: "/auth/recovery-code"},
 			},
 		},
 		signinmethods.Method{
@@ -246,6 +249,10 @@ func TestActivePolicy_Level2SelectionUsesActiveSettingsAndRefusesUnusable(t *tes
 		{"switch held method", true, true, record.ACRLevel2Optional, ceremony.AuthStateLevel2OTP, "security_key", "/auth/key"},
 		{"no setup when holding another method", true, false, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "security_key", ""},
 		{"no optional setup", false, false, record.ACRLevel2Optional, ceremony.AuthStateRequiresLevel2, "security_key", ""},
+		{"recovery for key alone", false, true, record.ACRLevel2Mandatory, "level2_key", "recovery_code", "/auth/recovery-code"},
+		{"no remaining codes", true, false, record.ACRLevel2Optional, ceremony.AuthStateLevel2OTP, "recovery_code", ""},
+		{"no recovery during setup", false, false, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "recovery_code", ""},
+		{"return to key", true, true, record.ACRLevel2Optional, ceremony.AuthStateLevel2RecoveryCode, "security_key", "/auth/key"},
 		{"unknown choice", true, true, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "unknown", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -257,6 +264,13 @@ func TestActivePolicy_Level2SelectionUsesActiveSettingsAndRefusesUnusable(t *tes
 			ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c1", ClientID: "app"})
 			ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-time.Minute))
 			ac.AuthState = tc.from
+			if tc.choice == "recovery_code" && (tc.key || tc.otp) {
+				count := 0
+				if tc.want != "" {
+					count = 1
+				}
+				db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, (*sql.Tx)(nil), user.ID).Return(count, nil).Once()
+			}
 			if tc.from == ceremony.AuthStateLevel2OTP && !tc.otp {
 				ac.OTPKeyURL = "pending"
 			}

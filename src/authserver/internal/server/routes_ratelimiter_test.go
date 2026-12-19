@@ -274,7 +274,7 @@ func newRoutesTestServerBuilt(t *testing.T, configure func(*config.Config), sess
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false}, nil).Maybe()
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestClientID).
-		Return(&record.Client{ID: 1, ClientIdentifier: routesTestClientID}, nil).Maybe()
+		Return(&record.Client{ID: 1, ClientIdentifier: routesTestClientID, DefaultACRLevel: record.ACRLevel2Mandatory}, nil).Maybe()
 	database.On("ClientHasLogo", mock.Anything, mock.Anything, int64(1)).Return(false, nil).Maybe()
 	armRoutesTestAPIClient(database)
 	ropcEnabled := true
@@ -388,16 +388,23 @@ func armRoutesTestAPIClient(database *datamocks.Database) {
 func otpCeremonyCookie(t *testing.T, s *Server) *http.Cookie {
 	t.Helper()
 
-	r := httptest.NewRequest(http.MethodGet, "/auth/otp", nil)
+	return level2CeremonyCookie(t, s, 1, ceremony.AuthStateLevel2OTP)
+}
+
+func level2CeremonyCookie(t *testing.T, s *Server, userID int64, state ceremony.AuthState) *http.Cookie {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/auth/level2", nil)
 	recorder := httptest.NewRecorder()
 	passwordAt := time.Now().UTC()
 	ac := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID: routesTestCeremonyID,
 		ClientID:   routesTestClientID,
 	})
-	ac.RecordLevel1Verified(signinmethods.IDPassword, &record.User{ID: 1}, passwordAt)
-	ac.AuthState = ceremony.AuthStateLevel2OTP
-	ac.OTPKeyURL = routesTestOTPKeyURL
+	ac.RecordLevel1Verified(signinmethods.IDPassword, &record.User{ID: userID}, passwordAt)
+	ac.AuthState = state
+	if state == ceremony.AuthStateLevel2OTP {
+		ac.OTPKeyURL = routesTestOTPKeyURL
+	}
 	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r, ac))
 
 	cookies := recorder.Result().Cookies()
@@ -673,7 +680,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 		assertRefused(t, exhaust(t, server, pwdIPCeiling, noPassword), pwdIPWindow, shapeOAuth)
 	})
 
-	// The last registration, and the only one whose tier is keyed on something the request
+	// This registration is keyed on something the request
 	// cannot carry by itself: LimitOTP reads the user id out of the auth context and counts
 	// failures, so filling it takes a session mid-ceremony and a code the handler rejects.
 	// Driven on the enrollment branch, where the secret being verified comes from the
@@ -692,6 +699,29 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 		}
 
 		assertRefused(t, exhaust(t, server, otpBudget, post), otpWindow, shapeBrowser)
+	})
+
+	t.Run("POST /auth/recovery-code is limited with the switch off", func(t *testing.T) {
+		t.Parallel()
+		server := newRoutesTestServerWith(t, func(cfg *config.Config) { cfg.AuthServer.RateLimiterEnabled = false })
+		db := server.database.(*datamocks.Database)
+		// A locked set refuses every code without a lookup and still charges the route budget.
+		user := &record.User{ID: 2, Enabled: true, OTPEnabled: true, RecoveryCodeConsecutiveFailures: 100}
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Times(5)
+		for range 5 {
+			tx := new(sql.Tx)
+			datamocks.ExpectRunInTransaction(db, tx)
+			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+		}
+		cookie := level2CeremonyCookie(t, server, user.ID, ceremony.AuthStateLevel2RecoveryCode)
+		post := func(path string) *http.Request {
+			r := browserForm(http.MethodPost, path, "ceremonyId="+routesTestCeremonyID+"&recoveryCode=wrong")
+			r.AddCookie(cookie)
+			return r
+		}
+		assertRefused(t, exhaust(t, server, 5, func(int) *http.Request { return post("/auth/recovery-code") }), 900, shapeBrowser)
+		// The OTP handler must still reach its state gate.
+		assert.Equal(t, http.StatusBadRequest, serve(server, post("/auth/otp")).Code)
 	})
 
 	t.Run("PUT /api/v1/account/otp spends the same bucket", func(t *testing.T) {

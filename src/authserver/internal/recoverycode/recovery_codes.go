@@ -145,10 +145,12 @@ type RecoveryCodeDatabase interface {
 }
 
 // UseRecoveryCode serializes verification with changes of set by taking the user row first.
+// Recheck the caller’s effective policy against the locked holdings.
 // A replay and a wrong code count equally. Only the audit distinguishes them.
-func UseRecoveryCode(ctx context.Context, db RecoveryCodeDatabase, user *record.User, code string) (RecoveryCodeResult, error) {
+func UseRecoveryCode(ctx context.Context, db RecoveryCodeDatabase, user *record.User, code string,
+	registry *signinmethods.Registry, policy signinmethods.LevelPolicy) (RecoveryCodeResult, error) {
 	var result RecoveryCodeResult
-	if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user) {
+	if !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, user) {
 		return result, nil
 	}
 	hash := HashRecoveryCode(code)
@@ -158,7 +160,7 @@ func UseRecoveryCode(ctx context.Context, db RecoveryCodeDatabase, user *record.
 		if err != nil {
 			return err
 		}
-		if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, current) ||
+		if !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, current) ||
 			current.RecoveryCodeConsecutiveFailures >= record.RecoveryCodeConsecutiveFailureLimit {
 			return nil
 		}

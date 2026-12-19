@@ -204,14 +204,13 @@
 "auth.otp.remember_browser.other" = "Запомнить этот браузер на {{.count}} дня"
 "auth.otp.remember_browser_hint" = "Не используйте этот параметр в общих браузерах. Файл cookie может позволить пропустить ввод кода даже после выхода из системы."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Использовать код восстановления"
 "auth.otp_recovery.title" = "Использовать код восстановления"
 "auth.otp_recovery.instructions" = "Введите один из кодов восстановления, сохраненных при настройке двухфакторной аутентификации. Каждый код действует один раз."
 "auth.otp_recovery.code_label" = "Код восстановления"
 "auth.otp_recovery.button" = "Подтвердить"
-"auth.otp_recovery.back" = "Использовать приложение-аутентификатор"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -569,7 +568,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Удаление кодов восстановления администратором"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "Коды восстановления удалены в результате действий администратора."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Отключение кодов восстановления"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Коды восстановления отключены после 100 неудачных попыток подряд. Это письмо пока не отправляется автоматически."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Коды восстановления отключены после 100 неудачных попыток подряд войти с помощью кода восстановления."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Коды восстановления заменены"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Сообщает пользователю, что прежний набор кодов восстановления заменен новым."
 "adminconsole.email_templates.email.new_user_setup.name" = "Настройка нового пользователя"

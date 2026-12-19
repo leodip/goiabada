@@ -179,14 +179,13 @@
 "auth.otp.remember_browser.other" = "在 {{.count}} 天内记住此浏览器"
 "auth.otp.remember_browser_hint" = "请勿在共享浏览器中使用此选项。Cookie 可能会让您在退出登录后仍跳过验证码。"
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "使用恢复代码"
 "auth.otp_recovery.title" = "使用恢复代码"
 "auth.otp_recovery.instructions" = "请输入您设置双因素认证时保存的一个恢复代码。每个代码只能使用一次。"
 "auth.otp_recovery.code_label" = "恢复代码"
 "auth.otp_recovery.button" = "验证"
-"auth.otp_recovery.back" = "改用身份验证器应用"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -544,7 +543,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "管理员已移除恢复代码"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "管理员的操作导致恢复代码被移除时发送。"
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "恢复代码已停用"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "连续 100 次尝试失败后，恢复代码已停用。目前尚未自动发送此邮件。"
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "连续 100 次使用恢复代码登录失败后，恢复代码已停用。"
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "恢复代码已更换"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "告知用户一组新的恢复代码更换了旧的一组。"
 "adminconsole.email_templates.email.new_user_setup.name" = "新用户设置"

@@ -61,6 +61,7 @@ func TestLevel2Transitions(t *testing.T) {
 }
 
 func TestLockoutAndRecreation(t *testing.T) {
+	registry := signinmethods.Default()
 	ctx, tx, db := t.Context(), &sql.Tx{}, datamocks.NewDatabase(t)
 	user := &record.User{ID: 7, OTPEnabled: true, OTPConsecutiveFailures: 100}
 	locked := *user
@@ -68,7 +69,7 @@ func TestLockoutAndRecreation(t *testing.T) {
 	attempt := func(code string) RecoveryCodeResult {
 		datamocks.ExpectRunInTransaction(db, tx)
 		db.EXPECT().GetUserByIDForUpdate(ctx, tx, user.ID).Return(&locked, nil).Once()
-		result, err := UseRecoveryCode(ctx, db, user, code)
+		result, err := UseRecoveryCode(ctx, db, user, code, registry, registry.DefaultPolicy())
 		require.NoError(t, err)
 		return result
 	}

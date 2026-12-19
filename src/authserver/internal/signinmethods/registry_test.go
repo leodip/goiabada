@@ -80,7 +80,7 @@ func TestDefaultRegistry_RegistrationsAndDefaults(t *testing.T) {
 	assert.Equal(t, 100, rc.Flow.Credential.Consecutive)
 	assert.True(t, rc.IsFallback())
 	assert.False(t, rc.IsSelectable())
-	assert.True(t, rc.Flow.Step.IsZero())
+	assert.Equal(t, Step{State: "level2_recovery_code", Path: "/auth/recovery-code"}, rc.Flow.Step)
 
 	_, ok = reg.Method("unknown")
 	assert.False(t, ok)
@@ -1008,6 +1008,7 @@ func TestCredentialMethodLimitsAndAudit(t *testing.T) {
 		pwd, _ := Default().Method(IDPassword)
 		fallback, _ := Default().Method(IDRecoveryCode)
 		fallback.Flow.AccountFallback = false
+		fallback.Flow.Step = Step{}
 		fallback.Flow.FallbackOf = IDPassword
 		fallback.Flow.AllowedLevels = 0 // inherit the new primary's placement
 		fallback.Flow.Credential.Failure = pwd.Flow.Credential.Failure

@@ -174,14 +174,13 @@
 "auth.otp.remember_browser.other" = "このブラウザーを {{.count}} 日間記憶する"
 "auth.otp.remember_browser_hint" = "共有ブラウザーでは使用しないでください。Cookie により、ログアウト後もコードの入力が省略される場合があります。"
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "リカバリーコードを使用"
 "auth.otp_recovery.title" = "リカバリーコードを使用"
 "auth.otp_recovery.instructions" = "二要素認証を設定したときに保存したリカバリーコードのいずれかを入力してください。各コードは 1 回だけ使用できます。"
 "auth.otp_recovery.code_label" = "リカバリーコード"
 "auth.otp_recovery.button" = "確認"
-"auth.otp_recovery.back" = "代わりに認証アプリを使用"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -539,7 +538,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "管理者によるリカバリーコードの削除"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "管理者の操作でリカバリーコードが削除されたときに送信します。"
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "リカバリーコードの無効化"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "試行が 100 回連続で失敗し、リカバリーコードが無効になりました。このメールはまだ自動送信されません。"
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "リカバリーコードでのログインに 100 回連続で失敗したため、リカバリーコードが無効になりました。"
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "リカバリーコードの置き換え"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "新しいリカバリーコードのセットで以前のセットが置き換えられたことをユーザーに知らせます。"
 "adminconsole.email_templates.email.new_user_setup.name" = "新規ユーザーのセットアップ"

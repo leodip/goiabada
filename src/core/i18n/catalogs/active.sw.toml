@@ -193,14 +193,13 @@
 "auth.otp.remember_browser.other" = "Kumbuka kivinjari hiki kwa muda wa siku {{.count}}"
 "auth.otp.remember_browser_hint" = "Usitumie hii kwenye vivinjari vya pamoja. Kidakuzi kinaweza kukuwezesha kuruka msimbo hata baada ya kuondoka."
 
-# --- Recovery code (auth/otp, form=recovery-code) ---------------------------
+# --- Recovery code (auth/recovery-code) ---------------------------
 
 "auth.otp_recovery.page_title" = "Tumia msimbo wa kurejesha akaunti"
 "auth.otp_recovery.title" = "Tumia msimbo wa kurejesha akaunti"
 "auth.otp_recovery.instructions" = "Ingiza mmoja wa misimbo ya kurejesha akaunti uliyohifadhi ulipoweka uthibitishaji wa hatua mbili. Kila msimbo hufanya kazi mara moja."
 "auth.otp_recovery.code_label" = "Msimbo wa kurejesha akaunti"
 "auth.otp_recovery.button" = "Thibitisha"
-"auth.otp_recovery.back" = "Tumia programu yako ya uthibitishaji badala yake"
 
 # --- Recovery codes after the sign-in setup (auth/recovery-codes) -----------
 
@@ -558,7 +557,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Misimbo ya kurejesha akaunti imeondolewa na msimamizi"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "Misimbo ya kurejesha akaunti imeondolewa kutokana na mabadiliko aliyofanya msimamizi."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Misimbo ya kurejesha akaunti imezimwa"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Misimbo ya kurejesha akaunti imezimwa baada ya majaribio 100 mfululizo kushindikana. Barua pepe hii bado haitumwi kiotomatiki."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "Misimbo ya kurejesha akaunti imezimwa baada ya majaribio 100 mfululizo ya kuingia kwa msimbo wa kurejesha akaunti kushindikana."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Misimbo ya kurejesha akaunti imebadilishwa"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Humwambia mtumiaji kuwa seti mpya ya misimbo ya kurejesha akaunti ilichukua nafasi ya ile ya zamani."
 "adminconsole.email_templates.email.new_user_setup.name" = "Usanidi wa mtumiaji mpya"
