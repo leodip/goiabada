@@ -2693,7 +2693,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "Stufe 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "Die verfügbaren Anmeldemethoden werden in dieser Reihenfolge angezeigt."
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "Stufe 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "Die zweiten Faktoren werden in dieser Reihenfolge angezeigt. Wer einen zweiten Faktor einrichten muss, wählt eine Methode aus."
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "Die zweiten Faktoren werden in dieser Reihenfolge angezeigt. Wer einen zweiten Faktor einrichten muss, hat nur dann die Wahl, wenn mehrere Methoden verfügbar sind."
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "Für diese Stufe sind keine Anmeldemethoden registriert."
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "Keine"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "Ausgewählte Methoden"

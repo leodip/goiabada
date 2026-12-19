@@ -2765,7 +2765,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "Poziom 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "Dostępne metody logowania pojawiają się w tej kolejności."
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "Poziom 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "Użytkownicy widzą swoje drugie składniki w tej kolejności. Jeśli muszą skonfigurować drugi składnik, wybierają metodę."
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "Użytkownicy widzą swoje drugie składniki w tej kolejności. Jeśli muszą skonfigurować drugi składnik, mogą wybrać metodę tylko wtedy, gdy dostępnych jest kilka metod."
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "Dla tego poziomu nie zarejestrowano żadnych metod logowania."
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "Brak"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "Wybrane metody"

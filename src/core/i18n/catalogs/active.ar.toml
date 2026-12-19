@@ -2867,7 +2867,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "المستوى 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "تظهر طرق تسجيل الدخول المتاحة بهذا الترتيب."
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "المستوى 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "يرى المستخدمون عوامل المصادقة الثانية بهذا الترتيب. وإذا كان الإعداد مطلوبًا، يختارون طريقة لإعدادها."
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "يرى المستخدمون عوامل المصادقة الثانية بهذا الترتيب. وإذا كان الإعداد مطلوبًا، فلا يمكنهم الاختيار إلا إذا توفرت أكثر من طريقة."
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "لا توجد طرق تسجيل دخول مسجلة لهذا المستوى."
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "لا شيء"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "الطرق المحددة"

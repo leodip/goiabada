@@ -2773,7 +2773,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "Уровень 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "Доступные способы входа отображаются в этом порядке."
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "Уровень 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "Вторые факторы пользователя отображаются в этом порядке. Если нужно настроить второй фактор, пользователь выбирает способ."
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "Вторые факторы пользователя отображаются в этом порядке. Если нужно настроить второй фактор, выбрать способ можно только при наличии нескольких доступных способов."
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "Для этого уровня не зарегистрировано ни одного способа входа."
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "Нет"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "Выбранные способы"

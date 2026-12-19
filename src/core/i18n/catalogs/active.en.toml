@@ -2698,7 +2698,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "Level 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "Users see the available sign-in methods in this order."
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "Level 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "Users see their second factors in this order. If setup is required, they choose a method."
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "Users see their second factors in this order. If setup is required, users choose a method only when more than one is available."
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "No sign-in methods are registered for this level."
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "None"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "Selected methods"

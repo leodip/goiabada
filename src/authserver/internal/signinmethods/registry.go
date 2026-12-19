@@ -393,6 +393,11 @@ func NewRegistryWithDefaults(defaults LevelPolicy, methods ...Method) (*Registry
 				ordered[i].ID(), primary.ID())
 		}
 		if c := ordered[i].Flow.Credential; c != nil {
+			// A credential fallback shares one failure tier. Password checks
+			// reserve a composite budget across account, network and IP tiers.
+			if primary.ID() == IDPassword {
+				return nil, errs.Errorf("fallback %q cannot share the composite password budget", ordered[i].ID())
+			}
 			shared := primary.Flow.Credential
 			if shared == nil || shared.Failure != c.Failure {
 				return nil, errs.Errorf("fallback %q must share the failure tier of %q", ordered[i].ID(), primary.ID())

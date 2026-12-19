@@ -2671,7 +2671,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "Level 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "Metode masuk yang tersedia ditampilkan dalam urutan ini."
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "Level 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "Pengguna melihat faktor kedua mereka dalam urutan ini. Jika perlu menyiapkan faktor kedua, mereka memilih metodenya."
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "Pengguna melihat faktor kedua mereka dalam urutan ini. Jika harus menyiapkan faktor kedua, pengguna hanya dapat memilih jika tersedia lebih dari satu metode."
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "Tidak ada metode masuk yang terdaftar untuk level ini."
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "Tidak ada"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "Metode yang dipilih"

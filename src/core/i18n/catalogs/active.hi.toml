@@ -2741,7 +2741,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "स्तर 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "लॉग इन के उपलब्ध तरीके इस क्रम में दिखते हैं।"
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "स्तर 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "उपयोगकर्ताओं को दूसरे कारक इस क्रम में दिखते हैं। अगर सेटअप ज़रूरी है, तो वे एक तरीका चुनते हैं।"
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "उपयोगकर्ताओं को दूसरे कारक इस क्रम में दिखते हैं। अगर सेटअप ज़रूरी है, तो वे तभी चुन सकते हैं जब एक से ज़्यादा तरीके उपलब्ध हों।"
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "इस स्तर के लिए कोई लॉग इन तरीका पंजीकृत नहीं है।"
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "कोई नहीं"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "चुने गए तरीके"

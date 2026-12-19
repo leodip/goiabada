@@ -2724,7 +2724,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "Kiwango cha 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "Njia zinazopatikana za kuingia huonyeshwa kwa mpangilio huu."
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "Kiwango cha 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "Watumiaji huona vipengele vyao vya pili kwa mpangilio huu. Wakihitajika kusanidi kipengele cha pili, huchagua njia."
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "Watumiaji huona vipengele vyao vya pili kwa mpangilio huu. Wakihitajika kusanidi kipengele cha pili, wanaweza kuchagua njia ikiwa tu kuna zaidi ya njia moja."
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "Hakuna mbinu za kuingia zilizosajiliwa kwa kiwango hiki."
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "Hakuna"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "Mbinu zilizochaguliwa"

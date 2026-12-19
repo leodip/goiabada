@@ -2690,7 +2690,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "第 1 级"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "可用的登录方式按此顺序显示。"
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "第 2 级"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "用户的第二重验证方式按此顺序显示。如果需要设置，用户可以选择一种方式。"
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "用户的第二重验证方式按此顺序显示。如果需要设置，只有在多种方式可用时，用户才能选择。"
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "此级别未注册任何登录方式。"
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "无"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "已选方式"

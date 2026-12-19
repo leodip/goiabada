@@ -1002,6 +1002,16 @@ func TestCredentialMethodLimitsAndAudit(t *testing.T) {
 			assert.Contains(t, audit.EventTypes(), prefix+m.ID())
 		}
 	}
+	t.Run("a fallback cannot share only the password account tier", func(t *testing.T) {
+		pwd, _ := Default().Method(IDPassword)
+		fallback, _ := Default().Method(IDRecoveryCode)
+		fallback.Flow.FallbackOf = IDPassword
+		fallback.Flow.AllowedLevels = 0 // inherit the new primary's placement
+		fallback.Flow.Credential.Failure = pwd.Flow.Credential.Failure
+		_, err := NewRegistry(pwd, fallback)
+		require.ErrorContains(t, err, "composite password budget")
+	})
+
 	m, _ := Default().Method(IDPassword)
 	m.Protocol.ID = "example"
 	for _, bad := range []FailureTier{{}, {Name: "example", Limit: 101, Window: time.Minute}} {

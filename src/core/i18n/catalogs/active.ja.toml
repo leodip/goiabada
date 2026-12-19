@@ -2683,7 +2683,7 @@
 "adminconsole.admin_settings.sign_in_methods.level1.heading" = "レベル 1"
 "adminconsole.admin_settings.sign_in_methods.level1.description" = "利用可能なログイン方法がこの順に表示されます。"
 "adminconsole.admin_settings.sign_in_methods.level2.heading" = "レベル 2"
-"adminconsole.admin_settings.sign_in_methods.level2.description" = "ユーザーの第 2 要素がこの順に表示されます。設定が必要な場合は、ユーザーが方法を選択します。"
+"adminconsole.admin_settings.sign_in_methods.level2.description" = "ユーザーの第 2 要素がこの順に表示されます。設定が必要な場合、利用できる方法が複数あるときだけ、ユーザーが方法を選択します。"
 "adminconsole.admin_settings.sign_in_methods.empty_level" = "このレベルに登録されているログイン方法はありません。"
 "adminconsole.admin_settings.sign_in_methods.none_selected" = "なし"
 "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" = "選択された方法"
