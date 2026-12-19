@@ -344,6 +344,13 @@ func apiRequest(method string, target string, body string) *http.Request {
 	return withRoutesTestSettings(r)
 }
 
+func consoleRecoveryRequest(body string) *http.Request {
+	req := apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", body)
+	token := accountAPIToken()
+	token.Claims["client_id"] = builtin.AdminConsoleClientIdentifier
+	return req.WithContext(reqctx.WithBearerToken(req.Context(), token))
+}
+
 // accountAPIToken is the decoded bearer token apiRequest carries.
 func accountAPIToken() oauth.JWTToken {
 	return routesTestAccessToken(jwt.MapClaims{
@@ -368,14 +375,16 @@ func routesTestAccessToken(claims jwt.MapClaims) oauth.JWTToken {
 // grant_id (#676, #968), and authserver:manage-account held by the test user (#969).
 func armRoutesTestAPIClient(database *datamocks.Database) {
 	implicitOn := true
-	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
-		Return(&record.Client{
-			ID:                       3,
-			ClientIdentifier:         routesTestAPIClientID,
-			Enabled:                  true,
-			ClientCredentialsEnabled: true,
-			ImplicitGrantEnabled:     &implicitOn,
-		}, nil).Maybe()
+	for _, clientID := range []string{routesTestAPIClientID, builtin.AdminConsoleClientIdentifier} {
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, clientID).
+			Return(&record.Client{
+				ID:                       3,
+				ClientIdentifier:         clientID,
+				Enabled:                  true,
+				ClientCredentialsEnabled: true,
+				ImplicitGrantEnabled:     &implicitOn,
+			}, nil).Maybe()
+	}
 	database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, routesTestAccessJTI).Return(false, nil).Maybe()
 	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).
 		Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier}, nil).Maybe()
@@ -766,7 +775,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 			accountEmailChangeWindow, shapeAPI)
 	})
 
-	t.Run("POST /api/v1/account/otp/recovery-codes spends the same bucket", func(t *testing.T) {
+	t.Run("recovery code generation and deletion spend the same password bucket", func(t *testing.T) {
 		t.Parallel()
 		// A new set of recovery codes verifies the same password (#257 decision 8). Refusing the
 		// password route after the new set spent the budget is what says the wrapper is that
@@ -774,11 +783,18 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 		server := newRoutesTestServer(t)
 		recoveryCodesBody := `{"password":"` + routesTestWrongPassword + `"}`
 
+		assert.Equal(t, http.StatusForbidden, serve(server, apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", recoveryCodesBody)).Code)
+
 		for i := 0; i < accountPasswordBudget; i++ {
-			assert.NotEqual(t, http.StatusTooManyRequests,
-				serve(server, apiRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes", recoveryCodesBody)).Code,
+			req := consoleRecoveryRequest(recoveryCodesBody)
+			if i%2 == 1 {
+				req = apiRequest(http.MethodDelete, "/api/v1/account/recovery-codes", recoveryCodesBody)
+			}
+			assert.Equal(t, http.StatusBadRequest, serve(server, req).Code,
 				"guess %d must reach the handler", i+1)
 		}
+
+		assert.Equal(t, http.StatusForbidden, serve(server, apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", recoveryCodesBody)).Code)
 
 		passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
 		assertRefused(t, serve(server, apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)),
@@ -807,10 +823,10 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 
 	t.Run("the password, two-factor and recovery-code changes share one budget of every request", func(t *testing.T) {
 		t.Parallel()
-		// Each of the three sends the user a notice, so every request counts, on the three
-		// together (#724 decision 3). An empty password is refused before it is checked and
+		// Each change sends the user a notice, so every request counts, across all four
+		// routes (#724 decision 3). An empty password is refused before it is checked and
 		// spends nothing on account_password, which keeps the case about this tier. Taking turns
-		// over the routes, then refusing each of them, is what says all three are wrapped and
+		// over the routes, then refusing each of them, is what says all four are wrapped and
 		// share the one counter: an unwrapped route would reach its handler, and a route given a
 		// tier of its own would still have budget left. The email change's tier, which has the
 		// same window and class at half the budget, would refuse the sixth.
@@ -824,13 +840,22 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 				return apiRequest(http.MethodPut, "/api/v1/account/otp", `{"password":"","enabled":false}`)
 			},
 			func() *http.Request {
-				return apiRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes", `{"password":""}`)
+				return consoleRecoveryRequest(`{"password":""}`)
+			},
+			func() *http.Request {
+				return apiRequest(http.MethodDelete, "/api/v1/account/recovery-codes", `{"password":""}`)
 			},
 		}
+		// A different client's rejected generation attempt costs neither bucket.
+		other := func() *http.Request {
+			return apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", `{"password":"wrong"}`)
+		}
+		assert.Equal(t, http.StatusForbidden, serve(server, other()).Code)
 		for i := 0; i < accountCredentialChangeBudget; i++ {
-			assert.NotEqual(t, http.StatusTooManyRequests, serve(server, changes[i%len(changes)]()).Code,
+			assert.Equal(t, http.StatusBadRequest, serve(server, changes[i%len(changes)]()).Code,
 				"change %d must reach the handler", i+1)
 		}
+		assert.Equal(t, http.StatusForbidden, serve(server, other()).Code)
 		for _, change := range changes {
 			assertRefused(t, serve(server, change()), accountCredentialChangeWindow, shapeAPI)
 		}
@@ -872,7 +897,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 				fmt.Sprintf(`{"email":"probe%d@example.com","currentPassword":""}`, attempt))
 		}), accountEmailChangeWindow, shapeAPI)
 
-		assert.True(t, reachesHandler(server, apiRequest(http.MethodPost, "/api/v1/account/otp/recovery-codes",
+		assert.True(t, reachesHandler(server, consoleRecoveryRequest(
 			`{"password":""}`)),
 			"a new set of recovery codes keeps its budget when the email change's is spent")
 	})

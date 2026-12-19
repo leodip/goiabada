@@ -845,13 +845,15 @@ func (s *Server) initRoutes(branches appBranches) {
 		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Put("/otp",
 			apihandlers.HandleAccountOTPPut(s.database, auditLogger, rateLimiter, s.dataCipher, notifier,
 				apiBearer.RequireAdminConsoleClient(), apiBearer.RequireNoRememberedBrowser()))
-		// The count of unused recovery codes checks no credential and stays open under remembered
-		// grants; a new set takes the password and requires step-up on a marked grant (#257
-		// decision 8, #1171 decision 3).
-		r.Get("/otp/recovery-codes", apihandlers.HandleAccountRecoveryCodesGet(s.database))
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
-			apiBearer.RequireNoRememberedBrowser()).Post("/otp/recovery-codes",
+		// Status is readable even on remembered grants. Only the console may receive plaintext
+		// codes (#1262), so refuse other clients before either limiter, as on account deletion.
+		r.Get("/recovery-codes", apihandlers.HandleAccountRecoveryCodesGet(s.database))
+		r.With(apiBearer.RequireAdminConsoleClient(), rateLimiter.LimitAccountCredentialChange,
+			rateLimiter.LimitAccountPassword, apiBearer.RequireNoRememberedBrowser()).Post("/recovery-codes",
 			apihandlers.HandleAccountRecoveryCodesPost(s.database, auditLogger, rateLimiter, notifier))
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Delete("/recovery-codes",
+			apihandlers.HandleAccountRecoveryCodesDelete(s.database, auditLogger, rateLimiter, notifier))
 		// Deleting the account answers only the admin console's own client, so an application the
 		// user granted manage-account cannot delete it (#783 decision 3). The client guard comes
 		// first, so another client's token spends nothing. The deletion checks the password and a

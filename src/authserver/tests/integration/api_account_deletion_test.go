@@ -219,6 +219,7 @@ func TestAPIAccountDeletion_DeletesWithARecoveryCode(t *testing.T) {
 // A wrong or used recovery code is refused with one answer and deletes nothing; a refused deletion
 // spends no recovery code, so the same code still deletes afterwards.
 func TestAPIAccountDeletion_RefusesAWrongOrUsedRecoveryCodeAndSpendsNone(t *testing.T) {
+	requireDatabaseAuditLogsEnabled(t)
 	user := consoleSignInUser(t, "en")
 	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	_, codes := enableAuthenticatorOverAPI(t, accessToken)
@@ -233,6 +234,10 @@ func TestAPIAccountDeletion_RefusesAWrongOrUsedRecoveryCodeAndSpendsNone(t *test
 	}
 	assert.True(t, userExists(t, user.ID))
 
+	assert.Len(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodeReplayDetected), 1)
+	stored, err := database.GetUserByID(t.Context(), nil, user.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, stored.RecoveryCodeConsecutiveFailures)
 	// Both codes at once is refused before anything is checked.
 	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{
 		Password: deletionUserPassword, OTPCode: "123456", RecoveryCode: codes[1]})
@@ -389,4 +394,45 @@ func TestAPIAccountDeletion_TheLastAdministratorIsRefused(t *testing.T) {
 			}}, auditRows(t, readerToken, audit.EventRememberedBrowserForgotten, deletedReqID))
 		})
 	}
+}
+
+func TestAPIAccountDeletion_OnlyTheThresholdDisablesRecoveryCodes(t *testing.T) {
+	requireDatabaseAuditLogsEnabled(t)
+	useMailpitSMTP(t)
+	user := consoleSignInUser(t, "en")
+	token := consoleAccessToken(t, user, deletionUserPassword)
+	giveAuthenticator(t, user)
+	codes := giveRecoveryCodes(t, user.ID)
+	// Seed in one transaction instead of sending 99 requests through the password limiter.
+	ctx := t.Context()
+	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		for range 99 {
+			if _, err := database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	for _, code := range []string{"wrong", codes[0]} {
+		status, body, _ := deleteAccount(t, token, api.DeleteAccountRequest{Password: deletionUserPassword, RecoveryCode: code})
+		require.Equal(t, http.StatusBadRequest, status)
+		assert.Equal(t, "INVALID_RECOVERY_CODE", body["error_code"])
+		assert.Equal(t, api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 10, LockedOut: true}, recoveryStatus(t, token))
+	}
+	// The same set is locked at sign-in. Even a valid unused code must be
+	// refused there without triggering another lockout audit or notice.
+	client, redirect := createPublicClientAt(t, record.ACRLevel2Mandatory)
+	_, refused, _ := recoveryCodeSignInTo(t, client, redirect, user, deletionUserPassword, codes[1])
+	assertRecoveryCodeRefused(t, refused)
+	assert.Equal(t, 10, unusedRecoveryCodesForTest(t, user.ID))
+	assert.Len(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesDisabled), 1)
+	require.Len(t, awaitMailWithSubject(t, user.Email, "Your recovery codes were disabled", 1), 1)
+	status, body := postRecoveryCodes(t, token, deletionUserPassword)
+	require.Equal(t, http.StatusOK, status, string(body))
+	assert.Equal(t, api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 10}, recoveryStatus(t, token))
+	stored, err := database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.Zero(t, stored.RecoveryCodeConsecutiveFailures)
+	require.Len(t, awaitMailWithSubject(t, user.Email, recoveryCodesReplacedSubjectEn, 1), 1)
+	assert.Len(t, sentTo(t, user.Email), 2, "one lockout notice and one replacement")
 }

@@ -2348,7 +2348,7 @@ password (a disabled user, two-factor authentication, a legal document owed) spe
 `ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
 the password it mails a verification code to whatever address the user asks for, whatever the resend cooldown (#683, #947 decision 7), and
 `account_credential_change`, 10 an hour per account shared by the Account API's password change,
-sign-in username change, optional email removal, two-factor change and new set of recovery codes,
+sign-in username change, optional email removal, two-factor change and recovery code creation, replacement and deletion,
 mounted ahead of `account_password` so it counts
 refused requests too. Without it nothing bounds how often one account succeeds at those changes,
 and each sends a security notice (#724 decision 3). Account deletion is on `account_password`
@@ -2613,8 +2613,10 @@ have plain names, which section 2.2.2 allows.
     enabled holder of `authserver:manage` there and in an earlier check made before the
     credentials. The credentials are checked against the first read of the user, so the row read
     under the deletion's lock must still hold the same password hash and, while two-factor is on,
-    the authenticator generation the code was accepted for; a recovery code is claimed in the
-    deletion's transaction (#783). `RequireNoRememberedBrowser` sits behind
+    the authenticator generation the code was accepted for; the deletion verifies a recovery code with
+    `recoverycode.UseRecoveryCodeTx` under that same lock. A refusal commits just the failure
+    count shared with sign-in. Only the transition to 100 audits `recovery_codes_disabled`
+    and sends the lockout notice. A successful claim rolls back if deletion fails (#783, #1262). `RequireNoRememberedBrowser` sits behind
     `RequireAdminConsoleClient` and `LimitAccountPassword` so `CLIENT_NOT_ALLOWED` and 429
     precedence stay intact while a remembered-browser or malformed-`amr` grant is challenged before
     reading credentials, claiming recovery codes or deleting the account (#1171 decision 3).
@@ -2634,15 +2636,19 @@ have plain names, which section 2.2.2 allows.
     uncounted, since only the console's token, which is handed the setup key, reaches them (#943,
     #1171 decision 3).
   - `PUT /api/v1/account/password`, `PUT /api/v1/account/username`, `DELETE /api/v1/account/email` and
-    `POST /api/v1/account/otp/recovery-codes` mount `RequireNoRememberedBrowser` behind
+    `POST` and `DELETE /api/v1/account/recovery-codes` mount `RequireNoRememberedBrowser` behind
     `LimitAccountCredentialChange` and `LimitAccountPassword`,
     so existing all-request charges and 429 precedence stay intact while a remembered-browser or
     malformed-`amr` grant is challenged before body parsing, user lookup, password verification or
-    password failure charges. `GET /api/v1/account/otp/recovery-codes` stays open under existing
-    rules (#1171 decision 3).
+    password failure charges. Only the console client can receive plaintext recovery codes.
+    POST puts `RequireAdminConsoleClient` before both limiters. DELETE remains available to
+    any account client with the password. Both mutations recheck the verified password hash
+    under the user lock. A concurrent password change returns `AUTHENTICATION_FAILED`
+    without charging a failed guess. GET returns eligibility, total, unused count and
+    lockout status even on a remembered grant (#1171 decision 3, #1262).
   - In the admin console, `HandleChangePasswordPost` (`/account/change-password`), `HandleOTPGet`
-    (on `GetAccountOTPEnrollment`), `HandleOTPPost` (on enable, disable, new recovery codes, and
-    blank-code enrollment redraws), `HandleEmailPost` (`/account/email`),
+    (on `GetAccountOTPEnrollment`), `HandleOTPPost` (on enable, disable and blank-code enrollment redraws),
+    `HandleRecoveryCodesPost` (`/account/recovery-codes`), `HandleEmailPost` (`/account/email`),
     `HandleEmailPendingCancelPost` (`/account/email-cancel-pending`, returning to the originating
     `/account/email-verification` while SMTP is on or `/account/email` otherwise),
     `HandleEmailVerificationPost` (`/account/email-verification`), and `HandleDeleteAccountPost`

@@ -190,7 +190,7 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 			map[string]interface{}{}, signedInAna,
 			valueMarks{fields: []string{hiddenIdentifierTag}}},
 		{"the delete page", "/account/delete", "/layouts/menu_layout.html", "/account_delete.html",
-			map[string]interface{}{"otpEnabled": true}, signedInAna,
+			map[string]interface{}{"otpEnabled": true, "recoveryAvailable": true}, signedInAna,
 			valueMarks{fields: []string{hiddenIdentifierTag, fieldTagOf("otp"), fieldTagOf("recoveryCode")}}},
 		{"the authenticator page, enrolling", "/account/otp", "/layouts/menu_layout.html", "/account_otp.html",
 			map[string]interface{}{"otpEnabled": false, "base64Image": "aW1hZ2U=", "secretKey": "JBSWY3DPEHPK3PXP"}, signedInAna,
@@ -200,6 +200,12 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 			}},
 		{"the authenticator page, its new recovery codes", "/account/otp", "/layouts/menu_layout.html", "/account_otp.html",
 			map[string]interface{}{"otpEnabled": true, "recoveryCodes": []string{"ABCD-EFGH-1234", "WXYZ-5678-QRST"}}, signedInAna,
+			valueMarks{
+				fields:    []string{hiddenIdentifierTag},
+				shownLike: []string{`<ol class="secret-key max-w-lg" id="recovery-codes" dir="ltr" aria-label="[^"]+">`},
+			}},
+		{"the recovery codes page", "/account/recovery-codes", "/layouts/menu_layout.html", "/account_recovery_codes.html",
+			map[string]interface{}{"status": api.AccountRecoveryCodesResponse{Eligible: true, Total: 1, Remaining: 1}, "recoveryCodes": []string{"ABCD-EFGH-1234"}}, signedInAna,
 			valueMarks{
 				fields:    []string{hiddenIdentifierTag},
 				shownLike: []string{`<ol class="secret-key max-w-lg" id="recovery-codes" dir="ltr" aria-label="[^"]+">`},

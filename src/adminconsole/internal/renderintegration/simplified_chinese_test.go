@@ -108,9 +108,9 @@ func TestSimplifiedChinese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.
 	}
 }
 
-// The account's two-factor page in Simplified Chinese says how many recovery codes are unused, and
+// The account's recovery codes page in Simplified Chinese says how many recovery codes are unused, and
 // that none are in a sentence of its own.
-func TestSimplifiedChinese_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
+func TestSimplifiedChinese_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
 	for _, tc := range []struct {
 		remaining int
 		want      string
@@ -118,12 +118,11 @@ func TestSimplifiedChinese_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testin
 		{1, "您的10个恢复代码中有1个未使用。"},
 		{2, "您的10个恢复代码中有2个未使用。"},
 		{10, "您的10个恢复代码中有10个未使用。"},
-		{0, "您没有未使用的恢复代码。请获取一组新代码，以便在丢失身份验证器应用时仍能登录。"},
+		{0, "您没有未使用的恢复代码。"},
 	} {
 		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-				"otpEnabled":             true,
-				"recoveryCodesRemaining": tc.remaining,
+			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+				"status": recoverySet(tc.remaining),
 			}, "zh-Hans", true)
 			assert.Contains(t, out, tc.want)
 		})

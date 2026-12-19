@@ -28,21 +28,21 @@ import (
 
 const accountDeletePath = "/account/delete"
 
-// deleteAccountAPI answers the page's port: the profile, for whether two-factor authentication is
-// on, and the deletion, which records what it was sent and answers refusal.
+// deleteAccountAPI answers the page's port: recovery code status and the deletion, which records what it was sent and answers refusal.
 type deleteAccountAPI struct {
-	otpEnabled   bool
-	refusal      error
-	profileCalls int
+	otpEnabled  bool
+	remaining   int
+	refusal     error
+	statusCalls int
 
 	sent       *api.DeleteAccountRequest
 	sentBearer string
 	deletions  int
 }
 
-func (a *deleteAccountAPI) GetAccountProfile(_ context.Context, _ string) (*api.UserResponse, error) {
-	a.profileCalls++
-	return &api.UserResponse{ID: 7, Email: "someone@example.com", OTPEnabled: a.otpEnabled}, nil
+func (a *deleteAccountAPI) GetAccountRecoveryCodes(_ context.Context, _ string) (*api.AccountRecoveryCodesResponse, error) {
+	a.statusCalls++
+	return &api.AccountRecoveryCodesResponse{Eligible: a.otpEnabled, Total: 10, Remaining: a.remaining}, nil
 }
 
 func (a *deleteAccountAPI) DeleteAccount(_ context.Context, accessToken string, request *api.DeleteAccountRequest) error {
@@ -93,17 +93,26 @@ func TestHandleDeleteAccount_IsNotFoundWhileTheSettingIsOff(t *testing.T) {
 // The page asks for the second factor only while two-factor authentication is on, and opens on the
 // one-time code, not the recovery code.
 func TestHandleDeleteAccountGet_AsksForASecondFactorOnlyWithTwoFactorOn(t *testing.T) {
-	for _, otpEnabled := range []bool{true, false} {
+	for _, tc := range []struct {
+		eligible  bool
+		remaining int
+		available bool
+	}{
+		{false, 0, false},
+		{true, 0, false},
+		{true, 7, true},
+	} {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_delete.html").Once()
 
-		HandleDeleteAccountGet(httpHelper, &deleteAccountAPI{otpEnabled: otpEnabled}).ServeHTTP(httptest.NewRecorder(),
+		HandleDeleteAccountGet(httpHelper, &deleteAccountAPI{otpEnabled: tc.eligible, remaining: tc.remaining}).ServeHTTP(httptest.NewRecorder(),
 			handlertest.Request(http.MethodGet, accountDeletePath, handlertest.WithAccessToken(),
 				handlertest.WithSettings(deletionSettings(true))))
 
 		bind := handlertest.Bind(t, httpHelper)
-		assert.Equal(t, otpEnabled, bind["otpEnabled"], "two-factor authentication on: %v", otpEnabled)
+		assert.Equal(t, tc.eligible, bind["otpEnabled"])
+		assert.Equal(t, tc.available, bind["recoveryAvailable"])
 		assert.Equal(t, false, bind["useRecoveryCode"], "the page opens on the one-time code")
 		assert.Nil(t, bind["error"])
 	}
@@ -215,7 +224,7 @@ func TestHandleDeleteAccountPost_EachRefusalIsShownOnTheForm(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_delete.html").Once()
 
-			client := &deleteAccountAPI{otpEnabled: true, refusal: &apiclient.APIError{
+			client := &deleteAccountAPI{otpEnabled: true, remaining: 7, refusal: &apiclient.APIError{
 				Code: tc.code, Message: "the sentence for " + tc.name, StatusCode: tc.status}}
 			rec := httptest.NewRecorder()
 			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, &signInRecorder{}, consoleBaseURL).ServeHTTP(rec,
@@ -338,7 +347,7 @@ func TestHandleDeleteAccountPost_StepUpRedirectsToSignInLeavingSessionIntact(t *
 	HandleDeleteAccountPost(httpHelper, store, client, signIn, consoleBaseURL).ServeHTTP(rec, req)
 
 	require.Equal(t, 1, signIn.calls)
-	assert.Zero(t, client.profileCalls, "step-up does not re-read profile to redraw form")
+	assert.Zero(t, client.statusCalls, "step-up does not re-read status to redraw form")
 	assert.Equal(t, consoleBaseURL+"/account/delete?signed_in_again=1", signIn.redirectBack)
 	assert.Equal(t, oauthclient.SignInOptions{
 		Prompt:          "login",

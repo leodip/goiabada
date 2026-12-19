@@ -254,7 +254,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		origEntry := entriesBefore[0]
 
 		// 2. Non-sensitive Account reads remain accessible on the live skipped grant.
-		remResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/otp/recovery-codes", markedAccess, nil)
+		remResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/recovery-codes", markedAccess, nil)
 		require.Equal(t, http.StatusOK, remResp.StatusCode)
 		var remBody api.AccountRecoveryCodesResponse
 		require.NoError(t, json.NewDecoder(remResp.Body).Decode(&remBody))
@@ -273,8 +273,8 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		//    password change.
 		newPassword := fake.Password(20)
 
-		refusedCodesResp, refusedCodesReqID := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/otp/recovery-codes",
-			markedAccess, api.CreateAccountRecoveryCodesRequest{Password: password})
+		refusedCodesResp, refusedCodesReqID := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/recovery-codes",
+			markedAccess, api.ChangeAccountRecoveryCodesRequest{Password: password})
 		assertAPIStepUpRefusal(t, refusedCodesResp)
 
 		refusedExportResp, refusedExportReqID := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/export",
@@ -310,8 +310,8 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		assert.True(t, sessAfterAbandon.RememberedBrowserManagementID.Valid)
 		assert.Equal(t, origEntry.ManagementID, sessAfterAbandon.RememberedBrowserManagementID.String)
 
-		stillRefusedCodes, _ := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/otp/recovery-codes",
-			markedAccess, api.CreateAccountRecoveryCodesRequest{Password: password})
+		stillRefusedCodes, _ := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/recovery-codes",
+			markedAccess, api.ChangeAccountRecoveryCodesRequest{Password: password})
 		assertAPIStepUpRefusal(t, stillRefusedCodes)
 
 		// 5. Complete step-up with password + real TOTP -> fresh unmarked console grant, without
@@ -359,9 +359,9 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		assert.NotContains(t, string(exportBytes), rememberedCookie.Value)
 		assert.Len(t, auditDetailsByRequestID(t, audit.EventExportedOwnUserData, exportReqID), 1)
 
-		// 6b. Deliberate retry: POST /api/v1/account/otp/recovery-codes replaces the code set.
-		codesResp, codesReqID := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/otp/recovery-codes",
-			freshAccess, api.CreateAccountRecoveryCodesRequest{Password: password})
+		// 6b. Deliberate retry: POST /api/v1/account/recovery-codes replaces the code set.
+		codesResp, codesReqID := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/recovery-codes",
+			freshAccess, api.ChangeAccountRecoveryCodesRequest{Password: password})
 		codesBytes, err := io.ReadAll(codesResp.Body)
 		_ = codesResp.Body.Close()
 		require.NoError(t, err)
@@ -403,8 +403,8 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		}}, auditDetailsByRequestID(t, audit.EventRememberedBrowserForgotten, pwdReqID))
 
 		// The stale marked access token remains rejected on protected Account routes.
-		staleResp, _ := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/otp/recovery-codes",
-			markedAccess, api.CreateAccountRecoveryCodesRequest{Password: newPassword})
+		staleResp, _ := fx.apiRequest(browser, http.MethodPost, "/api/v1/account/recovery-codes",
+			markedAccess, api.ChangeAccountRecoveryCodesRequest{Password: newPassword})
 		assert.Equal(t, http.StatusUnauthorized, staleResp.StatusCode)
 		_ = staleResp.Body.Close()
 	})
@@ -470,7 +470,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		// 3. On the live skipped grant: remaining count (1) is readable, but disabling OTP or
 		//    requesting enrollment is challenged with RFC 9470 401 before side effects.
-		remResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/otp/recovery-codes", markedAccess, nil)
+		remResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/recovery-codes", markedAccess, nil)
 		require.Equal(t, http.StatusOK, remResp.StatusCode)
 		var remBefore api.AccountRecoveryCodesResponse
 		require.NoError(t, json.NewDecoder(remResp.Body).Decode(&remBefore))
@@ -538,7 +538,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		// The last recovery code is now spent (remaining == 0), while OTP stays enabled until the
 		// caller deliberately submits password-confirmed removal.
-		remAfterStepUpResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/otp/recovery-codes", recoveryAccess, nil)
+		remAfterStepUpResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/recovery-codes", recoveryAccess, nil)
 		require.Equal(t, http.StatusOK, remAfterStepUpResp.StatusCode)
 		var remAfterStepUp api.AccountRecoveryCodesResponse
 		require.NoError(t, json.NewDecoder(remAfterStepUpResp.Body).Decode(&remAfterStepUp))
@@ -625,7 +625,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		assert.Equal(t, initialGen+2, afterEnable.Level2Generation)
 		assert.EqualValues(t, 0, afterEnable.OTPConsecutiveFailures)
 
-		remAfterEnableResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/otp/recovery-codes", recoveryAccess, nil)
+		remAfterEnableResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/recovery-codes", recoveryAccess, nil)
 		require.Equal(t, http.StatusOK, remAfterEnableResp.StatusCode)
 		var remAfterEnable api.AccountRecoveryCodesResponse
 		require.NoError(t, json.NewDecoder(remAfterEnableResp.Body).Decode(&remAfterEnable))

@@ -34,22 +34,23 @@ type UpdateAccountOTPRequest struct {
 }
 
 // UpdateAccountOTPResponse is the account API's answer to PUT /api/v1/account/otp: the user and,
-// when the request turned two-factor authentication on, the set of recovery codes created with the
+// when the user enrolled their first second factor, the set of recovery codes created with the
 // authenticator. The set is in this response only, so a caller shows it now or never (#257).
 type UpdateAccountOTPResponse struct {
 	User          UserResponse `json:"user"`
 	RecoveryCodes []string     `json:"recoveryCodes,omitempty"`
 }
 
-// AccountRecoveryCodesResponse is the account API's answer to GET
-// /api/v1/account/otp/recovery-codes: how many of the user's recovery codes are unused (#257).
+// AccountRecoveryCodesResponse describes the account's set without revealing any codes.
 type AccountRecoveryCodesResponse struct {
-	Remaining int `json:"remaining"`
+	Eligible  bool `json:"eligible"`
+	Total     int  `json:"total"`
+	Remaining int  `json:"remaining"`
+	LockedOut bool `json:"lockedOut"`
 }
 
-// CreateAccountRecoveryCodesRequest asks POST /api/v1/account/otp/recovery-codes for a new set of
-// recovery codes, which replaces the user's current set. The password is the user's own.
-type CreateAccountRecoveryCodesRequest struct {
+// ChangeAccountRecoveryCodesRequest confirms a POST or DELETE to /api/v1/account/recovery-codes.
+type ChangeAccountRecoveryCodesRequest struct {
 	Password string `json:"password"`
 }
 

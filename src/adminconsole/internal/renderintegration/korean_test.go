@@ -115,9 +115,9 @@ func TestKorean_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 	}
 }
 
-// The account's two-factor page in Korean says how many recovery codes are unused, each count
+// The account's recovery codes page in Korean says how many recovery codes are unused, each count
 // joined to its counter, and that none are in a sentence of its own.
-func TestKorean_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
+func TestKorean_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
 	for _, tc := range []struct {
 		remaining int
 		want      string
@@ -125,12 +125,11 @@ func TestKorean_TheRecoveryCodesSectionCountsTheUnusedCodes(t *testing.T) {
 		{1, "복구 코드 10개 중 1개가 사용되지 않았습니다."},
 		{2, "복구 코드 10개 중 2개가 사용되지 않았습니다."},
 		{10, "복구 코드 10개 중 10개가 사용되지 않았습니다."},
-		{0, "사용하지 않은 복구 코드가 없습니다. 인증 앱을 잃어버려도 로그인할 수 있도록 새 코드 세트를 받으세요."},
+		{0, "사용하지 않은 복구 코드가 없습니다."},
 	} {
 		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_otp.html", map[string]interface{}{
-				"otpEnabled":             true,
-				"recoveryCodesRemaining": tc.remaining,
+			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
+				"status": recoverySet(tc.remaining),
 			}, "ko", true)
 			assert.Contains(t, out, tc.want)
 		})

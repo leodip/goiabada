@@ -42,6 +42,7 @@ func TestHandleAccountDeletionPost_DeletesWithAFullWidthRecoveryCode(t *testing.
 	f.expectCaller(user)
 	f.expectEarlyCheck(false, 0)
 	stub := f.expectDeletionOpened(user)
+	f.database.On("CountUnusedUserRecoveryCodes", mock.Anything, deletionTx, deletionUserID).Return(9, nil).Once()
 	f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID,
 		recoverycode.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).Once()
 	f.expectDeletionCompleted()

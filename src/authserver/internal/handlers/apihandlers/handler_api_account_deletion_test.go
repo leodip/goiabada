@@ -374,6 +374,7 @@ func TestHandleAccountDeletionPost_DeletesWithARecoveryCode(t *testing.T) {
 	var order []string
 	note := func(edge string) { order = append(order, edge) }
 	stub := f.expectDeletionOpened(user, note)
+	f.database.On("CountUnusedUserRecoveryCodes", mock.Anything, deletionTx, deletionUserID).Return(9, nil).Once()
 	f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID,
 		recoverycode.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).
 		Run(func(mock.Arguments) { order = append(order, "claim") }).Once()
@@ -618,7 +619,7 @@ func TestHandleAccountDeletionPost_BothCodesAtOnceIsRefused(t *testing.T) {
 
 // A wrong recovery code and a used one get the same answer (decision 2), and each spends the
 // budget; a used one is audited as a replay. The claim is on the deletion's transaction, which
-// rolls back, so nothing is deleted.
+// commits just the failure count.
 func TestHandleAccountDeletionPost_AWrongOrUsedRecoveryCodeIsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -636,7 +637,8 @@ func TestHandleAccountDeletionPost_AWrongOrUsedRecoveryCodeIsRefused(t *testing.
 			codeHash := recoverycode.HashRecoveryCode(deletionRecoveryCode)
 			f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID, codeHash).
 				Return(false, nil).Once()
-			f.database.On("UserRecoveryCodeExists", mock.Anything, (*sql.Tx)(nil), deletionUserID, codeHash).
+			f.database.On("IncrementUserRecoveryCodeConsecutiveFailures", mock.Anything, deletionTx, deletionUserID).Return(false, nil).Once()
+			f.database.On("UserRecoveryCodeExists", mock.Anything, deletionTx, deletionUserID, codeHash).
 				Return(tc.used, nil).Once()
 			if tc.used {
 				f.auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodeReplayDetected, map[string]interface{}{
@@ -651,7 +653,7 @@ func TestHandleAccountDeletionPost_AWrongOrUsedRecoveryCodeIsRefused(t *testing.
 			assert.Equal(t, "INVALID_RECOVERY_CODE", errorCodeOf(t, rr))
 			assert.Equal(t, "That recovery code isn't right, or it was already used.", descriptionOf(t, rr))
 			assert.Equal(t, 1, f.credentials.failures)
-			require.Error(t, stub.BodyErr, "the deletion's transaction rolls back")
+			require.NoError(t, stub.BodyErr, "the failure count commits without deleting the account")
 			assert.Empty(t, f.jobs.jobs)
 		})
 	}
@@ -666,6 +668,7 @@ func TestHandleAccountDeletionPost_TheLastAdministratorUnderTheLockIsRefused(t *
 	f.expectCaller(user)
 	f.expectEarlyCheck(true, 2)
 	stub := f.expectDeletionOpened(user)
+	f.database.On("CountUnusedUserRecoveryCodes", mock.Anything, deletionTx, deletionUserID).Return(9, nil).Once()
 	f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID,
 		recoverycode.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).Once()
 	f.expectGuardReads(deletionTx, true)

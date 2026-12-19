@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/recoverycode"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -36,16 +37,13 @@ type accountDeletionDatabase interface {
 	revocation.Database
 
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
-	TryUseUserRecoveryCode(ctx context.Context, tx *sql.Tx, userID int64, codeHash string) (bool, error)
-	UserRecoveryCodeExists(ctx context.Context, tx *sql.Tx, userID int64, codeHash string) (bool, error)
+	recoverycode.RecoveryCodeDatabase
 	DeleteUser(ctx context.Context, tx *sql.Tx, userID int64) error
 }
 
 // The deletion's transaction returns these to say why it rolled back, so the response is written
 // after it rather than inside a body a deadlock can run again.
 var (
-	// errRecoveryCodeRefused is a recovery code that the user's set does not hold unused.
-	errRecoveryCodeRefused = errors.New("the recovery code is wrong or already used")
 	// errSecondFactorNowRequired is two-factor authentication turned on after the request read the
 	// account without it, so the request carried no second factor that was checked.
 	errSecondFactorNowRequired = errors.New("two-factor authentication was turned on after the account was read")
@@ -79,7 +77,8 @@ var (
 // The deletion is DeleteUser in a transaction whose first statement takes the administrators' lock,
 // rolled back when it would leave no enabled user holding manage. A recovery code is claimed on that
 // same transaction, so a deletion refused or rolled back spends none, and one that commits deletes it
-// with the rest of the set. The row read under its lock must still hold the password and the
+// with the rest of the set. A refused code commits only its failure count.
+// The row read under its lock must still hold the password and the
 // authenticator the request was checked against: one replaced in between is refused as a wrong
 // password or code, spending nothing. Before reading sessions and deleting the user, the transaction
 // purges the owner's remembered browsers (active and stale alike) under the held owner row lock so
@@ -180,9 +179,10 @@ func HandleAccountDeletionPost(
 		// the deletion's transaction below; an authenticator code is checked here, against the
 		// stored authenticator, as at sign-in.
 		useRecoveryCode := false
-		if user.OTPEnabled {
+		hasSecondFactor := signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user)
+		if hasSecondFactor {
 			switch {
-			case otpCode != "":
+			case user.OTPEnabled && otpCode != "":
 				if !verifyDeletionOTPCode(w, r, database, auditLogger, credentialFailures, dataCipher, notifier,
 					user, subject, otpCode) {
 					return
@@ -196,7 +196,7 @@ func HandleAccountDeletionPost(
 			}
 		}
 
-		codeHash := recoverycode.HashRecoveryCode(req.RecoveryCode)
+		var recovery recoverycode.RecoveryCodeResult
 		usedOTPCode := user.OTPEnabled && !useRecoveryCode
 		// The owner's remembered browsers are purged and counted under the held user row lock
 		// before session reads and DeleteUser's cascade (#1170 decision 4), and the apps the
@@ -208,6 +208,7 @@ func HandleAccountDeletionPost(
 		var forgottenRememberedBrowsers int64
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			current = nil
+			recovery = recoverycode.RecoveryCodeResult{}
 			deliveries = nil
 			forgottenRememberedBrowsers = 0
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
@@ -227,20 +228,23 @@ func HandleAccountDeletionPost(
 			if locked.PasswordHash != user.PasswordHash {
 				return errPasswordReplaced
 			}
-			if locked.OTPEnabled && !user.OTPEnabled {
+			stillRequired := signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, locked)
+			if stillRequired && !hasSecondFactor {
 				return errSecondFactorNowRequired
 			}
 			// Two-factor removed meanwhile leaves the password alone enough, as decision 1 allows.
-			if locked.OTPEnabled && usedOTPCode && locked.Level2Generation != user.Level2Generation {
+			if stillRequired && usedOTPCode && (!locked.OTPEnabled || locked.Level2Generation != user.Level2Generation) {
 				return errAuthenticatorReplaced
 			}
 			if useRecoveryCode {
-				used, claimErr := database.TryUseUserRecoveryCode(r.Context(), tx, user.ID, codeHash)
+				var claimErr error
+				recovery, claimErr = recoverycode.UseRecoveryCodeTx(r.Context(), database, tx, locked, req.RecoveryCode)
 				if claimErr != nil {
-					return errs.Wrap(claimErr, "unable to claim the recovery code")
+					return errs.Wrap(claimErr, "unable to verify the recovery code")
 				}
-				if !used {
-					return errRecoveryCodeRefused
+				if recovery.Outcome != recoverycode.RecoveryCodeAccepted {
+					// Commit only the failure counter. No deletion or other effects.
+					return nil
 				}
 			}
 			holdsManage, guardErr := administrators.userHoldsManage(r.Context(), database, user.ID)
@@ -274,8 +278,8 @@ func HandleAccountDeletionPost(
 		case errors.Is(err, errLastAdministrator):
 			writeLocalizedError(w, r, lastAdministrator, "LAST_ADMINISTRATOR", http.StatusConflict)
 			return
-		case errors.Is(err, errRecoveryCodeRefused):
-			refuseDeletionRecoveryCode(w, r, database, auditLogger, credentialFailures, user.ID, subject, codeHash)
+		case err == nil && useRecoveryCode && recovery.Outcome != recoverycode.RecoveryCodeAccepted:
+			refuseDeletionRecoveryCode(w, r, auditLogger, credentialFailures, notifier, user.ID, subject, recovery)
 			return
 		case errors.Is(err, errPasswordReplaced):
 			// Not a guess: the password was right when it was checked, so it spends nothing.
@@ -418,20 +422,15 @@ func verifyDeletionOTPCode(w http.ResponseWriter, r *http.Request, database acco
 	return false
 }
 
-// refuseDeletionRecoveryCode answers a recovery code the deletion's transaction could not claim:
-// the budget spent, a used code of the current set audited as a replay, and the sign-in page's one
-// answer for a wrong code and a used one (#257 decisions 6 and 10). The transaction rolled back, so
-// nothing was deleted and no code was spent.
-func refuseDeletionRecoveryCode(w http.ResponseWriter, r *http.Request, database accountDeletionDatabase,
-	auditLogger AuditLogger, credentialFailures CredentialFailureRecorder, userID int64, subject string, codeHash string) {
-
-	exists, err := database.UserRecoveryCodeExists(r.Context(), nil, userID, codeHash)
-	if err != nil {
-		writeInternalServerError(w, r, err)
-		return
+// A wrong, replayed or disabled code has the same public refusal.
+func refuseDeletionRecoveryCode(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger,
+	credentialFailures CredentialFailureRecorder, notifier AccountNotifier, userID int64, subject string, result recoverycode.RecoveryCodeResult) {
+	if result.Disabled {
+		auditLogger.Log(r.Context(), audit.EventRecoveryCodesDisabled, map[string]interface{}{"user_id": userID, "logged_in_user": subject})
+		defer notifier.Send(r, accountnotice.RecoveryCodesLockout, accountnotice.To(result.Current))
 	}
 	credentialFailures.RecordCredentialFailure(r)
-	if exists {
+	if result.Outcome == recoverycode.RecoveryCodeReplayed {
 		auditLogger.Log(r.Context(), audit.EventRecoveryCodeReplayDetected, map[string]interface{}{
 			"user_id":        userID,
 			"logged_in_user": subject,

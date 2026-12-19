@@ -23,7 +23,7 @@ var (
 	charUpdateAccountPwd    = &api.UpdateAccountPasswordRequest{CurrentPassword: "old", NewPassword: "new"}
 	charVerifyAccountEmail  = &api.VerifyAccountEmailRequest{VerificationCode: "123456"}
 	charUpdateAccountOTP    = &api.UpdateAccountOTPRequest{Enabled: true, OTPCode: "654321"}
-	charCreateRecoveryCodes = &api.CreateAccountRecoveryCodesRequest{Password: "the-password"}
+	charCreateRecoveryCodes = &api.ChangeAccountRecoveryCodesRequest{Password: "the-password"}
 	charDeleteAccount       = &api.DeleteAccountRequest{Password: "the-password", RecoveryCode: "7kq2-m9xh-4trw-b3np-j6vd-egac"}
 	charAccountLogout       = &api.AccountLogoutRequest{PostLogoutRedirectURI: "https://console.example.com/"}
 	charUpdateAuditSettings = &api.UpdateSettingsAuditLogsRequest{AuditLogRetentionDays: 30}
@@ -292,10 +292,10 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return got.Remaining, nil
+				return *got, nil
 			},
-			verb: "GET", path: "/api/v1/account/otp/recovery-codes", contentType: charJSON,
-			successStatus: 200, reply: `{"remaining":7}`, want: 7,
+			verb: "GET", path: "/api/v1/account/recovery-codes", contentType: charJSON,
+			successStatus: 200, reply: `{"eligible":true,"total":10,"remaining":7,"lockedOut":true}`, want: api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 7, LockedOut: true},
 		},
 		{
 			name: "CreateAccountRecoveryCodes",
@@ -306,10 +306,18 @@ func wireCharacterization() []wireCase {
 				}
 				return got.RecoveryCodes[1], nil
 			},
-			verb: "POST", path: "/api/v1/account/otp/recovery-codes", contentType: charJSON,
+			verb: "POST", path: "/api/v1/account/recovery-codes", contentType: charJSON,
 			bodyOf:        charCreateRecoveryCodes,
 			successStatus: 200, reply: `{"recoveryCodes":["aaaa-bbbb-cccc-dddd-eeee-ffff","7kq2-m9xh-4trw-b3np-j6vd-egac"]}`,
 			want: "7kq2-m9xh-4trw-b3np-j6vd-egac",
+		},
+		{
+			name: "DeleteAccountRecoveryCodes",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.DeleteAccountRecoveryCodes(ctx, charAccessToken, charCreateRecoveryCodes)
+			},
+			verb: "DELETE", path: "/api/v1/account/recovery-codes", contentType: charJSON, bodyOf: charCreateRecoveryCodes,
+			successStatus: 200, reply: `{"success":true}`,
 		},
 		{
 			name: "CreateAccountLogoutRequest",

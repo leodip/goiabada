@@ -73,7 +73,7 @@ var pageGroups = []pageGroup{
 	}},
 	{Name: "Account pages", Server: AdminConsole, Pages: []string{
 		"account-profile", "account-email", "account-email-verification", "account-phone",
-		"account-address", "account-password", "account-authenticator", "account-picture",
+		"account-address", "account-password", "account-authenticator", "account-recovery-codes", "account-picture",
 		"account-applications", "account-legal-documents", "account-sessions", "account-data",
 		"account-delete", "account-deleted",
 	}},

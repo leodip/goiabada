@@ -215,7 +215,6 @@ func TestCredentialNotices_GoToTheRowTheChangeCommittedBeside(t *testing.T) {
 				current := *before
 				current.Email = currentAddress
 				current.EmailVerified = tc.currentVerified
-				current.PasswordHash = "replaced-hash" // a password was there to replace
 				answerLockedRead(t, database, &current)
 
 				rr := httptest.NewRecorder()

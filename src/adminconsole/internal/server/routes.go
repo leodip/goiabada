@@ -196,6 +196,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Post("/phone", accounthandlers.HandlePhonePost(httpHelper, s.sessionStore, apiClient, baseURL))
 		r.Get("/change-password", accounthandlers.HandleChangePasswordGet(httpHelper, s.sessionStore, apiClient))
 		r.Post("/change-password", accounthandlers.HandleChangePasswordPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
+		r.Get("/recovery-codes", accounthandlers.HandleRecoveryCodesGet(httpHelper, apiClient))
+		r.Post("/recovery-codes", accounthandlers.HandleRecoveryCodesPost(httpHelper, apiClient, authHelper, baseURL))
 		r.Get("/otp", accounthandlers.HandleOTPGet(httpHelper, apiClient, authHelper, baseURL))
 		r.Post("/otp", accounthandlers.HandleOTPPost(httpHelper, apiClient, authHelper, baseURL))
 		r.Get("/applications", accounthandlers.HandleApplicationsGet(httpHelper, apiClient))

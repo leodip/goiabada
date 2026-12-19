@@ -536,10 +536,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   production code (including subdirectories of `internal/reqctx`) (#433, #439, #1119)
 - `internal/recoverycode/` - Account recovery codes (#1259). Generates ten 120-bit codes,
   normalizes input and stores only hashes. `UseRecoveryCode` serializes the single-use claim,
-  replay check and consecutive-failure counter under the user lock. It rechecks that the user
-  holds a primary accepted by the effective policy. `CreateOrReplace` counts
+  replay check and consecutive-failure counter under the user lock. At sign-in it rechecks
+  that the user holds a primary accepted by the effective policy. Account deletion calls
+  `UseRecoveryCodeTx` with the row it already locked. Any held Level 2 primary qualifies.
+  Both paths share `verifyLocked`. A refusal commits only the counter and a successful
+  claim rolls back if account deletion fails. `CreateOrReplace` counts
   spent codes too when identifying an existing set. `Delete` and `DeleteTx` report actual
-  deletions. Every level-2 primary calls `EnsureOnFirstLevel2Tx` with pre-enrollment holdings
+  deletions. An explicit delete clears the counter only when a set existed. Removal of the
+  last primary clears it even when no set remains. Every level-2 primary calls `EnsureOnFirstLevel2Tx` with pre-enrollment holdings
   and `DeleteIfNoLevel2RemainsTx` with post-removal holdings in its own transaction.
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
   supplied code, and the seed's encryption at rest. An establish routes through

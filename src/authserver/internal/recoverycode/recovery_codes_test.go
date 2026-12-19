@@ -47,7 +47,7 @@ func TestLevel2Transitions(t *testing.T) {
 	db.EXPECT().GetUserByIDForUpdate(ctx, tx, user.ID).Return(user, nil).Once()
 	db.EXPECT().DeleteUserRecoveryCodes(ctx, tx, user.ID).Return(true, nil).Once()
 	db.EXPECT().ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID).Return(nil).Once()
-	_, deleted, err = Delete(ctx, db, user.ID)
+	_, deleted, err = Delete(ctx, db, user)
 	require.NoError(t, err)
 	assert.True(t, deleted)
 	addOTP() // Explicit deletion survives adding another method.

@@ -93,8 +93,12 @@ func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
 	codeField := regexp.MustCompile(`<div class="field" id="otp-field"( hidden)?>(?s:.*?)<input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code"[^>]*?( disabled)?>`)
 	recoveryField := regexp.MustCompile(`<div class="field" id="recovery-code-field"( hidden)?>(?s:.*?)<input class="control control-mono" id="recoveryCode" type="text" dir="ltr" name="recoveryCode" autocomplete="off"[^>]*?( disabled)?>`)
 
+	without := renderDeletePage(t, map[string]interface{}{"otpEnabled": true})
+	assert.Contains(t, without, `id="otp-field"`)
+	assert.NotContains(t, without, `id="recovery-code-field"`)
+	assert.NotContains(t, without, "data-second-factor-toggle")
 	for _, useRecoveryCode := range []bool{false, true} {
-		out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "useRecoveryCode": useRecoveryCode})
+		out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "recoveryAvailable": true, "useRecoveryCode": useRecoveryCode})
 
 		code := codeField.FindStringSubmatch(out)
 		require.NotNil(t, code, "the one-time code field is drawn")
@@ -112,7 +116,7 @@ func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
 			"the choice is drawn hidden, for the page's script to show")
 		assert.Contains(t, out, `data-use-recovery-code="Use a recovery code instead"`)
 	}
-	out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "useRecoveryCode": false})
+	out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "recoveryAvailable": true, "useRecoveryCode": false})
 	assert.Contains(t, out, `src="/static/pages/account-delete.js`)
 
 	script, err := fs.ReadFile(web.StaticFS(), "pages/account-delete.js")
@@ -134,7 +138,7 @@ func TestRender_AccountDeleted(t *testing.T) {
 
 // The page in another language reads its catalog, with no English left over.
 func TestRender_AccountDelete_IsTranslated(t *testing.T) {
-	bind := map[string]interface{}{"otpEnabled": true, "useRecoveryCode": false}
+	bind := map[string]interface{}{"otpEnabled": true, "recoveryAvailable": true, "useRecoveryCode": false}
 	for _, locale := range []string{"pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "sw", "hi", "ar", "ja", "ko", "zh-Hans"} {
 		t.Run(locale, func(t *testing.T) {
 			out := html.UnescapeString(renderPageWith(t, "/account/delete", "/layouts/menu_layout.html", "/account_delete.html",

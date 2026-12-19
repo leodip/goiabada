@@ -12,7 +12,7 @@
 # Tier 3 / 4 glossary: console di amministrazione; server di autenticazione; permesso;
 # criteri delle password; accedere / uscire; accesso / disconnessione; applicazione for end users;
 # codice monouso; autenticazione a due fattori; email.
-# Typography: straight ' everywhere (never curly ’), including built-in emails; ordinary Italian
+# Typography: straight ' everywhere (never curly '), including built-in emails; ordinary Italian
 # punctuation spacing (no space before : ; ? !); «quoted interface labels».
 # Numeric dates: day/month/year, 24-hour clock. Relative times are whole phrases.
 # Keep Go {{.name}} and JavaScript {{name}} placeholders exactly as in English.
@@ -178,14 +178,14 @@
 
 "auth.recovery_codes.page_title" = "Salva i tuoi codici di recupero"
 "auth.recovery_codes.title" = "Salva i tuoi codici di recupero"
-"auth.recovery_codes.lead" = "Se perdi il telefono, puoi accedere con uno di questi codici al posto di un codice dell'app. Ogni codice funziona una sola volta. Salvali ora in un posto sicuro, come un gestore di password. Non vengono mostrati di nuovo."
+"auth.recovery_codes.lead" = "Usa un codice di recupero se non puoi usare il secondo metodo di accesso. Ogni codice funziona una sola volta. Salvali ora in un luogo sicuro, come un gestore di password. Non verranno mostrati di nuovo."
 "auth.recovery_codes.list_label" = "Codici di recupero"
 "auth.recovery_codes.copy" = "Copia codici"
 "auth.recovery_codes.copied" = "Codici copiati"
 "auth.recovery_codes.copy_failed_status" = "Non è stato possibile copiare i codici. Sono selezionati: puoi copiarli manualmente."
 "auth.recovery_codes.shown_page_title" = "Codici di recupero"
 "auth.recovery_codes.shown_title" = "I tuoi codici di recupero sono già stati mostrati"
-"auth.recovery_codes.shown_lead" = "Vengono mostrati una sola volta. Se non li hai salvati, ottienine di nuovi nella console di amministrazione, in Account, Autenticazione a due fattori."
+"auth.recovery_codes.shown_lead" = "Vengono mostrati una sola volta. Se non li hai salvati, ottienine di nuovi nella console di amministrazione, in Account, Codici di recupero."
 "auth.recovery_codes.continue" = "Continua"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -208,7 +208,7 @@
 "auth.otp_enrollment.copy_failed" = "Copia non riuscita"
 "auth.otp_enrollment.copy_failed_status" = "Non è stato possibile copiare la chiave. È selezionata: puoi copiarla manualmente."
 "auth.otp_enrollment.step3" = "Inserisci il codice a 6 cifre mostrato dall'app."
-"auth.otp_enrollment.recovery_codes_hint" = "I codici di recupero vengono mostrati una sola volta dopo questo passaggio. Se li perdi, apri la console di amministrazione, vai in Account, Autenticazione a due fattori e scegli Ottieni nuovi codici."
+"auth.otp_enrollment.recovery_codes_hint" = "I codici di recupero vengono mostrati una sola volta dopo questo passaggio. Se li perdi, apri la console di amministrazione, vai in Account, Codici di recupero e scegli Ottieni nuovi codici."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -450,6 +450,7 @@
 "adminconsole.account_menu.address" = "Indirizzo"
 "adminconsole.account_menu.change_password" = "Cambia password"
 "adminconsole.account_menu.otp" = "Autenticazione a due fattori"
+"adminconsole.account_menu.recovery_codes" = "Codici di recupero"
 "adminconsole.account_menu.applications" = "Applicazioni"
 "adminconsole.account_menu.sessions" = "Sessioni"
 "adminconsole.account_menu.legal_documents" = "Documenti legali"
@@ -530,7 +531,7 @@
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.name" = "Codici di recupero rimossi da un amministratore"
 "adminconsole.email_templates.email.recovery_codes_removed_by_administrator.sent" = "I codici di recupero sono stati rimossi in seguito a una modifica di un amministratore."
 "adminconsole.email_templates.email.recovery_codes_lockout.name" = "Codici di recupero bloccati"
-"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "I codici di recupero sono stati bloccati dopo 100 tentativi consecutivi di accesso non riusciti con un codice di recupero."
+"adminconsole.email_templates.email.recovery_codes_lockout.sent" = "I codici di recupero sono stati bloccati dopo 100 tentativi consecutivi non riusciti."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Codici di recupero sostituiti"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Avvisa un utente che un nuovo set di codici di recupero ha sostituito il precedente."
 "adminconsole.email_templates.email.new_user_setup.name" = "Configurazione di un nuovo utente"
@@ -931,20 +932,25 @@
 "adminconsole.account.otp.step3" = "Inserisci la password e il codice a 6 cifre mostrato dall'app."
 "adminconsole.account.otp.field.code" = "Codice dell'app"
 "adminconsole.account.otp.enable_button" = "Attiva l'autenticazione a due fattori"
-"adminconsole.account.otp.recovery_codes.title" = "Salva i codici di recupero"
-"adminconsole.account.otp.recovery_codes.lead" = "Se perdi il telefono, puoi accedere con uno di questi codici al posto di un codice dell'app. Ogni codice funziona una sola volta. Salvali ora in un posto sicuro, come un gestore di password. Non vengono mostrati di nuovo."
-"adminconsole.account.otp.recovery_codes.list_label" = "Codici di recupero"
-"adminconsole.account.otp.recovery_codes.copy" = "Copia codici"
-"adminconsole.account.otp.recovery_codes.copied" = "Codici copiati"
-"adminconsole.account.otp.recovery_codes.copy_failed_status" = "Non è stato possibile copiare i codici. Sono selezionati: puoi copiarli manualmente."
-"adminconsole.account.otp.recovery_codes.section_title" = "Codici di recupero"
-"adminconsole.account.otp.recovery_codes.remaining.other" = "{{.count}} dei tuoi 10 codici di recupero non sono ancora stati usati."
-"adminconsole.account.otp.recovery_codes.remaining.one" = "{{.count}} dei tuoi 10 codici di recupero non è ancora stato usato."
-"adminconsole.account.otp.recovery_codes.remaining.none" = "Non hai più codici di recupero inutilizzati. Ottieni un nuovo set per poter accedere anche se perdi l'autenticatore."
-"adminconsole.account.otp.recovery_codes.new_set_lead" = "Se perdi i codici o li hai usati tutti, ottieni un nuovo set. Inserisci la password per confermare che sei tu."
-"adminconsole.account.otp.recovery_codes.new_set_button" = "Ottieni nuovi codici"
-"adminconsole.account.otp.recovery_codes.confirm_title" = "Ottenere nuovi codici di recupero?"
-"adminconsole.account.otp.recovery_codes.confirm_body" = "I codici di recupero attuali smettono di funzionare appena ottieni quelli nuovi, compresi quelli che hai salvato o stampato."
+"adminconsole.account.recovery_codes.title" = "Salva i codici di recupero"
+"adminconsole.account.recovery_codes.lead" = "Usa un codice di recupero se non puoi usare il secondo metodo di accesso. Ogni codice funziona una sola volta. Salvali ora in un luogo sicuro, come un gestore di password. Non verranno mostrati di nuovo."
+"adminconsole.account.recovery_codes.list_label" = "Codici di recupero"
+"adminconsole.account.recovery_codes.copy" = "Copia codici"
+"adminconsole.account.recovery_codes.copied" = "Codici copiati"
+"adminconsole.account.recovery_codes.copy_failed_status" = "Non è stato possibile copiare i codici. Sono selezionati: puoi copiarli manualmente."
+"adminconsole.account.recovery_codes.create" = "Genera codici di recupero"
+"adminconsole.account.recovery_codes.delete" = "Elimina codici di recupero"
+"adminconsole.account.recovery_codes.setup" = "I codici di recupero vengono creati quando configuri l'autenticazione a due fattori."
+"adminconsole.account.recovery_codes.missing" = "Non hai codici di recupero."
+"adminconsole.account.recovery_codes.locked" = "I codici di recupero sono stati disattivati dopo troppi tentativi non riusciti. Genera nuovi codici per poterli usare di nuovo."
+"adminconsole.account.recovery_codes.delete_warning" = "Se elimini questi codici e perdi l'accesso al secondo metodo di accesso, non avrai un'alternativa."
+"adminconsole.account.recovery_codes.remaining.other" = "{{.count}} dei tuoi 10 codici di recupero non sono ancora stati usati."
+"adminconsole.account.recovery_codes.remaining.one" = "{{.count}} dei tuoi 10 codici di recupero non è ancora stato usato."
+"adminconsole.account.recovery_codes.remaining.none" = "Non hai più codici di recupero inutilizzati."
+"adminconsole.account.recovery_codes.new_set_lead" = "Inserisci la password per confermare che sei tu."
+"adminconsole.account.recovery_codes.new_set_button" = "Ottieni nuovi codici"
+"adminconsole.account.recovery_codes.confirm_title" = "Ottenere nuovi codici di recupero?"
+"adminconsole.account.recovery_codes.confirm_body" = "I codici di recupero attuali smettono di funzionare appena ottieni quelli nuovi, compresi quelli che hai salvato o stampato."
 
 # --- Account applications ---------------------------------------------------
 
@@ -3249,6 +3255,7 @@
 "handler.account.new_password_required" = "La nuova password è obbligatoria."
 "handler.account.current_password_incorrect" = "La password non è corretta. Riprova."
 "handler.account.password_incorrect" = "La password non è corretta. Riprova."
+"handler.account.two_factor_not_enabled" = "L'autenticazione a due fattori è disattivata."
 "handler.account.changed_since_loaded" = "L'account è stato modificato da un'altra richiesta dopo il caricamento. Non è stato salvato nulla: ricaricalo e ripeti la modifica."
 "handler.account.recovery_codes_not_found" = "Non ci sono codici di recupero da rimuovere."
 "handler.smtp.not_enabled" = "SMTP non è abilitato"
