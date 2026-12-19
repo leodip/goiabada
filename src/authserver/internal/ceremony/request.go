@@ -137,7 +137,7 @@ type Request struct {
 
 // IsInternalAccount reports whether this request belongs to an internal authserver account
 // step-up ceremony rather than an OAuth2/OIDC client authorization ceremony (#1275).
-func (r Request) IsInternalAccount() bool {
+func (r *Request) IsInternalAccount() bool {
 	return r.AccountReturnPath != ""
 }
 

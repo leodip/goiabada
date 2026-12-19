@@ -205,7 +205,7 @@ func TestValidateLaunch_Refusals(t *testing.T) {
 
 	parser := &fakeTokenParser{
 		tokens: map[string]*oauth.JWTToken{
-			rawHint: validIDToken(settings.Issuer, "mobile-app", "user-sub-1", now.Add(time.Hour).Unix()),
+			rawHint:     validIDToken(settings.Issuer, "mobile-app", "user-sub-1", now.Add(time.Hour).Unix()),
 			"wrong-aud": validIDToken(settings.Issuer, "other-app", "user-sub-1", now.Add(time.Hour).Unix()),
 			"access-tok": {
 				Header: map[string]any{"typ": "at+jwt"},
@@ -346,11 +346,11 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 
 	t.Run("parks only allowlisted params, resolves once, and rejects replay", func(t *testing.T) {
 		handle, err := ParkLaunch(context.Background(), db, settings, url.Values{
-			"client_id":     {"mobile-app"},
-			"id_token_hint": {rawHint},
-			"return_to":     {"https://app.example.com/settings"},
-			"state":         {""},
-			"new_email":     {"ignored@example.com"},
+			"client_id":      {"mobile-app"},
+			"id_token_hint":  {rawHint},
+			"return_to":      {"https://app.example.com/settings"},
+			"state":          {""},
+			"new_email":      {"ignored@example.com"},
 			"request_handle": {"injected"},
 		})
 		require.NoError(t, err)
@@ -359,8 +359,8 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 		// Verify parked form holds no prefill or request_handle.
 		require.Len(t, db.parked, 1)
 		for _, pr := range db.parked {
-			parsed, err := url.ParseQuery(pr.RequestForm)
-			require.NoError(t, err)
+			parsed, parseErr := url.ParseQuery(pr.RequestForm)
+			require.NoError(t, parseErr)
 			assert.False(t, parsed.Has("new_email"))
 			assert.False(t, parsed.Has("request_handle"))
 			assert.True(t, parsed.Has("state"))
@@ -371,7 +371,7 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 			parkedrequest.HandleParameter: {handle},
 			"client_id":                   {"mobile-app"},
 		}, parser, cipher, now)
-		assert.ErrorIs(t, err, ErrParkedRequestUnavailable)
+		require.ErrorIs(t, err, ErrParkedRequestUnavailable)
 
 		// Clean GET resolves and consumes the parked row.
 		lc, err := ResolveLaunch(context.Background(), db, settings, url.Values{
@@ -380,13 +380,13 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "user-sub-1", lc.ExpectedSubject)
 		assert.True(t, lc.StatePresent)
-		assert.Equal(t, "", lc.State)
+		assert.Empty(t, lc.State)
 
 		// Replay fails.
 		_, err = ResolveLaunch(context.Background(), db, settings, url.Values{
 			parkedrequest.HandleParameter: {handle},
 		}, parser, cipher, now)
-		assert.ErrorIs(t, err, ErrParkedRequestUnavailable)
+		require.ErrorIs(t, err, ErrParkedRequestUnavailable)
 	})
 
 	t.Run("client disabled during 5-minute parking window is refused on GET", func(t *testing.T) {
@@ -518,8 +518,8 @@ func TestEvaluateCardAccess_FreshnessAndLoopGuard(t *testing.T) {
 		assert.Equal(t, "/account/password?flow=abc&signed_in_again=1", got)
 
 		_, err = AppendSignedInAgain("https://evil.example/account/password")
-		assert.Error(t, err)
+		require.Error(t, err)
 		_, err = AppendSignedInAgain("//evil.example/account/password")
-		assert.Error(t, err)
+		require.Error(t, err)
 	})
 }

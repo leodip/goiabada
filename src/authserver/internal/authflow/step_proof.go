@@ -248,7 +248,7 @@ func evaluateStepProof(
 		})
 		req := authContext.Request()
 		var client *record.Client
-		if !(req.IsInternalAccount() && req.ClientID == "") {
+		if !req.IsInternalAccount() || req.ClientID != "" {
 			client = clientProvenance(ctx, database, req.ClientID)
 		}
 		return stepProofResult{

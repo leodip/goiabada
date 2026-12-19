@@ -24,12 +24,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 )
 
-type spyAccountCeremonyBrowser struct {
-	added *ceremony.AuthContext
-}
+type spyAccountCeremonyBrowser struct{}
 
-func (b *spyAccountCeremonyBrowser) AddAuthContext(ac *ceremony.AuthContext) error {
-	b.added = ac
+func (b *spyAccountCeremonyBrowser) AddAuthContext(*ceremony.AuthContext) error {
 	return nil
 }
 
@@ -60,13 +57,10 @@ func (s *spyAccountAuditLogger) Log(_ context.Context, event string, details map
 }
 
 type spyStepBrowser struct {
-	saved   *ceremony.AuthContext
 	cleared string
 }
 
-func (b *spyStepBrowser) SaveAuthContext(ac *ceremony.AuthContext) error {
-	cp := *ac
-	b.saved = &cp
+func (b *spyStepBrowser) SaveAuthContext(*ceremony.AuthContext) error {
 	return nil
 }
 func (b *spyStepBrowser) SaveAuthContextIfExpected(_ ceremony.RememberBrowserExpectation, ac *ceremony.AuthContext) error {
@@ -82,19 +76,14 @@ func (b *spyStepBrowser) ReadRememberedBrowserCookie() (rememberedbrowser.Secret
 
 type spyInternalCompletionBrowser struct {
 	spyStepBrowser
-	recordKeepCalled  bool
-	regeneratedID     string
-	regeneratedBindID string
-	deviceWritten     bool
+	recordKeepCalled bool
 }
 
 func (b *spyInternalCompletionBrowser) ConfirmCeremony(string) error { return nil }
-func (b *spyInternalCompletionBrowser) RegenerateSession(id string, _ int64) error {
-	b.regeneratedID = id
+func (b *spyInternalCompletionBrowser) RegenerateSession(string, int64) error {
 	return nil
 }
-func (b *spyInternalCompletionBrowser) RegenerateSessionAndBind(id string, _ int64, _ string, _ ceremony.KeepSignedIn) error {
-	b.regeneratedBindID = id
+func (b *spyInternalCompletionBrowser) RegenerateSessionAndBind(string, int64, string, ceremony.KeepSignedIn) error {
 	return nil
 }
 func (b *spyInternalCompletionBrowser) RecordKeepSignedIn(string, ceremony.KeepSignedIn) error {
@@ -104,7 +93,7 @@ func (b *spyInternalCompletionBrowser) RecordKeepSignedIn(string, ceremony.KeepS
 func (b *spyInternalCompletionBrowser) Device() usersession.Device {
 	return usersession.Device{Identifier: "dev-1", Name: "Browser", Type: "desktop", OS: "Linux"}
 }
-func (b *spyInternalCompletionBrowser) WriteDeviceCookie(string, int) { b.deviceWritten = true }
+func (b *spyInternalCompletionBrowser) WriteDeviceCookie(string, int) {}
 func (b *spyInternalCompletionBrowser) ConsumeRememberedBrowserWork(ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error) {
 	return ceremony.ConsumedRememberedBrowserWork{}, nil
 }
@@ -113,14 +102,14 @@ func (b *spyInternalCompletionBrowser) PublishRememberedBrowserOptIn(context.Con
 }
 
 type spyAccountCompletionSessions struct {
-	valid          bool
-	boundClientID  int64
-	boundReplace   bool
-	boundAuth      usersession.Authentication
-	bindCalled     bool
-	startedClient  int64
-	startCalled    bool
-	returnedSess   *record.UserSession
+	valid         bool
+	boundClientID int64
+	boundReplace  bool
+	boundAuth     usersession.Authentication
+	bindCalled    bool
+	startedClient int64
+	startCalled   bool
+	returnedSess  *record.UserSession
 }
 
 func (s *spyAccountCompletionSessions) HasValidUserSession(us *record.UserSession, _, _ int, _ *int64) bool {

@@ -323,7 +323,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 
 	req := authContext.Request()
 	var client *record.Client
-	if !(req.IsInternalAccount() && req.ClientID == "") {
+	if !req.IsInternalAccount() || req.ClientID != "" {
 		client, err = o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
 		if err != nil {
 			return CompletionResult{}, err
@@ -788,10 +788,11 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	if plan.refreshAuthTime {
 		authentication.AuthTime = authContext.AuthenticatedAt
 	}
+	req := authContext.Request()
 	if plan.replaceAuthentication {
 		authentication.Level1AuthTime = authContext.Level1VerifiedAt
 		authentication.KeepSignedIn = keepSignedIn.SessionKept()
-	} else if authContext.Request().IsInternalAccount() && authContext.Level1AuthCompleted &&
+	} else if req.IsInternalAccount() && authContext.Level1AuthCompleted &&
 		authContext.Level1VerifiedAt != nil && !authContext.Level1VerifiedAt.IsZero() {
 		// Internal account step-up ceremonies that verified level 1 refresh Level1AuthTime and
 		// clear any remembered-browser marker in place while preserving KeepSignedIn (#1275).
@@ -1351,7 +1352,8 @@ func freshLevel1MethodOf(registry *signinmethods.Registry, authContext *ceremony
 // user_session_clients or receive back-channel logout tokens for an unissued sid), and client.ID
 // for normal OAuth ceremonies (#1275).
 func sessionBindClientID(authContext *ceremony.AuthContext, client *record.Client) int64 {
-	if authContext.Request().IsInternalAccount() || client == nil {
+	req := authContext.Request()
+	if req.IsInternalAccount() || client == nil {
 		return 0
 	}
 	return client.ID

@@ -274,7 +274,7 @@ func ParkLaunch(
 	if err != nil {
 		return "", errs.Wrap(err, "unable to look up client for account launch")
 	}
-	if err := validateClientAndReturnTo(ctx, db, settings, client, returnTo); err != nil {
+	if err = validateClientAndReturnTo(ctx, db, settings, client, returnTo); err != nil {
 		return "", err
 	}
 

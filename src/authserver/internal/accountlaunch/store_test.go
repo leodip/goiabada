@@ -135,8 +135,8 @@ func TestStore_DeletionProof_SingleUseExpiryAndFlowBinding(t *testing.T) {
 		{"bumped generation", flowA, 42, "sess-1", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			consumed, err := store.ConsumeDeletionProof(rec, req, tc.flow, tc.uid, tc.sid, tc.gen, now.Add(time.Minute))
-			require.NoError(t, err)
+			consumed, consumeErr := store.ConsumeDeletionProof(rec, req, tc.flow, tc.uid, tc.sid, tc.gen, now.Add(time.Minute))
+			require.NoError(t, consumeErr)
 			assert.False(t, consumed)
 		})
 	}
@@ -149,8 +149,8 @@ func TestStore_DeletionProof_SingleUseExpiryAndFlowBinding(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c, err := store.ConsumeDeletionProof(httptest.NewRecorder(), req, flowA, 42, "sess-1", 3, now.Add(2*time.Minute))
-			assert.NoError(t, err)
+			c, consumeErr := store.ConsumeDeletionProof(httptest.NewRecorder(), req, flowA, 42, "sess-1", 3, now.Add(2*time.Minute))
+			assert.NoError(t, consumeErr)
 			wins <- c
 		}()
 	}

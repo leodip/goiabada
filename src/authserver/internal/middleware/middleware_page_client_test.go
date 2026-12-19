@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
@@ -200,7 +201,7 @@ func (s stubAccountLaunchReader) GetLaunch(_ *http.Request, flowID string) (*acc
 
 func TestAccountCardPageClient(t *testing.T) {
 	flowID, err := accountlaunch.NewFlowID()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	cases := []struct {
 		name       string
