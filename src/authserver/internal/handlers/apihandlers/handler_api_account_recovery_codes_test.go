@@ -105,6 +105,8 @@ func TestHandleAccountRecoveryCodesPost_ReplacesTheSetAndAnswersItOnce(t *testin
 	database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).
 		Run(func(mock.Arguments) { calls = append(calls, "lock") }).Once()
 	var stored []string
+	database.On("CountUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(10, nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, recoveryCodesTx, user.ID).Return(nil).Once()
 	database.On("ReplaceUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID, mock.Anything).Return(nil).
 		Run(func(args mock.Arguments) {
 			stored = args.Get(3).([]string)
@@ -218,6 +220,8 @@ func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.
 
 				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
 				database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+				database.On("CountUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(10, nil).Once()
+				database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, recoveryCodesTx, user.ID).Return(nil).Once()
 				database.On("ReplaceUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID, mock.Anything).Return(nil).Once()
 				auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, map[string]interface{}{
 					"user_id":        user.ID,

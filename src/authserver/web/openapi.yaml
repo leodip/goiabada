@@ -7446,6 +7446,7 @@ paths:
                     kinds: [knowledge]
                     allowedLevels: [1]
                     requiresEnrollment: true
+                    fallback: false
                     fallbackOf: null
                     needs: []
                     missingNeeds: []
@@ -7454,6 +7455,7 @@ paths:
                     kinds: [possession]
                     allowedLevels: [2]
                     requiresEnrollment: true
+                    fallback: false
                     fallbackOf: null
                     needs: []
                     missingNeeds: []
@@ -7462,7 +7464,8 @@ paths:
                     kinds: [possession]
                     allowedLevels: [2]
                     requiresEnrollment: true
-                    fallbackOf: otp
+                    fallback: true
+                    fallbackOf: null
                     needs: []
                     missingNeeds: []
                     available: true
@@ -7526,6 +7529,7 @@ paths:
                     kinds: [knowledge]
                     allowedLevels: [1]
                     requiresEnrollment: true
+                    fallback: false
                     fallbackOf: null
                     needs: []
                     missingNeeds: []
@@ -7534,6 +7538,7 @@ paths:
                     kinds: [possession]
                     allowedLevels: [2]
                     requiresEnrollment: true
+                    fallback: false
                     fallbackOf: null
                     needs: []
                     missingNeeds: []
@@ -7542,7 +7547,8 @@ paths:
                     kinds: [possession]
                     allowedLevels: [2]
                     requiresEnrollment: true
-                    fallbackOf: otp
+                    fallback: true
+                    fallbackOf: null
                     needs: []
                     missingNeeds: []
                     available: true
@@ -14811,10 +14817,13 @@ components:
         requiresEnrollment:
           type: boolean
           description: Whether a user must hold an enrolled credential for this method before verification.
+        fallback:
+          type: boolean
+          description: Whether this method is a fallback and cannot be selected directly.
         fallbackOf:
           type: string
           nullable: true
-          description: Primary method identifier when this method is a fallback, or `null` for selectable primaries.
+          description: Linked primary method identifier, or `null` for account fallbacks and selectable primaries.
         needs:
           type: array
           description: Deployment, account, and browser prerequisites declared by this method.
@@ -14835,6 +14844,7 @@ components:
         - kinds
         - allowedLevels
         - requiresEnrollment
+        - fallback
         - fallbackOf
         - needs
         - missingNeeds

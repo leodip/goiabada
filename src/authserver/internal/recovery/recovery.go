@@ -278,12 +278,14 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	var turnstile turnstileChange
 	var signInMethods signinmethods.PolicyChange
 	var consoleURIs adminConsoleURIsChange
+	var codesDeleted bool
 	var prePurgedBrowsers int64
 	result, err := revocation.RevokeUserAuthStateTx(ctx, database, user.ID, "", notice, func(tx *sql.Tx) error {
 		outcome.PasswordSet, outcome.OTPRemoved, outcome.ManageGranted = false, false, false
 		outcome.TurnstileDisabled, turnstile = false, turnstileChange{}
 		outcome.SignInMethodsReset, signInMethods = false, signinmethods.PolicyChange{}
 		outcome.AdminConsoleURIs, consoleURIs = AdminConsoleURIsOutcome{}, adminConsoleURIsChange{}
+		codesDeleted = false
 		prePurgedBrowsers = 0
 
 		if acquireErr := database.AcquireUserRow(ctx, tx, user.ID); acquireErr != nil {
@@ -346,6 +348,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 					"command ran, so nothing was written; run the command again", label)
 			}
 			outcome.OTPRemoved = removed.Removed
+			codesDeleted = removed.RecoveryCodesDeleted
 			prePurgedBrowsers = removed.ForgottenRememberedBrowserCount
 		}
 		if req.GrantManage {
@@ -399,6 +402,12 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			"user_id": user.ID,
 			"command": Actor,
 		})
+		if codesDeleted {
+			auditLogger.Log(ctx, audit.EventRecoveryCodesDeleted, map[string]interface{}{
+				"user_id": user.ID,
+				"command": Actor,
+			})
+		}
 	}
 	if outcome.ManageGranted {
 		auditLogger.Log(ctx, audit.EventAddedUserPermission, map[string]interface{}{

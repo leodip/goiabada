@@ -75,7 +75,9 @@ func TestDefaultRegistry_RegistrationsAndDefaults(t *testing.T) {
 	assert.True(t, rc.AllowsLevel(Level2))
 	assert.True(t, rc.Flow.RequiresEnrollment)
 	assert.True(t, rc.Flow.Needs.IsZero())
-	assert.Equal(t, IDOTP, rc.Flow.FallbackOf)
+	assert.Empty(t, rc.Flow.FallbackOf)
+	assert.Equal(t, FailureTier{"recovery_code", 5, 15 * time.Minute}, rc.Flow.Credential.Failure)
+	assert.Equal(t, 100, rc.Flow.Credential.Consecutive)
 	assert.True(t, rc.IsFallback())
 	assert.False(t, rc.IsSelectable())
 	assert.True(t, rc.Flow.Step.IsZero())
@@ -1005,6 +1007,7 @@ func TestCredentialMethodLimitsAndAudit(t *testing.T) {
 	t.Run("a fallback cannot share only the password account tier", func(t *testing.T) {
 		pwd, _ := Default().Method(IDPassword)
 		fallback, _ := Default().Method(IDRecoveryCode)
+		fallback.Flow.AccountFallback = false
 		fallback.Flow.FallbackOf = IDPassword
 		fallback.Flow.AllowedLevels = 0 // inherit the new primary's placement
 		fallback.Flow.Credential.Failure = pwd.Flow.Credential.Failure

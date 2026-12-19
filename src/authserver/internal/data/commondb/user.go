@@ -26,7 +26,7 @@ var userColumns = columnList{
 		"users.address_country, users.password_hash, users.otp_secret_encrypted, users.otp_enabled, " +
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
-		"users.otp_config_generation, users.otp_consecutive_failures, " +
+		"users.otp_config_generation, users.otp_consecutive_failures, users.recovery_code_consecutive_failures, " +
 		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 	mysql: "users.id, users.created_at, users.updated_at, users.enabled, users.subject, " +
 		"users.username, users.given_name, users.middle_name, users.family_name, users.nickname, " +
@@ -39,7 +39,7 @@ var userColumns = columnList{
 		"users.address_country, users.password_hash, users.otp_secret_encrypted, users.otp_enabled, " +
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
-		"users.otp_config_generation, users.otp_consecutive_failures, " +
+		"users.otp_config_generation, users.otp_consecutive_failures, users.recovery_code_consecutive_failures, " +
 		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 	postgres: "users.id, users.created_at, users.updated_at, users.enabled, users.subject, " +
 		"users.username, users.given_name, users.middle_name, users.family_name, users.nickname, " +
@@ -52,7 +52,7 @@ var userColumns = columnList{
 		"users.address_country, users.password_hash, users.otp_secret_encrypted, users.otp_enabled, " +
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
-		"users.otp_config_generation, users.otp_consecutive_failures, " +
+		"users.otp_config_generation, users.otp_consecutive_failures, users.recovery_code_consecutive_failures, " +
 		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 	mssql: "users.id, users.created_at, users.updated_at, users.enabled, users.subject, " +
 		"users.username, users.given_name, users.middle_name, users.family_name, users.nickname, " +
@@ -65,7 +65,7 @@ var userColumns = columnList{
 		"users.address_country, users.password_hash, users.otp_secret_encrypted, users.otp_enabled, " +
 		"users.forgot_password_code_encrypted, users.forgot_password_code_issued_at, " +
 		"users.forgot_password_code_hash, users.auth_state_generation, users.last_otp_step, " +
-		"users.otp_config_generation, users.otp_consecutive_failures, " +
+		"users.otp_config_generation, users.otp_consecutive_failures, users.recovery_code_consecutive_failures, " +
 		"users.otp_enrollment_secret_encrypted, users.otp_enrollment_issued_at, users.pending_email, users.username_key",
 }
 
@@ -114,6 +114,7 @@ func scanUser(row rowScanner, user *record.User) error {
 		&user.LastOTPStep,
 		&user.Level2Generation,
 		&user.OTPConsecutiveFailures,
+		&user.RecoveryCodeConsecutiveFailures,
 		&user.OTPEnrollmentSecretEncrypted,
 		&user.OTPEnrollmentIssuedAt,
 		&user.PendingEmail, &user.UsernameKey,
@@ -138,10 +139,10 @@ var insertUser = statement{
 		"address_line2, address_locality, address_region, address_postal_code, address_country, " +
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
-		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
+		"last_otp_step, otp_config_generation, otp_consecutive_failures, recovery_code_consecutive_failures, " +
 		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO users (created_at, updated_at, enabled, subject, username, given_name, " +
 		"middle_name, family_name, nickname, website, gender, email, email_verified, " +
 		"email_verification_code_encrypted, email_verification_code_issued_at, " +
@@ -150,10 +151,10 @@ var insertUser = statement{
 		"address_line2, address_locality, address_region, address_postal_code, address_country, " +
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
-		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
+		"last_otp_step, otp_config_generation, otp_consecutive_failures, recovery_code_consecutive_failures, " +
 		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO users (created_at, updated_at, enabled, subject, username, given_name, " +
 		"middle_name, family_name, nickname, website, gender, email, email_verified, " +
 		"email_verification_code_encrypted, email_verification_code_issued_at, " +
@@ -162,10 +163,10 @@ var insertUser = statement{
 		"address_line2, address_locality, address_region, address_postal_code, address_country, " +
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
-		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
+		"last_otp_step, otp_config_generation, otp_consecutive_failures, recovery_code_consecutive_failures, " +
 		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) VALUES ($1, $2, $3, $4, $5, $6, " +
 		"$7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, " +
-		"$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44) RETURNING id",
+		"$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45) RETURNING id",
 	mssql: "INSERT INTO users (created_at, updated_at, enabled, subject, username, given_name, " +
 		"middle_name, family_name, nickname, website, gender, email, email_verified, " +
 		"email_verification_code_encrypted, email_verification_code_issued_at, " +
@@ -174,18 +175,18 @@ var insertUser = statement{
 		"address_line2, address_locality, address_region, address_postal_code, address_country, " +
 		"password_hash, otp_secret_encrypted, otp_enabled, forgot_password_code_encrypted, " +
 		"forgot_password_code_issued_at, forgot_password_code_hash, auth_state_generation, " +
-		"last_otp_step, otp_config_generation, otp_consecutive_failures, " +
+		"last_otp_step, otp_config_generation, otp_consecutive_failures, recovery_code_consecutive_failures, " +
 		"otp_enrollment_secret_encrypted, otp_enrollment_issued_at, pending_email, username_key) OUTPUT INSERTED.id VALUES (@p1, " +
 		"@p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17, " +
 		"@p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, @p32, " +
-		"@p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43, @p44)",
+		"@p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43, @p44, @p45)",
 }
 
-// updateUser writes the whole row but created_at and the seven dont-update columns that only
+// updateUser writes the whole row but created_at and the dont-update columns that only
 // their own narrow writers move: auth_state_generation, last_otp_step, otp_config_generation,
-// otp_consecutive_failures, otp_enrollment_secret_encrypted, otp_enrollment_issued_at and
-// pending_email. Their absence from this text is the whole of their protection from a stale
-// record (#471, #947).
+// otp_consecutive_failures, recovery_code_consecutive_failures, otp_enrollment_secret_encrypted,
+// otp_enrollment_issued_at and pending_email. These omissions protect them from stale records
+// (#471, #947).
 var updateUser = statement{
 	sqlite: "UPDATE users SET updated_at = ?, enabled = ?, subject = ?, username = ?, " +
 		"given_name = ?, middle_name = ?, family_name = ?, nickname = ?, website = ?, gender = ?, " +
@@ -396,7 +397,7 @@ func (d *Database) CreateUser(ctx context.Context, tx *sql.Tx, user *record.User
 		user.AddressRegion, user.AddressPostalCode, user.AddressCountry, user.PasswordHash,
 		user.OTPSecretEncrypted, user.OTPEnabled, user.ForgotPasswordCodeEncrypted,
 		user.ForgotPasswordCodeIssuedAt, user.ForgotPasswordCodeHash, user.AuthStateGeneration,
-		user.LastOTPStep, user.Level2Generation, user.OTPConsecutiveFailures,
+		user.LastOTPStep, user.Level2Generation, user.OTPConsecutiveFailures, user.RecoveryCodeConsecutiveFailures,
 		user.OTPEnrollmentSecretEncrypted, user.OTPEnrollmentIssuedAt, user.PendingEmail, user.UsernameKey)
 	if err != nil {
 		user.CreatedAt = originalCreatedAt
@@ -2391,31 +2392,29 @@ func (d *Database) IncrementUserOTPConsecutiveFailures(ctx context.Context, tx *
 		return false, errs.New("can't increment the OTP consecutive failures of user with id 0")
 	}
 
-	advanced, err := d.casUserOTPConsecutiveFailures(ctx, tx, advanceUserOTPConsecutiveFailures,
+	advanced, err := d.casUserConsecutiveFailures(ctx, tx, advanceUserOTPConsecutiveFailures,
 		userID, true, expectedGeneration, record.OTPConsecutiveFailureLimit-1)
 	if err != nil || advanced {
 		return false, err
 	}
 
-	return d.casUserOTPConsecutiveFailures(ctx, tx, reachUserOTPConsecutiveFailureLimit,
+	return d.casUserConsecutiveFailures(ctx, tx, reachUserOTPConsecutiveFailureLimit,
 		record.OTPConsecutiveFailureLimit, userID, true, expectedGeneration, record.OTPConsecutiveFailureLimit-1)
 }
 
-// casUserOTPConsecutiveFailures runs one of IncrementUserOTPConsecutiveFailures' two
-// statements, each of which writes the count only where the row still holds the authenticator
-// at the generation it binds and the count matches its own term, and reports whether it matched.
-func (d *Database) casUserOTPConsecutiveFailures(ctx context.Context, tx *sql.Tx, stmt statement,
+// casUserConsecutiveFailures reports whether a conditional counter write changed the row.
+func (d *Database) casUserConsecutiveFailures(ctx context.Context, tx *sql.Tx, stmt statement,
 	args ...any) (bool, error) {
 
 	result, err := d.ExecSQL(ctx, tx, stmt.text(d.Dialect), args...)
 	if err != nil {
-		return false, errs.Wrap(err, "unable to increment user OTP consecutive failures")
+		return false, errs.Wrap(err, "unable to increment user consecutive failures")
 	}
 	// Both assignments change the count, so a matched row is a changed row and MySQL's
 	// changed-rows count agrees with the other engines' matched-rows count here.
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return false, errs.Wrap(err, "unable to get rows affected when incrementing user OTP consecutive failures")
+		return false, errs.Wrap(err, "unable to get rows affected when incrementing user consecutive failures")
 	}
 	return rowsAffected == 1, nil
 }

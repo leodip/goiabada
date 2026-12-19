@@ -130,7 +130,7 @@ func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 	m.armUser(enrolledUserForRecovery(t))
 
 	expectOTPWriteTransactions(m.database)
-	expectUserRowLocked(m.database, &record.User{ID: 1})
+	expectUserRowLocked(m.database, enrolledUserForRecovery(t))
 	m.database.On("TryUseUserRecoveryCode", mock.Anything, mock.Anything, int64(1),
 		recoveryCodeHashForTest(recoveryCodeNormalized)).Return(true, nil).Once()
 	m.database.On("CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, int64(1)).Return(9, nil).Once()
@@ -180,7 +180,7 @@ func TestHandleAuthOTPPost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *
 		m.armUser(user)
 
 		expectOTPWriteTransactions(m.database)
-		expectUserRowLocked(m.database, &record.User{ID: 1})
+		expectUserRowLocked(m.database, enrolledUserForRecovery(t))
 		m.database.On("TryUseUserRecoveryCode", mock.Anything, mock.Anything, int64(1), mock.Anything).
 			Return(true, nil).Once()
 		m.database.On("CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, int64(1)).Return(4, nil).Once()
@@ -204,10 +204,14 @@ func TestHandleAuthOTPPost_ARecoveryCodeWorksWhileTheAuthenticatorIsDisabled(t *
 		m.armClient()
 
 		expectOTPWriteTransactions(m.database)
-		expectUserRowLocked(m.database, &record.User{ID: 1})
+		held := enrolledUserForRecovery(t)
+		held.RecoveryCodeConsecutiveFailures = 99
+		expectUserRowLocked(m.database, held)
 		m.database.On("TryUseUserRecoveryCode", mock.Anything, mock.Anything, int64(1), mock.Anything).
 			Return(false, nil).Once()
-		m.database.On("UserRecoveryCodeExists", mock.Anything, mock.Anything, int64(1), mock.Anything).
+		m.database.On("IncrementUserRecoveryCodeConsecutiveFailures", mock.Anything, otpWriteTx, int64(1)).Return(true, nil).Once()
+		m.auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesDisabled, map[string]interface{}{"user_id": int64(1)}).Return().Once()
+		m.database.On("UserRecoveryCodeExists", mock.Anything, otpWriteTx, int64(1), mock.Anything).
 			Return(false, nil).Once()
 		m.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedRecoveryCode, mock.Anything).Return().Once()
 
@@ -247,10 +251,11 @@ func TestHandleAuthOTPPost_ARefusedRecoveryCode(t *testing.T) {
 
 			hash := recoveryCodeHashForTest(recoveryCodeNormalized)
 			expectOTPWriteTransactions(m.database)
-			expectUserRowLocked(m.database, &record.User{ID: 1})
+			expectUserRowLocked(m.database, enrolledUserForRecovery(t))
 			m.database.On("TryUseUserRecoveryCode", mock.Anything, mock.Anything, int64(1), hash).
 				Return(false, nil).Once()
-			m.database.On("UserRecoveryCodeExists", mock.Anything, mock.Anything, int64(1), hash).
+			m.database.On("IncrementUserRecoveryCodeConsecutiveFailures", mock.Anything, otpWriteTx, int64(1)).Return(false, nil).Once()
+			m.database.On("UserRecoveryCodeExists", mock.Anything, otpWriteTx, int64(1), hash).
 				Return(tc.exists, nil).Once()
 
 			var events []string
@@ -334,11 +339,10 @@ func TestHandleAuthOTPPost_ARecoveryCodeForAUserWithNoAuthenticatorIsRefused(t *
 	m.assertRefusalSavedNothing(t)
 }
 
-// Wrong and used recovery codes spend the otp tier's budget, the one authenticator codes spend, so
-// alternating between the two buys no extra guesses; a correct one spends nothing (decision 6).
+// Wrong and used recovery codes charge the recovery_code tier. A correct one spends nothing.
 // Driven through a real limiter for the reason TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly
 // gives.
-func TestHandleAuthOTPPost_RecoveryCodesSpendTheOTPBudgetOnFailuresOnly(t *testing.T) {
+func TestHandleAuthOTPPost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testing.T) {
 	const budget = 5
 
 	newHandler := func(t *testing.T, used bool, exists bool) (http.Handler, *ceremony.AuthContext) {
@@ -363,9 +367,10 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheOTPBudgetOnFailuresOnly(t *testi
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 			Return(&record.Client{ClientIdentifier: "test-client"}, nil).Maybe()
 		expectOTPWriteTransactions(database)
-		expectUserRowLocked(database, &record.User{ID: 1})
+		expectUserRowLocked(database, enrolledUserForRecovery(t))
 		database.On("TryUseUserRecoveryCode", mock.Anything, mock.Anything, int64(1), mock.Anything).Return(used, nil)
-		database.On("UserRecoveryCodeExists", mock.Anything, mock.Anything, int64(1), mock.Anything).
+		database.On("IncrementUserRecoveryCodeConsecutiveFailures", mock.Anything, otpWriteTx, int64(1)).Return(false, nil).Maybe()
+		database.On("UserRecoveryCodeExists", mock.Anything, otpWriteTx, int64(1), mock.Anything).
 			Return(exists, nil).Maybe()
 		database.On("CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, int64(1)).Return(5, nil).Maybe()
 		auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()

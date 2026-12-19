@@ -29,8 +29,6 @@ var (
 	simHiddenRe     = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
 )
 
-func strPtrRender(s string) *string { return &s }
-
 type fakeSignInMethodsRenderAPI struct {
 	current api.SettingsSignInMethodsResponse
 	getErr  error
@@ -59,6 +57,7 @@ func (f *fakeSignInMethodsRenderAPI) UpdateSettingsSignInMethods(_ context.Conte
 				Kinds:              m.Kinds,
 				AllowedLevels:      m.AllowedLevels,
 				RequiresEnrollment: m.RequiresEnrollment,
+				Fallback:           m.Fallback,
 				FallbackOf:         fb,
 				Needs:              m.Needs,
 				Available:          m.Available,
@@ -124,7 +123,7 @@ func syntheticRenderFixture() api.SettingsSignInMethodsResponse {
 				Kinds:              []string{signinmethodadvice.KindPossession},
 				AllowedLevels:      []int{2},
 				RequiresEnrollment: true,
-				FallbackOf:         strPtrRender("otp"),
+				Fallback:           true,
 				Needs:              []string{},
 				MissingNeeds:       []string{},
 				Available:          true,
@@ -179,13 +178,13 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 			},
 		},
 		Level2: adminsettingshandlers.SignInMethodsLevelView{
-			Level: 2,
+			Level:            2,
+			AccountFallbacks: []adminsettingshandlers.SignInMethodFallbackItem{{ID: "recovery_code", Name: "Recovery codes"}},
 			Methods: []adminsettingshandlers.SignInMethodRow{
 				{
 					ID: "otp", DOMID: "level2-otp", Name: "Authenticator app", Checked: true, Available: true,
 					ShowOrder: true, OrderPosition: 1, ShowMove: true, CanMoveUp: false, CanMoveDown: true,
-					Kinds:     []adminsettingshandlers.SignInMethodLabelItem{{ID: "possession", Label: "Possession"}},
-					Fallbacks: []adminsettingshandlers.SignInMethodFallbackItem{{ID: "recovery_code", Name: "Recovery codes"}},
+					Kinds: []adminsettingshandlers.SignInMethodLabelItem{{ID: "possession", Label: "Possession"}},
 				},
 				{
 					ID: "pin_l2", DOMID: "level2-pin_l2", Name: "pin_l2", NameIsID: true, Checked: true, Available: true,
@@ -197,8 +196,7 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 				{
 					ID: "otp", DOMID: "level2-otp", Name: "Authenticator app", Checked: true, Available: true,
 					ShowOrder: true, OrderPosition: 1,
-					Kinds:     []adminsettingshandlers.SignInMethodLabelItem{{ID: "possession", Label: "Possession"}},
-					Fallbacks: []adminsettingshandlers.SignInMethodFallbackItem{{ID: "recovery_code", Name: "Recovery codes"}},
+					Kinds: []adminsettingshandlers.SignInMethodLabelItem{{ID: "possession", Label: "Possession"}},
 				},
 				{
 					ID: "pin_l2", DOMID: "level2-pin_l2", Name: "pin_l2", NameIsID: true, Checked: true, Available: true,
@@ -228,7 +226,9 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 		assert.Contains(t, out, `id="level1-future_magic"`)
 		assert.Contains(t, out, `disabled`)
 		assert.Contains(t, text, "Missing prerequisites: Email delivery (SMTP)")
-		assert.Contains(t, text, "Linked fallback: Recovery codes")
+		assert.Equal(t, 1, strings.Count(text, "Recovery codes"))
+		assert.Contains(t, text, "any allowed level 2 method")
+		assert.NotContains(t, text, "Linked fallback:")
 		assert.NotContains(t, out, `value="recovery_code"`, "fallback must not get a separate checkbox")
 
 		// Level 1 has 1 enabled -> no move buttons; Level 2 has 2 enabled -> move buttons.
@@ -313,7 +313,9 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 		assert.Contains(t, text, "Password")
 		assert.Contains(t, out, `<bdi dir="ltr">future_magic</bdi>`)
 		assert.Contains(t, text, "Authenticator app")
-		assert.Contains(t, text, "Linked fallback: Recovery codes")
+		assert.Equal(t, 1, strings.Count(text, "Recovery codes"))
+		assert.Contains(t, text, "any allowed level 2 method")
+		assert.NotContains(t, text, "Linked fallback:")
 		assert.Contains(t, text, "Users without a password cannot sign in.")
 		assert.Contains(t, out, `<div class="notice notice-caution" role="status" id="level2-warning-0">`)
 		assert.NotContains(t, out, `<form`)
@@ -482,6 +484,8 @@ func TestRender_AdminSettingsSignInMethods_FullFlowPreservesArabicRTLAndMatchesA
 	getRec := send(getHandler, http.MethodGet, "/admin/settings/sign-in-methods?ui_locales=ar", nil)
 	require.Equal(t, http.StatusOK, getRec.Code)
 	getBody := getRec.Body.String()
+	assert.Equal(t, 1, strings.Count(getBody, "رموز الاسترداد"))
+	assert.Contains(t, getBody, "أي طريقة مسموح بها")
 	assert.Contains(t, getBody, `<html lang="ar" dir="rtl" data-catalog-lang="ar">`)
 	assert.Contains(t, getBody, "لا يمكن للمستخدمين الذين ليس لديهم كلمة مرور تسجيل الدخول.")
 	assert.Equal(t, "/admin/settings/sign-in-methods?ui_locales=ar", extractAction(getBody))
@@ -493,6 +497,8 @@ func TestRender_AdminSettingsSignInMethods_FullFlowPreservesArabicRTLAndMatchesA
 	})
 	require.Equal(t, http.StatusOK, reviewRec.Code)
 	reviewBody := reviewRec.Body.String()
+	assert.Equal(t, 1, strings.Count(reviewBody, "رموز الاسترداد"))
+	assert.Contains(t, reviewBody, "أي طريقة مسموح بها")
 	assert.Contains(t, reviewBody, `<html lang="ar" dir="rtl" data-catalog-lang="ar">`)
 	assert.Contains(t, reviewBody, `id="btnEdit"`)
 	assert.Contains(t, reviewBody, `id="btnConfirm"`)

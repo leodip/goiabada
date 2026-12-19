@@ -2887,6 +2887,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "المتطلبات:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "المتطلبات المفقودة:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "الطريقة الاحتياطية المرتبطة:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "يمكن للمستخدمين إدخال رمز استرداد غير مستخدم بدلًا من أي طريقة مسموح بها أعدوها للمستوى الثاني."
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "تحذير:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "كلمة المرور"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "تطبيق المصادقة"

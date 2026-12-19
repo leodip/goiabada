@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
+	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -43,7 +43,7 @@ func TestHandleAccountDeletionPost_DeletesWithAFullWidthRecoveryCode(t *testing.
 	f.expectEarlyCheck(false, 0)
 	stub := f.expectDeletionOpened(user)
 	f.database.On("TryUseUserRecoveryCode", mock.Anything, deletionTx, deletionUserID,
-		otpcredential.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).Once()
+		recoverycode.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).Once()
 	f.expectDeletionCompleted()
 
 	rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{

@@ -473,6 +473,12 @@ func HandleUserOTPPut(
 			"user_id":        user.ID,
 			"logged_in_user": loggedInUser,
 		})
+		if removed.RecoveryCodesDeleted {
+			auditLogger.Log(r.Context(), audit.EventRecoveryCodesDeleted, map[string]interface{}{
+				"user_id":        user.ID,
+				"logged_in_user": loggedInUser,
+			})
+		}
 		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
 			UserID:        user.ID,
 			Reason:        audit.RememberedBrowserReasonAuthenticatorRemoved,

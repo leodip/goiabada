@@ -2713,6 +2713,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Voraussetzungen:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Fehlende Voraussetzungen:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "Verknüpfte Ausweichmethode:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "Anstelle einer erlaubten Methode, die sie für Ebene 2 eingerichtet haben, können Benutzer einen unbenutzten Wiederherstellungscode verwenden."
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "Warnung:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "Passwort"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "Authenticator-App"

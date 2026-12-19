@@ -44,6 +44,12 @@
       <dt>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.field.proposed_level2" }}</dt>
       <dd>{{ template "sign_in_methods_confirm_level" (args $.ctx .confirm.ProposedLevel2) }}</dd>
     </dl>
+    {{ range $fb := .confirm.ProposedLevel2.AccountFallbacks }}
+    <div class="grid gap-1 mt-3">
+      <span class="font-medium text-ink">{{ if $fb.NameIsID }}<bdi dir="ltr">{{ $fb.Name }}</bdi>{{ else }}{{ $fb.Name }}{{ end }}</span>
+      <p class="field-hint">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.account_fallback" }}</p>
+    </div>
+    {{ end }}
   </div>
 
   <div class="panel-footer">

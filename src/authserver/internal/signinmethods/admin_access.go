@@ -184,7 +184,7 @@ func (r *Registry) simulateConsoleSignInLevel2(
 	l1Method Method,
 	targetACR record.ACRLevel,
 ) (hasOTPFamily bool, ok bool) {
-	l1HasOTPFamily := r.methodOrFallbackHasOTPFamily(l1Method)
+	l1HasOTPFamily := r.methodOrFallbackHasOTPFamily(l1Method, false)
 	if targetACR == record.ACRLevel1 {
 		return l1HasOTPFamily, true
 	}
@@ -207,7 +207,7 @@ func (r *Registry) simulateConsoleSignInLevel2(
 			continue
 		}
 		ok = true
-		if l1HasOTPFamily || r.methodOrFallbackHasOTPFamily(choice.Method) {
+		if l1HasOTPFamily || r.methodOrFallbackHasOTPFamily(choice.Method, choice.Outcome == Level2Verify) {
 			return true, true
 		}
 	}
@@ -218,12 +218,12 @@ func methodEmitsAMR(m Method, amr string) bool {
 	return slices.Contains(m.Protocol.AMRValues, amr)
 }
 
-func (r *Registry) methodOrFallbackHasOTPFamily(m Method) bool {
+func (r *Registry) methodOrFallbackHasOTPFamily(m Method, verifyLevel2 bool) bool {
 	if methodEmitsAMR(m, oidc.AuthMethodOTP.String()) || methodEmitsAMR(m, oidc.AuthMethodRecoveryCode.String()) {
 		return true
 	}
 	for _, candidate := range r.ordered {
-		if candidate.Flow.FallbackOf == m.ID() {
+		if candidate.Flow.FallbackOf == m.ID() || (verifyLevel2 && candidate.Flow.AccountFallback) {
 			if methodEmitsAMR(candidate, oidc.AuthMethodOTP.String()) || methodEmitsAMR(candidate, oidc.AuthMethodRecoveryCode.String()) {
 				return true
 			}

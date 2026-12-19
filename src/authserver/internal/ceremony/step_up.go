@@ -193,7 +193,13 @@ func SessionForGrant(registry *signinmethods.Registry, policy signinmethods.Leve
 		// Never normalize a malformed remembered-browser marker into a valid one.
 		return session
 	}
-	methods := AcceptedSessionMethods(registry, policy, session.AuthMethods)
+	// Authorization first checks max_age before loading the session's user.
+	// Once loaded, a recovery proof needs a held primary accepted by this client.
+	var user *record.User
+	if session.User.ID != 0 {
+		user = &session.User
+	}
+	methods := AcceptedSessionMethods(registry, policy, session.AuthMethods, user)
 	filtered := methods != session.AuthMethods
 	// Only a mandatory ACR promises a second proof. Leave malformed
 	// claims that never named one intact for issuance to refuse (#199).
@@ -221,7 +227,7 @@ func SessionForGrant(registry *signinmethods.Registry, policy signinmethods.Leve
 
 // AcceptedSessionMethods filters the adopted proof before evidence checks and AMR
 // projection. A step-up can add an accepted proof while the session keeps both.
-func AcceptedSessionMethods(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, methods string) string {
+func AcceptedSessionMethods(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, methods string, user *record.User) string {
 	if HasRememberedBrowserMethod(methods) {
 		return methods
 	}
@@ -229,7 +235,7 @@ func AcceptedSessionMethods(registry *signinmethods.Registry, policy signinmetho
 	accepted := ids[:0]
 	for _, id := range ids {
 		if registry.AcceptsProofAtLevelWithPolicy(policy, signinmethods.Level1, id) ||
-			registry.AcceptsProofAtLevelWithPolicy(policy, signinmethods.Level2, id) {
+			registry.AcceptsProofForUser(policy, signinmethods.Level2, id, user) {
 			accepted = append(accepted, id)
 		}
 	}

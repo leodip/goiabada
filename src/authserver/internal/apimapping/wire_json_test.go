@@ -1074,9 +1074,9 @@ func TestWireJSON_RoleFamily(t *testing.T) {
 				SignInMethodsLevel2: `["otp"]`,
 			}),
 			literal: `{"level1":["pwd"],"level2":["otp"],"methods":[` +
-				`{"id":"pwd","kinds":["knowledge"],"allowedLevels":[1],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},` +
-				`{"id":"otp","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},` +
-				`{"id":"recovery_code","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":"otp","needs":[],"missingNeeds":[],"available":true}],` +
+				`{"id":"pwd","kinds":["knowledge"],"allowedLevels":[1],"requiresEnrollment":true,"fallback":false,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},` +
+				`{"id":"otp","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallback":false,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},` +
+				`{"id":"recovery_code","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallback":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true}],` +
 				`"hints":[{"code":"restricted_level1","level":1,"kinds":[]}],"warnings":[],"diagnostics":[]}`,
 		},
 		{

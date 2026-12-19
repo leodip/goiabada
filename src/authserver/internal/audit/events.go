@@ -629,7 +629,9 @@ const (
 	// beside enabled_otp, at the account API or the sign-in setup. It carries user_id and, from
 	// the account API, logged_in_user; never a code or its hash. Written after the commit (#257
 	// decision 10).
-	EventRecoveryCodesCreated = "recovery_codes_created"
+	EventRecoveryCodesCreated  = "recovery_codes_created"
+	EventRecoveryCodesDeleted  = "recovery_codes_deleted"
+	EventRecoveryCodesDisabled = "recovery_codes_disabled"
 	// EventAuthSuccessRecoveryCode records a recovery code accepted at sign-in in place of an
 	// authenticator code, with user_id and remaining, the unused codes left after it (9 down to
 	// 0). Never the code or its hash. A recovery sign-in the user did not make means their
@@ -1046,6 +1048,8 @@ var auditEventTypes = []string{
 	EventRateLimitExceeded,
 	EventRecoveryCodeReplayDetected,
 	EventRecoveryCodesCreated,
+	EventRecoveryCodesDeleted,
+	EventRecoveryCodesDisabled,
 	EventRedemptionRefusedRedirectURI,
 	EventReencryptedStoredSecrets,
 	EventRefreshTokenReplayDetected,

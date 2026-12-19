@@ -977,6 +977,69 @@ func (_c *Database_ClearUserOTPConsecutiveFailures_Call) RunAndReturn(run func(c
 	return _c
 }
 
+// ClearUserRecoveryCodeConsecutiveFailures provides a mock function for the type Database
+func (_mock *Database) ClearUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) error {
+	ret := _mock.Called(ctx, tx, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClearUserRecoveryCodeConsecutiveFailures")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, userID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_ClearUserRecoveryCodeConsecutiveFailures_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClearUserRecoveryCodeConsecutiveFailures'
+type Database_ClearUserRecoveryCodeConsecutiveFailures_Call struct {
+	*mock.Call
+}
+
+// ClearUserRecoveryCodeConsecutiveFailures is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+func (_e *Database_Expecter) ClearUserRecoveryCodeConsecutiveFailures(ctx any, tx any, userID any) *Database_ClearUserRecoveryCodeConsecutiveFailures_Call {
+	return &Database_ClearUserRecoveryCodeConsecutiveFailures_Call{Call: _e.mock.On("ClearUserRecoveryCodeConsecutiveFailures", ctx, tx, userID)}
+}
+
+func (_c *Database_ClearUserRecoveryCodeConsecutiveFailures_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_ClearUserRecoveryCodeConsecutiveFailures_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_ClearUserRecoveryCodeConsecutiveFailures_Call) Return(err error) *Database_ClearUserRecoveryCodeConsecutiveFailures_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_ClearUserRecoveryCodeConsecutiveFailures_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) error) *Database_ClearUserRecoveryCodeConsecutiveFailures_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClearUserSessionRememberedBrowserManagementID provides a mock function for the type Database
 func (_mock *Database) ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error) {
 	ret := _mock.Called(ctx, tx, userSessionID, userID)
@@ -2240,6 +2303,78 @@ func (_c *Database_CountUnusedUserRecoveryCodes_Call) Return(n int, err error) *
 }
 
 func (_c *Database_CountUnusedUserRecoveryCodes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (int, error)) *Database_CountUnusedUserRecoveryCodes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CountUserRecoveryCodes provides a mock function for the type Database
+func (_mock *Database) CountUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (int, error) {
+	ret := _mock.Called(ctx, tx, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountUserRecoveryCodes")
+	}
+
+	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (int, error)); ok {
+		return returnFunc(ctx, tx, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) int); ok {
+		r0 = returnFunc(ctx, tx, userID)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_CountUserRecoveryCodes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountUserRecoveryCodes'
+type Database_CountUserRecoveryCodes_Call struct {
+	*mock.Call
+}
+
+// CountUserRecoveryCodes is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+func (_e *Database_Expecter) CountUserRecoveryCodes(ctx any, tx any, userID any) *Database_CountUserRecoveryCodes_Call {
+	return &Database_CountUserRecoveryCodes_Call{Call: _e.mock.On("CountUserRecoveryCodes", ctx, tx, userID)}
+}
+
+func (_c *Database_CountUserRecoveryCodes_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_CountUserRecoveryCodes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CountUserRecoveryCodes_Call) Return(n int, err error) *Database_CountUserRecoveryCodes_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *Database_CountUserRecoveryCodes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (int, error)) *Database_CountUserRecoveryCodes_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -8812,20 +8947,29 @@ func (_c *Database_DeleteUserProfilePicture_Call) RunAndReturn(run func(ctx cont
 }
 
 // DeleteUserRecoveryCodes provides a mock function for the type Database
-func (_mock *Database) DeleteUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) error {
+func (_mock *Database) DeleteUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
 	ret := _mock.Called(ctx, tx, userID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteUserRecoveryCodes")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (bool, error)); ok {
+		return returnFunc(ctx, tx, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) bool); ok {
 		r0 = returnFunc(ctx, tx, userID)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(bool)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // Database_DeleteUserRecoveryCodes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteUserRecoveryCodes'
@@ -8864,12 +9008,12 @@ func (_c *Database_DeleteUserRecoveryCodes_Call) Run(run func(ctx context.Contex
 	return _c
 }
 
-func (_c *Database_DeleteUserRecoveryCodes_Call) Return(err error) *Database_DeleteUserRecoveryCodes_Call {
-	_c.Call.Return(err)
+func (_c *Database_DeleteUserRecoveryCodes_Call) Return(b bool, err error) *Database_DeleteUserRecoveryCodes_Call {
+	_c.Call.Return(b, err)
 	return _c
 }
 
-func (_c *Database_DeleteUserRecoveryCodes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) error) *Database_DeleteUserRecoveryCodes_Call {
+func (_c *Database_DeleteUserRecoveryCodes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)) *Database_DeleteUserRecoveryCodes_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -23135,6 +23279,78 @@ func (_c *Database_IncrementUserOTPConsecutiveFailures_Call) Return(b bool, err 
 }
 
 func (_c *Database_IncrementUserOTPConsecutiveFailures_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, expectedGeneration int64) (bool, error)) *Database_IncrementUserOTPConsecutiveFailures_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// IncrementUserRecoveryCodeConsecutiveFailures provides a mock function for the type Database
+func (_mock *Database) IncrementUserRecoveryCodeConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
+	ret := _mock.Called(ctx, tx, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IncrementUserRecoveryCodeConsecutiveFailures")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (bool, error)); ok {
+		return returnFunc(ctx, tx, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) bool); ok {
+		r0 = returnFunc(ctx, tx, userID)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_IncrementUserRecoveryCodeConsecutiveFailures_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IncrementUserRecoveryCodeConsecutiveFailures'
+type Database_IncrementUserRecoveryCodeConsecutiveFailures_Call struct {
+	*mock.Call
+}
+
+// IncrementUserRecoveryCodeConsecutiveFailures is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+func (_e *Database_Expecter) IncrementUserRecoveryCodeConsecutiveFailures(ctx any, tx any, userID any) *Database_IncrementUserRecoveryCodeConsecutiveFailures_Call {
+	return &Database_IncrementUserRecoveryCodeConsecutiveFailures_Call{Call: _e.mock.On("IncrementUserRecoveryCodeConsecutiveFailures", ctx, tx, userID)}
+}
+
+func (_c *Database_IncrementUserRecoveryCodeConsecutiveFailures_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_IncrementUserRecoveryCodeConsecutiveFailures_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_IncrementUserRecoveryCodeConsecutiveFailures_Call) Return(b bool, err error) *Database_IncrementUserRecoveryCodeConsecutiveFailures_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_IncrementUserRecoveryCodeConsecutiveFailures_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)) *Database_IncrementUserRecoveryCodeConsecutiveFailures_Call {
 	_c.Call.Return(run)
 	return _c
 }

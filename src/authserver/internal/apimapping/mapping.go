@@ -901,6 +901,7 @@ func ToSettingsSignInMethodsResponseFromPolicy(
 			Kinds:              nonNilStringSlice(d.Kinds),
 			AllowedLevels:      allowed,
 			RequiresEnrollment: d.RequiresEnrollment,
+			Fallback:           d.Fallback,
 			FallbackOf:         fallbackOf,
 			Needs:              nonNilStringSlice(d.Needs),
 			MissingNeeds:       nonNilStringSlice(d.MissingNeeds),

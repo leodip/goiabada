@@ -1236,6 +1236,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		// The new authenticator's recovery codes, in the same transaction: the sign-in setup
 		// creates a set as the account page does (#257 decision 1).
 		var storedHashes []string
+		database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
 		database.On("ReplaceUserRecoveryCodes", mock.Anything, otpEnrolTx, int64(1),
 			mock.MatchedBy(func(hashes []string) bool { return len(hashes) == 10 })).Return(nil).
 			Run(func(args mock.Arguments) {
@@ -2244,6 +2245,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		database.On("MarkRefreshTokenAsRevoked", mock.Anything, otpEnrolTx, int64(21)).Return(true, nil).Once()
 		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, otpEnrolTx, "fam-signin-1", "two_factor_enabled").
 			Return(true, nil).Once()
+		database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
 		database.On("ReplaceUserRecoveryCodes", mock.Anything, otpEnrolTx, int64(1), mock.Anything).Return(nil).Once()
 		database.On("GetUserByIDForUpdate", mock.Anything, otpEnrolTx, int64(1)).
 			Return(&record.User{ID: 1, OTPEnabled: true}, nil).Once()
@@ -2322,6 +2324,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 			}, nil).Once()
 		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, otpEnrolTx, "fam-signin-2", "two_factor_enabled").
 			Return(false, nil).Once()
+		database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
 		database.On("ReplaceUserRecoveryCodes", mock.Anything, otpEnrolTx, int64(1), mock.Anything).Return(nil).Once()
 		database.On("GetUserByIDForUpdate", mock.Anything, otpEnrolTx, int64(1)).
 			Return(&record.User{ID: 1, OTPEnabled: true}, nil).Once()

@@ -248,7 +248,12 @@ func TestRecoveryCode_SatisfiesLevel2Optional(t *testing.T) {
 	_, _, user, password, _ := createLevel2MandatoryUser(t, true)
 	codes := giveRecoveryCodes(t, user.ID)
 
+	// Spending the final code must still allow binding, issuance and redemption.
+	for _, code := range codes[1:] {
+		require.True(t, claimRecoveryCodeForTest(t, user.ID, code))
+	}
 	httpClient, resp, _ := recoveryCodeSignInTo(t, client, redirectURI, user, password, codes[0])
+	assert.Zero(t, unusedRecoveryCodesForTest(t, user.ID))
 	idClaims, _ := finishSignIn(t, httpClient, resp)
 
 	assert.Equal(t, "urn:goiabada:level2_optional", idClaims["acr"])
@@ -374,6 +379,7 @@ func TestRecoveryCode_WorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
 	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	assert.True(t, stored.OTPEnabled)
+	assert.Zero(t, stored.RecoveryCodeConsecutiveFailures)
 	assert.EqualValues(t, record.OTPConsecutiveFailureLimit, stored.OTPConsecutiveFailures,
 		"the authenticator stays disabled until it is rebound")
 }
@@ -382,6 +388,7 @@ func TestRecoveryCode_WorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
 // authenticator as a code is, so turning two-factor authentication off lowers a session it raised to
 // what a password alone reaches (#542).
 func TestRecoveryCode_RemovingTheAuthenticatorLowersTheSession(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	client, redirectURI, user, password, _ := createLevel2MandatoryUser(t, true)
 	codes := giveRecoveryCodes(t, user.ID)
 	httpClient, resp, _ := recoveryCodeSignInTo(t, client, redirectURI, user, password, codes[7])
@@ -399,6 +406,7 @@ func TestRecoveryCode_RemovingTheAuthenticatorLowersTheSession(t *testing.T) {
 	assert.Equal(t, record.ACRLevel2Optional, sessions[0].ACRLevel)
 	assert.Equal(t, "pwd", sessions[0].AuthMethods, "the session no longer names the recovery code")
 	assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID), "the codes went with the authenticator")
+	assert.Len(t, recoveryCodeEventsFor(t, audit.EventRecoveryCodesDeleted, user.ID), 1)
 }
 
 // TestRecoveryCode_ASignInInFlightWhenTheAuthenticatorIsRemovedStartsOver: the recovery code was

@@ -321,11 +321,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
 	validitySession := userSession
 	maxAge := authContext.RequestedMaxAge()
-	if authContext.AdoptedSessionAuthTime != nil {
+	if authContext.AdoptedSessionAuthTime != nil && userSession != nil {
 		if maxAge != nil {
 			validitySession = sessionForCompletion(registry, activePolicy, userSession, authContext)
 		}
-		authContext.AuthMethods = ceremony.AcceptedSessionMethods(registry, activePolicy, authContext.AuthMethods)
+		authContext.AuthMethods = ceremony.AcceptedSessionMethods(registry, activePolicy, authContext.AuthMethods, &userSession.User)
 	}
 	plan := decideCompletion(completionFacts{
 		sessionPresent:  userSession != nil,

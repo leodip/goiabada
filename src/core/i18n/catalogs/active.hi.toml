@@ -2761,6 +2761,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "आवश्यकताएं:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "अनुपस्थित पूर्व-आवश्यकताएं:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "संबद्ध बैकअप तरीका:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "उपयोगकर्ता स्तर 2 के लिए सेट किए गए किसी भी स्वीकृत तरीके की जगह ऐसा रिकवरी कोड इस्तेमाल कर सकते हैं जिसका पहले इस्तेमाल नहीं हुआ है।"
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "चेतावनी:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "पासवर्ड"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "ऑथेंटिकेटर ऐप"

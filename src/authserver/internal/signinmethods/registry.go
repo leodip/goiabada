@@ -18,7 +18,7 @@ const (
 	IDPassword = "pwd"
 	// IDOTP is the stable identifier of the time-based one-time password authenticator method.
 	IDOTP = "otp"
-	// IDRecoveryCode is the stable identifier of the authenticator recovery-code fallback method.
+	// IDRecoveryCode is the stable identifier of the account recovery-code fallback method.
 	IDRecoveryCode = "recovery_code"
 
 	// amrSummaryMFA is RFC 8176's multi-factor summary value, reserved so no individual method
@@ -111,6 +111,7 @@ type Flow struct {
 	Held               func(*record.User) bool
 	Needs              Needs
 	FallbackOf         string
+	AccountFallback    bool // stands in for any held, accepted Level 2 primary
 	Step               Step
 	SetupStep          Step
 }
@@ -126,10 +127,10 @@ func (m Method) ID() string {
 	return m.Protocol.ID
 }
 
-// IsFallback reports whether this method is a fallback of a primary method rather than an
+// IsFallback reports whether this method is a fallback rather than an
 // independently selectable primary.
 func (m Method) IsFallback() bool {
-	return m.Flow.FallbackOf != ""
+	return m.Flow.AccountFallback || m.Flow.FallbackOf != ""
 }
 
 // IsSelectable reports whether this method can be independently selected at sign-in.
@@ -181,7 +182,7 @@ func cloneMethod(m Method) Method {
 }
 
 // LevelPolicy names the ordered primary method identifiers accepted at each authentication level.
-// Fallbacks follow their primary method and are never independently selectable.
+// Fallbacks are never independently selectable.
 type LevelPolicy struct {
 	Level1 []string
 	Level2 []string
@@ -282,8 +283,13 @@ var defaultRegistry = sync.OnceValue(func() *Registry {
 				AMRValues:   []string{oidc.AuthMethodRecoveryCode.String()},
 			},
 			Flow: Flow{
-				Credential: &CredentialLimits{Failure: otpTier},
-				FallbackOf: IDOTP,
+				Credential: &CredentialLimits{
+					Failure:     FailureTier{"recovery_code", 5, 15 * time.Minute},
+					Consecutive: record.RecoveryCodeConsecutiveFailureLimit,
+				},
+				AllowedLevels:      Level2,
+				RequiresEnrollment: true,
+				AccountFallback:    true,
 			},
 		},
 	)
@@ -346,14 +352,20 @@ func NewRegistryWithDefaults(defaults LevelPolicy, methods ...Method) (*Registry
 			}
 		}
 
-		if m.IsFallback() {
+		switch {
+		case m.Flow.AccountFallback:
+			if m.Flow.FallbackOf != "" || m.Flow.AllowedLevels != Level2 || !m.Flow.SetupStep.IsZero() ||
+				(!m.Flow.Step.IsZero() && !m.Flow.Step.isComplete()) {
+				return nil, errs.Errorf("invalid Level 2 account fallback %q", id)
+			}
+		case m.IsFallback():
 			if !m.Flow.Step.IsZero() || !m.Flow.SetupStep.IsZero() {
 				return nil, errs.Errorf("fallback sign-in method %q must not declare a step", id)
 			}
 			if m.Flow.AllowedLevels&^allValidLevels != 0 {
 				return nil, errs.Errorf("fallback sign-in method %q has invalid allowed levels", id)
 			}
-		} else {
+		default:
 			if m.Flow.AllowedLevels == 0 || m.Flow.AllowedLevels&^allValidLevels != 0 {
 				return nil, errs.Errorf("sign-in method %q has invalid allowed levels", id)
 			}
@@ -372,10 +384,10 @@ func NewRegistryWithDefaults(defaults LevelPolicy, methods ...Method) (*Registry
 		byID[id] = i
 	}
 
-	// Second pass: resolve fallback linkage so every fallback inherits placement, enrollment
+	// Second pass: resolve fallback linkage so a linked fallback inherits placement, enrollment
 	// requirement and holding predicate from its primary method.
 	for i := range ordered {
-		if !ordered[i].IsFallback() {
+		if ordered[i].Flow.FallbackOf == "" {
 			continue
 		}
 		primaryIdx, ok := byID[ordered[i].Flow.FallbackOf]
@@ -433,6 +445,9 @@ func (r *Registry) lookup(id string) (Method, bool) {
 }
 
 func (r *Registry) isHeld(m Method, user *record.User) bool {
+	if m.Flow.AccountFallback {
+		return r.HoldsAnyRegisteredAtLevel(Level2, user)
+	}
 	if m.Flow.Held == nil {
 		return false
 	}
@@ -507,6 +522,14 @@ func (r *Registry) AcceptsProofAtLevelWithPolicy(policy LevelPolicy, level Level
 	if !ok || !m.AllowsLevel(level) {
 		return false
 	}
+	if m.Flow.AccountFallback {
+		for _, id := range policy.Level2 {
+			if primary, ok := r.lookup(id); ok && primary.IsSelectable() && primary.AllowsLevel(Level2) {
+				return true
+			}
+		}
+		return false
+	}
 	if m.IsFallback() {
 		return r.AcceptsAtLevelWithPolicy(policy, level, m.Flow.FallbackOf)
 	}
@@ -523,7 +546,7 @@ func (r *Registry) MethodAccountNeedsMet(methodID string, user *record.User) boo
 	if !ok {
 		return false
 	}
-	if m.IsFallback() {
+	if m.Flow.FallbackOf != "" {
 		primary, primaryOK := r.lookup(m.Flow.FallbackOf)
 		if !primaryOK || !primary.Flow.Needs.AccountNeedsMet(user) {
 			return false
@@ -540,6 +563,10 @@ func (r *Registry) AcceptsProofForUser(policy LevelPolicy, level Level, methodID
 	}
 	if user == nil {
 		return true
+	}
+	m, _ := r.lookup(methodID)
+	if m.Flow.AccountFallback && !r.HoldsAnyAtLevelWithPolicy(policy, Level2, user) {
+		return false
 	}
 	return r.MethodAccountNeedsMet(methodID, user)
 }
@@ -593,7 +620,7 @@ func (r *Registry) FreshLevel2Methods(freshLevel1Method string, freshLevel2Metho
 }
 
 // IsHeld reports whether user holds methodID according to its registered holding predicate
-// (following the primary method for a fallback).
+// (any Level 2 primary for an account fallback).
 func (r *Registry) IsHeld(methodID string, user *record.User) bool {
 	m, ok := r.lookup(methodID)
 	if !ok {

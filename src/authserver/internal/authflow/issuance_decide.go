@@ -315,7 +315,7 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 		if ceremony.MissingSecondProof(registry, activePolicy, f.adoptedTarget, f.authMethods, f.user) {
 			return decided(issuanceRefuseSecondProof)
 		}
-		if ceremony.AcceptedSessionMethods(registry, activePolicy, f.authMethods) != f.authMethods {
+		if ceremony.AcceptedSessionMethods(registry, activePolicy, f.authMethods, f.user) != f.authMethods {
 			return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed}, issuanceFactNone
 		}
 	}

@@ -533,6 +533,12 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   parameters, and `forbidigo` in `.golangci.yml` refuses raw `context.WithValue` calls and `Value`
   calls on direct `context.Context` receivers (and type aliases) everywhere else in the module's
   production code (including subdirectories of `internal/reqctx`) (#433, #439, #1119)
+- `internal/recoverycode/` - Account recovery codes (#1259). Generates ten 120-bit codes,
+  normalizes input and stores only hashes. `UseRecoveryCode` serializes the single-use claim,
+  replay check and consecutive-failure counter under the user lock. `CreateOrReplace` counts
+  spent codes too when identifying an existing set. `Delete` and `DeleteTx` report actual
+  deletions. Every level-2 primary calls `EnsureOnFirstLevel2Tx` with pre-enrollment holdings
+  and `DeleteIfNoLevel2RemainsTx` with post-removal holdings in its own transaction.
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
   supplied code, and the seed's encryption at rest. An establish routes through
   `revocation.RevokePasswordGrantsTx` to permanently revoke the user's live password-grant grants
@@ -578,8 +584,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   phishing-resistance flags, ordered AMR values) from ceremony flow wiring (`Flow`: allowed levels,
   enrollment requirement, holding predicate, deployment/account needs, fallback linkage and step
   routing). Registers `pwd` (level 1, knowledge, password hash present), `otp` (level 2,
-  possession, OTP enabled even during lockout) and `recovery_code` (possession fallback inheriting
-  `otp`'s enrollment and placement, never independently selectable) with fixed defaults (`pwd` at
+  possession, OTP enabled even during lockout) and `recovery_code` (possession fallback for any
+  held and accepted level-2 primary, never independently selectable) with fixed defaults (`pwd` at
   level 1, `otp` at level 2). Provides the single deployment policy parser (`ParsePolicy`,
   `ResolvePolicy`, `ResolveUsablePolicy` returning `ErrUnusablePolicy` when either usable list is
   empty, producing `Configured` vs `Usable` lists, bounded Warn logs, `InvalidLevels` and

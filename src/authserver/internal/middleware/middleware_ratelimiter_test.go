@@ -1708,6 +1708,31 @@ func TestLimitOTP_PerUserAndMissingAuthContext(t *testing.T) {
 		return rr.Code, reached
 	}
 
+	t.Run("recovery codes have an independent budget even with the switch off", func(t *testing.T) {
+		m := newTestMiddleware(stubCeremonyStore{}, false)
+		handler := m.LimitOTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			m.RecordCredentialFailure(r)
+			w.WriteHeader(http.StatusTeapot)
+		}))
+		post := func(body string) int {
+			req := limiterRequest(http.MethodPost, "/auth/otp?userId=42&recoveryCode=query", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			return rr.Code
+		}
+		for _, form := range []string{"otp=wrong", "otp=wrong&recoveryCode=wrong"} {
+			for range budget {
+				if got := post(form); got != http.StatusTeapot {
+					t.Fatalf("%s was limited early: %d", form, got)
+				}
+			}
+			if got := post(form); got != http.StatusTooManyRequests {
+				t.Fatalf("%s did not reach its limit: %d", form, got)
+			}
+		}
+	})
+
 	t.Run("unreadable auth context reaches the handler", func(t *testing.T) {
 		m := newTestMiddleware(stubCeremonyStore{err: ceremony.ErrNoAuthContext}, true)
 		// Well past the budget: the pass-through is deliberately not
@@ -3171,9 +3196,9 @@ func TestBuiltLimiters_EachKeepsItsOwnRefusal(t *testing.T) {
 //
 // Over every tier the production constructor builds, found by walking the struct rather than by
 // listing them, because a listed set is green on the tier nobody added it to: the two keys a trip
-// test can reach today are two of twenty-two tiers, and the next tier is what this exists for (#320
-// decision 3). The twenty-two are fifteen request tiers, two of them the per-address ceilings on
-// password checks, and five failures-only ones, plus the two failures-only tiers of the password
+// test can reach today are two of twenty-three tiers, and the next tier is what this exists for (#320
+// decision 3). The twenty-three are fifteen request tiers, two of them the per-address ceilings on
+// password checks, and six failures-only ones, plus the two failures-only tiers of the password
 // gate, which ratelimit.AccountLimiter counts and accountTiers names (#439, #564, #948).
 func TestRateLimiter_EveryTierLogsUnderAConventionalKey(t *testing.T) {
 	// Decision 3's vocabulary. Spelled out rather than imported: the lint's copy is unexported,
@@ -3187,9 +3212,9 @@ func TestRateLimiter_EveryTierLogsUnderAConventionalKey(t *testing.T) {
 	// The count is asserted because a walk that silently stopped matching would pass over an
 	// empty set exactly as it passes over a conformant one. It counts instances rather than
 	// distinct names, so a second tier carrying a name an earlier one already used is a
-	// twenty-third tier here rather than a replacement for the twenty-second.
-	if len(tiers) != 22 {
-		t.Fatalf("walked %d tiers, expected the 22 the constructor builds: %v", len(tiers), tiers)
+	// new tier here.
+	if len(tiers) != 23 {
+		t.Fatalf("walked %d tiers, expected the 23 the constructor builds: %v", len(tiers), tiers)
 	}
 	for _, found := range tiers {
 		if found.keyField == "" {

@@ -2724,6 +2724,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "요구 사항:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "누락된 전제 조건:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "연결된 대체 방법:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "사용자는 설정해 둔 허용된 2단계 인증 방법 대신 아직 사용하지 않은 복구 코드를 사용할 수 있습니다."
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "경고:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "비밀번호"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "인증 앱"

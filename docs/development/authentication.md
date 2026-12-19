@@ -818,7 +818,7 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, a required second proof excluded by client or deployment policy, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
 | | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, clears `RememberBrowserSpent`, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer; or locked optional reuse declined for an adopted marked session (`requireStepUpForDeniedReuse`, #1172 decision 6) |
 | `level2_otp` | `authflow.Level2Selection` | `level2_optional` with OTP enabled (when no provisional remembered-browser skip was selected), or `level2_mandatory` (enrolment happens at `/auth/otp` if needed) |
-| `level2_recovery_codes` | `authflow.OTPSubmission` | OTP enrolled: the ceremony holds the new authenticator's recovery codes (`RecoveryCodes`) until `/auth/recovery-codes` first renders them; that render takes them off in one conditional write (`ceremony.Store.TakeRecoveryCodes`) and shows only what it took, so a reload or an overlapping load shows them no more (#257) |
+| `level2_recovery_codes` | `authflow.OTPSubmission` | OTP enrolled: the ceremony holds the account's new recovery codes (`RecoveryCodes`) until `/auth/recovery-codes` first renders them; that render takes them off in one conditional write (`ceremony.Store.TakeRecoveryCodes`) and shows only what it took, so a reload or an overlapping load shows them no more (#257) |
 | `authentication_completed` | `authflow.Level1Completion` | no step-up needed |
 | | `authflow.Level2Selection` | `level2_optional` and no OTP enrolled (ordinary skip bypassing `/auth/otp`), or an eligible fresh-password `level2_optional` sign-in with an active remembered-browser candidate selected (`PurposeNewSkip`, `SelectSkipCandidate`, saving `RememberBrowserSkip` provisionally without modifying `AuthMethods` or `last_used_at`, #1172 decision 5) |
 | | `authflow.OTPSubmission` | OTP verified against the stored authenticator, or a recovery code accepted |
@@ -1161,14 +1161,17 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   and the generic refusal for unknown or passwordless accounts
 - `otp` (possession, level 2, requires enrollment, held when `OTPEnabled` even during lockout, step
   and setup step `level2_otp` / `/auth/otp`)
-- `recovery_code` (possession, fallback of `otp`: inherits `otp`'s placement, enrollment and
-  holding, never independently selectable)
+- `recovery_code` (possession, account fallback at level 2 only, never independently selectable).
+  It can have its own verification step. It cannot provide setup, appear in either policy list
+  or be excluded directly by a client. The admin API marks it with `fallback: true` and
+  `fallbackOf: null`. A linked fallback instead names its primary and shares its failure tier.
+  Recovery codes are neither phishing-resistant nor eligible for remembered-browser enrollment.
 - Default policy: level 1 accepts `["pwd"]`, level 2 accepts `["otp"]`. Every sign-in request
   derives one active deployment policy from `Settings.SignInMethodsLevel1`,
   `Settings.SignInMethodsLevel2` and `Settings.SMTPEnabled` via `ResolvePolicy` /
   `ResolveUsablePolicy` (#1110 decision 1). `LevelPolicy.ForClient` removes the primary IDs in
-  `Client.DisabledSignInMethods` at both levels, preserving deployment order. A fallback follows
-  its primary method. New clients, including dynamic registrations, start with no exclusions
+  `Client.DisabledSignInMethods` at both levels, preserving deployment order. A linked fallback follows
+  its primary. An account fallback requires a held, accepted level-2 primary, even if locked out. New clients, including dynamic registrations, start with no exclusions
   and inherit newly enabled methods. If either usable primary list is empty, sign-in is
   refused wherever this policy applies — even for `level2_optional` — answering the generic 500
   error page on interactive requests (`signinmethods.ErrUnusablePolicy`) and redirecting
@@ -1263,7 +1266,7 @@ include a `StandaloneMultiFactor` method (#1109 decision 4). Empty projections o
 
 `AuthContext.ClaimsLevel2` delegates to
 `signinmethods.Default().ClaimsLevel2Method`, counting any registered level-2 method (including
-its fallbacks, such as `recovery_code`) tied to `Level2Generation` (`otp_config_generation`), so
+the account fallback `recovery_code`) tied to `Level2Generation` (`otp_config_generation`), so
 removing the level-2 credential lowers a recovery-code session and restarts a ceremony in flight
 exactly as for a one-time code (#542, #1109).
 A separate private marker, `oidc.AMRRememberedBrowser` (`remembered_browser`, outside
@@ -1412,6 +1415,15 @@ at that time, which PR #238 decision 9 rejected. `max_age` already worked this w
 outside it is not valid, so the ceremony takes the create arm.
 
 ### Level-2 generation and evidence
+
+The first level-2 enrollment creates ten account recovery codes. Adding another method keeps
+any existing set and respects an explicit deletion. Removing the last primary deletes the set.
+The lifecycle hooks in `recoverycode` check registered holdings independently of policy.
+Creating, replacing or deleting the set leaves sessions and `Level2Generation` unchanged.
+Evidence for `recovery_code` requires a matching generation and a held primary accepted under
+the effective policy. It stays valid after spending the final code. The number left governs
+future verification, not evidence already earned (#1259).
+
 `users.otp_config_generation` (mapped to `record.User.Level2Generation`, with JSON wire key
 `OtpConfigGeneration` on `AuthContext` and `OtpClaimGeneration` for `Level2EvidenceGeneration`) is
 one per-user generation counter covering all level-2 credentials (#1109 decision 6). It advances by
@@ -2293,12 +2305,15 @@ the key comes from the ceremony's user ID, even if a name is submitted.
 Use `AccountResolver.ResolveCredential` with `middleware.ReserveCredentialSubject` supplied
 at route construction for level-1 checks. In mixed mode this reserves the same budget for
 the stable subject across both names. Treat an exhausted subject like an unknown account
-so the refusal cannot link the two names. The password and password grant retain their shared reservations. Recovery
-codes share the `otp` budget. Address-dependent tiers still follow the switch.
+so the refusal cannot link the two names. The password and password grant retain their shared reservations. Address-dependent tiers still follow the switch.
 
-A stored consecutive count, where declared, is separate. The enrolled authenticator disables
-at 100 consecutive failures. Passwords have an hourly rate under #489 and recovery codes have
-the OTP rate under #257. Neither stores a consecutive count. The password rate deliberately
+On `POST /auth/otp`, the presence of the `recoveryCode` body field selects `recovery_code`.
+It and `otp` each allow five failures per signing-in user in 15 minutes, even with the switch off.
+Each has a separate stored limit of 100 consecutive failures. Wrong and replayed recovery codes
+advance `users.recovery_code_consecutive_failures` under the user lock. Only the transition to
+100 emits `recovery_codes_disabled`. A successful claim or set change clears the counter.
+A disabled set cannot accept further claims. Passwords have an hourly rate under #489 and
+no stored consecutive count. The password rate deliberately
 departs from [NIST SP 800-63B-4 §3.2.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/#throttle).
 Decide and implement any required stored counter in the method's verifier.
 

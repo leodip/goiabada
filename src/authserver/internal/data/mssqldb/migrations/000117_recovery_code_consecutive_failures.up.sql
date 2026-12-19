@@ -1,0 +1,1 @@
+ALTER TABLE users ADD recovery_code_consecutive_failures INT NOT NULL CONSTRAINT df_users_recovery_code_consecutive_failures DEFAULT 0;
