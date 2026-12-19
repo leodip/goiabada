@@ -1,5 +1,5 @@
 // The steps of a client's sign-in past the password, each drawn in the client's brand (#812): setting
-// up an authenticator, the recovery codes it comes with, consent and the form_post page that hands
+// up an authenticator, the account's first recovery codes, consent and the form_post page that hands
 // the app its answer, then, at the next sign-in, the one-time code and a recovery code in its place.
 // The brand's custom CSS reaches each step by the page's data-page name (#816), and its footer is
 // under each card (#814). The emails these steps send, the authenticator set up and a recovery code
@@ -113,6 +113,9 @@ test("a client's sign-in steps past the password, its consent and its form_post 
     expect(mailLook(setUp.html)).toMatchObject({ canvas: plumDarkMail.canvas, colorScheme: "dark" });
     expect(setUp.html).toContain('<a href="https://example.com/help" style="color: ' + plumDarkMail.brand);
 
+    const created = await waitForSubject(request, user.email, "Your recovery codes were created");
+    expect(mailLook(created.html)).toMatchObject({ canvas: plumDarkMail.canvas, colorScheme: "dark" });
+
     // The next sign-in asks for the code; a recovery code is used in its place.
     const second = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     try {
@@ -123,7 +126,7 @@ test("a client's sign-in steps past the password, its consent and its form_post 
       await expect(tab).toHaveURL(/\/auth\/otp/);
       await expectStepInBrand(tab, brand.id, "one-time-code");
 
-      await tab.getByRole("link", { name: "Use a recovery code instead" }).click();
+      await tab.getByRole("button", { name: "Use a recovery code instead" }).click();
       await expect(tab.locator('input[name="recoveryCode"]')).toBeVisible();
       await expectStepInBrand(tab, brand.id, "recovery-code");
       await enterRecoveryCode(tab, recoveryCodes[0]);

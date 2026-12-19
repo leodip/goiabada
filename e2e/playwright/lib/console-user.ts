@@ -50,13 +50,13 @@ export async function turnOnTwoFactor(browser: Browser, user: ConsoleUser): Prom
 // The refusal the recovery-code form shows for a wrong code, one of a replaced set and a used one alike.
 export const recoveryCodeRefused = "That recovery code isn't right, or it was already used.";
 
-// At the page asking for a code, follows "Use a recovery code instead" and sends code from the
-// recovery-code form.
+// At the page asking for a code, switch methods unless the recovery form is already open.
 export async function enterRecoveryCode(page: Page, code: string) {
-  await expect(page).toHaveURL(/\/auth\/otp/);
-  if ((await page.locator('input[name="recoveryCode"]').count()) === 0) {
-    await page.getByRole("link", { name: "Use a recovery code instead" }).click();
+  await expect(page).toHaveURL(/\/auth\/(otp|recovery-code)(?:\?|$)/);
+  if (new URL(page.url()).pathname === "/auth/otp") {
+    await page.getByRole("button", { name: "Use a recovery code instead" }).click();
   }
+  await expect(page).toHaveURL(/\/auth\/recovery-code(?:\?|$)/);
   await page.getByLabel("Recovery code").fill(code);
   await page.getByRole("button", { name: "Verify" }).click();
 }

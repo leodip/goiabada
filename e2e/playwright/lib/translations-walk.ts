@@ -89,7 +89,7 @@ export function walkPagesIn(translation: Translation) {
       new URL(grant!, env.adminUrl).href,
       ...["general", "branding", "branding/new", "sessions", "tokens", "keys", "email", "email/send-test-email", "email/templates", `email/templates/password_reset_link/${tag}`, "turnstile", "audit-logs", "audit-log-viewer"].map((tab) => `${env.adminUrl}/admin/settings/${tab}`),
       brandUrl(seededBrand.id, "edit"), brandUrl(seededBrand.id, "delete"),
-      ...["profile", "picture", "email", "email-verification", "phone", "address", "change-password", "otp", "applications", "legal-documents", "sessions", "data", "delete", "deleted"].map((tab) => `${env.adminUrl}/account/${tab}`),
+      ...["profile", "picture", "email", "email-verification", "phone", "address", "change-password", "otp", "recovery-codes", "applications", "legal-documents", "sessions", "data", "delete", "deleted"].map((tab) => `${env.adminUrl}/account/${tab}`),
       `${env.adminUrl}/${missingPage}`, `${env.adminUrl}/auth/callback`, `${env.adminUrl}/auth/sign-in-again`, `${env.adminUrl}/auth/logout`,
     ];
     for (const url of urls) {
@@ -220,7 +220,7 @@ export function walkPagesIn(translation: Translation) {
     await fitsIn(own, translation);
     await own.locator("#otp").fill(await freshTotp((await own.locator("#otp-secret").innerText()).trim()));
     await own.getByRole("button", { name: wording.verifyOtp, exact: true }).click();
-    // The new authenticator's recovery codes, shown once, then the page a reload draws.
+    // The account's first recovery codes, shown once, then the page a reload draws.
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.saveRecoveryCodes);
     await fitsIn(own, translation);
     await own.reload();
@@ -274,7 +274,7 @@ export function walkPagesIn(translation: Translation) {
     await expect(own.locator("#rememberBrowserHint")).toBeVisible();
     await expectCheckRowsAtDoubleTextSize(own);
     // The recovery-code form, and its refusal of a wrong code.
-    await own.getByRole("link", { name: wording.useRecoveryCodeLink, exact: true }).click();
+    await own.getByRole("button", { name: wording.useRecoveryCode, exact: true }).click();
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.useRecoveryCodeTitle);
     await fitsIn(own, translation);
     await own.locator("#recoveryCode").fill("0000-0000-0000-0000-0000-0000");
@@ -299,7 +299,7 @@ export function walkPagesIn(translation: Translation) {
     await own.setViewportSize({ width: 320, height: 740 });
     await own.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await own.goto(`${env.adminUrl}/account/otp`);
-    // Turning on two-factor authentication shows the new authenticator's set once.
+    // Turning on two-factor authentication shows the account's first set once.
     const secret = (await own.locator("#otp-secret").innerText()).trim();
     await own.locator("#password").fill(user.password);
     await own.locator("#otp").fill(await freshTotp(secret));
@@ -307,17 +307,22 @@ export function walkPagesIn(translation: Translation) {
     await expect(own.getByRole("heading", { name: wording.saveRecoveryCodes, exact: true })).toBeVisible();
     await fitsIn(own, translation);
     // The count, and a new set behind the password and the confirmation.
-    await own.goto(`${env.adminUrl}/account/otp`);
+    await own.goto(`${env.adminUrl}/account/recovery-codes`);
     await expect(own.getByRole("heading", { name: wording.recoveryCodes, exact: true })).toBeVisible();
     await expect(own.getByText(wording.tenOfTenUnused, { exact: true })).toBeVisible();
     await fitsIn(own, translation);
     await own.locator("#recovery-codes-password").fill(user.password);
-    await own.locator('button[name="otpAction"][value="recovery-codes"]').click();
+    await own.locator('button[name="action"][value="generate"]').click();
     await expect(own.locator("dialog[open]")).toContainText(wording.newRecoveryCodesQuestion);
     await fitsIn(own, translation);
     await confirmDialog(own);
     await expect(own.locator("#recovery-codes")).toBeVisible();
     await expect(own.getByRole("heading", { name: wording.saveRecoveryCodes, exact: true })).toBeVisible();
+    await fitsIn(own, translation);
+    await own.waitForLoadState();
+    await own.locator("#delete-codes-password").fill(user.password);
+    await own.locator('button[name="action"][value="delete"]').click();
+    await expect(own.locator("#deleteRecoveryCodes_modalDialog[open]")).toBeVisible();
     await fitsIn(own, translation);
     await context.close();
   });

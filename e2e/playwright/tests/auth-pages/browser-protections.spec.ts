@@ -53,7 +53,7 @@ test("every page of the sign-in, its error pages included, refuses framing and l
 
   // The refusal page, at the authorization endpoint itself.
   await tab.goto(`${authorizeEndpoint}?${new URLSearchParams(codeRequest(client.identifier, { redirect_uri: "https://attacker.example/cb" }).params)}`);
-  // Password, enrolment of a one-time code, the page showing its recovery codes, consent, and the
+  // Password, enrolment of a one-time code, the page showing the account's recovery codes, consent, and the
   // form_post page.
   await tab.goto(`${authorizeEndpoint}?${new URLSearchParams(codeRequest(client.identifier, { response_mode: "form_post" }).params)}`);
   await submitPassword(tab, user.email, user.password);
@@ -66,9 +66,13 @@ test("every page of the sign-in, its error pages included, refuses framing and l
   await expect(tab).toHaveURL(/\/auth\/consent/);
   await tab.getByRole("button", { name: "Allow", exact: true }).click();
   await tab.waitForURL((url) => url.href.startsWith(testRedirectUri));
-  // The "no longer active" page: a step named with another sign-in's ceremony.
+  // A fresh sign-in offers recovery code entry after the password.
   await tab.goto(`${authorizeEndpoint}?${new URLSearchParams(codeRequest(client.identifier, { prompt: "login" }).params)}`);
   await expect(tab).toHaveURL(/\/auth\/pwd/);
+  await submitPassword(tab, user.email, user.password);
+  await tab.getByRole("button", { name: "Use a recovery code instead" }).click();
+  await expect(tab.locator("#recoveryCode")).toBeVisible();
+  // The "no longer active" page: a step named with another sign-in's ceremony.
   await tab.goto(`${env.authUrl}/auth/level1completed?ceremony=another-sign-in`);
   // Signing out, asked first, and the page after.
   await tab.goto(`${env.authUrl}/auth/logout`);
@@ -80,7 +84,7 @@ test("every page of the sign-in, its error pages included, refuses framing and l
   await context.close();
 
   expect([...pages.keys()].sort()).toEqual(
-    ["/auth/authorize", "/auth/pwd", "/auth/otp", "/auth/recovery-codes", "/auth/keep-signed-in", "/auth/consent", "/auth/issue", "/auth/level1completed", "/auth/logout", "/forgot-password", "/no-such-page"].sort(),
+    ["/auth/authorize", "/auth/pwd", "/auth/otp", "/auth/recovery-code", "/auth/recovery-codes", "/auth/keep-signed-in", "/auth/consent", "/auth/issue", "/auth/level1completed", "/auth/logout", "/forgot-password", "/no-such-page"].sort(),
   );
   for (const [path, headers] of pages) {
     await test.step(path, async () => {

@@ -91,9 +91,8 @@ export async function declineKeepSignedInIfShown(page: Page) {
   await page.waitForLoadState();
 }
 
-// After the code that set up an authenticator during a sign-in, the page that shows the ten recovery
-// codes the authenticator came with, once (#257): checks that it lists them, clicks Continue, and
-// returns them, as shown.
+// First enrollment shows the account's ten recovery codes once. Return the displayed codes
+// and continue the sign-in.
 export async function continuePastRecoveryCodes(page: Page): Promise<string[]> {
   await page.waitForURL((url) => url.pathname === "/auth/recovery-codes");
   await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();

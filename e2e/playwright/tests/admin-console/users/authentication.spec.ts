@@ -54,13 +54,26 @@ test("a password under the policy is refused, and a valid password set here repl
   expect(old.body.error).toBe("invalid_grant");
 });
 
-test("turning off a user's two-factor authentication asks first: Cancel keeps it, Save turns it off", async ({ page, browser, users }) => {
+test("removing recovery codes and turning off two-factor authentication ask separately", async ({ page, browser, users }) => {
   const user = await users.create();
   await enrolAuthenticator(browser, user);
   const warning = "You're turning off the user's two-factor authentication";
 
   await page.goto(userUrl(user.id, "authentication"));
+  const codes = page.locator("#recoveryCodes");
+  const remove = codes.getByRole("button", { name: "Remove recovery codes" });
+  await expect(codes.getByText("10 / 10")).toBeVisible();
+  await remove.click();
+  await cancelDialog(page, "Existing sessions will stay active.");
+  await page.reload();
+  await expect(codes.getByText("10 / 10")).toBeVisible();
+  await remove.click();
+  await confirmDialog(page, "Remove recovery codes");
+  await expect(codes.getByText("Recovery codes removed.")).toBeVisible();
+  await expect(codes.getByText("No recovery codes.")).toBeVisible();
+  await expect(remove).toHaveCount(0);
   await expect(page.locator("#otpEnabled")).toBeChecked();
+  await page.waitForLoadState();
   await page.locator("#otpEnabled").uncheck();
   await page.locator("#btnSave").click();
   await cancelDialog(page, warning);

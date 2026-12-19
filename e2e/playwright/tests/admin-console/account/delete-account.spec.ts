@@ -111,11 +111,36 @@ test("with two-factor authentication on, a deletion with the one-time code", asy
   await expectSignInRefused(browser, user);
 });
 
-test("with two-factor authentication on, a deletion with a recovery code instead", async ({ browser, request, users }) => {
+test("delete and recreate recovery codes, then confirm account deletion with a new code", async ({ browser, request, users }) => {
   const user = await users.create({ emailVerified: true });
-  const { secret, recoveryCodes } = await turnOnTwoFactor(browser, user);
-  const own = await signInToConsole(browser, { ...user, otpSecret: secret }, "/account/delete");
+  const { secret } = await turnOnTwoFactor(browser, user);
+  const own = await signInToConsole(browser, { ...user, otpSecret: secret }, "/account/recovery-codes");
   const page = own.page;
+  const remove = page.getByRole("button", { name: "Delete recovery codes", exact: true });
+  await page.locator("#delete-codes-password").fill(user.password);
+  await remove.click();
+  await cancelDialog(page, "Deleting these codes leaves you without a backup");
+  await page.reload();
+  await expect(page.getByText("10 of your 10 recovery codes are unused.")).toBeVisible();
+  await page.locator("#delete-codes-password").fill(user.password);
+  await remove.click();
+  await confirmDialog(page, "Delete recovery codes");
+  await expect(page.getByText("You have no recovery codes.")).toBeVisible();
+
+  // A fresh sign-in still asks for the app's code, with no recovery choice.
+  const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const tab = await other.newPage();
+  await tab.goto(`${env.adminUrl}/account/profile`);
+  await submitPassword(tab, user.email, user.password);
+  await expect(tab.locator("#otp")).toBeVisible();
+  await expect(tab.getByRole("button", { name: "Use a recovery code instead" })).toHaveCount(0);
+  await other.close();
+
+  // With no set to replace, generation goes straight to the one-time display.
+  await page.locator("#recovery-codes-password").fill(user.password);
+  await page.getByRole("button", { name: "Generate recovery codes" }).click();
+  const code = await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").first().innerText();
+  await page.goto(`${env.adminUrl}/account/delete`);
 
   // The choice swaps the one-time code for the recovery code, and back.
   await page.getByRole("button", { name: "Use a recovery code instead" }).click();
@@ -133,7 +158,7 @@ test("with two-factor authentication on, a deletion with a recovery code instead
   await expect(page.locator("#password")).toHaveValue("");
 
   await page.getByLabel("Password", { exact: true }).fill(user.password);
-  await page.getByLabel("Recovery code").fill(recoveryCodes[0]);
+  await page.getByLabel("Recovery code").fill(code.trim());
   await deleteMyAccount(page);
   user.markDeleted();
   await expectDeleted(page);

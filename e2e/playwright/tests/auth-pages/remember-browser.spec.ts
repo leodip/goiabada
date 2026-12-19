@@ -258,9 +258,9 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
       verifyButton: "Verify",
       expectedLabel: expectedEnLabel,
       expectedHint: expectedEnHint,
-      useRecoveryCodeLink: "Use a recovery code instead",
+      useRecoveryCode: "Use a recovery code instead",
       recoveryHeading: "Use a recovery code",
-      useAuthenticatorLink: "Use your authenticator app instead",
+      useAuthenticator: "Authenticator app",
     },
     {
       user: adminUser,
@@ -272,9 +272,9 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
       verifyButton: "Verificar",
       expectedLabel: expectedPtBRLabel,
       expectedHint: expectedPtBRHint,
-      useRecoveryCodeLink: "Usar um código de recuperação",
+      useRecoveryCode: "Usar um código de recuperação",
       recoveryHeading: "Use um código de recuperação",
-      useAuthenticatorLink: "Usar o aplicativo autenticador",
+      useAuthenticator: "Aplicativo autenticador",
     },
   ]) {
     const ctx = await browser.newContext({
@@ -306,13 +306,13 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
       if (originalSize) await tab.setViewportSize(originalSize);
 
       // Recovery-code form omits the remember-browser offer and checkbox.
-      await tab.getByRole("link", { name: actor.useRecoveryCodeLink }).click();
+      await tab.getByRole("button", { name: actor.useRecoveryCode }).click();
       await expect(tab.getByRole("heading", { name: actor.recoveryHeading })).toBeVisible();
       await expect(tab.locator('input[name="rememberBrowser"]')).toHaveCount(0);
       await expect(tab.locator('input[name="rememberBrowserOffer"]')).toHaveCount(0);
 
       // Return to the authenticator form and submit unchecked.
-      await tab.getByRole("link", { name: actor.useAuthenticatorLink }).click();
+      await tab.getByRole("button", { name: actor.useAuthenticator }).click();
       await expect(checkbox).not.toBeChecked();
       await tab.locator('input[name="otp"]').fill(await freshTotp(actor.secret));
       await tab.getByRole("button", { name: actor.verifyButton }).click();
