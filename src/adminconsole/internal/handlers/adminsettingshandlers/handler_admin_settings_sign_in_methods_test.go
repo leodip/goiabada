@@ -93,7 +93,7 @@ func defaultSignInMethodsFixture() api.SettingsSignInMethodsResponse {
 				Kinds:              []string{signinmethodadvice.KindPossession},
 				AllowedLevels:      []int{2},
 				RequiresEnrollment: true,
-				FallbackOf:         strPtr("otp"),
+				Fallback:           true,
 				Needs:              []string{},
 				MissingNeeds:       []string{},
 				Available:          true,
@@ -260,8 +260,9 @@ func TestHandleSignInMethodsGet_LoadsDefaultAndSyntheticMethodsAdviceDiagnostics
 
 		require.Len(t, view.Level2.Methods, 1, "recovery_code fallback must not appear as a separate primary box")
 		assert.Equal(t, "otp", view.Level2.Methods[0].ID)
-		require.Len(t, view.Level2.Methods[0].Fallbacks, 1)
-		assert.Equal(t, "recovery_code", view.Level2.Methods[0].Fallbacks[0].ID)
+		assert.Empty(t, view.Level2.Methods[0].Fallbacks)
+		require.Len(t, view.Level2.AccountFallbacks, 1)
+		assert.Equal(t, "recovery_code", view.Level2.AccountFallbacks[0].ID)
 		assert.False(t, view.Level2.Methods[0].ShowMove)
 		assert.False(t, view.ShowUpdateSelection, "single-choice default levels need no selection redraw control")
 	})

@@ -2793,6 +2793,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Требования:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Отсутствующие предпосылки:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "Связанный резервный способ:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "Вместо любого разрешенного способа, настроенного для уровня 2, пользователи могут ввести неиспользованный код восстановления."
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "Предупреждение:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "Пароль"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "Приложение-аутентификатор"

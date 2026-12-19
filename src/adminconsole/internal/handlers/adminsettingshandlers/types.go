@@ -296,6 +296,7 @@ type SignInMethodDiagnosticItem struct {
 
 // SignInMethodsLevelView holds all methods, advice and diagnostics for level 1 or level 2.
 type SignInMethodsLevelView struct {
+	AccountFallbacks    []SignInMethodFallbackItem
 	Level               int
 	Methods             []SignInMethodRow
 	SelectedMethods     []SignInMethodRow

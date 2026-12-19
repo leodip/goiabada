@@ -2717,6 +2717,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Requisiti:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Prerequisiti mancanti:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "Metodo di riserva collegato:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "Gli utenti possono usare un codice di recupero non ancora utilizzato al posto di qualsiasi metodo consentito che hanno configurato per il livello 2."
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "Avviso:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "Password"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "App di autenticazione"

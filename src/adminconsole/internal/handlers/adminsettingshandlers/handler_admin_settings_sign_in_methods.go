@@ -664,7 +664,7 @@ func canOfferConfirmation(resp *api.SettingsSignInMethodsResponse, level1, level
 }
 
 func isPrimaryForLevel(m api.SignInMethodResponse, level int) bool {
-	if m.FallbackOf != nil && *m.FallbackOf != "" {
+	if m.Fallback || (m.FallbackOf != nil && *m.FallbackOf != "") {
 		return false
 	}
 	return slices.Contains(m.AllowedLevels, level)
@@ -682,6 +682,7 @@ func adviceMethodsFromAPI(methods []api.SignInMethodResponse) []signinmethodadvi
 			Kinds:              m.Kinds,
 			AllowedLevels:      m.AllowedLevels,
 			RequiresEnrollment: m.RequiresEnrollment,
+			Fallback:           m.Fallback,
 			FallbackOf:         fallbackOf,
 			Needs:              m.Needs,
 			Available:          m.Available,
@@ -907,14 +908,15 @@ func buildSignInMethodsLevelView(
 	eligible := make([]api.SignInMethodResponse, 0, len(resp.Methods))
 	for _, m := range resp.Methods {
 		byID[m.ID] = m
-		if m.FallbackOf != nil && *m.FallbackOf != "" {
+		if m.Fallback || (m.FallbackOf != nil && *m.FallbackOf != "") {
 			if len(m.AllowedLevels) == 0 || slices.Contains(m.AllowedLevels, level) {
-				fbName, fbIsID := render.SignInMethodName(ctx, m.ID)
-				fallbacksByPrimary[*m.FallbackOf] = append(fallbacksByPrimary[*m.FallbackOf], SignInMethodFallbackItem{
-					ID:       m.ID,
-					Name:     fbName,
-					NameIsID: fbIsID,
-				})
+				name, isID := render.SignInMethodName(ctx, m.ID)
+				item := SignInMethodFallbackItem{ID: m.ID, Name: name, NameIsID: isID}
+				if m.FallbackOf != nil && *m.FallbackOf != "" {
+					fallbacksByPrimary[*m.FallbackOf] = append(fallbacksByPrimary[*m.FallbackOf], item)
+				} else {
+					view.AccountFallbacks = append(view.AccountFallbacks, item)
+				}
 			}
 			continue
 		}

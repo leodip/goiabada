@@ -2744,6 +2744,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Mahitaji:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Mahitaji yanayokosekana:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "Mbinu mbadala iliyounganishwa:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "Watumiaji wanaweza kutumia msimbo wa kurejesha akaunti ambao hawajautumia badala ya njia yoyote inayoruhusiwa waliyoweka kwa kiwango cha 2."
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "Onyo:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "Nenosiri"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "Programu ya uthibitishaji"

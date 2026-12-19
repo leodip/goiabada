@@ -2713,6 +2713,7 @@
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Requisitos:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Requisitos faltantes:"
 "adminconsole.admin_settings.sign_in_methods.fallbacks_label" = "Respaldo vinculado:"
+"adminconsole.admin_settings.sign_in_methods.account_fallback" = "Los usuarios pueden usar un código de recuperación sin usar en lugar de cualquier método permitido que hayan configurado para el nivel 2."
 "adminconsole.admin_settings.sign_in_methods.warning_prefix" = "Advertencia:"
 "adminconsole.admin_settings.sign_in_methods.method.pwd" = "Contraseña"
 "adminconsole.admin_settings.sign_in_methods.method.otp" = "Aplicación de autenticación"
