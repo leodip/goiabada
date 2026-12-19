@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/errs"
@@ -182,6 +184,67 @@ func TestLinkedSignInPageClient_KeepsTheSafeModeOfTheSignInTheURLNames(t *testin
 			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tc.target, nil))
 
 			assert.Equal(t, tc.wantSafe, safe)
+		})
+	}
+}
+
+type stubAccountLaunchReader struct {
+	launch *accountlaunch.StoredLaunch
+}
+
+func (s stubAccountLaunchReader) GetLaunch(_ *http.Request, flowID string) (*accountlaunch.StoredLaunch, error) {
+	if s.launch != nil && s.launch.FlowID == flowID {
+		return s.launch, nil
+	}
+	return nil, nil
+}
+
+func TestAccountCardPageClient(t *testing.T) {
+	flowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+
+	cases := []struct {
+		name       string
+		stored     *accountlaunch.StoredLaunch
+		target     string
+		wantClient string
+		wantSafe   bool
+	}{
+		{
+			name:       "active client launch names referring client and safe mode",
+			stored:     &accountlaunch.StoredLaunch{FlowID: flowID, ClientID: "mobile-app", SafeMode: true},
+			target:     "/account/password?flow=" + flowID,
+			wantClient: "mobile-app",
+			wantSafe:   true,
+		},
+		{
+			name:       "direct Hub request with no flow renders default brand",
+			stored:     &accountlaunch.StoredLaunch{FlowID: flowID, ClientID: "mobile-app", SafeMode: true},
+			target:     "/account/password",
+			wantClient: "",
+			wantSafe:   false,
+		},
+		{
+			name:       "malformed flow parameter renders default brand",
+			stored:     &accountlaunch.StoredLaunch{FlowID: flowID, ClientID: "mobile-app", SafeMode: true},
+			target:     "/account/password?flow=not-a-valid-flow",
+			wantClient: "",
+			wantSafe:   false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotClient string
+			var gotSafe bool
+			handler := PageClient()(AccountCardPageClient(stubAccountLaunchReader{launch: tc.stored})(
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					gotClient = reqctx.PageClientIdentifier(r.Context())
+					gotSafe = reqctx.PageSafeMode(r.Context())
+				})))
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tc.target, nil))
+			assert.Equal(t, tc.wantClient, gotClient)
+			assert.Equal(t, tc.wantSafe, gotSafe)
 		})
 	}
 }

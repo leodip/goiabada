@@ -143,6 +143,10 @@ func HandleClientDPoPPut(
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after dpop update"), "client_id", client.ID)
 			return
 		}
+		if err = database.ClientLoadAccountReturnURIs(r.Context(), nil, client); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after dpop update"), "client_id", client.ID)
+			return
+		}
 		if err = database.ClientLoadWebOrigins(r.Context(), nil, client); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after dpop update"), "client_id", client.ID)
 			return

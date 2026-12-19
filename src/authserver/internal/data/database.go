@@ -172,6 +172,7 @@ type Database interface {
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	ClientLoadAccountReturnURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadWebOrigins(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPermissions(ctx context.Context, tx *sql.Tx, client *record.Client) error
 
@@ -607,6 +608,10 @@ type Database interface {
 	// matched exactly on every engine, each client once (#147 decision 10).
 	GetClientsByPostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, uri string) ([]record.Client, error)
 	DeletePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURIID int64) error
+
+	CreateAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI) error
+	GetAccountReturnURIsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.AccountReturnURI, error)
+	DeleteAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURIID int64) error
 
 	CreateWebOrigin(ctx context.Context, tx *sql.Tx, webOrigin *record.WebOrigin) error
 	GetWebOriginByID(ctx context.Context, tx *sql.Tx, webOriginID int64) (*record.WebOrigin, error)

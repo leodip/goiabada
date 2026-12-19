@@ -50,11 +50,14 @@ type clientsDatabase interface {
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	ClientLoadAccountReturnURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadWebOrigins(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	CreateAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI) error
 	CreateClient(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	CreatePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURI *record.PostLogoutRedirectURI) error
 	CreateRedirectURI(ctx context.Context, tx *sql.Tx, redirectURI *record.RedirectURI) error
 	CreateWebOrigin(ctx context.Context, tx *sql.Tx, webOrigin *record.WebOrigin) error
+	DeleteAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURIID int64) error
 	DeleteClient(ctx context.Context, tx *sql.Tx, clientID int64) error
 	DeleteClientIntrospectionResourcesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) error
 	DeletePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURIID int64) error
@@ -761,6 +764,12 @@ func HandleClientsGet(
 				return
 			}
 
+			err = database.ClientLoadAccountReturnURIs(r.Context(), nil, &clients[i])
+			if err != nil {
+				writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs"), "client_id", clients[i].ID)
+				return
+			}
+
 			err = database.ClientLoadWebOrigins(r.Context(), nil, &clients[i])
 			if err != nil {
 				writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins"), "client_id", clients[i].ID)
@@ -827,6 +836,12 @@ func HandleClientGet(
 		err = database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, client)
 		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs"), "client_id", client.ID)
+			return
+		}
+
+		err = database.ClientLoadAccountReturnURIs(r.Context(), nil, client)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs"), "client_id", client.ID)
 			return
 		}
 
@@ -1139,6 +1154,10 @@ func HandleClientCreatePost(
 		}
 		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, client); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after create"), "client_id", client.ID)
+			return
+		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, client); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after create"), "client_id", client.ID)
 			return
 		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, client); err != nil {
@@ -1464,6 +1483,10 @@ func handleClientUpdatePutWithRegistry(
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after update"), "client_id", saved.ID)
 			return
 		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, saved); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after update"), "client_id", saved.ID)
+			return
+		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, saved); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after update"), "client_id", saved.ID)
 			return
@@ -1605,6 +1628,10 @@ func HandleClientAuthenticationPut(
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after auth update"), "client_id", saved.ID)
 			return
 		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, saved); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after auth update"), "client_id", saved.ID)
+			return
+		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, saved); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after auth update"), "client_id", saved.ID)
 			return
@@ -1712,6 +1739,10 @@ func HandleClientAdministrativeScopesPut(
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after administrative scopes update"), "client_id", client.ID)
 			return
 		}
+		if err = database.ClientLoadAccountReturnURIs(r.Context(), nil, client); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after administrative scopes update"), "client_id", client.ID)
+			return
+		}
 		if err = database.ClientLoadWebOrigins(r.Context(), nil, client); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after administrative scopes update"), "client_id", client.ID)
 			return
@@ -1813,6 +1844,10 @@ func HandleClientOAuth2FlowsPut(
 		}
 		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, saved); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after oauth2 flows update"), "client_id", saved.ID)
+			return
+		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, saved); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after oauth2 flows update"), "client_id", saved.ID)
 			return
 		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, saved); err != nil {
@@ -1988,6 +2023,10 @@ func HandleClientRedirectURIsPut(
 		}
 		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, savedClient); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after update"), "client_id", savedClient.ID)
+			return
+		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after update"), "client_id", savedClient.ID)
 			return
 		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, savedClient); err != nil {
@@ -2220,6 +2259,10 @@ func HandleClientWebOriginsPut(
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after web origins update"), "client_id", savedClient.ID)
 			return
 		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after web origins update"), "client_id", savedClient.ID)
+			return
+		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, savedClient); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after update"), "client_id", savedClient.ID)
 			return
@@ -2365,6 +2408,10 @@ func HandleClientTokensPut(
 		}
 		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, saved); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after tokens update"), "client_id", saved.ID)
+			return
+		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, saved); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after tokens update"), "client_id", saved.ID)
 			return
 		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, saved); err != nil {

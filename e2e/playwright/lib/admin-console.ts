@@ -11,6 +11,7 @@ export type ClientTab =
   | "oauth2-flows"
   | "redirect-uris"
   | "sign-out-redirect-uris"
+  | "account-return-uris"
   | "backchannel-logout"
   | "web-origins"
   | "user-sessions"
@@ -385,6 +386,15 @@ export async function addSignOutRedirectUri(page: Page, id: number, uri: string)
   await page.locator("#addURIBtn").click();
   await page.locator("#btnSave").click();
   await expect(page.getByText("Sign-out redirect URIs saved.")).toBeVisible();
+}
+
+// Registers an account return URI on a client's Account return URIs tab and saves.
+export async function addAccountReturnUri(page: Page, id: number, uri: string) {
+  await page.goto(clientUrl(id, "account-return-uris"));
+  await page.locator("#accountReturnURI").fill(uri);
+  await page.locator("#addURIBtn").click();
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Account return URIs saved.")).toBeVisible();
 }
 
 // Sets the client's back-channel logout URI on its Back-channel logout tab, as Sign users out, "Get

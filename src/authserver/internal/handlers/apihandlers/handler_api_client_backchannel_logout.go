@@ -266,6 +266,10 @@ func HandleClientBackchannelLogoutPut(
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after back-channel logout update"), "client_id", saved.ID)
 			return
 		}
+		if err := database.ClientLoadAccountReturnURIs(r.Context(), nil, saved); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after back-channel logout update"), "client_id", saved.ID)
+			return
+		}
 		if err := database.ClientLoadWebOrigins(r.Context(), nil, saved); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after back-channel logout update"), "client_id", saved.ID)
 			return

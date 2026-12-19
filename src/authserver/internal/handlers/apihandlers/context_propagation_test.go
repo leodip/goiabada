@@ -142,6 +142,8 @@ func TestHandleClientsGet_ListsClientsUnderTheRequestsContext(t *testing.T) {
 		Return(nil).Once()
 	database.On("ClientLoadPostLogoutRedirectURIs", theAPIRequestsContext(), mock.Anything, mock.Anything).
 		Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", theAPIRequestsContext(), mock.Anything, mock.Anything).
+		Return(nil).Once()
 	database.On("ClientLoadWebOrigins", theAPIRequestsContext(), mock.Anything, mock.Anything).
 		Return(nil).Once()
 
@@ -164,6 +166,7 @@ func TestHandleClientGet_MalformedIDReachesNoClientPort(t *testing.T) {
 	database.AssertNotCalled(t, "GetClientByID", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "ClientLoadRedirectURIs", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "ClientLoadPostLogoutRedirectURIs", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "ClientLoadAccountReturnURIs", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "ClientLoadWebOrigins", mock.Anything, mock.Anything, mock.Anything)
 }
 

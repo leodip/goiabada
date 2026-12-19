@@ -744,6 +744,10 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
+		route: "PUT /api/v1/admin/clients/{id}/account-return-uris",
+		alone: []string{scopeTableManageClients, scopeTableManage},
+	},
+	{
 		route: "PUT /api/v1/admin/clients/{id}/backchannel-logout",
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},

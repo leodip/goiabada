@@ -24,7 +24,7 @@ func AuthorizationResponseParamNames() []string {
 	return slices.Clone(authorizationResponseParamNames)
 }
 
-// RedirectURIList identifies which of a client's two URI lists a URI is being checked for.
+// RedirectURIList identifies which of a client's URI lists a URI is being checked for.
 type RedirectURIList int
 
 const (
@@ -34,6 +34,10 @@ const (
 	// RedirectURIListPostLogout is a client's sign-out redirect URIs list. Only userinfo and
 	// invalid_syntax apply; sign-out removes no query parameter on its own.
 	RedirectURIListPostLogout
+	// RedirectURIListAccountReturn is a client's Account return URIs list (#1275). Same rules as
+	// RedirectURIListPostLogout: userinfo and invalid_syntax apply, without OAuth redirect
+	// reserved-query-parameter restrictions.
+	RedirectURIListAccountReturn
 )
 
 // RedirectURIRule names one of the rules checked when a redirect URI or sign-out redirect URI is

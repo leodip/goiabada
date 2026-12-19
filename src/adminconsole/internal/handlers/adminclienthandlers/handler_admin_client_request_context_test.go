@@ -179,6 +179,10 @@ func (s *ctxRecordingAPIClient) UpdateClientPostLogoutRedirectURIs(ctx context.C
 	return nil, s.recordWrite(ctx, "UpdateClientPostLogoutRedirectURIs")
 }
 
+func (s *ctxRecordingAPIClient) UpdateClientAccountReturnURIs(ctx context.Context, _ string, _ int64, _ *api.UpdateClientAccountReturnURIsRequest) (*api.ClientResponse, error) {
+	return nil, s.recordWrite(ctx, "UpdateClientAccountReturnURIs")
+}
+
 func (s *ctxRecordingAPIClient) UpdateClientBackchannelLogout(ctx context.Context, _ string, _ int64, _ *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error) {
 	return nil, s.recordWrite(ctx, "UpdateClientBackchannelLogout")
 }
@@ -287,6 +291,14 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3")),
 		},
 		{
+			name: "HandleAccountReturnURIsGet",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleAccountReturnURIsGet(h, newTestSessionStore(), c)
+			},
+			request: handlertest.Request(http.MethodGet, "/admin/clients/3/account-return-uris",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3")),
+		},
+		{
 			name: "HandleBackchannelLogoutGet",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 				return HandleBackchannelLogoutGet(h, newTestSessionStore(), c)
@@ -381,6 +393,18 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3"),
 				handlertest.WithBody(strings.NewReader(
 					`{"clientId":3,"signOutRedirectURIs":["https://app.example.test/signed-out"],"expectedSignOutRedirectURIs":[]}`)),
+				handlertest.WithContentType("application/json")),
+		},
+		{
+			name: "HandleAccountReturnURIsPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleAccountReturnURIsPost(h, newTestSessionStore(), c, nil, "")
+			},
+			write: "UpdateClientAccountReturnURIs",
+			request: handlertest.Request(http.MethodPost, "/admin/clients/3/account-return-uris",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3"),
+				handlertest.WithBody(strings.NewReader(
+					`{"clientId":3,"accountReturnURIs":["https://app.example.test/settings"],"expectedAccountReturnURIs":[]}`)),
 				handlertest.WithContentType("application/json")),
 		},
 		{

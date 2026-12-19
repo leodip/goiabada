@@ -91,13 +91,14 @@ func redirectErrorFromAuthContext(authContext *ceremony.AuthContext, client *rec
 
 	req := authContext.Request()
 	return redirectErrorInput{
-		client:       client,
-		code:         code,
-		description:  description,
-		responseMode: req.ResponseMode,
-		redirectURI:  req.RedirectURI,
-		state:        req.State,
-		responseType: req.ResponseType,
+		client:                  client,
+		code:                    code,
+		description:             description,
+		responseMode:            req.ResponseMode,
+		redirectURI:             req.RedirectURI,
+		state:                   req.State,
+		responseType:            req.ResponseType,
+		redirectAlreadyWithheld: req.IsInternalAccount(),
 	}
 }
 

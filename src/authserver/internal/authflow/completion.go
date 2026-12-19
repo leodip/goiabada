@@ -202,14 +202,32 @@ func (o *Completion) WithNow(now func() time.Time) *Completion {
 	return o
 }
 
-// CompletionResult is what Completion.Run did. Exactly one of NextStep, ClientError, Stale and
-// Replaced is set.
+// AccountDeletionProof carries the verified fresh-authentication facts Completion produces for a
+// Delete Account flow (AccountFlowID != ""), so the HTTP handler can record the flow-scoped
+// single-use 5-minute confirmation proof in the browser session (#1275).
+type AccountDeletionProof struct {
+	FlowID              string
+	UserID              int64
+	SessionIdentifier   string
+	AuthStateGeneration int64
+	VerifiedAt          time.Time
+}
+
+// CompletionResult is what Completion.Run did. Exactly one of NextStep, AccountReturnPath,
+// ClientError, Stale and Replaced is set.
 type CompletionResult struct {
 	// NextStep is the route the ceremony was saved to go to: /auth/level1 on a restart,
 	// /auth/keep-signed-in when pausing before binding for the post-authentication cookie choice,
 	// and once bound /auth/legal-acceptance when the user owes a legal document, or /auth/consent
 	// or /auth/issue.
 	NextStep string
+	// AccountReturnPath is the validated local /account... path on authserver that an internal
+	// account step-up ceremony redirects to after binding its session and clearing the ceremony
+	// (#1275). Empty for normal OAuth ceremonies.
+	AccountReturnPath string
+	// AccountDeletionProof is populated alongside AccountReturnPath when an internal Delete Account
+	// ceremony (AccountFlowID != "") completed fresh authentication (#1275).
+	AccountDeletionProof *AccountDeletionProof
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
 	SaveErr error
@@ -304,12 +322,15 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	}
 
 	req := authContext.Request()
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
-	if err != nil {
-		return CompletionResult{}, err
-	}
-	if client == nil {
-		return CompletionResult{}, errs.Errorf("client %v not found", req.ClientID)
+	var client *record.Client
+	if !req.IsInternalAccount() || req.ClientID != "" {
+		client, err = o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
+		if err != nil {
+			return CompletionResult{}, err
+		}
+		if client == nil {
+			return CompletionResult{}, errs.Errorf("client %v not found", req.ClientID)
+		}
 	}
 
 	resolvedPolicy = resolvedPolicy.ForClient(client)
@@ -317,7 +338,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		return CompletionResult{}, errs.WithStack(signinmethods.ErrUnusablePolicy)
 	}
 	activePolicy := resolvedPolicy.Usable
-	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
+	targetACRLevel := stepTargetACRLevel(authContext, client)
 	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
 	validitySession := userSession
 	maxAge := authContext.RequestedMaxAge()
@@ -327,6 +348,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}
 		authContext.AuthMethods = ceremony.AcceptedSessionMethods(registry, activePolicy, authContext.AuthMethods, &userSession.User)
 	}
+	credentialEntered := authContext.AuthenticatedAt != nil && !authContext.AuthenticatedAt.IsZero()
 	plan := decideCompletion(completionFacts{
 		sessionPresent:  userSession != nil,
 		sessionValid:    o.sessions.HasValidUserSession(validitySession, idleTimeout, maxLifetime, maxAge),
@@ -334,11 +356,20 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		level1Completed: authContext.Level1AuthCompleted,
 		// AuthenticatedAt is set by the password and the OTP steps when a credential is entered, and is
 		// nil on an SSO pass. It is no proof of level 1, since OTP alone sets it (#129 decision 15).
-		credentialEntered:        authContext.AuthenticatedAt != nil && !authContext.AuthenticatedAt.IsZero(),
+		credentialEntered:        credentialEntered,
 		raisesPrivilege:          usersession.WillRaisePrivilegeWithRegistry(registry, userSession, authContext.AuthMethods, targetACRLevel),
 		level2GenerationCaptured: authContext.Level2Generation != nil,
 		target:                   targetACRLevel,
 	})
+	if req.IsInternalAccount() {
+		// An internal account ceremony that demanded fresh authentication or a Delete Account flow
+		// proof must never complete without a credential entered in this ceremony (and Delete
+		// Account always requires fresh level-1 proof) (#1275).
+		if (req.RequireFreshAuth && !credentialEntered) ||
+			(req.AccountFlowID != "" && (!authContext.Level1AuthCompleted || !credentialEntered)) {
+			plan = restartAtLevel1()
+		}
+	}
 
 	level2Evidence := level2EvidenceOf(registry, activePolicy, authContext)
 	var user *record.User
@@ -408,6 +439,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 
 	var preResolvedKeepSignedIn *ceremony.KeepSignedIn
 	if _, restarts := plan.(restartPlan); !restarts &&
+		!req.IsInternalAccount() &&
 		settings != nil && settings.KeepSignedIn == record.KeepSignedInAsk &&
 		authContext.Level1AuthCompleted && authContext.KeepSignedIn == nil {
 		holdsAdmin, permErr := o.holdsAdministrativePermission(ctx, authContext.UserID)
@@ -472,6 +504,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	)
 	switch mode := plan.(type) {
 	case reuseSessionPlan:
+		if req.IsInternalAccount() {
+			// Internal account step-up ceremonies update a live same-user session in place without
+			// replacing its KeepSignedIn persistence or issuing logout tokens (#1275).
+			mode.replaceAuthentication = false
+		}
 		var keepSignedIn ceremony.KeepSignedIn
 		if mode.replaceAuthentication {
 			if preResolvedKeepSignedIn != nil {
@@ -557,6 +594,30 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		return CompletionResult{Replaced: true}, nil
 	case err != nil:
 		return CompletionResult{}, err
+	}
+
+	if req.IsInternalAccount() {
+		skipResult.Discard()
+		optInResult.Discard()
+		var deletionProof *AccountDeletionProof
+		if req.AccountFlowID != "" {
+			verifiedAt := boundSession.AuthTime.UTC()
+			if authContext.AuthenticatedAt != nil && !authContext.AuthenticatedAt.IsZero() {
+				verifiedAt = authContext.AuthenticatedAt.UTC()
+			}
+			deletionProof = &AccountDeletionProof{
+				FlowID:              req.AccountFlowID,
+				UserID:              boundSession.UserID,
+				SessionIdentifier:   boundSession.SessionIdentifier,
+				AuthStateGeneration: boundSession.AuthStateGeneration,
+				VerifiedAt:          verifiedAt,
+			}
+		}
+		return CompletionResult{
+			AccountReturnPath:    req.AccountReturnPath,
+			AccountDeletionProof: deletionProof,
+			ClearErr:             browser.ClearAuthContext(req.CeremonyID),
+		}, nil
 	}
 
 	grant := boundSession
@@ -727,9 +788,15 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	if plan.refreshAuthTime {
 		authentication.AuthTime = authContext.AuthenticatedAt
 	}
+	req := authContext.Request()
 	if plan.replaceAuthentication {
 		authentication.Level1AuthTime = authContext.Level1VerifiedAt
 		authentication.KeepSignedIn = keepSignedIn.SessionKept()
+	} else if req.IsInternalAccount() && authContext.Level1AuthCompleted &&
+		authContext.Level1VerifiedAt != nil && !authContext.Level1VerifiedAt.IsZero() {
+		// Internal account step-up ceremonies that verified level 1 refresh Level1AuthTime and
+		// clear any remembered-browser marker in place while preserving KeepSignedIn (#1275).
+		authentication.Level1AuthTime = authContext.Level1VerifiedAt
 	}
 
 	if plan.rotateIdentifier {
@@ -754,6 +821,12 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		targetACRLevel == record.ACRLevel2Optional &&
 		ceremony.HasRememberedBrowserMethod(authContext.AuthMethods)
 
+	bindClientID := sessionBindClientID(authContext, client)
+	auditClientID := int64(0)
+	if client != nil {
+		auditClientID = client.ID
+	}
+
 	var (
 		boundSession *record.UserSession
 		optInResult  rememberedbrowser.OptInResult
@@ -766,10 +839,10 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		optIn := *pendingOptIn
 		optIn.BrowserName = device.Name
 		optIn.BrowserOS = device.OS
-		boundSession, optInResult, err = o.sessions.BindUserSessionWithOptIn(ctx, sessionIdentifier, client.ID,
+		boundSession, optInResult, err = o.sessions.BindUserSessionWithOptIn(ctx, sessionIdentifier, bindClientID,
 			authentication, plan.replaceAuthentication, level2Generation, ipAddress, &optIn)
 	case pendingSkip != nil:
-		boundSession, skipResult, err = o.sessions.BindUserSessionWithSkip(ctx, sessionIdentifier, client.ID,
+		boundSession, skipResult, err = o.sessions.BindUserSessionWithSkip(ctx, sessionIdentifier, bindClientID,
 			authentication, plan.replaceAuthentication, level2Generation, ipAddress, pendingSkip)
 	case isMarkedOptionalReuse:
 		presentedSecret, _ := browser.ReadRememberedBrowserCookie()
@@ -777,7 +850,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		if settings != nil {
 			settingsID = settings.ID
 		}
-		boundSession, err = o.sessions.BindUserSessionWithReuse(ctx, sessionIdentifier, client.ID,
+		boundSession, err = o.sessions.BindUserSessionWithReuse(ctx, sessionIdentifier, bindClientID,
 			authentication, ipAddress, &usersession.RememberedBrowserReuse{
 				SettingsID:      settingsID,
 				Policy:          o.rememberBrowser,
@@ -786,18 +859,17 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 				RequestedMaxAge: authContext.RequestedMaxAge(),
 			})
 	default:
-		boundSession, err = o.sessions.BindUserSession(ctx, sessionIdentifier, client.ID, authentication,
+		boundSession, err = o.sessions.BindUserSession(ctx, sessionIdentifier, bindClientID, authentication,
 			plan.replaceAuthentication, level2Generation, ipAddress)
 	}
 	if err != nil {
 		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 
-	o.auditLogger.Log(ctx, audit.EventBumpedUserSession, map[string]interface{}{
-		"user_id":   authContext.UserID,
-		"client_id": client.ID,
-	})
-	rememberedbrowser.LogSignInRemovals(ctx, o.auditLogger, authContext.UserID, client.ID, optInResult.AuditRemovals)
+	o.auditLogger.Log(ctx, audit.EventBumpedUserSession, withOptionalClientID(map[string]interface{}{
+		"user_id": authContext.UserID,
+	}, client))
+	rememberedbrowser.LogSignInRemovals(ctx, o.auditLogger, authContext.UserID, auditClientID, optInResult.AuditRemovals)
 
 	if plan.replaceAuthentication {
 		if err = browser.RecordKeepSignedIn(authContext.Request().CeremonyID, keepSignedIn); err != nil {
@@ -896,6 +968,12 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		FreshLevel1Method: freshLevel1MethodOf(registry, authContext),
 	}
 
+	bindClientID := sessionBindClientID(authContext, client)
+	auditClientID := int64(0)
+	if client != nil {
+		auditClientID = client.ID
+	}
+
 	var (
 		newSession      *record.UserSession
 		removedSessions []usersession.Removal
@@ -908,17 +986,17 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		optIn := *pendingOptIn
 		optIn.BrowserName = device.Name
 		optIn.BrowserOS = device.OS
-		newSession, removedSessions, optInResult, err = o.sessions.StartNewUserSessionWithOptIn(ctx, client.ID,
+		newSession, removedSessions, optInResult, err = o.sessions.StartNewUserSessionWithOptIn(ctx, bindClientID,
 			auth, authContext.AuthStateGeneration, authContext.Level2Generation, device, ipAddress, replacing, settings, &optIn)
 	case pendingSkip != nil:
-		newSession, removedSessions, skipResult, err = o.sessions.StartNewUserSessionWithSkip(ctx, client.ID,
+		newSession, removedSessions, skipResult, err = o.sessions.StartNewUserSessionWithSkip(ctx, bindClientID,
 			auth, authContext.AuthStateGeneration, authContext.Level2Generation, device, ipAddress, replacing, settings, pendingSkip)
 	default:
-		newSession, removedSessions, err = o.sessions.StartNewUserSession(ctx, client.ID,
+		newSession, removedSessions, err = o.sessions.StartNewUserSession(ctx, bindClientID,
 			auth, authContext.AuthStateGeneration, authContext.Level2Generation, device, ipAddress, replacing, settings)
 	}
 	if err == nil {
-		rememberedbrowser.LogSignInRemovals(ctx, o.auditLogger, authContext.UserID, client.ID, optInResult.AuditRemovals)
+		rememberedbrowser.LogSignInRemovals(ctx, o.auditLogger, authContext.UserID, auditClientID, optInResult.AuditRemovals)
 		if rotateErr := browser.RegenerateSessionAndBind(ceremonyID, authContext.UserID,
 			newSession.SessionIdentifier, keepSignedIn); rotateErr != nil {
 			skipResult.Discard()
@@ -950,10 +1028,9 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 
-	o.auditLogger.Log(ctx, audit.EventStartedNewUserSession, map[string]interface{}{
-		"user_id":   authContext.UserID,
-		"client_id": client.ID,
-	})
+	o.auditLogger.Log(ctx, audit.EventStartedNewUserSession, withOptionalClientID(map[string]interface{}{
+		"user_id": authContext.UserID,
+	}, client))
 	return newSession, optInResult, skipResult, nil
 }
 
@@ -1139,12 +1216,11 @@ func (o *Completion) terminateForeignSession(ctx context.Context, settings *reco
 	// handover that did not complete (#133). No event names logged_in_user: the only identity in
 	// scope is the cookie's, which is still the user being terminated, and the actor is this
 	// event's user_id.
-	o.auditLogger.Log(ctx, audit.EventCrossUserSessionReplaced, map[string]interface{}{
+	o.auditLogger.Log(ctx, audit.EventCrossUserSessionReplaced, withOptionalClientID(map[string]interface{}{
 		"user_id":                     authContext.UserID,
 		"previous_user_id":            userSession.UserID,
 		"previous_session_identifier": userSession.SessionIdentifier,
-		"client_id":                   client.ID,
-	})
+	}, client))
 	// deleted_user_session beside terminated_user_session, the pair every caller of
 	// TerminateUserSessionTx writes (#129 decision 9).
 	o.auditLogger.Log(ctx, audit.EventDeletedUserSession, map[string]interface{}{
@@ -1268,4 +1344,27 @@ func freshLevel1MethodOf(registry *signinmethods.Registry, authContext *ceremony
 		return fields[0]
 	}
 	return ""
+}
+
+// sessionBindClientID returns the client row ID to record in user_session_clients when binding or
+// starting a session: 0 for every internal account ceremony (both client-launched cards and direct
+// Hub sign-ins, since no OAuth token is issued and the referring client must not be added to
+// user_session_clients or receive back-channel logout tokens for an unissued sid), and client.ID
+// for normal OAuth ceremonies (#1275).
+func sessionBindClientID(authContext *ceremony.AuthContext, client *record.Client) int64 {
+	req := authContext.Request()
+	if req.IsInternalAccount() || client == nil {
+		return 0
+	}
+	return client.ID
+}
+
+// withOptionalClientID adds "client_id" to a session audit detail map when client is non-nil
+// (OAuth ceremonies and client-launched account cards) and leaves it omitted for direct Hub
+// sign-ins where there is no client row, never writing client_id: 0 (#1275).
+func withOptionalClientID(details map[string]interface{}, client *record.Client) map[string]interface{} {
+	if client != nil {
+		details["client_id"] = client.ID
+	}
+	return details
 }

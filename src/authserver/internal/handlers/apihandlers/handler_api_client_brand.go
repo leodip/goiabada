@@ -33,6 +33,7 @@ type clientBrandDatabase interface {
 	GetClientByIDForUpdate(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	ClientLoadAccountReturnURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadWebOrigins(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	GetBrandByID(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error)
 	SetClientBrand(ctx context.Context, tx *sql.Tx, clientID int64, brandID sql.NullInt64) (bool, error)
@@ -193,6 +194,10 @@ func HandleClientBrandPut(
 		}
 		if err = database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, client); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after brand update"), "client_id", client.ID)
+			return
+		}
+		if err = database.ClientLoadAccountReturnURIs(r.Context(), nil, client); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client account return URIs after brand update"), "client_id", client.ID)
 			return
 		}
 		if err = database.ClientLoadWebOrigins(r.Context(), nil, client); err != nil {

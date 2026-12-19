@@ -59,6 +59,8 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			_, _ = w.Write([]byte(`{"client":` + clientJSON + `}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/clients/7/post-logout-redirect-uris":
 			_, _ = w.Write([]byte(`{"client":` + clientJSON + `}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/clients/7/account-return-uris":
+			_, _ = w.Write([]byte(`{"client":` + clientJSON + `}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/clients/7/backchannel-logout":
 			_, _ = w.Write([]byte(`{"client":` + clientJSON + `}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/clients/7/web-origins":
@@ -156,6 +158,8 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"redirect uris post", http.MethodPost, "/admin/clients/7/redirect-uris", `{"clientId":7,"redirectURIs":[],"expectedRedirectURIs":[]}`, "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
 		{"sign-out redirect uris get", http.MethodGet, "/admin/clients/7/sign-out-redirect-uris", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
 		{"sign-out redirect uris post", http.MethodPost, "/admin/clients/7/sign-out-redirect-uris", `{"clientId":7,"signOutRedirectURIs":[],"expectedSignOutRedirectURIs":[]}`, "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
+		{"account return uris get", http.MethodGet, "/admin/clients/7/account-return-uris", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
+		{"account return uris post", http.MethodPost, "/admin/clients/7/account-return-uris", `{"clientId":7,"accountReturnURIs":[],"expectedAccountReturnURIs":[]}`, "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
 		{"backchannel logout get", http.MethodGet, "/admin/clients/7/backchannel-logout", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
 		{"backchannel logout post", http.MethodPost, "/admin/clients/7/backchannel-logout", "backchannelLogoutSessionRequired=on", "application/x-www-form-urlencoded", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusFound, false},
 		{"web origins get", http.MethodGet, "/admin/clients/7/web-origins", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
@@ -245,6 +249,7 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			"/admin/clients/7/oauth2-flows",
 			"/admin/clients/7/redirect-uris",
 			"/admin/clients/7/sign-out-redirect-uris",
+			"/admin/clients/7/account-return-uris",
 			"/admin/clients/7/backchannel-logout",
 			"/admin/clients/7/permissions",
 			"/admin/clients/7/introspection",

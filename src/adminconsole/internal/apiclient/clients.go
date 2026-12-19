@@ -140,6 +140,22 @@ func (c *AuthServerClient) UpdateClientPostLogoutRedirectURIs(ctx context.Contex
 	return &response.Client, nil
 }
 
+// UpdateClientAccountReturnURIs updates the full set of account return URIs for a client.
+func (c *AuthServerClient) UpdateClientAccountReturnURIs(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientAccountReturnURIsRequest) (*api.ClientResponse, error) {
+	response, err := execute[api.UpdateClientResponse](ctx, c, accessToken, apiRequest{
+		method:        "PUT",
+		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + "/account-return-uris",
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &response.Client, nil
+}
+
 // UpdateClientBackchannelLogout sets a client's back-channel logout URI and whether it requires the
 // session identifier in every logout token (#784 decision 9).
 func (c *AuthServerClient) UpdateClientBackchannelLogout(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error) {

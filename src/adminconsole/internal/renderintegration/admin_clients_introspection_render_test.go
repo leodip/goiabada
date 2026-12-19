@@ -251,6 +251,7 @@ func clientTabs(t *testing.T, pages *clientPagesAPI) map[string]http.HandlerFunc
 		"oauth2-flows":           adminclienthandlers.HandleOAuth2FlowsGet(h, newRenderSessionStore(t), pages),
 		"redirect-uris":          adminclienthandlers.HandleRedirectURIsGet(h, newRenderSessionStore(t), pages),
 		"sign-out-redirect-uris": adminclienthandlers.HandleSignOutRedirectURIsGet(h, newRenderSessionStore(t), pages),
+		"account-return-uris":    adminclienthandlers.HandleAccountReturnURIsGet(h, newRenderSessionStore(t), pages),
 		"backchannel-logout":     adminclienthandlers.HandleBackchannelLogoutGet(h, newRenderSessionStore(t), pages),
 		"web-origins":            adminclienthandlers.HandleWebOriginsGet(h, newRenderSessionStore(t), pages),
 		"user-sessions":          adminclienthandlers.HandleUserSessionsGet(h, pages),

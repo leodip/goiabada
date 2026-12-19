@@ -7,7 +7,8 @@ import (
 	"github.com/leodip/goiabada/core/oauth"
 )
 
-// Request holds the 23 fields that describe the authorization request /auth/authorize accepted:
+// Request holds the 26 immutable fields that describe the sign-in request accepted by
+// /auth/authorize or an internal authserver account step-up ceremony (#1275):
 // set once when NewAuthContext creates the sign-in and kept unchanged across restarts.
 // Every field declares its stored JSON key, matching Store's flat wire format.
 type Request struct {
@@ -26,8 +27,8 @@ type Request struct {
 	// sign-in's tab moves its own sign-in, and one the browser no longer holds, finished or
 	// pushed out, gets the "no longer active" page instead of acting on another (#246, #437).
 	//
-	// Generated only in authflow.Authorization.Run, through NewID, the sole creation site, so no other
-	// path can mint one. Absent from a context written by an older binary it unmarshals as "", which
+	// Generated only in authflow.Authorization.Run and authflow.AccountCeremony.Start, through NewID,
+	// so no other path can mint one. Absent from a context written by an older binary it unmarshals as "", which
 	// idMatches refuses rather than matching against an empty submission: a user mid-flow
 	// across a deploy is refused once and restarts the authorization, bounded by the session
 	// cookie's life. That is the fail-closed direction.
@@ -120,6 +121,24 @@ type Request struct {
 	// Absent from a context written by an older binary it unmarshals as false, a sign-in drawn as
 	// usual.
 	SafeMode bool `json:"SafeMode"`
+	// AccountReturnPath is the validated local /account... path on authserver that an internal
+	// account step-up ceremony returns to after binding its session, skipping keep-signed-in,
+	// legal acceptance, consent, and /auth/issue (#1275). Empty for normal OAuth ceremonies.
+	AccountReturnPath string `json:"AccountReturnPath"`
+	// RequireFreshAuth marks an internal account ceremony that must verify a fresh credential in
+	// this ceremony (stale auth_time, Delete Account, or no live owned session). Completion
+	// restarts at level 1 rather than completing when no credential was entered (#1275).
+	RequireFreshAuth bool `json:"RequireFreshAuth"`
+	// AccountFlowID identifies a Delete Account flow on an internal account ceremony so Completion
+	// mints a flow-scoped, single-use 5-minute confirmation proof bound to the fresh authentication
+	// (#1275). Empty for all other ceremonies.
+	AccountFlowID string `json:"AccountFlowId"`
+}
+
+// IsInternalAccount reports whether this request belongs to an internal authserver account
+// step-up ceremony rather than an OAuth2/OIDC client authorization ceremony (#1275).
+func (r *Request) IsInternalAccount() bool {
+	return r.AccountReturnPath != ""
 }
 
 // NewAuthContext creates a sign-in from the authorization request /auth/authorize collected. It

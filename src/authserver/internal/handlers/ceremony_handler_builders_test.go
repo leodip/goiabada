@@ -349,7 +349,8 @@ func buildAuthCompletedGet(d authCompletedGetDeps) http.HandlerFunc {
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, NewDeviceCookie(false), rbCookie, d.database,
 		authflow.NewCompletion(d.database, d.userSessionManager, d.auditLogger, d.permissionChecker,
-			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens, rememberBrowser).WithNow(d.now))
+			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens, rememberBrowser).WithNow(d.now),
+		nil)
 }
 
 type consentGetDeps struct {

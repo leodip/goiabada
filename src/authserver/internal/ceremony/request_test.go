@@ -40,6 +40,9 @@ func TestNewAuthContext_RequestCopiesWithoutAliasing(t *testing.T) {
 			RequestedScope:                "openid profile",
 			DPoPJkt:                       "thumbprint-1",
 			SafeMode:                      true,
+			AccountReturnPath:             "/account/password?signed_in_again=1",
+			RequireFreshAuth:              true,
+			AccountFlowID:                 "delete-flow-1",
 		}
 		// Guard the literal itself: every field of Request must be non-zero here so an uncopied
 		// field in NewAuthContext or Request() cannot hide behind a zero value.
@@ -77,6 +80,9 @@ func TestNewAuthContext_RequestCopiesWithoutAliasing(t *testing.T) {
 			RequestedScope:                "openid profile",
 			DPoPJkt:                       "thumbprint-1",
 			SafeMode:                      true,
+			AccountReturnPath:             "/account/password?signed_in_again=1",
+			RequireFreshAuth:              true,
+			AccountFlowID:                 "delete-flow-1",
 		}, got)
 
 		// Mutating what Request() returned (both scalar fields and an element of UILocales) must

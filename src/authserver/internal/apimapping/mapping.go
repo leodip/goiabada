@@ -694,6 +694,27 @@ func toPostLogoutRedirectURIResponses(ctx context.Context, uris []record.PostLog
 	return responses
 }
 
+// toAccountReturnURIResponses is toRedirectURIResponses for the Account return URIs list,
+// preserving nil for the same reason (#1275).
+func toAccountReturnURIResponses(ctx context.Context, uris []record.AccountReturnURI) []api.AccountReturnURIResponse {
+	if uris == nil {
+		return nil
+	}
+	responses := make([]api.AccountReturnURIResponse, len(uris))
+	for i, uri := range uris {
+		responses[i] = api.AccountReturnURIResponse{
+			ID:       uri.ID,
+			URI:      uri.URI,
+			ClientID: uri.ClientID,
+			Problems: redirectURIProblems(ctx, uri.URI, urlmatch.RedirectURIListAccountReturn),
+		}
+		if uri.CreatedAt.Valid {
+			responses[i].CreatedAt = &uris[i].CreatedAt.Time
+		}
+	}
+	return responses
+}
+
 func toWebOriginResponses(origins []record.WebOrigin) []api.WebOriginResponse {
 	if origins == nil {
 		return nil
@@ -757,6 +778,7 @@ func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientRes
 		AllowRememberedBrowser:                  client.AllowRememberedBrowser,
 		RedirectURIs:                            toRedirectURIResponses(ctx, client.RedirectURIs),
 		PostLogoutRedirectURIs:                  toPostLogoutRedirectURIResponses(ctx, client.PostLogoutRedirectURIs),
+		AccountReturnURIs:                       toAccountReturnURIResponses(ctx, client.AccountReturnURIs),
 		WebOrigins:                              toWebOriginResponses(client.WebOrigins),
 	}
 

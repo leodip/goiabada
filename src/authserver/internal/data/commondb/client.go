@@ -828,6 +828,22 @@ func (d *Database) ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql
 	return nil
 }
 
+// ClientLoadAccountReturnURIs loads the client's Account return URIs for authserver account cards (#1275).
+func (d *Database) ClientLoadAccountReturnURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error {
+
+	if client == nil {
+		return nil
+	}
+
+	var err error
+	client.AccountReturnURIs, err = d.GetAccountReturnURIsByClientID(ctx, tx, client.ID)
+	if err != nil {
+		return errs.Wrap(err, "unable to get account return URIs")
+	}
+
+	return nil
+}
+
 func (d *Database) ClientLoadWebOrigins(ctx context.Context, tx *sql.Tx, client *record.Client) error {
 
 	if client == nil {

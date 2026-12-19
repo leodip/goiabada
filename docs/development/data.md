@@ -319,7 +319,7 @@ existence), a legal document's apps, and a role's
 visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility settings; omitting all
 four visibility fields — `visibleToAllClients`, `clientIds`, `expectedVisibleToAllClients` and
 `expectedClientIds` — leaves the stored visibility untouched). Each requires the list as its caller
-loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
+loaded it (`expectedRedirectURIs`, `expectedPostLogoutRedirectURIs`, `expectedAccountReturnURIs` and their siblings; absent or `null` is a 400, `[]` means an empty
 list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
 nothing written when they differ from it as a set; otherwise, the set-based list saves apply
 `replaceSet`'s plan, which deletes every row whose key is not wanted and every extra copy of one

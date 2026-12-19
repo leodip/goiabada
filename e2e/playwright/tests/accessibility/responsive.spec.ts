@@ -190,6 +190,7 @@ for (const viewport of viewports) {
         { url: clientUrl(client.id, "settings"), form: "#formClientSettings" },
         { url: clientUrl(client.id, "redirect-uris") },
         { url: clientUrl(client.id, "sign-out-redirect-uris") },
+        { url: clientUrl(client.id, "account-return-uris") },
         { url: clientUrl(client.id, "backchannel-logout"), form: "#formClientBackchannelLogout" },
         { url: clientUrl(staleBackchannel.id, "backchannel-logout"), form: "#formClearBackchannelLogout" },
         { url: `${env.adminUrl}/admin/users` },

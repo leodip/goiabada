@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -133,7 +134,7 @@ func selectiveOperation(method, pattern string, class adminRouteCeilings) bool {
 		// PUT compares policy fields with the locked settings baseline.
 		return method == http.MethodDelete
 	case "/clients/{id}/secret", "/clients/{id}/authentication", "/clients/{id}/redirect-uris",
-		"/clients/{id}/post-logout-redirect-uris", "/clients/{id}/backchannel-logout",
+		"/clients/{id}/post-logout-redirect-uris", "/clients/{id}/account-return-uris", "/clients/{id}/backchannel-logout",
 		"/clients/{id}/oauth2-flows", "/clients/{id}/web-origins", "/clients/{id}/dpop",
 		"/clients/{id}/tokens", "/clients/{id}/administrative-scopes", "/clients",
 		"/users/{id}/export", "/users/{id}/enabled", "/users/{id}",
@@ -348,7 +349,8 @@ func (s *Server) initRoutes(branches appBranches) {
 		level2 := handlers.HandleAuthLevel2(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger, rememberBrowserPolicy))
 		steps.Get("/level2", level2)
 		steps.Post("/level2", level2)
-		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy)))
+		accountLaunchStore := accountlaunch.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName)
+		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy), accountLaunchStore))
 		steps.Get("/issue", handlers.HandleIssueGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewIssuance(s.database, codeIssuer, tokenIssuer, userSessionManager, permissionChecker, auditLogger, tokenMetrics, rememberBrowserPolicy)))
 		passwordPrompt := authflow.NewPasswordPrompt(s.database)
 		steps.Get("/pwd", handlers.HandleAuthPwdGet(ceremonyBoundary, httpHelper, passwordPrompt))
@@ -615,6 +617,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/clients/{id}/oauth2-flows", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientOAuth2FlowsPut(s.database, auditLogger))
 		admin.route(http.MethodPut, "/clients/{id}/redirect-uris", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientRedirectURIsPut(s.database, auditLogger))
 		admin.route(http.MethodPut, "/clients/{id}/post-logout-redirect-uris", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientPostLogoutRedirectURIsPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/account-return-uris", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientAccountReturnURIsPut(s.database, auditLogger))
 		// Setting or changing the URI is reserved to authserver:manage by the handler (#784 decision 15).
 		admin.route(http.MethodPut, "/clients/{id}/backchannel-logout", abilities.ClientsWrite, withCeilings(ceilingTarget, ceilingBackchannelLogoutURI), apihandlers.HandleClientBackchannelLogoutPut(s.database, auditLogger))
 		admin.route(http.MethodPut, "/clients/{id}/dpop", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientDPoPPut(s.database, auditLogger))

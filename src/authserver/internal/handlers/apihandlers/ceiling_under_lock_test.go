@@ -95,6 +95,7 @@ func TestCeilingUnderLock_ClientAllowanceSwitchAndDeleteTakeAdministratorsLock(t
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(updated, nil).Once()
 		database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), updated).Return(nil).Once()
 		database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), updated).Return(nil).Once()
+		database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), updated).Return(nil).Once()
 		database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), updated).Return(nil).Once()
 
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/administrative-scopes", `{"allowed":true}`, "authserver:manage")

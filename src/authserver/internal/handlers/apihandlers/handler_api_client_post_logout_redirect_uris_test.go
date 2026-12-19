@@ -120,6 +120,7 @@ func TestHandleClientPostLogoutRedirectURIsPut_SavesTheExactPlanInOneTransaction
 				{ID: 14, ClientID: 7, URI: "https://new.example.com/bye"},
 			}
 		}).Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 	var details map[string]interface{}
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedPostLogoutRedirectURIs, mock.Anything).
