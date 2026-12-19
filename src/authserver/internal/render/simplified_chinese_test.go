@@ -83,7 +83,7 @@ func TestSimplifiedChinese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "管理员关闭了您的双因素认证", "您可以在账户设置中设置新的身份验证器应用。"},
 		{emailtemplate.RecoveryCodeUsed, "已使用恢复代码登录", "还剩3个未使用的恢复代码。"},
 		{emailtemplate.RecoveryCodesReplaced, "您的恢复代码已更换", "您之前的恢复代码无论是否使用过，都已失效。"},
-		{emailtemplate.OTPLockout, "多次输入错误的一次性验证码后，您的身份验证器应用已被停用", "请使用您的一个恢复代码登录"},
+		{emailtemplate.OTPLockout, "多次输入错误的一次性验证码后，您的身份验证器应用已被停用", "如果您还有其他登录方式，请使用其他方式登录，也可以使用恢复代码登录。"},
 		{emailtemplate.AccountDeleted, "您的账户已被删除", "说明有其他人知道您的密码"},
 		{emailtemplate.AccountDeletedByAdministrator, "管理员删除了您的账户", "管理员删除了您的 Acme Portal 账户。"},
 		{emailtemplate.PasswordResetLink, "重置密码", "您可以点击下面的链接重置密码："},

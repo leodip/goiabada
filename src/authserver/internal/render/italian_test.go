@@ -59,7 +59,7 @@ func TestItalian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "Un amministratore ha disattivato la tua autenticazione a due fattori", "Puoi configurare una nuova app di autenticazione"}, //nolint:misspell // the it catalog's text: "configurare" is Italian, not a misspelling of "configure"
 		{emailtemplate.RecoveryCodeUsed, "È stato usato un codice di recupero per accedere", "Codici di recupero inutilizzati rimasti: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "I tuoi codici di recupero sono stati sostituiti", "I codici di recupero precedenti non funzionano più"},
-		{emailtemplate.OTPLockout, "La tua app di autenticazione è stata bloccata dopo troppi codici errati", "Accedi con uno dei tuoi codici di recupero"},
+		{emailtemplate.OTPLockout, "La tua app di autenticazione è stata bloccata dopo troppi codici errati", "Accedi con un altro metodo di accesso, se ne hai uno, o con un codice di recupero."},
 		{emailtemplate.AccountDeleted, "Il tuo account è stato eliminato", "Altrimenti, qualcun altro conosceva la tua password."},                                //nolint:misspell // the it catalog's text: "eliminato" is Italian, not a misspelling of "elimination"
 		{emailtemplate.AccountDeletedByAdministrator, "Un amministratore ha eliminato il tuo account", "Se non te lo aspettavi, contatta il tuo amministratore."}, //nolint:misspell // the it catalog's text: "eliminato" is Italian, not a misspelling of "elimination"
 	})

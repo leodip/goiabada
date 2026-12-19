@@ -64,7 +64,7 @@ func TestIndonesian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "Administrator telah menonaktifkan autentikasi dua faktor Anda", "Anda dapat menyiapkan aplikasi autentikator baru di pengaturan akun Anda."},
 		{emailtemplate.RecoveryCodeUsed, "Kode pemulihan digunakan untuk masuk", "Sisa kode pemulihan yang belum digunakan: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "Kode pemulihan Anda telah diganti", "Kode pemulihan Anda sebelumnya tidak lagi berlaku"},
-		{emailtemplate.OTPLockout, "Aplikasi autentikator Anda dinonaktifkan setelah terlalu banyak kode salah", "Masuk dengan salah satu kode pemulihan Anda"},
+		{emailtemplate.OTPLockout, "Aplikasi autentikator Anda dinonaktifkan setelah terlalu banyak kode salah", "Masuk dengan metode masuk lain jika Anda memilikinya, atau dengan kode pemulihan."},
 		{emailtemplate.AccountDeleted, "Akun Anda telah dihapus", "Jika bukan Anda, orang lain mengetahui kata sandi Anda."},
 		{emailtemplate.AccountDeletedByAdministrator, "Administrator telah menghapus akun Anda", "Administrator telah menghapus akun Acme Portal Anda."},
 	})

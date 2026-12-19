@@ -59,7 +59,7 @@ func TestGerman_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "Ihre Zwei-Faktor-Authentifizierung wurde von der Administration deaktiviert", "In Ihren Kontoeinstellungen können Sie eine neue Authenticator-App einrichten."},
 		{emailtemplate.RecoveryCodeUsed, "Für die Anmeldung wurde ein Wiederherstellungscode verwendet", "Verbleibende unbenutzte Wiederherstellungscodes: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "Ihre Wiederherstellungscodes wurden ersetzt", "Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr"},
-		{emailtemplate.OTPLockout, "Ihre Authenticator-App wurde nach zu vielen falschen Codes deaktiviert", "Melden Sie sich mit einem Ihrer Wiederherstellungscodes an"},
+		{emailtemplate.OTPLockout, "Ihre Authenticator-App wurde nach zu vielen falschen Codes deaktiviert", "Melden Sie sich mit einer anderen Anmeldemethode an, sofern Sie eine haben, oder mit einem Wiederherstellungscode."},
 		{emailtemplate.AccountDeleted, "Ihr Konto wurde gelöscht", "Andernfalls kannte jemand anderes Ihr Passwort."},
 		{emailtemplate.AccountDeletedByAdministrator, "Ihr Konto wurde von der Administration gelöscht", "die Administration hat Ihr Konto bei"},
 	})

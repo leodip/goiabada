@@ -61,7 +61,7 @@ func TestSpanish_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "Un administrador ha desactivado tu autenticación de dos factores", "Puedes configurar una nueva aplicación de autenticación"}, //nolint:misspell // the es catalog's text: "factores" is Spanish, not a misspelling of "factors"
 		{emailtemplate.RecoveryCodeUsed, "Se ha usado un código de recuperación para iniciar sesión", "Códigos de recuperación sin usar restantes: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "Se han sustituido tus códigos de recuperación", "Tus códigos de recuperación anteriores ya no sirven"},
-		{emailtemplate.OTPLockout, "Tu aplicación de autenticación se ha bloqueado tras demasiados códigos incorrectos", "Inicia sesión con uno de tus códigos de recuperación"},
+		{emailtemplate.OTPLockout, "Tu aplicación de autenticación se ha bloqueado tras demasiados códigos incorrectos", "Inicia sesión con otro de tus métodos de inicio de sesión, si tienes alguno, o con un código de recuperación."},
 		{emailtemplate.AccountDeleted, "Se ha eliminado tu cuenta", "Si no has sido tú, otra persona conocía tu contraseña."},
 		{emailtemplate.AccountDeletedByAdministrator, "Un administrador ha eliminado tu cuenta", "Si no lo esperabas, contacta con tu administrador."},
 	})

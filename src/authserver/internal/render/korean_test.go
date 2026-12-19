@@ -80,7 +80,7 @@ func TestKorean_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "관리자가 2단계 인증을 껐습니다", "계정 설정에서 새 인증 앱을 설정할 수 있습니다."},
 		{emailtemplate.RecoveryCodeUsed, "로그인에 복구 코드가 사용되었습니다", "사용하지 않은 복구 코드가 3개 남아 있습니다."},
 		{emailtemplate.RecoveryCodesReplaced, "복구 코드가 교체되었습니다", "이전 복구 코드는 사용 여부와 관계없이 더 이상 사용할 수 없습니다."},
-		{emailtemplate.OTPLockout, "잘못된 코드가 여러 번 입력되어 인증 앱이 사용 중지되었습니다", "복구 코드 중 하나로 로그인하여"},
+		{emailtemplate.OTPLockout, "잘못된 코드가 여러 번 입력되어 인증 앱이 사용 중지되었습니다", "다른 로그인 방법이 있다면 그 방법으로 로그인하거나 복구 코드로 로그인하세요."},
 		{emailtemplate.AccountDeleted, "계정이 삭제되었습니다", "다른 사람이 비밀번호를 알고 있었던 것입니다."},
 		{emailtemplate.AccountDeletedByAdministrator, "관리자가 계정을 삭제했습니다", "관리자가 Acme Portal 계정을 삭제했습니다."},
 		{emailtemplate.PasswordResetLink, "비밀번호 재설정", "아래 링크를 클릭하여 비밀번호를 재설정할 수 있습니다."},

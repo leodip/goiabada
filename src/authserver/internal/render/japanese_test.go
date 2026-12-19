@@ -71,7 +71,7 @@ func TestJapanese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "管理者があなたの二要素認証を無効にしました", "新しい認証アプリは、アカウント設定で設定できます。"},
 		{emailtemplate.RecoveryCodeUsed, "ログインにリカバリーコードが使用されました", "未使用のリカバリーコードは残り 3 個です。"},
 		{emailtemplate.RecoveryCodesReplaced, "リカバリーコードが再発行されました", "以前のリカバリーコードは、使用済みかどうかにかかわらず使用できなくなりました。"},
-		{emailtemplate.OTPLockout, "誤ったコードが続けて入力されたため、認証アプリが無効になりました", "リカバリーコードのいずれかでログインし"},
+		{emailtemplate.OTPLockout, "誤ったコードが続けて入力されたため、認証アプリが無効になりました", "他のログイン方法がある場合はその方法でログインするか、リカバリーコードを使ってログインしてください。"},
 		{emailtemplate.AccountDeleted, "アカウントが削除されました", "第三者があなたのパスワードを知っていたことになります"},
 		{emailtemplate.AccountDeletedByAdministrator, "管理者があなたのアカウントを削除しました", "管理者が Acme Portal のアカウントを削除しました。"},
 		{emailtemplate.PasswordResetLink, "パスワードのリセット", "以下のリンクから、パスワードをリセットできます。"},

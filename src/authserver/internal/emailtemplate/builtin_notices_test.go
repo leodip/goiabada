@@ -507,3 +507,26 @@ func TestBuiltIns_EmailIdentifiers(t *testing.T) {
 		"recovery_codes_replaced", "account_deleted", "account_deleted_by_administrator",
 	}, ids)
 }
+
+func TestOTPLockout_AdviceAfterTheWarning(t *testing.T) {
+	for lang, advice := range map[string]string{
+		"en":      "Sign in with another of your sign-in methods, if you have one, or a recovery code. Change your password in your account settings. Then open Two-factor authentication, remove the disabled authenticator app and set up a new one.",
+		"ar":      "يرجى تسجيل الدخول بطريقة أخرى من طرق تسجيل الدخول لديك، إن وجدت، أو باستخدام رمز استرداد. يرجى تغيير كلمة المرور في إعدادات حسابك. بعد ذلك، يرجى فتح صفحة المصادقة الثنائية وإزالة تطبيق المصادقة المعطل ثم إعداد تطبيق جديد.",
+		"de":      "Melden Sie sich mit einer anderen Anmeldemethode an, sofern Sie eine haben, oder mit einem Wiederherstellungscode. Ändern Sie Ihr Passwort in Ihren Kontoeinstellungen. Öffnen Sie dann „Zwei-Faktor-Authentifizierung“, entfernen Sie die deaktivierte Authenticator-App und richten Sie eine neue ein.",
+		"es":      "Inicia sesión con otro de tus métodos de inicio de sesión, si tienes alguno, o con un código de recuperación. Cambia tu contraseña en la configuración de tu cuenta. Después, abre Autenticación de dos factores, elimina la aplicación de autenticación bloqueada y configura una nueva.", //nolint:misspell // "factores" is Spanish
+		"fr":      "Connectez-vous avec une autre méthode de connexion si vous en avez une, ou avec un code de récupération. Changez votre mot de passe dans les paramètres de votre compte. Ouvrez ensuite « Authentification à deux facteurs », supprimez l’application d’authentification bloquée et configurez-en une nouvelle.",
+		"hi":      "अगर आपके पास लॉग इन करने का कोई दूसरा तरीका है, तो उससे लॉग इन करें या किसी रिकवरी कोड का इस्तेमाल करें। खाता सेटिंग में अपना पासवर्ड बदलें। फिर टू-फ़ैक्टर ऑथेंटिकेशन खोलें, बंद किए गए ऑथेंटिकेटर ऐप को हटाएं और नया ऐप सेट अप करें।",
+		"id":      "Masuk dengan metode masuk lain jika Anda memilikinya, atau dengan kode pemulihan. Ubah kata sandi Anda di pengaturan akun. Lalu buka Autentikasi dua faktor, hapus aplikasi autentikator yang dinonaktifkan dan siapkan yang baru.",
+		"it":      "Accedi con un altro metodo di accesso, se ne hai uno, o con un codice di recupero. Cambia la password nelle impostazioni del tuo account. Poi apri Autenticazione a due fattori, rimuovi l'app di autenticazione bloccata e configurane una nuova.",
+		"ja":      "他のログイン方法がある場合はその方法でログインするか、リカバリーコードを使ってログインしてください。アカウント設定でパスワードを変更してください。次に「二要素認証」を開き、無効になった認証アプリを削除してから、新しい認証アプリを設定してください。",
+		"ko":      "다른 로그인 방법이 있다면 그 방법으로 로그인하거나 복구 코드로 로그인하세요. 계정 설정에서 비밀번호를 변경하세요. 그런 다음 2단계 인증을 열고 사용 중지된 인증 앱을 삭제한 후 새 인증 앱을 설정하세요.",
+		"pl":      "Zaloguj się inną dostępną Ci metodą, jeśli ją masz, lub użyj kodu odzyskiwania. Zmień hasło w ustawieniach konta. Następnie otwórz stronę „Uwierzytelnianie dwuskładnikowe”, usuń wyłączoną aplikację uwierzytelniającą i skonfiguruj nową.",
+		"pt-BR":   "Entre com outro método de acesso, se tiver um, ou com um código de recuperação. Altere a sua senha nas configurações da sua conta. Depois, abra Autenticação de dois fatores, remova o aplicativo autenticador desativado e configure um novo.",
+		"ru":      "Войдите другим способом, если он у вас есть, или используйте код восстановления. Смените пароль в настройках аккаунта. Затем откройте раздел «Двухфакторная аутентификация», удалите отключенное приложение-аутентификатор и подключите новое.",
+		"sw":      "Ingia kwa njia nyingine ya kuingia ikiwa unayo, au utumie msimbo wa kurejesha akaunti. Badilisha nenosiri lako katika mipangilio ya akaunti yako. Kisha fungua Uthibitishaji wa hatua mbili, ondoa programu ya uthibitishaji iliyozimwa na uweke mpya.",
+		"zh-Hans": "如果您还有其他登录方式，请使用其他方式登录，也可以使用恢复代码登录。请在账户设置中更改密码。然后打开“双因素认证”，移除已停用的身份验证器应用，再设置一个新的身份验证器应用。",
+	} {
+		_, body := renderedIn(t, OTPLockout, lang, testValues)
+		assert.Contains(t, body, advice, lang)
+	}
+}

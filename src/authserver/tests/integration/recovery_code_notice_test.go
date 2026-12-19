@@ -232,9 +232,9 @@ func TestAuthOTP_TheRefusalThatDisablesTheAuthenticatorTellsTheUserOnce(t *testi
 		recoverySignIn string
 		advice         string
 	}{
-		{"en", otpLockoutSubjectEn, recoveryCodeUsedSubjectEn, "Sign in with one of your recovery codes"},
+		{"en", otpLockoutSubjectEn, recoveryCodeUsedSubjectEn, "Sign in with another of your sign-in methods, if you have one, or a recovery code."},
 		{"fr", "Votre application d’authentification a été bloquée après trop de codes erronés",
-			"Un code de récupération a été utilisé pour vous connecter", "Connectez-vous avec l’un de vos codes de récupération"},
+			"Un code de récupération a été utilisé pour vous connecter", "Connectez-vous avec une autre méthode de connexion si vous en avez une, ou avec un code de récupération."},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			client, redirectURI, user, password, secret, codes := enrolledNoticeUser(t, tc.locale, true)

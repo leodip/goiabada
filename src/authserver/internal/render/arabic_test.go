@@ -93,7 +93,7 @@ func TestArabic_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 			{emailtemplate.OTPDisabledByAdministrator, "قام أحد المسؤولين بتعطيل المصادقة الثنائية لحسابك", "يمكنك إعداد تطبيق مصادقة جديد في إعدادات حسابك."},
 			{emailtemplate.RecoveryCodeUsed, "تم استخدام رمز استرداد لتسجيل الدخول", "رموز الاسترداد غير المستخدمة المتبقية: 3."},
 			{emailtemplate.RecoveryCodesReplaced, "تم استبدال رموز الاسترداد", "لم يعد بالإمكان استخدام رموز الاسترداد السابقة، سواء تم استخدامها أم لا."},
-			{emailtemplate.OTPLockout, "تم تعطيل تطبيق المصادقة بعد إدخال رموز خاطئة كثيرة", "يرجى تسجيل الدخول بأحد رموز الاسترداد"},
+			{emailtemplate.OTPLockout, "تم تعطيل تطبيق المصادقة بعد إدخال رموز خاطئة كثيرة", "يرجى تسجيل الدخول بطريقة أخرى من طرق تسجيل الدخول لديك، إن وجدت، أو باستخدام رمز استرداد."},
 			{emailtemplate.AccountDeleted, "تم حذف حسابك", "فقد كان شخص آخر يعرف كلمة المرور الخاصة بك."},
 			{emailtemplate.AccountDeletedByAdministrator, "قام أحد المسؤولين بحذف حسابك", `قام أحد المسؤولين بحذف حسابك في <span dir="ltr">Acme Portal</span>.`},
 			{emailtemplate.PasswordResetLink, "إعادة تعيين كلمة المرور", "يمكنك إعادة تعيين كلمة المرور عبر الرابط أدناه:"},

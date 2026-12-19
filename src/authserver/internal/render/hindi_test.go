@@ -85,7 +85,7 @@ func TestHindi_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "एक एडमिन ने आपका टू-फ़ैक्टर ऑथेंटिकेशन बंद कर दिया है", "खाता सेटिंग में नया ऑथेंटिकेटर सेट अप किया जा सकता है।"},
 		{emailtemplate.RecoveryCodeUsed, "लॉग इन के लिए एक रिकवरी कोड का उपयोग किया गया", "अभी तक उपयोग न किए गए रिकवरी कोड: 3।"},
 		{emailtemplate.RecoveryCodesReplaced, "आपके रिकवरी कोड बदल दिए गए हैं", "आपके पिछले रिकवरी कोड अब काम नहीं करते, चाहे उनका उपयोग हुआ हो या नहीं।"},
-		{emailtemplate.OTPLockout, "बहुत ज़्यादा गलत कोड के बाद आपका ऑथेंटिकेटर बंद कर दिया गया है", "अपने किसी रिकवरी कोड से लॉग इन करें"},
+		{emailtemplate.OTPLockout, "बहुत ज़्यादा गलत कोड के बाद आपका ऑथेंटिकेटर बंद कर दिया गया है", "अगर आपके पास लॉग इन करने का कोई दूसरा तरीका है, तो उससे लॉग इन करें या किसी रिकवरी कोड का इस्तेमाल करें।"},
 		{emailtemplate.AccountDeleted, "आपका खाता मिटा दिया गया है", "किसी और को आपका पासवर्ड पता था।"},
 		{emailtemplate.AccountDeletedByAdministrator, "एक एडमिन ने आपका खाता मिटा दिया है", "एक एडमिन ने आपका Acme Portal खाता मिटा दिया है।"},
 		{emailtemplate.PasswordResetLink, "पासवर्ड रीसेट", "अपना पासवर्ड रीसेट करने के लिए नीचे दिए गए लिंक पर क्लिक करें:"},

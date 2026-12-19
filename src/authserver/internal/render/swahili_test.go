@@ -89,7 +89,7 @@ func TestSwahili_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "Msimamizi amezima uthibitishaji wako wa hatua mbili", "Unaweza kuweka programu mpya ya uthibitishaji katika mipangilio ya akaunti yako."},
 		{emailtemplate.RecoveryCodeUsed, "Msimbo wa kurejesha akaunti umetumika kuingia", "Misimbo ya kurejesha akaunti ambayo haijatumika iliyobaki: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "Misimbo yako ya kurejesha akaunti imebadilishwa", "Misimbo yako ya awali ya kurejesha akaunti haifanyi kazi tena, iwe ilitumika au la."},
-		{emailtemplate.OTPLockout, "Programu yako ya uthibitishaji imezimwa baada ya misimbo mingi isiyo sahihi", "Ingia kwa kutumia mmoja wa misimbo yako ya kurejesha akaunti"},
+		{emailtemplate.OTPLockout, "Programu yako ya uthibitishaji imezimwa baada ya misimbo mingi isiyo sahihi", "Ingia kwa njia nyingine ya kuingia ikiwa unayo, au utumie msimbo wa kurejesha akaunti."},
 		{emailtemplate.AccountDeleted, "Akaunti yako imefutwa", "mtu mwingine alijua nenosiri lako."},
 		{emailtemplate.AccountDeletedByAdministrator, "Msimamizi amefuta akaunti yako", "Msimamizi amefuta akaunti yako ya Acme Portal. Huwezi tena kuingia nayo."},
 		{emailtemplate.PasswordResetLink, "Weka upya nenosiri", "Unaweza kuweka upya nenosiri lako kwa kubofya kiungo kilicho hapa chini:"},
