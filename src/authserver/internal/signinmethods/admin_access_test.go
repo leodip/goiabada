@@ -204,19 +204,19 @@ func TestRegistry_ValidateAdminSignInAccess_ConsoleClientAndUserFailures(t *test
 }
 
 func TestRegistry_ValidateAdminSignInAccess_VerificationModesAndSyntheticMethods(t *testing.T) {
-	t.Run("level 1 order matters without chooser", func(t *testing.T) {
+	t.Run("either order offers a held password", func(t *testing.T) {
 		holdsPasskey := false
 		reg := testAdminAccessRegistry(t, &holdsPasskey, nil, nil, nil)
 		user := &record.User{ID: 7, Enabled: true, PasswordHash: "hash", OTPEnabled: true}
 		settings := &record.Settings{AdminVerification: record.AdminTrust}
 		client := testConsoleClient(record.ACRLevel2Optional)
 
-		// passkey first (not held) fails at level 1 even though pwd is second.
+		// An unheld passkey does not hide the password.
 		err := reg.ValidateAdminSignInAccess(
 			LevelPolicy{Level1: []string{"passkey", IDPassword}, Level2: []string{IDOTP}},
 			settings, user, client,
 		)
-		requireAdminAccessError(t, err, 1, AdminAccessReasonLevel1Unusable)
+		require.NoError(t, err)
 
 		// pwd first succeeds.
 		err = reg.ValidateAdminSignInAccess(
@@ -266,7 +266,7 @@ func TestRegistry_ValidateAdminSignInAccess_VerificationModesAndSyntheticMethods
 
 		// Selective refuses at level 1 because passkey does not produce fresh pwd proof.
 		err := reg.ValidateAdminSignInAccess(
-			LevelPolicy{Level1: []string{"passkey", IDPassword}, Level2: []string{IDOTP}},
+			LevelPolicy{Level1: []string{"passkey"}, Level2: []string{IDOTP}},
 			&record.Settings{AdminVerification: record.AdminSelective}, user, client,
 		)
 		requireAdminAccessError(t, err, 1, AdminAccessReasonSelectiveRequiresPwd)
@@ -292,7 +292,7 @@ func TestRegistry_ValidateAdminSignInAccess_VerificationModesAndSyntheticMethods
 		requireAdminAccessError(t, err, 2, AdminAccessReasonVerificationRequiresOTP)
 	})
 
-	t.Run("entry and selective require OTP proof in order at level 2 for OTP holder", func(t *testing.T) {
+	t.Run("entry and selective require reachable OTP proof at level 2 for OTP holder", func(t *testing.T) {
 		holdsWebAuthn := true
 		reg := testAdminAccessRegistry(t, nil, &holdsWebAuthn, nil, nil)
 		otpUser := &record.User{ID: 7, Enabled: true, PasswordHash: "hash", OTPEnabled: true}
@@ -310,12 +310,12 @@ func TestRegistry_ValidateAdminSignInAccess_VerificationModesAndSyntheticMethods
 			)
 			requireAdminAccessError(t, err, 2, AdminAccessReasonVerificationRequiresOTP)
 
-			// webauthn before otp when user holds both -> SelectLevel2 chooses webauthn first -> refused at /level2.
+			// OTP can be selected even when another held method comes first.
 			err = reg.ValidateAdminSignInAccess(
 				LevelPolicy{Level1: []string{IDPassword}, Level2: []string{"webauthn", IDOTP}},
 				settings, otpUser, client,
 			)
-			requireAdminAccessError(t, err, 2, AdminAccessReasonVerificationRequiresOTP)
+			require.NoError(t, err)
 
 			// otp before webauthn -> SelectLevel2 chooses otp first -> allowed!
 			assert.NoError(t, reg.ValidateAdminSignInAccess(

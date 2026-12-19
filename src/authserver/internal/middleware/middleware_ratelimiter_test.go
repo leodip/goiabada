@@ -24,6 +24,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
@@ -3939,6 +3940,36 @@ func TestLimitPwd_MixedNamesShareHiddenBudget(t *testing.T) {
 		}
 		if rr.Code != want {
 			t.Fatalf("attempt %d status %d, want %d", attempt, rr.Code, want)
+		}
+	}
+}
+
+func TestDeclaredMethodChargesOnlyFailuresWithSwitchOff(t *testing.T) {
+	methods := signinmethods.Default().Methods()
+	extra := methods[0]
+	extra.Protocol.ID = "example"
+	extra.Flow.Credential = &signinmethods.CredentialLimits{Failure: signinmethods.FailureTier{Name: "example_name", Limit: 1, Window: time.Hour}}
+	registry, err := signinmethods.NewRegistry(append(methods, extra)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := render.New(testTemplateFS, nil, nil)
+	m := newRateLimiter(nil, renderer, renderer, &stubAuditLogger{}, false, nil, metrics.NewRegistry(), registry)
+	reached := 0
+	check := m.LimitMethod("example")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached++
+		if reached == 2 {
+			m.RecordCredentialFailure(r)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for i, want := range []int{204, 204, 429} {
+		r := limiterRequest("POST", "/auth/example", strings.NewReader("email=test"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		check.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("attempt %d got %d, want %d", i, w.Code, want)
 		}
 	}
 }

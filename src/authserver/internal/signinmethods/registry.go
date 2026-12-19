@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
@@ -102,6 +103,9 @@ type Protocol struct {
 
 // Flow describes how the auth server places, checks and routes a sign-in method during a ceremony.
 type Flow struct {
+	EntryPartial       string            // level-1 block on the shared form
+	ChoiceLabel        string            // end-user translation key for level-2 choices
+	Credential         *CredentialLimits // nil for methods that check no credential
 	AllowedLevels      Level
 	RequiresEnrollment bool
 	Held               func(*record.User) bool
@@ -168,6 +172,10 @@ func (m Method) level2SetupStep(settings *record.Settings, user *record.User, ch
 }
 
 func cloneMethod(m Method) Method {
+	if m.Flow.Credential != nil {
+		limits := *m.Flow.Credential
+		m.Flow.Credential = &limits
+	}
 	m.Protocol.AMRValues = slices.Clone(m.Protocol.AMRValues)
 	return m
 }
@@ -222,6 +230,7 @@ type Registry struct {
 }
 
 var defaultRegistry = sync.OnceValue(func() *Registry {
+	otpTier := FailureTier{"otp", 5, 15 * time.Minute}
 	reg, err := NewRegistryWithDefaults(
 		LevelPolicy{
 			Level1: []string{IDPassword},
@@ -234,6 +243,12 @@ var defaultRegistry = sync.OnceValue(func() *Registry {
 				AMRValues:   []string{oidc.AuthMethodPassword.String()},
 			},
 			Flow: Flow{
+				EntryPartial: "sign_in_pwd",
+				Credential: &CredentialLimits{
+					Failure: FailureTier{"pwd_account", 100, time.Hour},
+					Network: FailureTier{"pwd_account_net", 10, 15 * time.Minute},
+					IP:      FailureTier{"pwd_ip", 30, time.Minute},
+				},
 				AllowedLevels:      Level1,
 				RequiresEnrollment: true,
 				Held: func(u *record.User) bool {
@@ -249,6 +264,8 @@ var defaultRegistry = sync.OnceValue(func() *Registry {
 				AMRValues:   []string{oidc.AuthMethodOTP.String()},
 			},
 			Flow: Flow{
+				ChoiceLabel:        "auth.otp.method",
+				Credential:         &CredentialLimits{Failure: otpTier, ByUser: true, Consecutive: record.OTPConsecutiveFailureLimit},
 				AllowedLevels:      Level2,
 				RequiresEnrollment: true,
 				Held: func(u *record.User) bool {
@@ -265,6 +282,7 @@ var defaultRegistry = sync.OnceValue(func() *Registry {
 				AMRValues:   []string{oidc.AuthMethodRecoveryCode.String()},
 			},
 			Flow: Flow{
+				Credential: &CredentialLimits{Failure: otpTier, ByUser: true},
 				FallbackOf: IDOTP,
 			},
 		},
@@ -347,6 +365,9 @@ func NewRegistryWithDefaults(defaults LevelPolicy, methods ...Method) (*Registry
 			}
 		}
 
+		if c := m.Flow.Credential; c != nil && !c.valid(m) {
+			return nil, errs.Errorf("invalid credential failure limits for %q", id)
+		}
 		ordered[i] = m
 		byID[id] = i
 	}
@@ -370,6 +391,12 @@ func NewRegistryWithDefaults(defaults LevelPolicy, methods ...Method) (*Registry
 		if ordered[i].Flow.AllowedLevels != 0 && ordered[i].Flow.AllowedLevels != primary.Flow.AllowedLevels {
 			return nil, errs.Errorf("fallback sign-in method %q allowed levels do not match primary %q",
 				ordered[i].ID(), primary.ID())
+		}
+		if c := ordered[i].Flow.Credential; c != nil {
+			shared := primary.Flow.Credential
+			if shared == nil || shared.Failure != c.Failure || shared.ByUser != c.ByUser {
+				return nil, errs.Errorf("fallback %q must share the failure tier of %q", ordered[i].ID(), primary.ID())
+			}
 		}
 		ordered[i].Flow.AllowedLevels = primary.Flow.AllowedLevels
 		ordered[i].Flow.RequiresEnrollment = primary.Flow.RequiresEnrollment
@@ -634,17 +661,22 @@ func (r *Registry) SelectLevel1() (Level1Selection, error) {
 
 // SelectLevel1WithPolicy chooses the first accepted selectable primary method placed at level 1.
 func (r *Registry) SelectLevel1WithPolicy(policy LevelPolicy) (Level1Selection, error) {
-	for _, id := range policy.Level1 {
-		m, ok := r.lookup(id)
-		if !ok || !m.IsSelectable() || !m.AllowsLevel(Level1) || !m.Flow.Step.isComplete() {
-			continue
-		}
-		return Level1Selection{
-			Method: cloneMethod(m),
-			Step:   m.Flow.Step,
-		}, nil
+	choices := r.Level1Choices(policy)
+	if len(choices) == 0 {
+		return Level1Selection{}, errs.New("no selectable level 1 sign-in method configured")
 	}
-	return Level1Selection{}, errs.New("no selectable level 1 sign-in method configured")
+	return choices[0], nil
+}
+
+// Level1Choices follows deployment order without consulting an account.
+func (r *Registry) Level1Choices(policy LevelPolicy) []Level1Selection {
+	var out []Level1Selection
+	for _, id := range policy.Level1 {
+		if m, ok := r.Method(id); ok && m.IsSelectable() && m.AllowsLevel(Level1) {
+			out = append(out, Level1Selection{Method: m, Step: m.Flow.Step})
+		}
+	}
+	return out
 }
 
 // SelectLevel2 chooses the level-2 outcome, method and step for target and user using the
@@ -660,45 +692,45 @@ func (r *Registry) SelectLevel2(target record.ACRLevel, user *record.User) (Leve
 // policy: a held accepted primary is selected for verification; otherwise an optional target skips
 // level 2 and a mandatory target offers setup for the first accepted enrollable primary.
 func (r *Registry) SelectLevel2WithPolicy(policy LevelPolicy, target record.ACRLevel, user *record.User) (Level2Selection, error) {
+	choices, err := r.Level2Choices(policy, target, user)
+	if err != nil {
+		return Level2Selection{}, err
+	}
+	return choices[0], nil
+}
+
+// Level2Choices offers verification whenever possible. Only a mandatory
+// request without a held choice may enter setup. A skip has no method.
+func (r *Registry) Level2Choices(policy LevelPolicy, target record.ACRLevel, user *record.User) ([]Level2Selection, error) {
 	if target != record.ACRLevel2Optional && target != record.ACRLevel2Mandatory {
-		return Level2Selection{}, errs.New("invalid targetAcrLevel: " + target.String())
+		return nil, errs.New("invalid targetAcrLevel: " + target.String())
 	}
-
+	var choices []Level2Selection
 	for _, id := range policy.Level2 {
-		m, ok := r.lookup(id)
-		if !ok || !m.IsSelectable() || !m.AllowsLevel(Level2) {
-			continue
-		}
-		if r.isHeld(m, user) && m.Flow.Needs.AccountNeedsMet(user) {
-			return Level2Selection{
-				Outcome: Level2Verify,
-				Method:  cloneMethod(m),
-				Step:    m.Flow.Step,
-			}, nil
+		m, ok := r.Method(id)
+		if ok && m.IsSelectable() && m.AllowsLevel(Level2) && r.isHeld(m, user) && m.Flow.Needs.AccountNeedsMet(user) {
+			choices = append(choices, Level2Selection{Outcome: Level2Verify, Method: m, Step: m.Flow.Step})
 		}
 	}
-
+	if len(choices) > 0 {
+		return choices, nil
+	}
 	if target == record.ACRLevel2Optional {
-		return Level2Selection{Outcome: Level2Skip}, nil
+		return []Level2Selection{{Outcome: Level2Skip}}, nil
 	}
-
 	for _, id := range policy.Level2 {
-		m, ok := r.lookup(id)
+		m, ok := r.Method(id)
 		if !ok {
 			continue
 		}
-		step, ok := m.level2SetupStep(nil, user, false)
-		if !ok {
-			continue
+		if step, ok := m.level2SetupStep(nil, user, false); ok {
+			choices = append(choices, Level2Selection{Outcome: Level2Setup, Method: m, Step: step})
 		}
-		return Level2Selection{
-			Outcome: Level2Setup,
-			Method:  cloneMethod(m),
-			Step:    step,
-		}, nil
 	}
-
-	return Level2Selection{}, errs.New("no enrollable level 2 sign-in method configured")
+	if len(choices) == 0 {
+		return nil, errs.New("no enrollable level 2 sign-in method configured")
+	}
+	return choices, nil
 }
 
 // ClaimsLevel2Method reports whether authMethods, split on any Unicode whitespace, names at least
