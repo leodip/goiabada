@@ -27,6 +27,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/handlers"
+	"github.com/leodip/goiabada/authserver/internal/handlers/accountcardhandlers"
 	"github.com/leodip/goiabada/authserver/internal/introspectionmetrics"
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/poolmetrics"
@@ -867,42 +868,50 @@ type appBranches struct {
 // does not mount it; it was in the shared table this replaces, which is the kind of entry a
 // per-application policy exists to stop.
 func csrfPolicy() httpmw.CSRFPolicy {
+	exactPaths := []string{
+		// OAuth2 authorization endpoint (GET/POST). OIDC Core 3.1.2.1 requires both methods.
+		// It does consult the session cookie for SSO, so the exemption rests instead on a
+		// cross-site POST here reaching nothing a plain link would not: it starts a ceremony,
+		// and every state-changing step it leads to (password, OTP, consent) is itself
+		// origin-checked (#67).
+		"/auth/authorize",
+
+		// OAuth2 token endpoint (POST). A confidential client authenticates with its secret; a
+		// public client instead redeems a one-time code bound to its registered redirect URI
+		// and, when PKCE was used, to a code verifier. No session cookie is read either way.
+		"/auth/token",
+
+		// OAuth2 token revocation (POST, RFC 7009). The client authenticates as at the token
+		// endpoint, or a public client names itself, and sends a token it holds; no session
+		// cookie is read, and a cross-site POST can only end a grant whose token it already
+		// has. A browser app revokes at sign-out from its own origin (#676).
+		"/auth/revoke",
+
+		// OAuth2 token introspection (POST, RFC 7662). An API's confidential client
+		// authenticates with its secret and sends a token; no session cookie is read, and the
+		// caller cannot authenticate without the secret a cross-site page does not have (#676).
+		"/auth/introspect",
+
+		// OIDC userinfo; bearer-token authenticated (GET/POST).
+		"/userinfo",
+
+		// Dynamic Client Registration (POST). Deliberately unauthenticated when enabled: it
+		// creates a client rather than acting on a signed-in user, so there is no user state
+		// for CSRF to reach. Disabled by default, rate limited.
+		"/connect/register",
+	}
+	// Exact-path exemptions for the 13 client-launched account-card POST launch endpoints
+	// (/account/launch/{card}), generated from the single canonical card list. Launch POSTs
+	// never read/write the browser session and never mutate account data; they validate and park
+	// only the 5 allowlisted parameters and 303 to GET /account/launch/{card}?request_handle=...
+	// Every card view and action under /account/{card} keeps unconditional CSRF protection (#1276).
+	exactPaths = append(exactPaths, accountcardhandlers.LaunchExactPaths()...)
+
 	return httpmw.CSRFPolicy{
 		// Matched EXACTLY, so a future sibling route (e.g. /auth/token-introspect or
 		// /userinfo-export) is NOT silently exempted: it keeps full CSRF protection until it is
 		// deliberately added here.
-		ExactPaths: []string{
-			// OAuth2 authorization endpoint (GET/POST). OIDC Core 3.1.2.1 requires both methods.
-			// It does consult the session cookie for SSO, so the exemption rests instead on a
-			// cross-site POST here reaching nothing a plain link would not: it starts a ceremony,
-			// and every state-changing step it leads to (password, OTP, consent) is itself
-			// origin-checked (#67).
-			"/auth/authorize",
-
-			// OAuth2 token endpoint (POST). A confidential client authenticates with its secret; a
-			// public client instead redeems a one-time code bound to its registered redirect URI
-			// and, when PKCE was used, to a code verifier. No session cookie is read either way.
-			"/auth/token",
-
-			// OAuth2 token revocation (POST, RFC 7009). The client authenticates as at the token
-			// endpoint, or a public client names itself, and sends a token it holds; no session
-			// cookie is read, and a cross-site POST can only end a grant whose token it already
-			// has. A browser app revokes at sign-out from its own origin (#676).
-			"/auth/revoke",
-
-			// OAuth2 token introspection (POST, RFC 7662). An API's confidential client
-			// authenticates with its secret and sends a token; no session cookie is read, and the
-			// caller cannot authenticate without the secret a cross-site page does not have (#676).
-			"/auth/introspect",
-
-			// OIDC userinfo; bearer-token authenticated (GET/POST).
-			"/userinfo",
-
-			// Dynamic Client Registration (POST). Deliberately unauthenticated when enabled: it
-			// creates a client rather than acting on a signed-in user, so there is no user state
-			// for CSRF to reach. Disabled by default, rate limited.
-			"/connect/register",
-		},
+		ExactPaths: exactPaths,
 
 		// Whole subtrees where prefix inheritance is intentional, unlike the exact paths above.
 		Prefixes: []string{
@@ -986,6 +995,7 @@ func bodyLimitPolicy(profilePictureMaxSizeBytes int64) httpmw.BodyLimitPolicy {
 			"POST /api/v1/admin/users/{id}/profile-picture": uploadLimit,
 			"POST /api/v1/admin/clients/{id}/logo":          uploadLimit,
 			"POST /api/v1/account/profile-picture":          uploadLimit,
+			"POST /account/picture":                         uploadLimit,
 
 			// A brand asset's upload, one row per kind at the kind's fixed byte limit, which
 			// GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES does not move (#813 decision 3).

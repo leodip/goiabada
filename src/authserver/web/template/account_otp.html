@@ -1,0 +1,85 @@
+{{define "title"}}{{ T $.ctx "account.otp.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "data-page"}}account-authenticator{{end}}
+{{define "head"}}{{end}}
+
+{{define "body"}}
+{{- if .newRecoveryCodes }}
+<h1 class="auth-title">{{ T $.ctx "account.recovery_codes.new_title" }}</h1>
+<p class="auth-lead">{{ T $.ctx "account.recovery_codes.new_lead" }}</p>
+
+<div class="notice notice-caution mt-4">
+  <p>{{ T $.ctx "account.recovery_codes.shown_once_warning" }}</p>
+</div>
+
+<div class="mt-4">
+  <pre class="panel p-4 font-mono text-sm" id="new-recovery-codes" dir="ltr">{{ .newRecoveryCodesText }}</pre>
+  <div class="mt-3 flex items-center gap-2">
+    <button class="button" type="button" data-copy-target="new-recovery-codes" data-copy-status="recovery-codes-copied" data-copied-label="{{ T $.ctx "account.recovery_codes.copied" }}" data-copy-failed-label="{{ T $.ctx "account.recovery_codes.copy_failed" }}" data-copy-failed-status="{{ T $.ctx "account.recovery_codes.copy_failed_status" }}" hidden><span>{{ T $.ctx "account.recovery_codes.copy_button" }}</span></button>
+    <span class="sr-only" id="recovery-codes-copied" role="status"></span>
+  </div>
+</div>
+
+<div class="mt-6">
+  {{- if .doneAction }}
+  <form method="post" action="{{ .doneAction }}" data-submit-once>
+    <button class="button button-primary button-block" type="submit">{{ T $.ctx "account.common.done" }}</button>
+  </form>
+  {{- else if .hubURL }}
+  <a class="button button-primary button-block" href="{{ .hubURL }}">{{ T $.ctx "account.common.done" }}</a>
+  {{- end }}
+</div>
+
+{{- else }}
+<h1 class="auth-title">{{ T $.ctx "account.otp.title" }}</h1>
+<p class="auth-lead">{{ if .otpEnabled }}{{ T $.ctx "account.otp.lead_enabled" }}{{ else }}{{ T $.ctx "account.otp.lead_disabled" }}{{ end }}</p>
+
+{{- if .flashSuccess }}
+<div class="notice notice-positive mt-4" role="status">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+  <p>{{ .flashSuccess }}</p>
+</div>
+{{- end }}
+
+{{- if .otpEnabled }}
+{{- if .error }}
+<div class="notice notice-danger mt-4" role="alert"><p>{{ .error }}</p></div>
+{{- end }}
+<form method="post" action="{{ .formAction }}" class="stacked mt-4" data-submit-once>
+  <input type="hidden" name="action" value="disable">
+  <button class="button button-danger button-block" type="submit">{{ T $.ctx "account.otp.disable_button" }}</button>
+</form>
+
+{{- else }}
+<form method="post" action="{{ .formAction }}" class="stacked mt-4" novalidate data-submit-once>
+  <input type="hidden" name="action" value="enable">
+  {{- if .base64Image }}
+  <img class="auth-qr" src="data:image/png;base64,{{ .base64Image }}" alt="{{ T $.ctx "auth.otp_enrollment.qr_alt" }}">
+  {{- end }}
+  {{- if .secretKey }}
+  <div class="secret-key-row">
+    <code class="secret-key" id="account-otp-secret" dir="ltr">{{ .secretKey }}</code>
+    <button class="button button-sm" type="button" data-copy-target="account-otp-secret" data-copy-status="account-otp-secret-copied" data-copied-label="{{ T $.ctx "auth.otp_enrollment.key_copied" }}" data-copy-failed-label="{{ T $.ctx "auth.otp_enrollment.copy_failed" }}" data-copy-failed-status="{{ T $.ctx "auth.otp_enrollment.copy_failed_status" }}" hidden><span>{{ T $.ctx "auth.otp_enrollment.copy_key" }}</span></button>
+    <span class="sr-only" id="account-otp-secret-copied" role="status"></span>
+  </div>
+  {{- end }}
+
+  <div class="field">
+    <label class="field-label" for="otpCode">{{ T $.ctx "account.otp.field_code" }}</label>
+    <input class="control control-mono" id="otpCode" type="text" dir="ltr" name="otpCode" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" autofocus
+      {{- if .error }} aria-invalid="true" aria-describedby="otpCode-error"{{ end }}>
+    {{- if .error }}<p class="field-error" id="otpCode-error">{{ .error }}</p>{{ end }}
+  </div>
+
+  <button class="button button-primary button-block" type="submit">{{ T $.ctx "account.otp.enable_button" }}</button>
+</form>
+{{- end }}
+
+{{- if .cancelAction }}
+<form method="post" action="{{ .cancelAction }}" class="mt-3" data-submit-once>
+  <button class="button button-quiet button-block" type="submit">{{ T $.ctx "account.common.cancel_and_return" }}</button>
+</form>
+{{- else if .hubURL }}
+<p class="auth-footer"><a class="text-link" href="{{ .hubURL }}">{{ T $.ctx "account.common.back_to_account" }}</a></p>
+{{- end }}
+{{- end }}
+{{end}}

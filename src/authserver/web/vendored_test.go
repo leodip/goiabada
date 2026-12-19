@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -72,6 +74,58 @@ func TestMainCSS_HoldsEveryClassTheCatalogsWrite(t *testing.T) {
 	for class := range classes {
 		if !regexp.MustCompile(`\.` + regexp.QuoteMeta(class) + `\b`).Match(css) {
 			t.Errorf("a catalog writes class %q, which main.css lacks: add it to input.css's @source inline and rebuild", class)
+		}
+	}
+}
+
+var vendoredDigestLine = regexp.MustCompile(`^  ([A-Za-z0-9._-]+-sha256): "([^"]*)"$`)
+
+// TestVendoredLibraries_AreTheFilesVersionsYAMLPins verifies that every vendored library shipped
+// under authserver's static/vendor matches the SHA-256 digest pinned in versions.yaml and carries
+// its LICENSE alongside it (#1276).
+func TestVendoredLibraries_AreTheFilesVersionsYAMLPins(t *testing.T) {
+	versionsBytes, err := os.ReadFile("../versions.yaml")
+	if err != nil {
+		t.Fatalf("reading versions.yaml: %v", err)
+	}
+	digests := map[string]string{}
+	inVendored := false
+	for _, raw := range strings.Split(string(versionsBytes), "\n") {
+		line := strings.TrimRight(raw, "\r")
+		if !inVendored {
+			if line == "vendored:" {
+				inVendored = true
+			}
+			continue
+		}
+		if line != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#") {
+			break
+		}
+		if m := vendoredDigestLine.FindStringSubmatch(line); m != nil {
+			digests[m[1]] = m[2]
+		}
+	}
+
+	pinned := map[string]string{
+		"static/vendor/cropperjs/cropper.min.js": "cropperjs-js-sha256",
+	}
+	for filePath, pinKey := range pinned {
+		want := digests[pinKey]
+		if want == "" {
+			t.Fatalf("versions.yaml vendored.%s is missing", pinKey)
+		}
+		data, err := staticFS.ReadFile(filePath)
+		if err != nil {
+			t.Fatalf("reading %s: %v", filePath, err)
+		}
+		sum := sha256.Sum256(data)
+		got := hex.EncodeToString(sum[:])
+		if got != want {
+			t.Errorf("%s sha256 = %s, want %s (versions.yaml %s)", filePath, got, want, pinKey)
+		}
+		licensePath := filepath.ToSlash(filepath.Join(filepath.Dir(filePath), "LICENSE"))
+		if _, err := staticFS.ReadFile(licensePath); err != nil {
+			t.Errorf("missing LICENSE next to %s (%s): %v", filePath, licensePath, err)
 		}
 	}
 }

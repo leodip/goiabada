@@ -31,4 +31,6 @@ func TestSessionKeys_AreStoredData(t *testing.T) {
 	assert.Equal(t, "NeverKeepSignedIn", NeverKeepSignedIn)
 	assert.Equal(t, "AccountLaunches", AccountLaunches)
 	assert.Equal(t, "AccountDeleteProofs", AccountDeleteProofs)
+	assert.Equal(t, "AccountCardFlash", AccountCardFlash)
+	assert.Equal(t, "AccountRecoveryCodesFlash", AccountRecoveryCodesFlash)
 }

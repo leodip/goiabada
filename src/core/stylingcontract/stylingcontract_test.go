@@ -21,11 +21,13 @@ func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 		sizes[g.Name] = len(g.Pages)
 		pages = append(pages, g.Pages...)
 	}
-	assert.Equal(t, map[string]int{"Auth server pages": 25, "Account pages": 15, "Other console pages": 9}, sizes)
-	assert.Len(t, pages, 49)
-	assert.Len(t, distinct(pages), 49, "a data-page value is listed twice")
-	assert.Len(t, PagesOn(AuthServer), 25)
+	assert.Equal(t, map[string]int{"Auth server pages": 26, "Account pages": 15, "Other console pages": 9}, sizes)
+	assert.Len(t, pages, 50)
+	assert.Len(t, distinct(pages), 50, "a data-page value is listed twice")
+	assert.Len(t, PagesOn(AuthServer), 41)
 	assert.Contains(t, PagesOn(AuthServer), "keep-signed-in")
+	assert.Contains(t, PagesOn(AuthServer), "account-hub")
+	assert.Contains(t, PagesOn(AuthServer), "account-password")
 	assert.Len(t, PagesOn(AdminConsole), 24)
 
 	var classes []string
@@ -54,11 +56,12 @@ func TestStylingContract_TheVariablesAreTheTokensARestyleReachesFor(t *testing.T
 func TestStylingContract_EveryConsoleValueHasItsGroupsPrefix(t *testing.T) {
 	prefixes := map[string]string{"Account pages": "account-", "Other console pages": "console-"}
 	for _, g := range pageGroups {
-		if g.Server != AdminConsole {
+		prefix, ok := prefixes[g.Name]
+		if !ok {
 			continue
 		}
 		for _, page := range g.Pages {
-			assert.Regexpf(t, "^"+prefixes[g.Name], page, "%s, in %s", page, g.Name)
+			assert.Regexpf(t, "^"+prefix, page, "%s, in %s", page, g.Name)
 		}
 	}
 }
@@ -71,7 +74,7 @@ func TestStylingContract_ClassesOnAServerAreThosePromisedThere(t *testing.T) {
 	assert.Contains(t, console, "app-shell")
 	assert.NotContains(t, auth, "app-shell")
 	assert.Contains(t, console, "field-error")
-	assert.NotContains(t, auth, "field-error")
+	assert.Contains(t, auth, "field-error")
 	assert.Contains(t, auth, "button")
 	assert.Contains(t, console, "button")
 }

@@ -8,4 +8,18 @@
   <h1 class="auth-title">{{ .title }}</h1>
   <p id="errorMsg">{{ .error }}</p>
 </div>
+{{- if or .retryURL .cancelAction .hubURL }}
+<div class="auth-actions mt-6">
+  {{- if .retryURL }}
+  <a class="button button-primary" href="{{ .retryURL }}">{{ T $.ctx "account.common.try_again" }}</a>
+  {{- end }}
+  {{- if .cancelAction }}
+  <form method="post" action="{{ .cancelAction }}" data-submit-once>
+    <button class="button button-quiet" type="submit">{{ T $.ctx "account.common.cancel_and_return" }}</button>
+  </form>
+  {{- else if .hubURL }}
+  <a class="button button-quiet" href="{{ .hubURL }}">{{ T $.ctx "account.common.back_to_account" }}</a>
+  {{- end }}
+</div>
+{{- end }}
 {{end}}

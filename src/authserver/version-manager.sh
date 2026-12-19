@@ -1319,11 +1319,15 @@ cmd_update() {
     # its digest written beside the pin; no page loads them from a CDN (#542).
     echo -e "\n${BOLD}Vendored dependencies${NC}"
     local cropper_dir="$BASE_DIR/src/adminconsole/web/static/vendor/cropperjs"
+    local auth_cropper_dir="$BASE_DIR/src/authserver/web/static/vendor/cropperjs"
     # 2.x draws its own elements and carries their styles, so there is no stylesheet to fetch.
     if vendor_fetch "https://cdn.jsdelivr.net/npm/cropperjs@${CROPPER_VERSION}/dist/cropper.min.js" \
             "$cropper_dir/cropper.min.js" "cropperjs-js-sha256" &&
         vendor_fetch "https://cdn.jsdelivr.net/npm/cropperjs@${CROPPER_VERSION}/LICENSE" \
-            "$cropper_dir/LICENSE"; then
+            "$cropper_dir/LICENSE" &&
+        mkdir -p "$auth_cropper_dir" &&
+        cp "$cropper_dir/cropper.min.js" "$auth_cropper_dir/cropper.min.js" &&
+        cp "$cropper_dir/LICENSE" "$auth_cropper_dir/LICENSE"; then
         ((success_count++))
     else
         ((fail_count++))
