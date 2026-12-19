@@ -57,7 +57,7 @@ func HandleUserConnectedClientsGet(
 			return
 		}
 
-		connected, err := connectedClientsOf(r.Context(), database, user.ID, time.Now().UTC())
+		connected, err := revocation.ConnectedClientsOf(r.Context(), database, user.ID, time.Now().UTC())
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -76,8 +76,8 @@ func HandleUserConnectedClientsGet(
 		// Never nil: the schema declares clients a required array, and a nil slice marshals to null.
 		rows := make([]api.ConnectedClientResponse, 0, len(connected))
 		for _, c := range connected {
-			isCurrent := callerClient != "" && c.client.ClientIdentifier == callerClient
-			rows = append(rows, apimapping.ToUserConnectedClientResponse(c.client, c.consent, c.grantScope, isCurrent))
+			isCurrent := callerClient != "" && c.Client.ClientIdentifier == callerClient
+			rows = append(rows, apimapping.ToUserConnectedClientResponse(c.Client, c.Consent, c.GrantScope, isCurrent))
 		}
 		writeJSON(w, r, http.StatusOK, api.GetConnectedClientsResponse{Clients: rows})
 	}
@@ -150,7 +150,7 @@ func HandleUserConnectedClientDelete(
 			return
 		}
 
-		result, consentID, err := disconnectClientWithBeforeHook(r.Context(), database, user.ID, client.ID, settings,
+		result, consentID, err := revocation.DisconnectClientWithBeforeHook(r.Context(), database, user.ID, client.ID, settings,
 			func(tx *sql.Tx) error {
 				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 					return errs.Wrap(lockErr, "unable to take the administrators' lock")

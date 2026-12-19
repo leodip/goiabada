@@ -197,3 +197,19 @@ func (u *User) ActivePendingEmail(now time.Time) string {
 func (u *User) RecoveryCodesLockedOut() bool {
 	return u.RecoveryCodeConsecutiveFailures >= RecoveryCodeConsecutiveFailureLimit
 }
+
+// ApplyEmailAddress updates the user's email and verification state, clearing any pending email
+// change and verification code, and clearing any pending password-reset code whenever the address
+// changes or is removed.
+func (u *User) ApplyEmailAddress(email string, verified bool) {
+	if u.Email != email || email == "" {
+		u.ForgotPasswordCodeEncrypted = nil
+		u.ForgotPasswordCodeIssuedAt = sql.NullTime{}
+		u.ForgotPasswordCodeHash = ""
+	}
+	u.Email = email
+	u.EmailVerified = email != "" && verified
+	u.PendingEmail = sql.NullString{}
+	u.EmailVerificationCodeEncrypted = nil
+	u.EmailVerificationCodeIssuedAt = sql.NullTime{}
+}
