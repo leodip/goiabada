@@ -40,6 +40,9 @@ const (
 	// EndpointLogout is the RP-Initiated Logout endpoint (/auth/logout).
 	EndpointLogout Endpoint = "logout"
 
+	// EndpointAccountLaunch is the authserver-hosted account-card launch endpoint (/account/...).
+	EndpointAccountLaunch Endpoint = "account_launch"
+
 	// HandleParameter is the query parameter the redirect to the GET carries the handle in.
 	HandleParameter = "request_handle"
 

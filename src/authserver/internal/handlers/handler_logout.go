@@ -13,7 +13,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/idtokenhint"
-	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/parkedrequest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
@@ -348,51 +347,13 @@ func renderLoggedOut(w http.ResponseWriter, r *http.Request, pageRenderer PageRe
 // signed hint is validated as-is. See OpenID Connect Core 1.0 §2 (an encrypted
 // ID Token is a Nested JWT).
 func isEncryptedIDTokenHint(hint string) bool {
-	return strings.Count(hint, ".") == 4
+	return idtokenhint.IsEncrypted(hint)
 }
 
-// decryptIDTokenHint decrypts a JWE-encrypted id_token_hint. The token is a JWE
-// (dir + A256GCM) whose key is derived from the client secret, per the scheme
-// documented in reference/endpoints/logout.mdx and implemented in
-// idtokenhint.Decrypt. client_id selects which client's secret to
-// use, as required by RP-Initiated Logout for symmetrically-encrypted hints.
-//
-// The returned error is for the server log and never for the End-User. Every failure here means the
-// hint cannot be confirmed, and the spec's answer to a hint the OP cannot confirm is to ask the
-// End-User rather than to show them a diagnostic about a request their relying party built (#109).
+// decryptIDTokenHint delegates to idtokenhint.DecryptForClient.
 func decryptIDTokenHint(ctx context.Context, idTokenHint, clientID string, database logoutDatabase,
 	dataCipher *encryption.DataCipher) (string, error) {
-	client, err := database.GetClientByClientIdentifier(ctx, nil, clientID)
-	if err != nil {
-		slog.ErrorContext(ctx, "unable to look up the client an id_token_hint names, so the hint cannot be decrypted",
-			"client_identifier", clientID, "error", err)
-		return "", errs.Wrap(err, "unable to look up the client named by client_id")
-	}
-	if client == nil {
-		// Warn, not Error: a client_id naming no client is a request refused and handled,
-		// and the caller treats the logout as hintless. Nothing here is the server failing
-		// to do what it was asked (#320 decision 5).
-		slog.WarnContext(ctx, "client_id names no client, so an id_token_hint cannot be decrypted",
-			"client_identifier", clientID)
-		return "", errs.New("client_id names no client")
-	}
-
-	clientSecret, err := dataCipher.Decrypt(client.ClientSecretEncrypted)
-	if err != nil {
-		slog.ErrorContext(ctx, "unable to decrypt the client secret, so an id_token_hint cannot be decrypted",
-			"error", err)
-		return "", errs.Wrap(err, "unable to decrypt the client secret")
-	}
-
-	decryptedToken, err := idtokenhint.Decrypt(idTokenHint, clientSecret)
-	if err != nil {
-		// Warn for the same reason as the no-client branch: the hint is a value the relying
-		// party chose, and one this server cannot open is refused rather than failed on.
-		slog.WarnContext(ctx, "unable to decrypt the id_token_hint", "error", err)
-		return "", errs.Wrap(err, "unable to decrypt the id_token_hint")
-	}
-
-	return decryptedToken, nil
+	return idtokenhint.DecryptForClient(ctx, idTokenHint, clientID, database, dataCipher)
 }
 
 // hintState is what classifyIDTokenHintParams decided about a request's id_token_hint, and it has
@@ -514,141 +475,28 @@ func classifyIDTokenHintParams(
 	if !present {
 		return hintClassification{state: hintAbsent}, nil
 	}
-	if len(hint) == 0 {
-		return rejectIDTokenHint(ctx, "presence", "reason", "id_token_hint was supplied with an empty value")
-	}
-
-	// Presence-aware, like the hint above and for the same reason: the client_id gate further down
-	// fires when the parameter is PRESENT, and a value-only read cannot tell "client_id=" from no
-	// client_id at all. See the comment on that gate for why the difference matters (#109).
-	clientID, clientIDPresent := params.clientID, params.clientIDPresent
-
-	// An encrypted hint is a Nested JWT (OpenID Connect Core 1.0 section 2) and must be decrypted
-	// before anything can be read from it. The key derives from a client secret, so client_id is what
-	// says whose. This one reads the value rather than the presence, correctly: an empty client_id
-	// selects no key whether it was supplied empty or left out.
-	if isEncryptedIDTokenHint(hint) {
-		if len(clientID) == 0 {
-			return rejectIDTokenHint(ctx, "JWE key selection", "reason", "an encrypted id_token_hint needs client_id to select the key")
-		}
-		decrypted, err := decryptIDTokenHint(ctx, hint, clientID, database, dataCipher)
-		if err != nil {
-			// decryptIDTokenHint has already logged which half failed.
-			return rejectIDTokenHint(ctx, "JWE decryption")
-		}
-		hint = decrypted
-	}
-
-	idToken, err := tokenParser.DecodeAndValidateTokenString(ctx, hint, false)
-	if err != nil || idToken == nil {
-		return rejectIDTokenHint(ctx, "parse and signature", "error", err)
-	}
-
-	// Is this an ID Token at all? Without this gate a session-bound ACCESS token satisfies every
-	// other check here whenever a resource identifier happens to equal a client identifier, which
-	// nothing in the product prevents: client identifiers are checked for uniqueness against clients
-	// and resource identifiers against resources, and no code compares the two namespaces. An access
-	// token carries iss, sub, iat, nbf, exp and a session-bound sid, and its aud is the resource
-	// identifier, so GetClientByClientIdentifier resolves it under the collision. Confirming it would
-	// skip the consent page entirely and end that client's half of the session (#109).
-	//
-	// The JOSE header must be an ID Token's too: a logout token carries no typ claim, is signed with
-	// the same key and names sub, sid and aud, so every claim gate below would take it for an ID
-	// Token, and an access token's header says at+jwt (#784 decision 12).
-	if typ, _ := idToken.Header["typ"].(string); !issuance.HasIDTokenHeader(idToken.Header) {
-		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "the JOSE header typ is not an ID Token's", "header_typ", typ)
-	}
-	if typ := idToken.StringClaim("typ"); issuance.IsNotIDTokenTyp(typ) {
-		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "typ names a token that is not an ID Token", "typ", typ)
-	}
-
-	// sub and iat are REQUIRED on an ID Token by OpenID Connect Core 1.0 section 2, and RP-Initiated
-	// Logout 1.0 section 2 defines this parameter as an "ID Token previously issued by the OP", so
-	// establishing ID-Token shape belongs here. They do not close the access-token hole above on
-	// their own, since an access token carries both.
-	//
-	// Kept rather than measured and discarded: the ownership gate at the bottom compares it against
-	// the owner of the session sid names.
-	subject := idToken.StringClaim("sub")
-	if len(subject) == 0 {
-		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "sub is missing or empty")
-	}
-	if _, ok := idToken.IntClaim("iat"); !ok {
-		return rejectIDTokenHint(ctx, "ID-Token shape", "reason", "iat is missing or is not an integral number")
-	}
-
-	hintIssuer := idToken.StringClaim("iss")
-	if len(hintIssuer) == 0 {
-		return rejectIDTokenHint(ctx, "iss", "reason", "iss is missing")
-	}
-	if hintIssuer != settings.Issuer {
-		return rejectIDTokenHint(ctx, "iss", "reason", "iss is not this server", "iss", hintIssuer)
-	}
-
-	// StringClaim yields "" for an aud that arrived as an array, which is right for a hint: an ID
-	// Token this server issues has exactly one audience, the client identifier.
-	clientIdentifier := idToken.StringClaim("aud")
-	if len(clientIdentifier) == 0 {
-		return rejectIDTokenHint(ctx, "aud", "reason", "aud is missing, or is not a single string")
-	}
-
-	// RP-Initiated Logout 1.0 section 2: "When both client_id and id_token_hint are present, the OP
-	// MUST verify that the Client Identifier matches the one used when issuing the ID Token."
-	//
-	// PRESENT, not non-empty. "client_id=" is a parameter the request carried, and an empty string is
-	// not a Client Identifier valid at this server, so it fails the check and rejects the hint exactly
-	// as a wrong client_id does. Reading it as absent would skip a MUST on a parameter that arrived.
-	// RP-Initiated Logout is silent on empty-valued parameters; RFC 6749 section 3.1's "Parameters
-	// sent without a value MUST be treated as if they were omitted from the request" is stated for the
-	// OAuth authorization endpoint and is not carried into this one, which serializes per OpenID
-	// Connect Core's Query String and Form Serialization instead.
-	//
-	// What it costs a caller who sends "client_id=" beside an otherwise good hint: a consent page
-	// instead of a silent logout, a whole-session teardown instead of a per-client one, and no
-	// post-logout redirect. That is the same price any non-matching client_id already pays here, and
-	// the fail-safe direction of both (#109).
-	//
-	// Compared before the lookup so a mismatch costs no query.
-	if clientIDPresent && clientID != clientIdentifier {
-		return rejectIDTokenHint(ctx, "client_id", "reason", "client_id does not match the aud the hint is signed over",
-			"client_identifier", clientID, "aud", clientIdentifier)
-	}
-
-	client, err := database.GetClientByClientIdentifier(ctx, nil, clientIdentifier)
-	if err != nil {
-		// Rejected rather than propagated, unlike the expiry lookup below. This runs before any
-		// teardown, so a 500 here would put the End-User on a terminal page while still signed in,
-		// which is the defect #109 exists to remove. Rejecting instead widens the teardown from
-		// per-client to whole-session and forbids the redirect, which is the fail-safe direction.
-		return rejectIDTokenHint(ctx, "aud", "reason", "the client lookup failed", "aud", clientIdentifier, "error", err)
-	}
-	if client == nil {
-		return rejectIDTokenHint(ctx, "aud", "reason", "aud names no client", "aud", clientIdentifier)
-	}
 
 	now := time.Now().UTC()
-
-	// nbf is optional on an ID Token, but a present one still binds. Raw map presence rather than a
-	// zero-value test, so a present-but-malformed nbf is refused instead of read as absent.
-	if _, hasNbf := idToken.Claims["nbf"]; hasNbf {
-		nbf, ok := idToken.IntClaim("nbf")
-		if !ok {
-			return rejectIDTokenHint(ctx, "nbf", "reason", "nbf is present and is not an integral number")
-		}
-		if time.Unix(nbf, 0).After(now) {
-			return rejectIDTokenHint(ctx, "nbf", "reason", "nbf is in the future")
-		}
+	validated, rej := idtokenhint.Validate(ctx, idtokenhint.ValidateInput{
+		Hint:            hint,
+		ClientID:        params.clientID,
+		ClientIDPresent: params.clientIDPresent,
+		Issuer:          settings.Issuer,
+		Now:             now,
+	}, idtokenhint.ValidateDeps{
+		Clients:     database,
+		TokenParser: tokenParser,
+		DataCipher:  dataCipher,
+	})
+	if rej != nil {
+		return rejectIDTokenHint(ctx, rej.Gate, rej.Attrs...)
 	}
 
-	// exp must still be THERE. Decision 14 tolerates a past exp, not a missing one: a hint with no
-	// expiry at all is an indefinitely replayable forced-logout token, which is what the tolerance
-	// below is bounded to avoid becoming.
-	exp, ok := idToken.IntClaim("exp")
-	if !ok {
-		return rejectIDTokenHint(ctx, "exp", "reason", "exp is missing or is not an integral number")
-	}
-
-	sid := idToken.StringClaim("sid")
+	client := validated.Client
+	clientIdentifier := validated.ClientIdentifier
+	subject := validated.Subject
+	exp := validated.Exp
+	sid := validated.SID
 	if len(sid) == 0 {
 		return rejectIDTokenHint(ctx, "sid", "reason", "sid is missing")
 	}

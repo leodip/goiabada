@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 )
@@ -94,6 +95,35 @@ func namePageSignIn(r *http.Request, authContext *ceremony.AuthContext) {
 	reqctx.NamePageClient(r.Context(), req.ClientID)
 	if req.SafeMode {
 		reqctx.KeepPageSafeMode(r.Context())
+	}
+}
+
+// accountLaunchReader is what AccountCardPageClient reads: the active account-card launch
+// context the request's flow query parameter names.
+type accountLaunchReader interface {
+	GetLaunch(r *http.Request, flowID string) (*accountlaunch.StoredLaunch, error)
+}
+
+// AccountCardPageClient names the referring client of an active client-launched authserver
+// account card as the client the request's pages are drawn for, and propagates safe mode when the
+// launch asked for it (#1275). A direct Hub request or an unknown/expired flow names no client so
+// the page renders in the default brand. It writes nothing and refuses nothing.
+func AccountCardPageClient(launches accountLaunchReader) func(next http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			flowID := r.URL.Query().Get(accountlaunch.FlowQueryParameter)
+			if accountlaunch.IsWellFormedFlowID(flowID) && launches != nil {
+				if launch, err := launches.GetLaunch(r, flowID); err == nil && launch != nil {
+					if launch.ClientID != "" {
+						reqctx.NamePageClient(r.Context(), launch.ClientID)
+					}
+					if launch.SafeMode {
+						reqctx.KeepPageSafeMode(r.Context())
+					}
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
 	}
 }
 

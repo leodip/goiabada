@@ -55,3 +55,13 @@ const KeepSignedInPasswordAt string = "KeepSignedInPasswordAt"
 // the password entry under the same KeepSignedInPasswordAt ordering, and is deleted when a later
 // password entry is for a user holding no administrative permission.
 const NeverKeepSignedIn string = "NeverKeepSignedIn"
+
+// AccountLaunches holds active client-launched authserver account-card contexts keyed by flow ID,
+// bounded FIFO, so card pages render in the referring client's brand and know where to return
+// (#1275). Only accountlaunch.Store reads or writes it.
+const AccountLaunches string = "AccountLaunches"
+
+// AccountDeleteProofs holds flow-scoped single-use 5-minute Delete Account fresh-authentication
+// proofs minted when an internal Delete Account step-up ceremony completes (#1275). Only
+// accountlaunch.Store reads or writes it.
+const AccountDeleteProofs string = "AccountDeleteProofs"
