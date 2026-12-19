@@ -13,15 +13,16 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userAuthenticationGetAPI is what the user authentication page GET needs: the user with callerCan.
+// userAuthenticationGetAPI is what the user authentication page GET needs: the user, callerCan and recovery code status.
 type userAuthenticationGetAPI interface {
+	GetUserRecoveryCodes(ctx context.Context, accessToken string, userID int64) (*api.UserRecoveryCodesResponse, error)
 	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 }
 
 // userAuthenticationPostAPI is what the user authentication page POST needs: the user with
 // callerCan, and the password and OTP writes.
 type userAuthenticationPostAPI interface {
-	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	userAuthenticationGetAPI
 	UpdateUserOTP(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserOTPRequest) (*api.UserResponse, error)
 	UpdateUserPassword(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserPasswordRequest) (*api.UserResponse, error)
 }
@@ -65,6 +66,11 @@ func HandleAuthenticationGet(
 		}
 		user := &userResp.User
 
+		codes, err := apiClient.GetUserRecoveryCodes(r.Context(), accessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
 			httpHelper.InternalServerError(w, r, err)
@@ -72,7 +78,9 @@ func HandleAuthenticationGet(
 		}
 
 		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
-		if savedSuccessfully {
+		_, removed := sess.TakeFlash(r.URL.Path, "recoveryCodesRemoved")
+		removalError, hasRemovalError := sess.TakeFlash(r.URL.Path, "recoveryCodesError")
+		if savedSuccessfully || removed || hasRemovalError {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -81,14 +89,17 @@ func HandleAuthenticationGet(
 		}
 
 		bind := map[string]interface{}{
-			"user":              user,
-			"callerCan":         userResp.CallerCan,
-			"verifyCredentials": userResp.CallerCan.CredentialVerificationRequired,
-			"otpEnabled":        user.OTPEnabled,
-			"page":              r.URL.Query().Get("page"),
-			"query":             r.URL.Query().Get("query"),
-			"savedSuccessfully": savedSuccessfully,
-			"passwordRules":     render.PasswordRulesHint(r),
+			"user":                 user,
+			"callerCan":            userResp.CallerCan,
+			"verifyCredentials":    userResp.CallerCan.CredentialVerificationRequired,
+			"otpEnabled":           user.OTPEnabled,
+			"page":                 r.URL.Query().Get("page"),
+			"query":                r.URL.Query().Get("query"),
+			"savedSuccessfully":    savedSuccessfully,
+			"recoveryCodes":        codes,
+			"recoveryCodesRemoved": removed,
+			"recoveryCodesError":   removalError,
+			"passwordRules":        render.PasswordRulesHint(r),
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_authentication.html", bind)
@@ -141,15 +152,23 @@ func HandleAuthenticationPost(
 		user := &userResp.User
 
 		renderError := func(message, errorField string) {
+			codes, statusErr := apiClient.GetUserRecoveryCodes(r.Context(), accessToken, id)
+			if statusErr != nil {
+				render.HandleAPIError(httpHelper, w, r, statusErr)
+				return
+			}
+
 			bind := map[string]interface{}{
-				"user":          user,
-				"callerCan":     userResp.CallerCan,
-				"otpEnabled":    r.FormValue("otpEnabled") == "on",
-				"page":          r.URL.Query().Get("page"),
-				"query":         r.URL.Query().Get("query"),
-				"error":         message,
-				"errorField":    errorField,
-				"passwordRules": render.PasswordRulesHint(r),
+				"user":              user,
+				"callerCan":         userResp.CallerCan,
+				"otpEnabled":        r.PostFormValue("otpEnabled") == "on",
+				"page":              r.URL.Query().Get("page"),
+				"query":             r.URL.Query().Get("query"),
+				"recoveryCodes":     codes,
+				"verifyCredentials": userResp.CallerCan.CredentialVerificationRequired,
+				"error":             message,
+				"errorField":        errorField,
+				"passwordRules":     render.PasswordRulesHint(r),
 			}
 
 			renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_authentication.html", bind)
@@ -192,7 +211,7 @@ func HandleAuthenticationPost(
 
 		// Handle OTP toggle
 		if user.OTPEnabled {
-			otpEnabled := r.FormValue("otpEnabled") == "on"
+			otpEnabled := r.PostFormValue("otpEnabled") == "on"
 			if !otpEnabled {
 				otpReq := &api.UpdateUserOTPRequest{
 					Enabled: false,
@@ -218,6 +237,8 @@ func HandleAuthenticationPost(
 			return
 		}
 
+		sess.TakeFlash(pagePath, "recoveryCodesRemoved")
+		sess.TakeFlash(pagePath, "recoveryCodesError")
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {
@@ -226,5 +247,56 @@ func HandleAuthenticationPost(
 		}
 
 		http.Redirect(w, r, withListPosition(baseURL, pagePath, r), http.StatusFound)
+	}
+}
+
+type removeRecoveryCodesAPI interface {
+	DeleteUserRecoveryCodes(ctx context.Context, accessToken string, userID int64) error
+}
+
+// HandleRemoveRecoveryCodesPost always returns to a fresh view of both credentials.
+// This form submits neither a password nor the OTP checkbox.
+func HandleRemoveRecoveryCodesPost(helper HTTPHelper, store sessionstore.Store, client removeRecoveryCodesAPI, signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("userId"), 10, 64)
+		if err != nil {
+			helper.NotFound(w, r)
+			return
+		}
+		info, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			helper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+		sess, err := store.Get(r, builtin.AdminConsoleSessionName)
+		if err != nil {
+			helper.InternalServerError(w, r, err)
+			return
+		}
+		path := fmt.Sprintf("/admin/users/%d/authentication", id)
+		redirect := func(message string) {
+			sess.TakeFlash(path, "savedSuccessfully")
+			if message != "" {
+				sess.TakeFlash(path, "recoveryCodesRemoved")
+				sess.SetFlash(path, "recoveryCodesError", message)
+			} else {
+				sess.TakeFlash(path, "recoveryCodesError")
+				sess.SetFlash(path, "recoveryCodesRemoved", "true")
+			}
+			if err := store.Save(r, w, sess); err != nil {
+				helper.InternalServerError(w, r, err)
+				return
+			}
+			http.Redirect(w, r, withListPosition(baseURL, path, r)+"#recoveryCodes", http.StatusFound)
+		}
+		if err := client.DeleteUserRecoveryCodes(r.Context(), info.TokenResponse.AccessToken, id); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(helper, w, r, signIn, baseURL, path)
+				return
+			}
+			render.HandleAPIErrorWithCallback(helper, w, r, err, redirect)
+			return
+		}
+		redirect("")
 	}
 }

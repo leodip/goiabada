@@ -1432,6 +1432,12 @@ Evidence for `recovery_code` requires a matching generation and a held primary a
 the effective policy. It stays valid after spending the final code. The number left governs
 future verification, not evidence already earned (#1259).
 
+Administrators with `users.find` can read the set size, unused count and lockout status.
+Removing the set requires `users.support` and the same target checks as OTP removal.
+The Admin API audits the deletion and notifies the user after commit. The operator command
+`recover --remove-recovery-codes` includes deletion in its usual session revocation
+transaction and records the command as the actor without sending email (#1263).
+
 `users.otp_config_generation` (mapped to `record.User.Level2Generation`, with JSON wire key
 `OtpConfigGeneration` on `AuthContext` and `OtpClaimGeneration` for `Level2EvidenceGeneration`) is
 one per-user generation counter covering all level-2 credentials (#1109 decision 6). It advances by
@@ -2460,10 +2466,10 @@ have plain names, which section 2.2.2 allows.
     prevents remembered skips and reuse at console authorization. `selectiveOperation` classifies
     the registered API pattern and grant ceiling. Keep its mapping in
     `site/src/content/docs/reference/api/authentication.mdx` in sync. Sign-in username, email,
-    password and OTP changes check the target under the administrators' lock when verification is due.
+    password, OTP and recovery code changes check the target under the administrators' lock when verification is due.
     Issuing an email verification code counts as an email change because it clears
     the verified flag and discards any pending address.
-    Changes to the caller's own email, sign-in username, password or OTP belong to Account.
+    Changes to the caller's own email, sign-in username, password, OTP or recovery codes belong to Account.
     The console reads the deployment policy through `POST /api/v1/sessions/verification-policy`
     with its own client token and the browser-sessions scope. The anonymous public settings
     response omits it. The console caches both reads together for entry checks and advance

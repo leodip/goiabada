@@ -175,6 +175,16 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		allEleven: true,
 	},
 	{
+		route:     "DELETE /api/v1/admin/users/{id}/recovery-codes",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableSupportUsers},
+		allEleven: true,
+	},
+	{
+		route:     "GET /api/v1/admin/users/{id}/recovery-codes",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers, scopeTableGrantPermissions},
+		allEleven: true,
+	},
+	{
 		route: "POST /api/v1/admin/users/{id}/profile-picture",
 		alone: []string{scopeTableManageUsers, scopeTableManage},
 	},

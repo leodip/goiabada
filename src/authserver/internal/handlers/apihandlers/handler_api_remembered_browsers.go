@@ -146,7 +146,7 @@ func HandleUserRememberedBrowsersGet(database rememberedBrowsersListDatabase) ht
 
 func handleUserRememberedBrowsersGetWithClock(database rememberedBrowsersListDatabase, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := parseRememberedBrowserAdminUserID(w, r)
+		id, ok := parseAdminUserID(w, r)
 		if !ok {
 			return
 		}
@@ -161,7 +161,7 @@ func handleUserRememberedBrowsersGetWithClock(database rememberedBrowsersListDat
 	}
 }
 
-func parseRememberedBrowserAdminUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+func parseAdminUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	idStr := r.PathValue("id")
 	if idStr == "" {
 		writeJSONError(w, "User ID is required", "VALIDATION_ERROR", http.StatusBadRequest)
@@ -398,7 +398,7 @@ func handleUserRememberedBrowserForget(
 	forgetAll bool,
 	managementID string,
 ) {
-	targetUserID, ok := parseRememberedBrowserAdminUserID(w, r)
+	targetUserID, ok := parseAdminUserID(w, r)
 	if !ok {
 		return
 	}

@@ -192,3 +192,8 @@ func (u *User) ActivePendingEmail(now time.Time) string {
 	}
 	return u.PendingEmail.String
 }
+
+// RecoveryCodesLockedOut reports whether the current set has reached its failure limit.
+func (u *User) RecoveryCodesLockedOut() bool {
+	return u.RecoveryCodeConsecutiveFailures >= RecoveryCodeConsecutiveFailureLimit
+}

@@ -242,6 +242,8 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"UpdateUserEmail":          {abilities.UsersWrite},
 	"UpdateUserPassword":       {abilities.UsersSupport},
 	"UpdateUserOTP":            {abilities.UsersSupport},
+	"GetUserRecoveryCodes":     {abilities.UsersFind},
+	"DeleteUserRecoveryCodes":  {abilities.UsersSupport},
 	"CreateUserAdmin":          {abilities.UsersWrite},
 	"GetUserProfilePicture":    {abilities.UsersFind},
 	"UploadUserProfilePicture": {abilities.UsersWrite},

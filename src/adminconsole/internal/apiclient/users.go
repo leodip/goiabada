@@ -263,3 +263,22 @@ func userExportFrom(resp *http.Response) *UserExport {
 		Body:               resp.Body,
 	}
 }
+
+func (c *AuthServerClient) GetUserRecoveryCodes(ctx context.Context, accessToken string, userID int64) (*api.UserRecoveryCodesResponse, error) {
+	return execute[api.UserRecoveryCodesResponse](ctx, c, accessToken, apiRequest{
+		method:        http.MethodGet,
+		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10) + "/recovery-codes",
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersFind},
+	})
+}
+
+func (c *AuthServerClient) DeleteUserRecoveryCodes(ctx context.Context, accessToken string, userID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        http.MethodDelete,
+		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10) + "/recovery-codes",
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersSupport},
+	})
+	return err
+}

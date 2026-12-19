@@ -560,3 +560,7 @@ func pictureUpload(userID string) *http.Request {
 		handlertest.WithContentType(writer.FormDataContentType()),
 		handlertest.WithBody(bytes.NewReader(buf.Bytes())))
 }
+
+func (s *ctxRecordingAPIClient) GetUserRecoveryCodes(ctx context.Context, _ string, _ int64) (*api.UserRecoveryCodesResponse, error) {
+	return nil, s.record(ctx)
+}

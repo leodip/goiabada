@@ -44,6 +44,7 @@ var apiErrorCodes = map[string]string{
 	"SECRET_KEY_NOT_ACCEPTED":              "adminconsole: isHandledAccountOTPError.",
 	"OTP_ALREADY_ENABLED":                  "adminconsole: handler_account_otp.go reloads the page on it, from the enable and from the enrolment fetch.",
 	"OTP_NOT_ENABLED":                      "adminconsole: handler_account_otp.go reloads the page on it, from the disable.",
+	"RECOVERY_CODES_NOT_FOUND":             "adminconsole: refresh recovery code status after a stale removal.",
 	"INVALID_RECOVERY_CODE":                "400 on the account's own deletion: the recovery code sent in place of an authenticator code is wrong or already used, the sign-in page's answer to both (#783).",
 	"ACCOUNT_DELETION_DISABLED":            "403 on the account's own deletion: an administrator turned it off, so only an administrator can delete the account (#783).",
 	"INVALID_OR_EXPIRED_VERIFICATION_CODE": "adminconsole: handler_account_email_verification.go:139.",
@@ -82,7 +83,7 @@ var apiErrorCodes = map[string]string{
 	"INSUFFICIENT_USER_AUTHENTICATION": "401 from RequireRecentAuthentication or RequireNoRememberedBrowser, RFC 9470 section 3's step-up refusal: the token's sign-in is too old, below the route's level, marked remembered_browser in amr, or carries malformed amr, so the caller obtains a new grant with the challenge's acr_values and max_age (#782, #1171).",
 	"FORBIDDEN":                        "403: the caller may not act on this resource.",
 	"MANAGE_SCOPE_REQUIRED":            "403 from the administrative policy: the request acts on an administrator or an administrative permission, which only authserver:manage may do, so no granular scope will ever be enough (#402).",
-	"SELF_CHANGE_REQUIRES_ACCOUNT":     "403 when an administrator tries to change their own email, sign-in username, password or OTP through Users.",
+	"SELF_CHANGE_REQUIRES_ACCOUNT":     "403 when an administrator tries to change their own email, sign-in username, password, OTP or recovery codes through Users.",
 
 	// Key rotation, kept by decision 7 where every other 500-adjacent code went: a caller acts on
 	// each, and openapi.yaml documents them.

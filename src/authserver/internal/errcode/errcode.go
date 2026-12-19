@@ -69,6 +69,7 @@ const (
 	SMTPNotEnabled                  = "handler.smtp.not_enabled"
 	EmailVerificationCodeInvalid    = "handler.email_verification.code_invalid_or_expired"
 
+	RecoveryCodesNotFound          = "handler.account.recovery_codes_not_found"
 	AccountOTPAlreadyEnabled       = "handler.account_otp.already_enabled"
 	AccountOTPSecretKeyNotAccepted = "handler.account_otp.secret_key_not_accepted"
 	AccountOTPCodeRequired         = "handler.account_otp.code_required"

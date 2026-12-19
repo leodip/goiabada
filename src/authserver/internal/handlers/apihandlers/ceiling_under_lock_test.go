@@ -488,6 +488,18 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 			forbiddenCalls: []string{"SetUserPasswordHash"},
 		},
 		{
+			name: "DELETE /users/{id}/recovery-codes",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodDelete, "/api/v1/admin/users/52/recovery-codes", "", granularScopeOfTarget, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserRecoveryCodesDelete(database, auditLogger, heldNotifier(t, &heldJobs{})).ServeHTTP(rr, r)
+				return rr
+			},
+			expectPreReads: func(*datamocks.Database) {},
+			lockedUser:     &record.User{ID: targetUserID, Subject: "sub-52"},
+			forbiddenCalls: []string{"DeleteUserRecoveryCodes", "ClearUserRecoveryCodeConsecutiveFailures"},
+		},
+		{
 			name: "PUT /users/{id}/otp",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/otp",

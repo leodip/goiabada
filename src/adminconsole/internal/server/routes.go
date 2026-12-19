@@ -383,6 +383,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.UsersFind, abilities.UsersWrite)).Post("/users/{userId}/address", adminuserhandlers.HandleAddressPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.UsersFind)).Get("/users/{userId}/authentication", adminuserhandlers.HandleAuthenticationGet(httpHelper, s.sessionStore, apiClient))
 		admin.require(needs(abilities.UsersFind, abilities.UsersSupport)).Post("/users/{userId}/authentication", adminuserhandlers.HandleAuthenticationPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
+		admin.require(needs(abilities.UsersFind, abilities.UsersSupport)).Post("/users/{userId}/authentication/remove-recovery-codes", adminuserhandlers.HandleRemoveRecoveryCodesPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.UsersFind, abilities.UsersRecordsRead)).Get("/users/{userId}/connected-clients", adminuserhandlers.HandleConnectedClientsGet(httpHelper, apiClient))
 		admin.require(needs(abilities.UsersFind, abilities.UsersRecordsRead, abilities.UsersWrite)).Post("/users/{userId}/connected-clients", adminuserhandlers.HandleConnectedClientsDisconnectPost(httpHelper, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.UsersFind, abilities.UsersRecordsRead)).Get("/users/{userId}/legal-documents", adminuserhandlers.HandleLegalDocumentsGet(httpHelper, apiClient))

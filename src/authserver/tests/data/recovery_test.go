@@ -85,7 +85,7 @@ func seedRecoveryFixture(t *testing.T) recoveryFixture {
 	f.user, err = database.GetUserByID(ctx, nil, user.ID)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), f.user.AuthStateGeneration)
-	// The authenticator's recovery codes, which a removal deletes with it (#257 decision 3).
+	// OTP is this account’s only primary Level-2 method.
 	replaceRecoveryCodes(t, f.user.ID, recoveryCodeHashes(10))
 
 	f.otherPermission = createTestPermission(t, createTestResource(t))
@@ -224,13 +224,22 @@ func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
 		{"remove the authenticator", func(email string) recovery.Request {
 			return recovery.Request{Email: email, RemoveOTP: true}
 		}},
-		{"all three", func(email string) recovery.Request {
-			return recovery.Request{Email: email, Password: recoveryPassword, GrantManage: true, RemoveOTP: true}
+		{"remove only recovery codes", func(email string) recovery.Request {
+			return recovery.Request{Email: email, RemoveRecoveryCodes: true}
+		}},
+		{"all four", func(email string) recovery.Request {
+			return recovery.Request{Email: email, Password: recoveryPassword, GrantManage: true, RemoveOTP: true, RemoveRecoveryCodes: true}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := seedRecoveryFixture(t)
 			req := tc.request(f.user.Email)
+			if req.RemoveRecoveryCodes {
+				require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+					_, err := database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, f.user.ID)
+					return err
+				}))
+			}
 			recorder := &recoveryAuditRecorder{}
 
 			outcome, err := recovery.Run(ctx, database, recorder, req)
@@ -252,13 +261,19 @@ func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
 				assert.True(t, outcome.OTPRemoved)
 				assert.False(t, after.OTPEnabled, "the authenticator is removed")
 				assert.Equal(t, f.user.Level2Generation+1, after.Level2Generation)
-				assert.Equal(t, 0, unusedRecoveryCodes(t, f.user.ID), "the recovery codes go with it")
 			} else {
 				assert.False(t, outcome.OTPRemoved)
 				assert.True(t, after.OTPEnabled, "the authenticator is untouched")
-				assert.Equal(t, 10, unusedRecoveryCodes(t, f.user.ID), "and so are its recovery codes")
 				assert.Equal(t, f.user.OTPSecretEncrypted, after.OTPSecretEncrypted)
 				assert.Equal(t, f.user.Level2Generation, after.Level2Generation)
+			}
+			if req.RemoveOTP || req.RemoveRecoveryCodes {
+				assert.True(t, outcome.RecoveryCodesRemoved)
+				assert.Zero(t, unusedRecoveryCodes(t, f.user.ID))
+				assert.Zero(t, after.RecoveryCodeConsecutiveFailures)
+			} else {
+				assert.False(t, outcome.RecoveryCodesRemoved)
+				assert.Equal(t, 10, unusedRecoveryCodes(t, f.user.ID))
 			}
 			if req.GrantManage {
 				assert.True(t, outcome.ManageGranted)
@@ -277,7 +292,12 @@ func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
 				want = append(want, audit.EventUpdatedUserAuthentication)
 			}
 			if req.RemoveOTP {
-				want = append(want, audit.EventDisabledOTP, audit.EventRecoveryCodesDeleted)
+				want = append(want, audit.EventDisabledOTP)
+			}
+			if req.RemoveOTP || req.RemoveRecoveryCodes {
+				require.Greater(t, len(recorder.details), len(want))
+				assert.Equal(t, map[string]any{"user_id": f.user.ID, "command": "goiabada-authserver recover"}, recorder.details[len(want)])
+				want = append(want, audit.EventRecoveryCodesDeleted)
 			}
 			if req.GrantManage {
 				want = append(want, audit.EventAddedUserPermission, audit.EventAdministrativePermissionChanged)
@@ -295,6 +315,13 @@ func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
 				"actor_source":   audit.RememberedBrowserActorSourceRecoveryCommand,
 				"command":        recovery.Actor,
 			}, forgotten)
+			if req.RemoveRecoveryCodes && !req.RemoveOTP {
+				again := &recoveryAuditRecorder{}
+				second, err := recovery.Run(ctx, database, again, req)
+				require.NoError(t, err)
+				assert.False(t, second.RecoveryCodesRemoved)
+				assert.NotContains(t, again.events, audit.EventRecoveryCodesDeleted)
+			}
 		})
 	}
 }

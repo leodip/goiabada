@@ -138,9 +138,10 @@ func runRecoverOn(t *testing.T, db *sqlitedb.Database, audit *recoverAuditRecord
 
 func TestParseRecoverArgs(t *testing.T) {
 	t.Run("username is an alternative to email", func(t *testing.T) {
-		inv, err := parseRecoverArgs([]string{"--username", "Ana23", "--remove-otp"}, config.DatabaseConfig{})
+		inv, err := parseRecoverArgs([]string{"--username", "Ana23", "--remove-otp", "--remove-recovery-codes"}, config.DatabaseConfig{})
 		require.NoError(t, err)
 		assert.Equal(t, "Ana23", inv.username)
+		assert.True(t, inv.removeRecoveryCodes && inv.removeOTP)
 		for _, args := range [][]string{{"--username", "Ana23", "--email", "ana@example.org", "--remove-otp"}, {"--username", " ", "--grant-manage"}, {"--username", "Ana23"}} {
 			_, err := parseRecoverArgs(args, config.DatabaseConfig{})
 			require.Error(t, err)
@@ -178,6 +179,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		want recoverInvocation
 	}{
 		{"--grant-manage", []string{"--grant-manage"}, recoverInvocation{grantManage: true}},
+		{"--remove-recovery-codes", []string{"--remove-recovery-codes"}, recoverInvocation{removeRecoveryCodes: true}},
 		{"--remove-otp", []string{"--remove-otp"}, recoverInvocation{removeOTP: true}},
 		{"--password <value>", []string{"--password", "alongenoughpassword"},
 			recoverInvocation{password: "alongenoughpassword"}},
@@ -205,7 +207,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "--grant is not a flag recover accepts")
 		assert.Contains(t, err.Error(),
-			"--email, --username, --password, --password-stdin, --grant-manage, --remove-otp, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris")
+			"--email, --username, --password, --password-stdin, --grant-manage, --remove-otp, --remove-recovery-codes, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris")
 	})
 
 	t.Run("a positional argument is refused", func(t *testing.T) {
@@ -214,10 +216,12 @@ func TestParseRecoverArgs(t *testing.T) {
 		assert.Contains(t, err.Error(), "is not a flag recover takes as a positional argument")
 	})
 
-	t.Run("the email is required", func(t *testing.T) {
-		_, err := parseRecoverArgs([]string{"--remove-otp"}, config.DatabaseConfig{Type: "sqlite"})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "--email is required")
+	t.Run("removal requires an identifier", func(t *testing.T) {
+		for _, flagName := range []string{"--remove-otp", "--remove-recovery-codes"} {
+			_, err := parseRecoverArgs([]string{flagName}, config.DatabaseConfig{Type: "sqlite"})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "--username or --email is required")
+		}
 	})
 
 	// A run with no action is refused here, before anything is opened, rather than after the
@@ -226,7 +230,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		_, err := parseRecoverArgs([]string{"--email", "admin@example.com"}, config.DatabaseConfig{Type: "sqlite"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "nothing to do")
-		assert.Contains(t, err.Error(), "--grant-manage, --password-stdin, --password or --remove-otp")
+		assert.Contains(t, err.Error(), "--grant-manage, --password-stdin, --password, --remove-otp or --remove-recovery-codes")
 	})
 
 	// An explicit empty --password, as `--password "$PW"` with PW unset gives, is refused whatever
@@ -236,6 +240,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		nil,
 		{"--grant-manage"},
 		{"--remove-otp"},
+		{"--remove-recovery-codes"},
 		{"--grant-manage", "--remove-otp"},
 	} {
 		for _, spelling := range [][]string{{"--password="}, {"--password", ""}} {
@@ -285,7 +290,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		assert.Contains(t, err.Error(), "nothing to do")
 		assert.Contains(t, err.Error(), "--disable-turnstile")
 		assert.Contains(t, err.Error(), "--reset-sign-in-methods")
-		assert.Contains(t, err.Error(), "--grant-manage, --password-stdin, --password or --remove-otp")
+		assert.Contains(t, err.Error(), "--grant-manage, --password-stdin, --password, --remove-otp or --remove-recovery-codes")
 	})
 
 	// --reset-sign-in-methods restores both sign-in method levels to defaults, so it names no user:
@@ -820,10 +825,10 @@ func TestRecover_ARemovalWithNothingEnrolledRecordsNoAuthenticationChange(t *tes
 	recorder := &recoverAuditRecorder{}
 
 	code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{
-		email: "admin@example.com", removeOTP: true,
+		email: "admin@example.com", removeOTP: true, removeRecoveryCodes: true,
 	})
-
 	require.Equal(t, migrateExitOK, code, stderr)
+	assert.Contains(t, stdout, "no recovery codes to remove")
 	assert.Contains(t, stdout, "no otp authenticator was enrolled, so nothing was removed")
 	assert.NotContains(t, stdout, "password set")
 	assert.Equal(t, []string{audit.EventRevokedUserAuthState}, recorder.events)
@@ -856,13 +861,20 @@ func TestRecover_AnotherActionLeavesTheAuthenticatorAlone(t *testing.T) {
 	db, _ := newRecoverDatabase(t)
 	enrollOTP(t, db)
 
+	ctx := context.Background()
+	before, err := db.GetUserByEmail(ctx, nil, "admin@example.com")
+	require.NoError(t, err)
+	require.NoError(t, db.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		return db.ReplaceUserRecoveryCodes(ctx, tx, before.ID, []string{strings.Repeat("a", 64)})
+	}))
 	code, stdout, stderr := runRecoverOn(t, db, &recoverAuditRecorder{}, recoverInvocation{
-		email: "admin@example.com", password: "alongenoughpassword", grantManage: true,
+		email: "admin@example.com", password: "alongenoughpassword", grantManage: true, removeRecoveryCodes: true,
 	})
 
 	require.Equal(t, migrateExitOK, code, stderr)
 	assert.NotContains(t, stdout, "otp")
-	user, err := db.GetUserByEmail(context.Background(), nil, "admin@example.com")
+	assert.Contains(t, stdout, "recovery codes removed")
+	user, err := db.GetUserByEmail(ctx, nil, "admin@example.com")
 	require.NoError(t, err)
 	assert.True(t, user.OTPEnabled, "the authenticator is still enrolled")
 	assert.Equal(t, []byte("the-encrypted-seed"), user.OTPSecretEncrypted)
