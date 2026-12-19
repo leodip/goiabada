@@ -735,6 +735,34 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
   await context.close();
 });
 
+test("the auth server's account hub and single-card pages", async ({ browser, users }) => {
+  const user = await users.create();
+  const context = await browser.newContext(signedOut);
+  const own = await context.newPage();
+  await own.goto(`${env.authUrl}/account`);
+  await submitPassword(own, user.email, user.password);
+  await declineKeepSignedInIfShown(own);
+  await expect(own.locator('body[data-page="account-hub"]')).toBeVisible();
+
+  await checkStates(own, [
+    at(own, "authserver account hub", `${env.authUrl}/account`),
+    at(own, "authserver account password", `${env.authUrl}/account/password`),
+    at(own, "authserver account email", `${env.authUrl}/account/email`),
+    at(own, "authserver account two-factor", `${env.authUrl}/account/otp`),
+    at(own, "authserver account recovery codes", `${env.authUrl}/account/recovery-codes`),
+    at(own, "authserver account data", `${env.authUrl}/account/data`),
+    at(own, "authserver account sessions", `${env.authUrl}/account/sessions`),
+    at(own, "authserver account applications", `${env.authUrl}/account/applications`),
+    at(own, "authserver account profile", `${env.authUrl}/account/profile`),
+    at(own, "authserver account picture", `${env.authUrl}/account/picture`),
+    at(own, "authserver account phone", `${env.authUrl}/account/phone`),
+    at(own, "authserver account address", `${env.authUrl}/account/address`),
+    at(own, "authserver account legal documents", `${env.authUrl}/account/legal-documents`),
+    at(own, "authserver account deleted", `${env.authUrl}/account/deleted`),
+  ]);
+  await context.close();
+});
+
 test("the clients' pages", async ({ page, clients, groups, resources, roles }) => {
   const client = await clients.create();
   // The client credentials flow alone: its permissions tab holds a list, its redirect URIs tab a note.

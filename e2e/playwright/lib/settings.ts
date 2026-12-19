@@ -151,6 +151,7 @@ const baseline: Record<string, FormValues> = {
     implicitFlowEnabled: false,
     ropcFlowEnabled: false,
     accountDeletionEnabled: true,
+    accountHubEnabled: true,
   },
   "/admin/settings/remember-browser": {
     adminVerification: "trust",

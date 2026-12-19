@@ -721,9 +721,9 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 			mutate func(locked *record.User)
 			want   error
 		}{
-			"password replaced":    {func(u *record.User) { u.PasswordHash = "hash-new" }, ErrPasswordReplaced},
-			"auth state changed":   {func(u *record.User) { u.AuthStateGeneration = 6 }, ErrConcurrentUpdate},
-			"level2 gen replaced":  {func(u *record.User) { u.Level2Generation = 8 }, ErrAuthenticatorReplaced},
+			"password replaced":   {func(u *record.User) { u.PasswordHash = "hash-new" }, ErrPasswordReplaced},
+			"auth state changed":  {func(u *record.User) { u.AuthStateGeneration = 6 }, ErrConcurrentUpdate},
+			"level2 gen replaced": {func(u *record.User) { u.Level2Generation = 8 }, ErrAuthenticatorReplaced},
 		} {
 			t.Run(name, func(t *testing.T) {
 				db := datamocks.NewDatabase(t)

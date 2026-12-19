@@ -15,7 +15,7 @@ func TestDisplayFmt_TimeAndSince(t *testing.T) {
 	en := i18n.WithLocale(context.Background(), false, "en")
 	pt := i18n.WithLocale(context.Background(), false, "pt-BR")
 
-	assert.Equal(t, "", displayfmt.FormatDateTime(en, nil))
+	assert.Empty(t, displayfmt.FormatDateTime(en, nil))
 	assert.Equal(t, "09/14/2026 9:03 PM", displayfmt.FormatDateTime(en, &instant))
 	assert.Equal(t, "14/09/2026 21:03", displayfmt.FormatDateTime(pt, &instant))
 	assert.Equal(t, "2026-09-14 21:03", displayfmt.FormatDateTimeIn("common.datetime.layout", instant))
@@ -38,7 +38,7 @@ func TestDisplayFmt_ReferenceAndLocaleLabels(t *testing.T) {
 	assert.Equal(t, "português (Brasil) (Portuguese (Brazil))", displayfmt.LocaleLabel("pt-BR", "Portuguese (Brazil)"))
 	assert.Equal(t, "Kiswahili (Kongo - Kinshasa) (Swahili (Congo - Kinshasa))", displayfmt.LocaleLabel("sw-CD", "Swahili (Congo - Kinshasa)"))
 	assert.Equal(t, "English", displayfmt.LocaleLabel("en", "English"))
-	assert.Equal(t, "", displayfmt.LocaleOwnName("en", "English"))
+	assert.Empty(t, displayfmt.LocaleOwnName("en", "English"))
 }
 
 func TestDisplayFmt_SessionRememberedBrowserAndScopes(t *testing.T) {

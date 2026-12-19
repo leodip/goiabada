@@ -1,10 +1,11 @@
 package accountcardhandlers
 
 import (
-	"io"
+	"errors"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
+	"github.com/leodip/goiabada/authserver/internal/imageupload"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -27,19 +28,16 @@ func (d *Deps) handlePicturePost() cardHandlerFunc {
 			maxBytes = 3 * 1024 * 1024
 		}
 
-		if err := r.ParseMultipartForm(maxBytes + (64 << 10)); err != nil {
+		data, err := imageupload.Read(w, r, "picture", maxBytes)
+		switch {
+		case err == nil:
+		case errors.Is(err, imageupload.ErrUploadTooLarge), errors.Is(err, imageupload.ErrNotMultipart):
 			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_invalid_upload"), "")
 			return
-		}
-		file, _, err := r.FormFile("picture")
-		if err != nil {
+		case errors.Is(err, imageupload.ErrNoUpload):
 			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_file_required"), "")
 			return
-		}
-		defer func() { _ = file.Close() }()
-
-		data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-		if err != nil {
+		default:
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}

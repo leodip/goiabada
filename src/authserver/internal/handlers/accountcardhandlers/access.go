@@ -199,11 +199,12 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 
 		switch meta.AccessLevel {
 		case AccessLiveSession:
-			if session != nil && user != nil && (expectedSub == "" || sessionSub == expectedSub) {
+			switch {
+			case session != nil && user != nil && (expectedSub == "" || sessionSub == expectedSub):
 				outcome = accountlaunch.CardGuardOutcome{Decision: accountlaunch.CardGuardAllow}
-			} else if signedInAgain {
+			case signedInAgain:
 				outcome = accountlaunch.CardGuardOutcome{Decision: accountlaunch.CardGuardLoopStopped, RequireFreshAuth: true}
-			} else {
+			default:
 				outcome = accountlaunch.CardGuardOutcome{Decision: accountlaunch.CardGuardStepUp, RequireFreshAuth: true}
 			}
 			minACR = record.ACRLevel2Optional

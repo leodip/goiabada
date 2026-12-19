@@ -218,10 +218,8 @@ func Register(pagesRouter *routing.Router, pageClientMW func(http.Handler) http.
 		h := deps.wrapCardRoute(meta, limiterMW, entry.handler(deps))
 		wrapped := InspectedHandler{Handler: h, Meta: meta}
 		switch meta.Method {
-		case http.MethodGet:
-			cardGroup.Get(meta.Pattern, wrapped.ServeHTTP)
-		case http.MethodPost:
-			cardGroup.Post(meta.Pattern, wrapped.ServeHTTP)
+		case http.MethodGet, http.MethodPost:
+			cardGroup.Method(meta.Method, meta.Pattern, wrapped)
 		default:
 			panic("unsupported account card route method: " + meta.Method)
 		}

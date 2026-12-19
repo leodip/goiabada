@@ -487,7 +487,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		AccountDeletionEnabled: true,
 		// Authserver's Account Hub (/account) is enabled by default; migration 000119 gives an
 		// existing installation the same (#1276).
-		AccountHubEnabled: true,
+		AccountHubEnabled:                       true,
 		IncludeOpenIDConnectClaimsInAccessToken: false,
 		IncludeOpenIDConnectClaimsInIDToken:     true,  // Industry standard (Auth0, Microsoft, Keycloak)
 		PKCERequired:                            true,  // OAuth 2.1 recommendation
