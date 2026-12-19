@@ -55,7 +55,7 @@ func TestFrench_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChangedByAdministrator, "Un administrateur a modifié votre mot de passe", "Si vous ne vous y attendiez pas, contactez votre administrateur."},
 		{emailtemplate.PasswordReset, "Votre mot de passe a été réinitialisé", "Sinon, une autre personne lit peut-être vos e-mails et utilise votre compte."},
 		{emailtemplate.OTPEnabled, "Une application d’authentification a été configurée", "Une application d’authentification a été configurée pour votre compte"},
-		{emailtemplate.OTPDisabled, "Votre application d’authentification a été supprimée", "Vous avez supprimé l’application d’authentification de votre compte"},
+		{emailtemplate.OTPDisabled, "Votre application d’authentification a été supprimée", "L’application d’authentification a été supprimée de votre compte"},
 		{emailtemplate.OTPDisabledByAdministrator, "Un administrateur a supprimé votre application d’authentification", "Un administrateur a supprimé l’application d’authentification de votre compte"},
 		{emailtemplate.RecoveryCodeUsed, "Un code de récupération a été utilisé pour vous connecter", "Codes de récupération inutilisés restants\u00a0: 3."},
 		{emailtemplate.RecoveryCodesCreated, "Vos codes de récupération ont été créés", "Un jeu de codes de récupération a été créé pour votre compte"},

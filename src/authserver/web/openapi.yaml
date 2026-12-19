@@ -8758,9 +8758,9 @@ paths:
       tags: [Account]
       summary: Create a new set of recovery codes
       description: |
-        Replaces the authenticated user's recovery codes with a new set of ten, and returns it.
-        Requires the user's password. The old codes, used and unused, stop working at once. The
-        authenticator is not changed, and no session ends.
+        Creates a set of ten recovery codes for the authenticated user and returns it.
+        Requires the user's password. If a set already exists, the new set replaces it and all
+        previous codes stop working at once. The authenticator is unchanged and no session ends.
 
         This response is the only time the new codes are returned, since the server stores only
         their hashes, so show them to the user now.

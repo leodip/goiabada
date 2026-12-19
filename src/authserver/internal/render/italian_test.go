@@ -55,7 +55,7 @@ func TestItalian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChangedByAdministrator, "Un amministratore ha cambiato la tua password", "Se non te lo aspettavi, contatta il tuo amministratore."},
 		{emailtemplate.PasswordReset, "La tua password è stata reimpostata", "Altrimenti, qualcun altro potrebbe leggere la tua email e usare il tuo account."},
 		{emailtemplate.OTPEnabled, "È stata configurata un'app di autenticazione", "È stata configurata un'app di autenticazione per il tuo account"},
-		{emailtemplate.OTPDisabled, "La tua app di autenticazione è stata rimossa", "Hai rimosso l'app di autenticazione dal tuo account"},
+		{emailtemplate.OTPDisabled, "La tua app di autenticazione è stata rimossa", "L'app di autenticazione è stata rimossa dal tuo account"},
 		{emailtemplate.OTPDisabledByAdministrator, "Un amministratore ha rimosso la tua app di autenticazione", "Un amministratore ha rimosso l'app di autenticazione dal tuo account"}, //nolint:misspell // the it catalog's text: "configurare" is Italian, not a misspelling of "configure"
 		{emailtemplate.RecoveryCodeUsed, "È stato usato un codice di recupero per accedere", "Codici di recupero inutilizzati rimasti: 3."},
 		{emailtemplate.RecoveryCodesCreated, "I tuoi codici di recupero sono stati creati", "È stato creato un set di codici di recupero per il tuo account"},

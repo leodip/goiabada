@@ -56,9 +56,9 @@ func TestSpanish_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChanged, "Tu contraseña ha cambiado", "puede que otra persona esté usando tu cuenta."},
 		{emailtemplate.PasswordChangedByAdministrator, "Un administrador ha cambiado tu contraseña", "Si no lo esperabas, contacta con tu administrador."},
 		{emailtemplate.PasswordReset, "Tu contraseña se ha restablecido", "puede que otra persona lea tu correo y esté usando tu cuenta."},
-		{emailtemplate.OTPEnabled, "Se ha configurado una aplicación de autenticación", "Se ha configurado una aplicación de autenticación para tu cuenta de"},                                     //nolint:misspell // the es catalog's text: "factores" is Spanish, not a misspelling of "factors"
-		{emailtemplate.OTPDisabled, "Se ha eliminado tu aplicación de autenticación", "Has eliminado la aplicación de autenticación de tu cuenta de"},                                              //nolint:misspell // the es catalog's text: "factores" is Spanish, not a misspelling of "factors"
-		{emailtemplate.OTPDisabledByAdministrator, "Un administrador ha eliminado tu aplicación de autenticación", "Un administrador ha eliminado la aplicación de autenticación de tu cuenta de"}, //nolint:misspell // the es catalog's text: "factores" is Spanish, not a misspelling of "factors"
+		{emailtemplate.OTPEnabled, "Se ha configurado una aplicación de autenticación", "Se ha configurado una aplicación de autenticación para tu cuenta de"},
+		{emailtemplate.OTPDisabled, "Se ha eliminado tu aplicación de autenticación", "Se ha eliminado la aplicación de autenticación de tu cuenta de"},
+		{emailtemplate.OTPDisabledByAdministrator, "Un administrador ha eliminado tu aplicación de autenticación", "Un administrador ha eliminado la aplicación de autenticación de tu cuenta de"},
 		{emailtemplate.RecoveryCodeUsed, "Se ha usado un código de recuperación para iniciar sesión", "Códigos de recuperación sin usar restantes: 3."},
 		{emailtemplate.RecoveryCodesCreated, "Se han creado tus códigos de recuperación", "Se ha creado un conjunto de códigos de recuperación para tu cuenta de"},
 		{emailtemplate.RecoveryCodesRemoved, "Se han eliminado tus códigos de recuperación", "Se han eliminado los códigos de recuperación de tu cuenta de"},

@@ -67,7 +67,7 @@ func TestJapanese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChangedByAdministrator, "管理者があなたのパスワードを変更しました", "管理者が Acme Portal のアカウントのパスワードを変更しました。"},
 		{emailtemplate.PasswordReset, "パスワードがリセットされました", "第三者があなたのメールを読み、アカウントを使用できる可能性があります"},
 		{emailtemplate.OTPEnabled, "認証アプリが設定されました", "のアカウントに認証アプリが設定されました。"},
-		{emailtemplate.OTPDisabled, "認証アプリが削除されました", "のアカウントから認証アプリを削除しました。"},
+		{emailtemplate.OTPDisabled, "認証アプリが削除されました", "のアカウントから認証アプリが削除されました。"},
 		{emailtemplate.OTPDisabledByAdministrator, "管理者が認証アプリを削除しました", "のアカウントから認証アプリを削除しました。"},
 		{emailtemplate.RecoveryCodeUsed, "ログインにリカバリーコードが使用されました", "未使用のリカバリーコードは残り 3 個です。"},
 		{emailtemplate.RecoveryCodesCreated, "リカバリーコードが作成されました", "のアカウント用にリカバリーコードが作成されました。"},

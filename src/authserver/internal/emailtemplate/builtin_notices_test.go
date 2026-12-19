@@ -314,35 +314,35 @@ var noticeTexts = []struct {
 	}},
 	{"recovery_codes_created", map[string]noticeText{
 		"en": {"Your recovery codes were created", "Hello Ana,",
-			"If you weren't expecting it, contact your administrator."},
+			"If you weren't expecting this, someone else may know your password."},
 		"ar": {"تم إنشاء رموز الاسترداد الخاصة بك", "مرحبًا Ana،",
-			"إذا لم يكن ذلك متوقعًا، يرجى التواصل مع المسؤول."},
+			"إذا لم يكن ذلك متوقعًا، فقد يكون شخص آخر يعرف كلمة المرور الخاصة بك."},
 		"de": {"Ihre Wiederherstellungscodes wurden erstellt", "Guten Tag Ana,",
-			"Falls Sie damit nicht gerechnet haben, wenden Sie sich an Ihre Administration."},
+			"Falls Sie damit nicht gerechnet haben, kennt möglicherweise jemand Ihr Passwort."},
 		"es": {"Se han creado tus códigos de recuperación", "Hola, Ana:",
-			"Si no lo esperabas, contacta con tu administrador."},
+			"Si no lo esperabas, puede que otra persona conozca tu contraseña."},
 		"fr": {"Vos codes de récupération ont été créés", "Bonjour Ana,",
-			"Si vous ne vous y attendiez pas, contactez votre administrateur."},
+			"Si vous ne vous y attendiez pas, une autre personne connaît peut-être votre mot de passe."},
 		"hi": {"आपके रिकवरी कोड बनाए गए", "नमस्ते Ana,",
-			"अगर आपको इसकी उम्मीद नहीं थी, तो अपने एडमिन से संपर्क करें।"},
+			"अगर आपको इसकी उम्मीद नहीं थी, तो हो सकता है कि किसी और को आपका पासवर्ड पता हो।"},
 		"id": {"Kode pemulihan Anda telah dibuat", "Halo Ana,",
-			"Jika Anda tidak mengharapkannya, hubungi administrator Anda."},
+			"Jika Anda tidak mengharapkannya, orang lain mungkin mengetahui kata sandi Anda."},
 		"it": {"I tuoi codici di recupero sono stati creati", "Ciao Ana,",
-			"Se non te lo aspettavi, contatta il tuo amministratore."},
+			"Se non te lo aspettavi, qualcun altro potrebbe conoscere la tua password."},
 		"ja": {"リカバリーコードが作成されました", "Ana 様",
-			"心当たりがない場合は、管理者にお問い合わせください"},
+			"心当たりがない場合は、第三者があなたのパスワードを知っている可能性があります"},
 		"ko": {"복구 코드가 생성되었습니다", "Ana 님, 안녕하세요.",
-			"알고 계신 내용이 아니라면 관리자에게 문의하세요."},
+			"알고 계신 내용이 아니라면 다른 사람이 비밀번호를 알고 있을 수 있습니다."},
 		"pl": {"Utworzono Twoje kody odzyskiwania", "Dzień dobry Ana,",
-			"Jeśli się tego nie spodziewasz, skontaktuj się z administratorem."},
+			"Jeśli się tego nie spodziewasz, ktoś inny może znać Twoje hasło."},
 		"pt-BR": {"Seus códigos de recuperação foram criados", "Olá Ana,",
-			"Se você não esperava por isso, entre em contato com o administrador."},
+			"Se você não esperava por isso, outra pessoa pode saber a sua senha."},
 		"ru": {"Коды восстановления созданы", "Здравствуйте, Ana!",
-			"Если вы этого не ожидали, обратитесь к администратору."},
+			"Если вы этого не ожидали, возможно, кто-то другой знает ваш пароль."},
 		"sw": {"Misimbo yako ya kurejesha akaunti imeundwa", "Habari Ana,",
-			"Ikiwa hukutarajia hili, wasiliana na msimamizi wako."},
+			"Ikiwa hukutarajia hili, huenda mtu mwingine anajua nenosiri lako."},
 		"zh-Hans": {"已生成恢复代码", "Ana，您好：",
-			"如果您对此并不知情，请联系您的管理员"},
+			"如果您对此并不知情，可能有其他人知道您的密码"},
 	}},
 	{"recovery_codes_removed", map[string]noticeText{
 		"en": {"Your recovery codes were removed", "Hello Ana,",
@@ -410,35 +410,35 @@ var noticeTexts = []struct {
 	}},
 	{"recovery_codes_lockout", map[string]noticeText{
 		"en": {"Your recovery codes were disabled", "Hello Ana,",
-			"If you weren't expecting it, contact your administrator."},
+			"If you weren't expecting this, someone else may know your password."},
 		"ar": {"تم تعطيل رموز الاسترداد الخاصة بك", "مرحبًا Ana،",
-			"إذا لم يكن ذلك متوقعًا، يرجى التواصل مع المسؤول."},
+			"إذا لم يكن ذلك متوقعًا، فقد يكون شخص آخر يعرف كلمة المرور الخاصة بك."},
 		"de": {"Ihre Wiederherstellungscodes wurden deaktiviert", "Guten Tag Ana,",
-			"Falls Sie damit nicht gerechnet haben, wenden Sie sich an Ihre Administration."},
+			"Falls Sie damit nicht gerechnet haben, kennt möglicherweise jemand Ihr Passwort."},
 		"es": {"Se han bloqueado tus códigos de recuperación", "Hola, Ana:",
-			"Si no lo esperabas, contacta con tu administrador."},
+			"Si no lo esperabas, puede que otra persona conozca tu contraseña."},
 		"fr": {"Vos codes de récupération ont été bloqués", "Bonjour Ana,",
-			"Si vous ne vous y attendiez pas, contactez votre administrateur."},
+			"Si vous ne vous y attendiez pas, une autre personne connaît peut-être votre mot de passe."},
 		"hi": {"आपके रिकवरी कोड बंद कर दिए गए", "नमस्ते Ana,",
-			"अगर आपको इसकी उम्मीद नहीं थी, तो अपने एडमिन से संपर्क करें।"},
+			"अगर आपको इसकी उम्मीद नहीं थी, तो हो सकता है कि किसी और को आपका पासवर्ड पता हो।"},
 		"id": {"Kode pemulihan Anda dinonaktifkan", "Halo Ana,",
-			"Jika Anda tidak mengharapkannya, hubungi administrator Anda."},
+			"Jika Anda tidak mengharapkannya, orang lain mungkin mengetahui kata sandi Anda."},
 		"it": {"I tuoi codici di recupero sono stati bloccati", "Ciao Ana,",
-			"Se non te lo aspettavi, contatta il tuo amministratore."},
+			"Se non te lo aspettavi, qualcun altro potrebbe conoscere la tua password."},
 		"ja": {"リカバリーコードが無効になりました", "Ana 様",
-			"心当たりがない場合は、管理者にお問い合わせください"},
+			"心当たりがない場合は、第三者があなたのパスワードを知っている可能性があります"},
 		"ko": {"복구 코드 사용이 중지되었습니다", "Ana 님, 안녕하세요.",
-			"알고 계신 내용이 아니라면 관리자에게 문의하세요."},
+			"알고 계신 내용이 아니라면 다른 사람이 비밀번호를 알고 있을 수 있습니다."},
 		"pl": {"Wyłączono Twoje kody odzyskiwania", "Dzień dobry Ana,",
-			"Jeśli się tego nie spodziewasz, skontaktuj się z administratorem."},
+			"Jeśli się tego nie spodziewasz, ktoś inny może znać Twoje hasło."},
 		"pt-BR": {"Seus códigos de recuperação foram desativados", "Olá Ana,",
-			"Se você não esperava por isso, entre em contato com o administrador."},
+			"Se você não esperava por isso, outra pessoa pode saber a sua senha."},
 		"ru": {"Коды восстановления отключены", "Здравствуйте, Ana!",
-			"Если вы этого не ожидали, обратитесь к администратору."},
+			"Если вы этого не ожидали, возможно, кто-то другой знает ваш пароль."},
 		"sw": {"Misimbo yako ya kurejesha akaunti imezimwa", "Habari Ana,",
-			"Ikiwa hukutarajia hili, wasiliana na msimamizi wako."},
+			"Ikiwa hukutarajia hili, huenda mtu mwingine anajua nenosiri lako."},
 		"zh-Hans": {"恢复代码已停用", "Ana，您好：",
-			"如果您对此并不知情，请联系您的管理员"},
+			"如果您对此并不知情，可能有其他人知道您的密码"},
 	}},
 	{"recovery_codes_replaced", map[string]noticeText{
 		"ar": {"تم استبدال رموز الاسترداد", "مرحبًا Ana،",
@@ -658,4 +658,23 @@ func TestOTPLockout_AdviceAfterTheWarning(t *testing.T) {
 		_, body := renderedIn(t, OTPLockout, lang, testValues)
 		assert.Contains(t, body, advice, lang)
 	}
+}
+
+// The other languages check this sentence in their recipient-language render tests.
+// The notice must leave open who removed the app.
+func TestOTPDisabled_DoesNotAssumeWhoRemovedTheApp(t *testing.T) {
+	for lang, sentence := range map[string]string{
+		"en":    "The authenticator app was removed from your Acme Portal account.",
+		"pt-BR": "O aplicativo autenticador foi removido da sua conta Acme Portal.",
+	} {
+		_, body := renderedIn(t, OTPDisabled, lang, testValues)
+		assert.Contains(t, body, sentence)
+	}
+}
+
+func TestRecoveryCodes_ExplainWhenToGetANewSet(t *testing.T) {
+	_, created := renderedIn(t, RecoveryCodesCreated, "en", testValues)
+	assert.Contains(t, created, "Get a new set of recovery codes to invalidate the old ones.")
+	_, locked := renderedIn(t, RecoveryCodesLockout, "en", testValues)
+	assert.Contains(t, locked, "To use recovery codes again, get a new set in your account settings.")
 }

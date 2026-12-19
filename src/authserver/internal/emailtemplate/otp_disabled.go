@@ -24,7 +24,7 @@ Best regards,
 			Subject: "تمت إزالة تطبيق المصادقة الخاص بك",
 			Body: `مرحبًا {{name}}،
 
-أزلت تطبيق المصادقة من حسابك في {{app_name}}.
+تمت إزالة تطبيق المصادقة من حسابك في {{app_name}}.
 
 إذا كان هذا التغيير منك، فلا حاجة إلى أي إجراء.
 
@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Ihre Authenticator-App wurde entfernt",
 			Body: `Guten Tag {{name}},
 
-Sie haben die Authenticator-App aus Ihrem Konto bei {{app_name}} entfernt.
+Die Authenticator-App wurde aus Ihrem Konto bei {{app_name}} entfernt.
 
 Falls Sie diese Änderung selbst vorgenommen haben, brauchen Sie nichts zu tun.
 
@@ -51,7 +51,7 @@ Mit freundlichen Grüßen
 			Subject: "Se ha eliminado tu aplicación de autenticación",
 			Body: `Hola, {{name}}:
 
-Has eliminado la aplicación de autenticación de tu cuenta de {{app_name}}.
+Se ha eliminado la aplicación de autenticación de tu cuenta de {{app_name}}.
 
 Si has hecho este cambio, no necesitas hacer nada.
 
@@ -64,7 +64,7 @@ Un saludo,
 			Subject: "Votre application d’authentification a été supprimée",
 			Body: `Bonjour {{name}},
 
-Vous avez supprimé l’application d’authentification de votre compte {{app_name}}.
+L’application d’authentification a été supprimée de votre compte {{app_name}}.
 
 Si vous avez effectué cette modification, vous n’avez rien à faire.
 
@@ -77,7 +77,7 @@ Cordialement,
 			Subject: "आपका ऑथेंटिकेटर ऐप हटा दिया गया",
 			Body: `नमस्ते {{name}},
 
-आपने अपने {{app_name}} खाते से ऑथेंटिकेटर ऐप हटा दिया है।
+आपके {{app_name}} खाते से ऑथेंटिकेटर ऐप हटा दिया गया है।
 
 अगर यह बदलाव आपने किया है, तो कुछ और करने की ज़रूरत नहीं है।
 
@@ -90,7 +90,7 @@ Cordialement,
 			Subject: "Aplikasi autentikator Anda telah dihapus",
 			Body: `Halo {{name}},
 
-Anda telah menghapus aplikasi autentikator dari akun {{app_name}} Anda.
+Aplikasi autentikator telah dihapus dari akun {{app_name}} Anda.
 
 Jika Anda yang melakukan perubahan ini, Anda tidak perlu melakukan apa pun.
 
@@ -103,7 +103,7 @@ Salam,
 			Subject: "La tua app di autenticazione è stata rimossa",
 			Body: `Ciao {{name}},
 
-Hai rimosso l'app di autenticazione dal tuo account {{app_name}}.
+L'app di autenticazione è stata rimossa dal tuo account {{app_name}}.
 
 Se hai effettuato tu la modifica, non devi fare nulla.
 
@@ -116,7 +116,7 @@ Un saluto,
 			Subject: "認証アプリが削除されました",
 			Body: `{{name}} 様
 
-{{app_name}} のアカウントから認証アプリを削除しました。
+{{app_name}} のアカウントから認証アプリが削除されました。
 
 この変更をご自身で行った場合は、対応は不要です。
 
@@ -128,7 +128,7 @@ Un saluto,
 			Subject: "인증 앱이 삭제되었습니다",
 			Body: `{{name}} 님, 안녕하세요.
 
-{{app_name}} 계정에서 인증 앱을 삭제했습니다.
+{{app_name}} 계정에서 인증 앱이 삭제되었습니다.
 
 직접 변경하셨다면 따로 조치하실 필요가 없습니다.
 
@@ -155,7 +155,7 @@ Pozdrawiamy
 			Subject: "Seu aplicativo autenticador foi removido",
 			Body: `Olá {{name}},
 
-Você removeu o aplicativo autenticador da sua conta {{app_name}}.
+O aplicativo autenticador foi removido da sua conta {{app_name}}.
 
 Se foi você quem fez essa alteração, não é preciso fazer nada.
 
@@ -168,7 +168,7 @@ Atenciosamente,
 			Subject: "Приложение-аутентификатор удалено",
 			Body: `Здравствуйте, {{name}}!
 
-Вы удалили приложение-аутентификатор из своего аккаунта в {{app_name}}.
+Из вашего аккаунта в {{app_name}} удалено приложение-аутентификатор.
 
 Если это изменение внесли вы, ничего делать не нужно.
 
@@ -181,7 +181,7 @@ Atenciosamente,
 			Subject: "Programu yako ya uthibitishaji imeondolewa",
 			Body: `Habari {{name}},
 
-Umeondoa programu ya uthibitishaji kwenye akaunti yako ya {{app_name}}.
+Programu ya uthibitishaji imeondolewa kwenye akaunti yako ya {{app_name}}.
 
 Ikiwa ulifanya mabadiliko haya, huhitaji kufanya chochote.
 
@@ -194,7 +194,7 @@ Kwa heshima,
 			Subject: "已移除身份验证器应用",
 			Body: `{{name}}，您好：
 
-您已从 {{app_name}} 账户中移除身份验证器应用。
+您的 {{app_name}} 账户中的身份验证器应用已移除。
 
 如果这是您本人所做的更改，则无需进行任何操作。
 

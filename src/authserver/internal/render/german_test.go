@@ -55,7 +55,7 @@ func TestGerman_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChangedByAdministrator, "Ihr Passwort wurde von der Administration geändert", "Falls Sie damit nicht gerechnet haben, wenden Sie sich an Ihre Administration."},
 		{emailtemplate.PasswordReset, "Ihr Passwort wurde zurückgesetzt", "Andernfalls kann möglicherweise jemand anderes Ihre E-Mails lesen und Ihr Konto verwenden."},
 		{emailtemplate.OTPEnabled, "Eine Authenticator-App wurde eingerichtet", "wurde eine Authenticator-App eingerichtet."},
-		{emailtemplate.OTPDisabled, "Ihre Authenticator-App wurde entfernt", "Sie haben die Authenticator-App aus Ihrem Konto bei"},
+		{emailtemplate.OTPDisabled, "Ihre Authenticator-App wurde entfernt", "Die Authenticator-App wurde aus Ihrem Konto bei"},
 		{emailtemplate.OTPDisabledByAdministrator, "Die Administration hat Ihre Authenticator-App entfernt", "Die Administration hat die Authenticator-App aus Ihrem Konto bei"},
 		{emailtemplate.RecoveryCodeUsed, "Für die Anmeldung wurde ein Wiederherstellungscode verwendet", "Verbleibende unbenutzte Wiederherstellungscodes: 3."},
 		{emailtemplate.RecoveryCodesCreated, "Ihre Wiederherstellungscodes wurden erstellt", "wurde ein Satz Wiederherstellungscodes erstellt."},

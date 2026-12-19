@@ -61,7 +61,7 @@ func TestRussian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChangedByAdministrator, "Администратор изменил ваш пароль", "Администратор изменил пароль вашего аккаунта в Acme Portal."},
 		{emailtemplate.PasswordReset, "Ваш пароль сброшен", "кто-то другой может читать вашу почту и пользоваться вашим аккаунтом."},
 		{emailtemplate.OTPEnabled, "Приложение-аутентификатор подключено", "подключено приложение-аутентификатор."},
-		{emailtemplate.OTPDisabled, "Приложение-аутентификатор удалено", "Вы удалили приложение-аутентификатор из своего аккаунта в"},
+		{emailtemplate.OTPDisabled, "Приложение-аутентификатор удалено", "удалено приложение-аутентификатор."},
 		{emailtemplate.OTPDisabledByAdministrator, "Администратор удалил ваше приложение-аутентификатор", "Администратор удалил приложение-аутентификатор из вашего аккаунта в"},
 		{emailtemplate.RecoveryCodeUsed, "Для входа использован код восстановления", "Осталось неиспользованных кодов восстановления: 3."},
 		{emailtemplate.RecoveryCodesCreated, "Коды восстановления созданы", "создан набор кодов восстановления."},

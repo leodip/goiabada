@@ -60,7 +60,7 @@ func TestIndonesian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChangedByAdministrator, "Administrator telah mengubah kata sandi Anda", "Jika Anda tidak mengharapkannya, hubungi administrator Anda."},
 		{emailtemplate.PasswordReset, "Kata sandi Anda telah diatur ulang", "Jika bukan Anda, orang lain mungkin dapat membaca email Anda dan menggunakan akun Anda."},
 		{emailtemplate.OTPEnabled, "Aplikasi autentikator telah disiapkan", "Aplikasi autentikator telah disiapkan untuk akun"},
-		{emailtemplate.OTPDisabled, "Aplikasi autentikator Anda telah dihapus", "Anda telah menghapus aplikasi autentikator dari akun"},
+		{emailtemplate.OTPDisabled, "Aplikasi autentikator Anda telah dihapus", "Aplikasi autentikator telah dihapus dari akun"},
 		{emailtemplate.OTPDisabledByAdministrator, "Administrator telah menghapus aplikasi autentikator Anda", "Administrator telah menghapus aplikasi autentikator dari akun"},
 		{emailtemplate.RecoveryCodeUsed, "Kode pemulihan digunakan untuk masuk", "Sisa kode pemulihan yang belum digunakan: 3."},
 		{emailtemplate.RecoveryCodesCreated, "Kode pemulihan Anda telah dibuat", "Satu set kode pemulihan telah dibuat untuk akun"},
