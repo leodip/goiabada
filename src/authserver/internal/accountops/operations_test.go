@@ -653,6 +653,98 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		assert.Equal(t, audit.EventRememberedBrowserForgotten, auditor.events[1].event)
 		assert.Equal(t, int64(2), auditor.events[1].details["affected_count"])
 	})
+
+	t.Run("DeleteAccount with CeremonyVerified deletes Level-2 user without inline code", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+		user := &record.User{
+			ID:                  42,
+			Subject:             "sub-42",
+			Enabled:             true,
+			Email:               "otp-bye@example.com",
+			EmailVerified:       true,
+			PasswordHash:        "hash-42",
+			OTPEnabled:          true,
+			AuthStateGeneration: 3,
+			Level2Generation:    2,
+		}
+		settings := &record.Settings{
+			ID:                              1,
+			AccountDeletionEnabled:          true,
+			Issuer:                          "https://auth.example.com",
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 7200,
+		}
+
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().AcquireManagePermissionRow(ctx, tx).Return(int64(1), nil).Once()
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(42)).Return(user, nil).Once()
+		db.EXPECT().GetUserPermissionByUserIDAndPermissionID(ctx, tx, int64(42), int64(1)).Return(nil, nil).Once()
+		db.EXPECT().GetUserRolesByUserID(ctx, tx, int64(42)).Return(nil, nil).Once()
+		db.EXPECT().GetUserGroupsByUserID(ctx, tx, int64(42)).Return(nil, nil).Once()
+		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(42)).Return(int64(0), nil).Once()
+		db.EXPECT().GetUserSessionsByUserID(ctx, tx, int64(42)).Return(nil, nil).Once()
+		db.On("GetUsableRefreshTokenClientIDsByUserID", ctx, tx, int64(42), mock.Anything).Return(nil, nil).Once()
+		db.EXPECT().DeleteUser(ctx, tx, int64(42)).Return(nil).Once()
+
+		auditor := &fakeAuditLogger{}
+		notifier := &fakeAccountNotifier{}
+		logouts := &fakeLogoutSender{}
+
+		err := DeleteAccount(ctx, db, auditor, &fakeFailureRecorder{}, notifier, logouts, DeleteAccountInput{
+			Subject:          "sub-42",
+			Settings:         settings,
+			User:             user,
+			CeremonyVerified: true,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 1, logouts.calls)
+		require.Len(t, notifier.sent, 1)
+		assert.Equal(t, accountnotice.AccountDeleted, notifier.sent[0].notice)
+	})
+
+	t.Run("DeleteAccount with CeremonyVerified still enforces generation and second-factor changes under lock", func(t *testing.T) {
+		settings := &record.Settings{ID: 1, AccountDeletionEnabled: true}
+		base := func() *record.User {
+			return &record.User{
+				ID:                  43,
+				Subject:             "sub-43",
+				Enabled:             true,
+				PasswordHash:        "hash-43",
+				OTPEnabled:          true,
+				AuthStateGeneration: 5,
+				Level2Generation:    7,
+			}
+		}
+
+		for name, tc := range map[string]struct {
+			mutate func(locked *record.User)
+			want   error
+		}{
+			"password replaced":    {func(u *record.User) { u.PasswordHash = "hash-new" }, ErrPasswordReplaced},
+			"auth state changed":   {func(u *record.User) { u.AuthStateGeneration = 6 }, ErrConcurrentUpdate},
+			"level2 gen replaced":  {func(u *record.User) { u.Level2Generation = 8 }, ErrAuthenticatorReplaced},
+		} {
+			t.Run(name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				tx := &sql.Tx{}
+				edge := base()
+				locked := base()
+				tc.mutate(locked)
+				datamocks.ExpectRunInTransaction(db, tx)
+				db.EXPECT().AcquireManagePermissionRow(ctx, tx).Return(int64(1), nil).Once()
+				db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(43)).Return(locked, nil).Once()
+
+				err := DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeFailureRecorder{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
+					Subject:          "sub-43",
+					Settings:         settings,
+					User:             edge,
+					CeremonyVerified: true,
+				})
+				require.ErrorIs(t, err, tc.want)
+			})
+		}
+	})
 }
 
 func TestSnapshotOperations_RejectNilUser(t *testing.T) {

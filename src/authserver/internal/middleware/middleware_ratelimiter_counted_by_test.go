@@ -32,6 +32,7 @@ func TestRateLimiter_EveryTierDeclaresWhatItCountsBy(t *testing.T) {
 		"ropc_ip_requests":          countedByIP,
 		"authorize":                 countedByIP,
 		"logout":                    countedByIP,
+		"account_launch":            countedByIP,
 		"pwd_account":               countedByAccount,
 		"register_email":            countedByAccount,
 		"forgot_pwd_email":          countedByAccount,

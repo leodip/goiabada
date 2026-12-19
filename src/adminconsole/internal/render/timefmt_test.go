@@ -5,9 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func localeCtx(tags ...string) context.Context {
+	return i18n.WithLocale(context.Background(), false, tags...)
+}
 
 // timeFmtInstant is the instant every absolute-format case below renders:
 // 2026-09-14 21:03:07 UTC, a date whose day and month cannot be confused
