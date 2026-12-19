@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -13,19 +14,7 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// A user's acceptances of legal documents (#622 decision 10): every version the user accepted, the
-// latest first, with the address of each version's public page, which a retired document has none
-// of. The user reads their own through the account API, and an administrator reads one user's
-// through the admin API, as part of the user (the users-read scopes, decision 6). Acceptances are
-// never edited or removed by hand, so both routes only read.
-
-// accountLegalDocumentAcceptancesDatabase is what the caller's acceptances need: the caller, and
-// what legaldocuments.AcceptedBy reads.
-type accountLegalDocumentAcceptancesDatabase interface {
-	legaldocuments.AcceptedDatabase
-
-	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
-}
+type accountLegalDocumentAcceptancesDatabase = accountops.LegalDocumentAcceptancesDatabase
 
 // HandleAccountLegalDocumentAcceptancesGet - GET /api/v1/account/legal-document-acceptances
 func HandleAccountLegalDocumentAcceptancesGet(database accountLegalDocumentAcceptancesDatabase,
@@ -37,17 +26,17 @@ func HandleAccountLegalDocumentAcceptancesGet(database accountLegalDocumentAccep
 			return
 		}
 
-		user, err := database.GetUserBySubject(r.Context(), nil, subject)
+		userID, acceptances, err := accountops.ListLegalDocumentAcceptances(r.Context(), database, subject, baseURL)
 		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-		if user == nil {
-			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			if userID > 0 {
+				writeAccountOpsError(w, r, err, "user_id", userID)
+			} else {
+				writeAccountOpsError(w, r, err)
+			}
 			return
 		}
 
-		writeLegalDocumentAcceptances(w, r, database, user, baseURL)
+		writeJSON(w, r, http.StatusOK, api.GetLegalDocumentAcceptancesResponse{Acceptances: acceptances})
 	}
 }
 

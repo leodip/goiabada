@@ -1,81 +1,26 @@
 package apihandlers
 
 import (
-	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 
-	"github.com/leodip/goiabada/authserver/internal/accountnotice"
+	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
-	"github.com/leodip/goiabada/authserver/internal/audit"
-	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/errcode"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
-	"github.com/leodip/goiabada/core/identity"
 )
 
+// errSelfUsername is returned by admin profile saves when an administrator tries
+// to edit their own sign-in username through the Admin API.
 var errSelfUsername = errors.New("sign-in username change requires account API")
-var errStaleIdentifier = errors.New("identifiers changed during password confirmation")
 
-type identifierLocks interface {
-	RunInTransaction(context.Context, func(*sql.Tx) error) error
-	GetUserByIDForUpdate(context.Context, *sql.Tx, int64) (*record.User, error)
-	GetSettingsByIDForShare(context.Context, *sql.Tx, int64) (*record.Settings, error)
-}
+type identifierWriter = accountops.IdentifierWriter
 
-type accountProfileWriter interface {
-	accountProfileDatabase
-	identifierLocks
-}
-
-type identifierWriter interface {
-	accountProfileWriter
-	SetUserEmail(context.Context, *sql.Tx, *record.User) error
-}
-
-func withLockedIdentifiers(ctx context.Context, db identifierLocks, id int64, apply func(*sql.Tx, *record.User, *record.Settings) error) error {
-	return db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		user, err := db.GetUserByIDForUpdate(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if user == nil {
-			return errAccountGone
-		}
-		settings, err := db.GetSettingsByIDForShare(ctx, tx, 1)
-		if err != nil {
-			return err
-		}
-		if settings == nil {
-			return errs.New("missing settings during identifier change")
-		}
-		return apply(tx, user, settings)
-	})
-}
-
-func setAddress(user *record.User, email string, verified bool) {
-	if user.Email != email || email == "" {
-		user.ForgotPasswordCodeEncrypted = nil
-		user.ForgotPasswordCodeIssuedAt = sql.NullTime{}
-		user.ForgotPasswordCodeHash = ""
-	}
-	user.Email = email
-	user.EmailVerified = email != "" && verified
-	user.PendingEmail = sql.NullString{}
-	user.EmailVerificationCodeEncrypted = nil
-	user.EmailVerificationCodeIssuedAt = sql.NullTime{}
-}
-
-// HandleAccountIdentifierChange serves DELETE email and PUT username.
-// Password verification is outside the transaction. The locked row must
-// still hold that password and the identifiers the change was based on.
+// HandleAccountIdentifierChange serves DELETE /api/v1/account/email and
+// PUT /api/v1/account/username.
 func HandleAccountIdentifierChange(db identifierWriter, logger AuditLogger, failures CredentialFailureRecorder, notifier AccountNotifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, subject, ok := accountCaller(w, r)
@@ -98,111 +43,44 @@ func HandleAccountIdentifierChange(db identifierWriter, logger AuditLogger, fail
 				return
 			}
 			password = req.CurrentPassword
-			username = strings.TrimSpace(*req.Username)
+			username = *req.Username
 		}
 		if password == "" {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
 			return
 		}
-		ctx := r.Context()
-		user, err := db.GetUserBySubject(ctx, nil, subject)
+
+		user, err := accountops.GetProfile(r.Context(), db, subject)
 		if err != nil {
-			writeInternalServerError(w, r, err)
+			writeAccountOpsError(w, r, err)
 			return
 		}
-		if user == nil {
-			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+
+		if !verifyAccountPassword(w, r, user, subject, password, logger, failures, errcode.AccountCurrentPasswordIncorrect) {
 			return
 		}
-		details := map[string]any{"user_id": user.ID, "logged_in_user": subject}
-		if !passwordhash.Verify(user.PasswordHash, password) {
-			failures.RecordCredentialFailure(r)
-			logger.Log(ctx, audit.EventAuthFailedPwd, details)
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
+
+		notices := deferNotices(r, notifier)
+		defer notices.Flush()
+
+		var saved *record.User
+		if removeEmail {
+			saved, err = accountops.RemoveEmail(r.Context(), db, logger, notices, accountops.RemoveEmailInput{
+				Subject: subject,
+				User:    user,
+			})
+		} else {
+			saved, err = accountops.ChangeUsername(r.Context(), db, logger, notices, accountops.ChangeUsernameInput{
+				Subject:  subject,
+				Username: username,
+				User:     user,
+			})
+		}
+		if err != nil {
+			writeAccountOpsError(w, r, err)
 			return
 		}
-		if username != "" && !identity.ValidUsername(username) {
-			writeUsernameInvalid(w, r)
-			return
-		}
-		var saved record.User
-		var prior accountnotice.Recipient
-		var changed bool
-		err = withLockedIdentifiers(ctx, db, user.ID, func(tx *sql.Tx, current *record.User, settings *record.Settings) error {
-			if !current.Enabled || current.PasswordHash != user.PasswordHash || current.Email != user.Email || current.Username != user.Username {
-				return errStaleIdentifier
-			}
-			p := settings.Identity()
-			prior = accountnotice.To(current)
-			saved = *current
-			if removeEmail {
-				switch {
-				case p.Collection == identity.None:
-					return i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)
-				case p.Collection == identity.Required:
-					return i18n.NewLocalizedError(i18n.ErrCodeEmailRequiredToRemove, nil)
-				case p.Collection != identity.Optional:
-					return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
-				case current.Username == "":
-					return i18n.NewLocalizedError(i18n.ErrCodeEmailRemovalRequiresUsername, nil)
-				case !p.Accepts("", current.Username):
-					return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
-				}
-				changed = current.Email != "" || current.PendingEmail.Valid
-				if !changed {
-					return nil
-				}
-				setAddress(&saved, "", false)
-				return db.SetUserEmail(ctx, tx, &saved)
-			}
-			if p.Mode == identity.Email {
-				return i18n.NewLocalizedError(i18n.ErrCodeUsernameSignInDisabled, nil)
-			}
-			if !p.Accepts(current.Email, username) {
-				switch {
-				case username == "" && p.Mode == identity.Username:
-					return i18n.NewLocalizedError(i18n.ErrCodeUsernameRequired, nil)
-				case username == "" && current.Email == "":
-					return i18n.NewLocalizedError(i18n.ErrCodeUsernameRequiredWithoutEmail, nil)
-				case p.Collection == identity.None && current.Email != "":
-					return i18n.NewLocalizedError(i18n.ErrCodeEmailCollectionDisabled, nil)
-				case p.Collection == identity.Required && current.Email == "":
-					return i18n.NewLocalizedError(i18n.ErrCodeUserEmailRequired, nil)
-				default:
-					return i18n.NewLocalizedError(i18n.ErrCodeIdentifierPolicyNotMet, nil)
-				}
-			}
-			changed = current.Username != username
-			if !changed {
-				return nil
-			}
-			saved.Username = username
-			return db.SetUserProfile(ctx, tx, &saved, false)
-		})
-		var localizedErr *i18n.LocalizedError
-		switch {
-		case errors.Is(err, data.ErrUniqueViolation):
-			writeUsernameTaken(w, r)
-			return
-		case errors.As(err, &localizedErr):
-			writeValidationError(w, r, localizedErr)
-			return
-		case errors.Is(err, errAccountGone), errors.Is(err, errStaleIdentifier):
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountChangedSinceLoaded, nil), "CONCURRENT_UPDATE", http.StatusConflict)
-			return
-		case err != nil:
-			writeInternalServerError(w, r, err)
-			return
-		}
-		if changed {
-			event, notice := audit.EventUpdatedOwnUsername, accountnotice.UsernameChanged
-			if removeEmail {
-				event, notice = audit.EventUpdatedOwnEmail, accountnotice.EmailAddressChanged
-				details["removed"] = true
-			}
-			logger.Log(ctx, event, details)
-			defer notifier.Send(r, notice, prior)
-		}
-		writeJSON(w, r, http.StatusOK, api.UpdateUserResponse{User: *apimapping.ToUserResponse(&saved)})
+
+		writeJSON(w, r, http.StatusOK, api.UpdateUserResponse{User: *apimapping.ToUserResponse(saved)})
 	}
 }

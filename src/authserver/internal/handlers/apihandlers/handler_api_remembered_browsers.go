@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/liveness"
@@ -18,12 +19,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
-
-const manageAccountScope = builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
 
 // rememberedBrowsersListDatabase is the narrow port required by both active remembered-browser
 // list handlers to read locked owner, settings, and entry rows through rememberedbrowser.ListActiveEntries.
@@ -36,11 +34,7 @@ type rememberedBrowsersListDatabase interface {
 
 // accountRememberedBrowsersDatabase extends rememberedBrowsersListDatabase with subject resolution
 // for the authenticated Account API caller.
-type accountRememberedBrowsersDatabase interface {
-	rememberedBrowsersListDatabase
-
-	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
-}
+type accountRememberedBrowsersDatabase = accountops.RememberedBrowsersListDatabase
 
 // rememberedBrowsersWriteDatabase is the shared narrow port for transactional remembered-browser
 // forget writes: locking owner(s), settings, and client in project order, re-evaluating live
@@ -60,11 +54,7 @@ type rememberedBrowsersWriteDatabase interface {
 // accountRememberedBrowsersWriteDatabase extends rememberedBrowsersWriteDatabase with the shared
 // administrators' lock so self-service forget writes serialize against concurrent authority edits
 // without blocking unrelated account callers (#1170 decision 3).
-type accountRememberedBrowsersWriteDatabase interface {
-	rememberedBrowsersWriteDatabase
-
-	AcquireManagePermissionRowForShare(ctx context.Context, tx *sql.Tx) (int64, error)
-}
+type accountRememberedBrowsersWriteDatabase = accountops.RememberedBrowsersWriteDatabase
 
 // adminRememberedBrowsersWriteDatabase extends rememberedBrowsersWriteDatabase with the exclusive
 // administrators' lock and user target ceiling reads for Admin API forget writes (#1170 decision 3).
@@ -124,17 +114,19 @@ func handleAccountRememberedBrowsersGetWithClock(database accountRememberedBrows
 			return
 		}
 
-		user, err := database.GetUserBySubject(r.Context(), nil, subject)
+		entries, err := accountops.ListRememberedBrowsers(r.Context(), database, accountops.ListRememberedBrowsersInput{
+			Subject:    subject,
+			SettingsID: settings.ID,
+			Now:        now,
+		})
 		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-		if user == nil {
-			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			writeAccountOpsError(w, r, err)
 			return
 		}
 
-		writeActiveRememberedBrowsers(w, r, database, user.ID, settings.ID, now)
+		writeJSON(w, r, http.StatusOK, api.GetRememberedBrowsersResponse{
+			RememberedBrowsers: apimapping.ToRememberedBrowserResponses(entries),
+		})
 	}
 }
 
@@ -254,108 +246,32 @@ func handleAccountRememberedBrowserForget(
 		return
 	}
 
-	ownerID, hasOwner := reqctx.ActingUserIDFrom(r.Context())
-	if !hasOwner || ownerID <= 0 {
-		if !liveness.IsUserBoundToken(jwtToken) {
-			middleware.RefuseAPIUserContextRequired(w, r, jwtToken)
-			return
-		}
-		if !jwtToken.HasScope(manageAccountScope) {
-			middleware.RefuseAPIInsufficientScope(w, r)
-			return
-		}
-		user, err := database.GetUserBySubject(r.Context(), nil, subject)
-		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-		if user == nil {
-			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
-			return
-		}
-		ownerID = user.ID
-	}
+	ownerID, _ := reqctx.ActingUserIDFrom(r.Context())
+	clientID, _ := reqctx.ValidatedClientIDFrom(r.Context())
 
-	clientID, err := resolveForgetLockClientID(r.Context(), database, r, jwtToken)
-	if err != nil {
-		writeInternalServerError(w, r, err)
-		return
-	}
-
-	var committed rememberedBrowserForgetOutcome
-	err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-		committed = rememberedBrowserForgetOutcome{}
-
-		// Shared administrators' lock serializes against concurrent permission/role/group edits
-		// while letting unrelated account callers proceed concurrently (#1170 decision 3).
-		if _, lockErr := database.AcquireManagePermissionRowForShare(r.Context(), tx); lockErr != nil {
-			return errs.Wrap(lockErr, "unable to take the shared administrators' lock")
-		}
-		acquired, lockErr := rememberedbrowser.AcquireLocksTx(r.Context(), database, tx, rememberedbrowser.LockRequest{
-			UserIDs:    []int64{ownerID},
+	var err error
+	if forgetAll {
+		err = accountops.ForgetAllRememberedBrowsersWithToken(r.Context(), database, auditLogger, accountops.ForgetAllRememberedBrowsersWithTokenInput{
+			Subject:    subject,
+			OwnerID:    ownerID,
 			SettingsID: settings.ID,
 			ClientID:   clientID,
+			Token:      jwtToken,
+			Now:        now,
 		})
-		if lockErr != nil {
-			return lockErr
-		}
-		if acquired.Settings == nil {
-			return errs.New("locked settings row not found")
-		}
-
-		attemptNow := now().UTC()
-		if expErr := signingkeys.ValidateTokenExpirationAt(jwtToken, attemptNow); expErr != nil {
-			return &errRememberedBrowserTokenInvalid{err: expErr}
-		}
-
-		verdict, liveErr := liveness.AccessTokenTx(r.Context(), database, tx, jwtToken, acquired.Settings, attemptNow)
-		if liveErr != nil {
-			return liveErr
-		}
-		if !verdict.Live() {
-			return &errRememberedBrowserTokenNotLive{verdict: verdict}
-		}
-		if !liveness.IsUserBoundToken(jwtToken) {
-			return errRememberedBrowserUserContextRequired
-		}
-		if !jwtToken.HasScope(manageAccountScope) {
-			return errRememberedBrowserInsufficientScope
-		}
-
-		lockedOwner := acquired.User(ownerID)
-		if lockedOwner == nil {
-			return errAccountGone
-		}
-		if verdict.User == nil || lockedOwner.ID != ownerID || verdict.User.ID != lockedOwner.ID || lockedOwner.Subject != subject {
-			return errs.New("locked remembered-browser owner does not match authorized caller")
-		}
-
-		affected, delErr := executeRememberedBrowserForgetTx(r.Context(), database, tx, lockedOwner.ID, forgetAll, managementID)
-		if delErr != nil {
-			return delErr
-		}
-		committed = rememberedBrowserForgetOutcome{
-			ownerID:       lockedOwner.ID,
-			affectedCount: affected,
-		}
-		return nil
-	})
+	} else {
+		err = accountops.ForgetRememberedBrowserWithToken(r.Context(), database, auditLogger, accountops.ForgetRememberedBrowserWithTokenInput{
+			Subject:      subject,
+			OwnerID:      ownerID,
+			SettingsID:   settings.ID,
+			ClientID:     clientID,
+			ManagementID: managementID,
+			Token:        jwtToken,
+			Now:          now,
+		})
+	}
 	if handleRememberedBrowserWriteError(w, r, auditLogger, jwtToken, err) {
 		return
-	}
-
-	if committed.affectedCount > 0 {
-		reason := audit.RememberedBrowserReasonForgotten
-		if forgetAll {
-			reason = audit.RememberedBrowserReasonForgottenAll
-		}
-		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
-			UserID:        committed.ownerID,
-			Reason:        reason,
-			AffectedCount: committed.affectedCount,
-			ActorSource:   audit.RememberedBrowserActorSourceSelf,
-			LoggedInUser:  subject,
-		})
 	}
 
 	writeJSON(w, r, http.StatusOK, api.SuccessResponse{Success: true})
@@ -579,9 +495,19 @@ func handleRememberedBrowserWriteError(w http.ResponseWriter, r *http.Request, a
 	if err == nil {
 		return false
 	}
+	var opsTokenInvalid *accountops.TokenInvalidError
+	if errors.As(err, &opsTokenInvalid) {
+		middleware.RefuseAPIInvalidToken(w, r, opsTokenInvalid.Err)
+		return true
+	}
 	var tokenInvalid *errRememberedBrowserTokenInvalid
 	if errors.As(err, &tokenInvalid) {
 		middleware.RefuseAPIInvalidToken(w, r, tokenInvalid.err)
+		return true
+	}
+	var opsNotLive *accountops.TokenNotLiveError
+	if errors.As(err, &opsNotLive) {
+		middleware.RefuseAPIAccessTokenVerdict(w, r, jwtToken, opsNotLive.Verdict)
 		return true
 	}
 	var notLive *errRememberedBrowserTokenNotLive
@@ -589,18 +515,18 @@ func handleRememberedBrowserWriteError(w http.ResponseWriter, r *http.Request, a
 		middleware.RefuseAPIAccessTokenVerdict(w, r, jwtToken, notLive.verdict)
 		return true
 	}
-	if errors.Is(err, errRememberedBrowserUserContextRequired) {
+	if errors.Is(err, errRememberedBrowserUserContextRequired) || errors.Is(err, accountops.ErrUserContextRequired) {
 		middleware.RefuseAPIUserContextRequired(w, r, jwtToken)
 		return true
 	}
-	if errors.Is(err, errRememberedBrowserInsufficientScope) {
+	if errors.Is(err, errRememberedBrowserInsufficientScope) || errors.Is(err, accountops.ErrInsufficientScope) {
 		middleware.RefuseAPIInsufficientScope(w, r)
 		return true
 	}
 	if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 		return true
 	}
-	if errors.Is(err, errAccountGone) {
+	if errors.Is(err, errAccountGone) || errors.Is(err, accountops.ErrAccountGone) || errors.Is(err, accountops.ErrUserNotFound) {
 		writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
 		return true
 	}

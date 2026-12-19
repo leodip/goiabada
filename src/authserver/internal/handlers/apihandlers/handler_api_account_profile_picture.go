@@ -1,27 +1,14 @@
 package apihandlers
 
 import (
-	"context"
-	"database/sql"
 	"net/http"
 
-	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/imageupload"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/errs"
 )
 
-// accountProfilePictureDatabase is what the account profile picture endpoints need: the caller's
-// user row and the picture attached to it.
-type accountProfilePictureDatabase interface {
-	CreateUserProfilePicture(ctx context.Context, tx *sql.Tx, profilePicture *record.UserProfilePicture) error
-	DeleteUserProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) error
-	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
-	GetUserProfilePictureByUserID(ctx context.Context, tx *sql.Tx, userID int64) (*record.UserProfilePicture, error)
-	UpdateUserProfilePicture(ctx context.Context, tx *sql.Tx, profilePicture *record.UserProfilePicture) error
-	UserHasProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
-}
+type accountProfilePictureDatabase = accountops.ProfilePictureDatabase
 
 // HandleAccountProfilePicturePost - POST /api/v1/account/profile-picture
 func HandleAccountProfilePicturePost(
@@ -37,15 +24,9 @@ func HandleAccountProfilePicturePost(
 			return
 		}
 
-		// Get user from database
-		user, err := database.GetUserBySubject(r.Context(), nil, sub)
+		user, err := accountops.GetProfile(r.Context(), database, sub)
 		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-
-		if user == nil {
-			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			writeAccountOpsError(w, r, err)
 			return
 		}
 
@@ -54,50 +35,21 @@ func HandleAccountProfilePicturePost(
 			return
 		}
 
-		result, err := imageupload.Validate(pictureData, rules)
-		if err != nil {
-			writeValidationError(w, r, err)
-			return
-		}
-
-		// Check if user already has a profile picture
-		existingPicture, err := database.GetUserProfilePictureByUserID(r.Context(), nil, user.ID)
-		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-
-		if existingPicture != nil {
-			// Update existing picture
-			existingPicture.Picture = pictureData
-			existingPicture.ContentType = result.ContentType
-			err = database.UpdateUserProfilePicture(r.Context(), nil, existingPicture)
-		} else {
-			// Create new picture
-			profilePicture := &record.UserProfilePicture{
-				UserID:      user.ID,
-				Picture:     pictureData,
-				ContentType: result.ContentType,
-			}
-			err = database.CreateUserProfilePicture(r.Context(), nil, profilePicture)
-		}
-
-		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-
-		// Log audit event
-		auditLogger.Log(r.Context(), audit.EventUpdatedOwnProfilePicture, map[string]interface{}{
-			"user_id":        user.ID,
-			"logged_in_user": sub,
+		pictureURL, err := accountops.UploadProfilePicture(r.Context(), database, auditLogger, user, accountops.UploadProfilePictureInput{
+			Subject:        sub,
+			PictureData:    pictureData,
+			BaseURL:        baseURL,
+			MaxUploadBytes: maxUploadBytes,
 		})
+		if err != nil {
+			writeAccountOpsError(w, r, err)
+			return
+		}
 
 		response := api.ProfilePictureUploadResponse{
 			Success:    true,
-			PictureURL: baseURL + "/userinfo/picture/" + user.Subject,
+			PictureURL: pictureURL,
 		}
-
 		writeJSON(w, r, http.StatusOK, response)
 	}
 }
@@ -113,34 +65,12 @@ func HandleAccountProfilePictureDelete(
 			return
 		}
 
-		// Get user from database
-		user, err := database.GetUserBySubject(r.Context(), nil, sub)
-		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "failed to get user"))
+		if err := accountops.DeleteProfilePicture(r.Context(), database, auditLogger, sub); err != nil {
+			writeAccountOpsError(w, r, err)
 			return
 		}
 
-		if user == nil {
-			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
-			return
-		}
-
-		// Delete the profile picture
-		err = database.DeleteUserProfilePicture(r.Context(), nil, user.ID)
-		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-
-		// Log audit event
-		auditLogger.Log(r.Context(), audit.EventDeletedOwnProfilePicture, map[string]interface{}{
-			"user_id":        user.ID,
-			"logged_in_user": sub,
-		})
-
-		response := api.SuccessResponse{Success: true}
-
-		writeJSON(w, r, http.StatusOK, response)
+		writeJSON(w, r, http.StatusOK, api.SuccessResponse{Success: true})
 	}
 }
 
@@ -155,30 +85,15 @@ func HandleAccountProfilePictureGet(
 			return
 		}
 
-		// Get user from database
-		user, err := database.GetUserBySubject(r.Context(), nil, sub)
+		info, err := accountops.GetProfilePicture(r.Context(), database, sub, baseURL)
 		if err != nil {
-			writeInternalServerError(w, r, err)
+			writeAccountOpsError(w, r, err)
 			return
 		}
 
-		if user == nil {
-			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
-			return
-		}
-
-		// Check if user has profile picture
-		hasPicture, err := database.UserHasProfilePicture(r.Context(), nil, user.ID)
-		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
-
-		response := api.ProfilePictureInfoResponse{HasPicture: hasPicture}
-		if hasPicture {
-			response.PictureURL = baseURL + "/userinfo/picture/" + user.Subject
-		}
-
-		writeJSON(w, r, http.StatusOK, response)
+		writeJSON(w, r, http.StatusOK, api.ProfilePictureInfoResponse{
+			HasPicture: info.HasPicture,
+			PictureURL: info.PictureURL,
+		})
 	}
 }
