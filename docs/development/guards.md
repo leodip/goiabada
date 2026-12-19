@@ -220,7 +220,7 @@ when a binary is missing, and refuses `--race`. It is where `sloglint` holds the
 convention in [Logging](conventions.md#logging), which is why it is a tier of the script and not
 CI-only (#320), where `forbidigo`, `depguard` and `err113` hold error construction, slog handler
 ownership, request-path contexts, request-scoped values, import boundaries (handler child packages,
-`authserver/internal/record`, the nine setup-wizard `core` leaves and `authserver/internal/authflow`)
+`authserver/internal/record`, `authserver/internal/authproof`, the nine setup-wizard `core` leaves, `authserver/internal/authflow`, and `authserver/internal/accountops`)
 and admin console renderers not reaching the API client (and `forbidigo` also holds direct
 `database/sql` and `BeginTransaction` transactions, whole-row `UpdateUser` saves and
 integration-test password hashing), where `gosec` holds shipping code to every rule, each false positive suppressed
