@@ -187,9 +187,9 @@ A `403` for a missing permission carries `insufficient_scope` in the challenge o
 
 ## Require two-factor authentication or a recent sign-in
 
-When a sensitive operation requires two-factor authentication or a recent sign-in, check `acr`, `amr` and `auth_time` in the user's access token. Never treat `urn:goiabada:level2_optional` alone as proof of a second factor—require `urn:goiabada:level2_mandatory`, or check whether `amr` contains `mfa`. See [ACR and AMR](/concepts/acr-and-amr/#methods).
+For a sensitive operation, check the [sign-in claims](/concepts/acr-and-amr/#methods) in the user's access token. Check `acr` for the required level and `auth_time` for recency. With the default methods, `urn:goiabada:level2_mandatory` proves two-factor authentication. At `urn:goiabada:level2_optional`, or if the allowed methods can share a factor kind, check that `amr` contains `mfa` before relying on a second factor.
 
-When a valid token doesn't satisfy the operation's assurance level or authentication age, answer `401 Unauthorized` with [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470) `error="insufficient_user_authentication"` in the `WWW-Authenticate` challenge of the scheme the request used (`Bearer` or `DPoP`), including `acr_values` and `max_age` where appropriate:
+If a valid token falls short, return `401 Unauthorized` with `error="insufficient_user_authentication"` in the `WWW-Authenticate` challenge for the scheme the caller used ([RFC 9470 section 3](https://www.rfc-editor.org/rfc/rfc9470#section-3)). Use `acr_values` to require a stronger sign-in and `max_age` for a time limit in seconds. This example asks for the mandatory level and a sign-in within five minutes.
 
 ```http
 HTTP/1.1 401 Unauthorized
@@ -198,7 +198,7 @@ WWW-Authenticate: Bearer realm="product-api", error="insufficient_user_authentic
 
 If your API accepts both `Bearer` and `DPoP`, include both schemes in `WWW-Authenticate` and place `error="insufficient_user_authentication"`, `acr_values` and `max_age` in the challenge of the scheme the caller used, just as for `invalid_dpop_proof` above.
 
-Ask for `acr_values="urn:goiabada:level2_mandatory"` when actual two-factor proof is essential, and add `max_age` when a recent sign-in is also needed (for example `max_age="300"` for five minutes). Refreshing the existing grant keeps its original `acr`, `amr` and `auth_time`, so the caller must obtain a new authorization grant and ask the user to confirm the action again.
+The caller [starts a new authorization request](https://www.rfc-editor.org/rfc/rfc9470#section-4) with the `acr_values` and `max_age` parameters the challenge supplies. Refreshing the existing grant keeps its original `acr`, `amr` and `auth_time`. The caller should ask the user to confirm the action again. Your API must check the new access token before allowing it.
 
 ## When something goes wrong
 

@@ -1,0 +1,56 @@
+---
+title: Choose how users sign in
+description: Check which sign-in methods your clients accept at each step and decide when to require a second step.
+---
+
+import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+
+Choose which [sign-in methods](/concepts/glossary/#sign-in-method) your clients accept and when users need a second step.
+
+## Check the methods for your app
+
+<Steps>
+
+1. In the admin console, open **Admin**, then **Sign-in methods** under **Settings**. The two lists apply across the deployment.
+
+2. Check **Level 1** for the first step and **Level 2** for the second. **Password** is the only method you can select at level 1 and **Authenticator app** is the only one at level 2. [Recovery codes](/guides/require-two-factor-authentication/#recovery-codes) go with the authenticator app.
+
+3. Under **Admin**, **Clients**, open a client with **Authorization code with PKCE** on. Choose its **Settings** tab. Under **Sign-in methods**, both methods are marked **Required**. That means the client must keep them available.
+
+4. Choose when to ask for the second step with [**Default ACR level**](/concepts/clients/#default-acr-level) and click **Save**. Choose **Level 3** if everyone must complete it.
+
+</Steps>
+
+To change what users type to identify their account, see [Sign-in names](/concepts/users-and-groups/#sign-in-names). That setting has its own **Save sign-in name** button.
+
+## Method order
+
+On **Sign-in methods**, select the methods for each level and click **Save sign-in methods**. To switch a method off for just one client, use the [client's settings](/concepts/clients/#sign-in-methods).
+
+- When a level has several selected methods, use **Move up** or **Move down** to set their order. Click **Update selection** to show the controls after adding a method.
+- At level 1, users see all available methods the client accepts, in order, before Goiabada looks up their account.
+- When level 1 has several methods, **put Password first if Enter should sign in with a password.** Enter submits the first button even from a later method's field.
+- At level 2, Goiabada opens the first accepted method the user has set up and offers the others they can use.
+- When setup is mandatory and the user can set up more than one method, they choose one.
+
+## Before you save
+
+Every client must keep a usable method at each level, including a level 2 method any new user can set up. The console refuses changes that break either rule or prevent you from signing back in and passing [administrator verification](/guides/require-two-factor-authentication/#administrator-verification).
+
+You can save with a warning. The console asks for confirmation only when a change introduces a warning.
+
+- When all level 1 methods need prior setup, an account detail or JavaScript, make sure each user can use at least one. **Password** alone gets a hint without confirmation.
+- When the two lists share a [factor kind](/concepts/glossary/#factor-kind), check [which combinations give two-factor authentication](/guides/require-two-factor-authentication/#choose-methods-for-level-2).
+
+If you can't get back into the console, [`recover --reset-sign-in-methods`](/troubleshooting/locked-out-of-the-admin-console/#sign-in-methods-are-unusable) restores both lists and clears the console client's exclusions.
+
+## Admin API
+
+[Read the settings](/reference/api/admin/operations/getsettingssigninmethods/) to see the available methods, hints and warnings. To [replace the settings](/reference/api/admin/operations/updatesettingssigninmethods/), send both `level1` and `level2` in priority order.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="Require two-factor authentication" description="Require the second step for your app or the admin console." href="/guides/require-two-factor-authentication/" />
+  <LinkCard title="Single sign-on across clients" description="Check when another app can reuse a sign-in." href="/guides/single-sign-on-across-clients/" />
+</CardGrid>

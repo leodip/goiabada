@@ -5,17 +5,23 @@ description: Make users enter a one-time code from an authenticator app as well 
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 
-This guide makes everyone who signs in to your app enter a one-time code as well as their password.
+This guide shows you how to require [two-factor authentication](/concepts/glossary/#two-factor-authentication) for your app or the admin console.
 
-That's [two-factor authentication](/concepts/glossary/#two-factor-authentication): the code is six digits from an authenticator app on the user's phone, such as Google Authenticator, Microsoft Authenticator or FreeOTP, and it changes every 30 seconds. How strongly a user must sign in to a client is the client's [ACR level](/concepts/acr-and-amr/), and the strongest one asks for a code at every sign-in that starts a new session.
+## Choose methods for level 2
+
+Under [**Sign-in methods**](/guides/choose-how-users-sign-in/), choose level 2 methods that prove a different [factor kind](/concepts/glossary/#factor-kind) from the first step. The defaults pair **Password** (knowledge) with **Authenticator app** (possession).
+
+When the console warns that the levels share a factor kind, check the combinations you allow. If both methods prove only the same kind, [`amr`](/concepts/acr-and-amr/#methods) omits `mfa`.
+
+The client's [ACR level](/concepts/acr-and-amr/#levels) decides when the second step is required. Use **Level 3** to require it for everyone.
 
 ## Require a code for your app
 
 <Steps>
 
-1. In the admin console, open your client under **Admin**, **Clients**. On the **Settings** tab, set **Default ACR level** to **Level 3: password and a one-time code, always**, which is `urn:goiabada:level2_mandatory`, and click **Save**. Sign-ins that start after the change use it.
+1. In the admin console, open your client under **Admin**, **Clients**. On the **Settings** tab, set **Default ACR level** to **Level 3**, which is `urn:goiabada:level2_mandatory`, and click **Save**. Sign-ins that start after the change use it.
 
-2. Sign in to your app as a user with no authenticator. After the password, the sign-in page asks you to set one up: scan the QR code with an authenticator app, then enter the code it shows. The next page shows ten [recovery codes](#recovery-codes), once: save them, then click **Continue** to reach your app. From then on, a sign-in that starts a new session asks for your password and then a code. While your session lasts, it's reused: signing in to your app again, or to another app at the same level, asks for neither. A request that asks for a fresh sign-in, with `prompt=login`, asks for both, whatever the session already gave. See [Users who are already signed in](#users-who-are-already-signed-in).
+2. Sign in to your app as a user with no authenticator. After the password, the sign-in page asks you to set one up: scan the QR code with an authenticator app, then enter the code it shows. The next page shows ten [recovery codes](#recovery-codes), once: save them, then click **Continue** to reach your app. From then on, a sign-in that starts a new session asks for your password and then a code. A session that meets the next request's requirements saves you both steps. A request that asks for a fresh sign-in, with `prompt=login`, asks for both, whatever the session already gave. See [Users who are already signed in](#users-who-are-already-signed-in).
 
 3. In your app, check how the user signed in before you let them in. The ID token says it in two claims, `acr`, the level, and `amr`, the methods the user used:
 
@@ -26,13 +32,13 @@ That's [two-factor authentication](/concepts/glossary/#two-factor-authentication
    }
    ```
 
-   Accept the sign-in only when `acr` is `urn:goiabada:level2_mandatory`—don't treat `urn:goiabada:level2_optional` as proof of a second factor. The client's setting already makes the auth server ask for the code, so this check is what keeps your app safe if someone lowers that setting later. If you also inspect `amr`, don't check for `otp` alone or compare it as an exact array, since a [recovery code](#recovery-codes) carries `recovery_code` and `mfa` instead. See [ACR and AMR](/concepts/acr-and-amr/#methods).
+   Check that `acr` is `urn:goiabada:level2_mandatory`. With the default methods, that covers both an authenticator code and a [recovery code](#recovery-codes). If your app must enforce two different factor kinds regardless of the methods you allow, [check for `mfa` in `amr`](/concepts/acr-and-amr/#methods) too.
 
 4. If your app calls an API of yours, the access token carries the same `acr` and `amr`, so the API can make the same check. See [Protect an API](/guides/protect-an-api/).
 
 </Steps>
 
-To ask for a code only before one sensitive operation, such as a payment, leave the client's level as it is and send `acr_values=urn:goiabada:level2_mandatory` on that one authorization request. [ACR and AMR](/concepts/acr-and-amr/#require-a-level) shows how. It asks for a level, not for a new code: a user whose session already reached that level isn't asked again. To require a recent sign-in as well, add `max_age`, as [Sessions](/concepts/sessions/) explains.
+To ask for a code only before one sensitive operation, such as a payment, leave the client's level as it is and send `acr_values=urn:goiabada:level2_mandatory` on that one authorization request. [ACR and AMR](/concepts/acr-and-amr/#require-a-level) shows how. A user whose session satisfies that request isn't asked again. To require a recent sign-in as well, add `max_age`, as [Sessions](/concepts/sessions/) explains.
 
 ## Require a code for administrators
 
@@ -42,7 +48,7 @@ To require a code only for users who have already set up an authenticator, choos
 
 1. Set up an authenticator for yourself first, under **Account**, **Two-factor authentication**. That way you know it works before it's required.
 
-2. Open **Admin**, **Clients**, `admin-console-client`, and on the **Settings** tab set **Default ACR level** to **Level 3: password and a one-time code, always**, then click **Save**. Only an administrator with `authserver:manage` can change this client.
+2. Open **Admin**, **Clients**, `admin-console-client`, and on the **Settings** tab set **Default ACR level** to **Level 3**, then click **Save**. Only an administrator with `authserver:manage` can change this client.
 
 3. The next time each administrator signs in to the admin console, they're asked for a code, and one without an authenticator sets one up first.
 
@@ -54,7 +60,7 @@ To require a code only for users who have already set up an authenticator, choos
 
 ## Setting up an authenticator
 
-A user can set up an authenticator before any client requires one, in the admin console under **Account**, **Two-factor authentication**: they scan the QR code, enter their password and the code the app shows, and click **Turn on two-factor authentication**. The page then shows ten [recovery codes](#recovery-codes), once: they save them somewhere safe, such as a password manager. A client at level 2 (**Level 2: password and, when required, a one-time code**), the level new clients start with, then asks them for a code too unless a remembered-browser skip applies.
+A user can set up an authenticator before any client requires one, in the admin console under **Account**, **Two-factor authentication**: they scan the QR code, enter their password and the code the app shows, and click **Turn on two-factor authentication**. The page then shows ten [recovery codes](#recovery-codes), once: they save them somewhere safe, such as a password manager. A client at **Level 2**, the default, then asks them for a code too unless a remembered-browser skip applies.
 
 At level 3, a user with no authenticator sets one up during the sign-in, on the page that asks for the code. Nothing is stored if their two-factor settings changed while they were doing it, for example in another tab: the sign-in ends, and they sign in again. See [ACR and AMR](/concepts/acr-and-amr/#setting-up-two-factor-authentication-during-a-sign-in).
 
@@ -64,7 +70,7 @@ Whenever email is set up and the user's address is verified, setting up an authe
 
 ## The code
 
-The code is a time-based one-time password ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)): six digits, a new one every 30 seconds. The auth server also accepts the code from the 30 seconds before, so a code that took a moment to type still works, and refuses codes from the future. Keep the auth server's clock synchronized, since a server running slow makes every phone look ahead.
+An authenticator app such as Google Authenticator, Microsoft Authenticator or FreeOTP shows a six-digit time-based one-time password ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)). The code changes every 30 seconds. The auth server also accepts the code from the 30 seconds before, so a code that took a moment to type still works, and refuses codes from the future. Keep the auth server's clock synchronized, since a server running slow makes every phone look ahead.
 
 Each code works once. Sent again, it's refused, and the [audit log](/concepts/audit-log/) records `otp_code_replay_detected`. Each user gets 5 wrong codes in 15 minutes, and then waits. See [Too many attempts or 429](/troubleshooting/too-many-attempts-or-429/).
 
@@ -82,11 +88,11 @@ Under **Account**, **Two-factor authentication**, **Recovery codes** says how ma
 
 ## Users who are already signed in
 
-A user whose session already reached the client's level isn't asked for anything: the session is reused, and the tokens say `urn:goiabada:level2_mandatory` and the methods of the sign-in that earned it—for example, `["pwd", "otp", "mfa"]`, or `["pwd", "recovery_code", "mfa"]` when it was a recovery code.
+When the [session fits the request](/concepts/acr-and-amr/#a-session-thats-already-there) at **Level 3**, the user can skip both steps. The tokens carry `urn:goiabada:level2_mandatory` and the methods of the sign-in that earned it—for example, `["pwd", "otp", "mfa"]`, or `["pwd", "recovery_code", "mfa"]` when it was a recovery code.
 
 `prompt=login` doesn't reuse the session: the user signs in again with their password and a code, whatever their session already gave, and the tokens say the methods and `auth_time` of this sign-in: `["pwd", "otp", "mfa"]`, or `["pwd", "recovery_code", "mfa"]` for a recovery code. A session that has idled out, reached its maximum lifetime or fallen outside the request's `max_age` doesn't count either, and the user is asked for both.
 
-A user who signed in to another app with a password alone—or whose `urn:goiabada:level2_optional` session skipped the code via a remembered browser—isn't asked for their password again. They're asked only for the code, which is a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there), and their session moves up to `urn:goiabada:level2_mandatory` with the real second factor from then on.
+If the client accepts the session's password but the user skipped the code on a remembered browser, they enter just the code. This [step-up](/concepts/acr-and-amr/#a-session-thats-already-there) raises the session to `urn:goiabada:level2_mandatory`.
 
 When a user sets up or removes an authenticator, each of their sessions is checked again for a second factor before it's used for a level above `urn:goiabada:level1`: a user with an authenticator enters a code, and a user with none left is asked for nothing at level 2 and sets up a new one at level 3.
 
@@ -116,7 +122,7 @@ A user who still has their authenticator can turn it off themselves, with their 
 
 ## Remembering a browser
 
-Remembered browsers let a user who has an authenticator app skip the one-time code on a private browser for a fixed number of days during optional (`urn:goiabada:level2_optional`) sign-ins over HTTPS. Clients set to **Level 3** (`urn:goiabada:level2_mandatory`) always require a one-time code or recovery code and never allow a remembered-browser skip.
+Remembered browsers let a user who has an authenticator app skip the one-time code on a private browser for a fixed number of days during optional (`urn:goiabada:level2_optional`) sign-ins over HTTPS. Clients set to **Level 3** (`urn:goiabada:level2_mandatory`) never allow a remembered-browser skip.
 
 ### Choose the deployment policy
 

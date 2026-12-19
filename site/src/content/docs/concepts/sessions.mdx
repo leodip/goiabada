@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This page helps you understand when users are asked to sign in, and when they go straight through.
 
-When a user signs in, the auth server starts a session for their browser and names it in a cookie. The next time any client sends that browser to sign in, the session is enough: the user isn't asked for their password again. That's [single sign-on](/concepts/glossary/#single-sign-on-sso). The session remembers who signed in, when, and how strongly, as its [ACR level](/concepts/acr-and-amr/).
+When a user signs in, the auth server starts a session for their browser and names it in a cookie. Other clients can reuse that session when it meets their requirements. That's [single sign-on](/concepts/glossary/#single-sign-on-sso). The session remembers who signed in, when, and how strongly, as its [ACR level](/concepts/acr-and-amr/).
 
 Each user can see their sessions under **Account**, **Sessions** in the admin console, and an administrator sees them on the user's **Sessions** tab and on a client's **Sessions** tab. Each session lists the clients the user signed in to with it, and sessions using the kept-signed-in lifetimes are marked **Kept signed in**. A client [disconnected](/concepts/ending-sessions/#disconnect-a-client) from the user stays listed until the session ends, since a disconnect revokes the client's tokens and leaves the session alone.
 
@@ -26,9 +26,9 @@ A session can be hours old. When an operation needs the user to have signed in r
    Host: auth.example.com
    ```
 
-   A user who signed in longer ago than that enters their password again, and gets a new session in place of the old one: the user's other apps on it stop refreshing, and are [told it ended](/concepts/ending-sessions/#telling-your-apps). One who signed in within it goes straight through. `prompt=login` asks for the password too, and reuses the session while it stays valid under the new password entry.
+   A user who signed in longer ago than that enters their password again, and gets a new session in place of the old one: the user's other apps on it stop refreshing, and are [told it ended](/concepts/ending-sessions/#telling-your-apps). A recent sign-in can still need a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there). `prompt=login` asks for the password too, and reuses the session while it stays valid under the new password entry.
 
-2. Check `auth_time` in the ID token before you allow the operation. It's when the user last entered a credential, so it's no older than `max_age` allows:
+2. Before you allow the operation, use `auth_time` in the ID token to check that the sign-in is no older than `max_age` allows.
 
    ```json
    {
@@ -38,7 +38,7 @@ A session can be hours old. When an operation needs the user to have signed in r
    }
    ```
 
-   `auth_time` checks how recently the user authenticated, not whether they entered a second factor. If the operation needs two-factor authentication as well, require `urn:goiabada:level2_mandatory` (see [ACR and AMR](/concepts/acr-and-amr/#methods)).
+   For operations that also require two-factor authentication, [check the level and methods](/concepts/acr-and-amr/#methods).
 
 </Steps>
 
@@ -67,7 +67,7 @@ A session can be used only while all of these hold:
 |---|---|---|
 | Idle timeout | The session's last activity | **Idle timeout** under **Regular sessions**, or under **Sessions for users who choose to stay signed in on this browser** for a kept session |
 | Maximum lifetime | When the session started, so activity never extends it | **Maximum lifetime** under **Regular sessions**, or under **Sessions for users who choose to stay signed in on this browser** for a kept session |
-| `max_age` | When the user last entered a credential, which is `auth_time`. When the user's two-factor authentication is removed, it's when they entered the password, as [ACR and AMR](/concepts/acr-and-amr/#a-session-thats-already-there) explains | The authorization request, when it has one |
+| `max_age` | The authentication time (`auth_time`) for the [methods the client can reuse](/concepts/acr-and-amr/#a-session-thats-already-there) | The authorization request, when it has one |
 
 Each bound includes its last second: a session idle for exactly its idle timeout still counts, and so does a sign-in exactly `max_age` seconds ago, as [OpenID Connect Core 1.0 section 3.1.2.1](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) describes. Neither idle timeout can be longer than its maximum lifetime, and neither kept-signed-in lifetime can be shorter than its regular counterpart.
 
@@ -88,7 +88,7 @@ Neither moves its maximum lifetime.
 
 ## Single sign-on
 
-When a browser arrives with a session that's valid and belongs to the user signing in, the user isn't asked for their password, and goes on with the session's ACR level. They're asked for a second factor when the client needs a higher level than the session reached, when their authenticator changed since the session was checked, or when a session marked with `remembered_browser` can't be reused for that client—each is a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there). A request whose `id_token_hint` names someone else, or with `prompt=login`, asks for a password whatever the session, and for a one-time code whenever the level needs one.
+A valid session for the same user can save them one or both steps. The [client's policy and the methods in the session](/concepts/acr-and-amr/#a-session-thats-already-there) determine what they still need to do. A request whose `id_token_hint` names someone else, or with `prompt=login`, asks for a password whatever the session, and for a one-time code whenever the level needs one.
 
 A user who has been disabled can't use a session. Disabling them ends their sessions, so their next sign-in starts from the password, which answers "Your user account is disabled." once the right password is entered, and a [silent request](/concepts/glossary/#silent-request) gets `login_required`. A session of a disabled user that's still found ends the request with `access_denied` and "The user account is disabled."
 
