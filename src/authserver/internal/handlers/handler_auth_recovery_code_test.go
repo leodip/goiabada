@@ -88,28 +88,6 @@ func TestHandleAuthRecoveryCodeGet(t *testing.T) {
 	m.pageRenderer.AssertExpectations(t)
 }
 
-// A user with no authenticator has no codes, so the parameter changes nothing for them: they get
-// the setup form, which links to no recovery-code form (decision 7).
-func TestHandleAuthOTPGet_TheRecoveryCodeFormIsNeverTheSetupForm(t *testing.T) {
-	m := newOTPStepMocks(t)
-	m.armOTPCeremony(otpTestKeyURL(otpTestMintedSecret(t)))
-	m.armUser(&record.User{ID: 1, Enabled: true, Email: "user@example.com"})
-	m.armClient()
-
-	m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-
-	req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID+"&form=recovery-code", nil)
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AppName: "TestApp"}))
-	rr := httptest.NewRecorder()
-
-	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_enrollment.html",
-		mock.Anything).Return(nil).Once()
-
-	m.get().ServeHTTP(rr, req)
-
-	m.pageRenderer.AssertExpectations(t)
-}
-
 // An accepted recovery code claims the code by its hash, once, and the ceremony records
 // recovery_code beside the password, tied to the generation of the authenticator the user was read
 // with (decision 4), rotates the browser session's identifier before the save, and goes on to
@@ -319,7 +297,9 @@ func TestHandleAuthRecoveryCodePost_NoPrimary(t *testing.T) {
 	m.armUser(&record.User{ID: 1, Enabled: true})
 	m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, ac).Return(nil).Once()
 	rr := httptest.NewRecorder()
-	m.recoveryPost().ServeHTTP(rr, recoveryCodePostRequest(recoveryCodeTyped))
+	req := recoveryCodePostRequest(recoveryCodeTyped)
+	m.recoveryPost().ServeHTTP(rr, req)
+	assert.Nil(t, req.PostForm, "check the accepted primary before reading the recovery code")
 	assert.Equal(t, http.StatusSeeOther, rr.Code)
 	assert.Contains(t, rr.Header().Get("Location"), "/auth/level1")
 }

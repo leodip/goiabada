@@ -161,27 +161,6 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f.assertNothingVerifiedOrWritten(t)
 	})
 
-	t.Run("POST /auth/otp with recovery code", func(t *testing.T) {
-		f := newOTPProofFixture(t, true, "")
-		f.now = fixedClock
-		f.authContext.AuthStateGeneration = preCompletionGeneration
-		f.authContext.Level1VerifiedAt = &expiredAt
-		f.authContext.AuthenticatedAt = &expiredAt
-		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
-
-		expectSaveRestartedAuthContext(t, f.ceremonyStore)
-
-		logs := logtest.CaptureSlog(t)
-		rr := httptest.NewRecorder()
-		f.postHandler().ServeHTTP(rr, f.postRecoveryCodeRequest("", "ABCD-EFGH"))
-
-		require.Equal(t, http.StatusSeeOther, rr.Code)
-		assert.Equal(t, testBaseURL+"/auth/level1?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assertProofRestartWarning(t, logs, "password_expired", 1)
-		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-		f.assertNothingVerifiedOrWritten(t)
-	})
-
 	t.Run("GET /auth/completed create arm with no session", func(t *testing.T) {
 		ac := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     testCeremonyID,

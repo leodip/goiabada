@@ -137,19 +137,6 @@ func (f *otpProofFixture) postCodeRequest(sessionID, code string) *http.Request 
 	return req.WithContext(ctx)
 }
 
-func (f *otpProofFixture) postRecoveryCodeRequest(sessionID, code string) *http.Request {
-	form := url.Values{}
-	form.Set(ceremony.IDField, testCeremonyID)
-	form.Set(recoveryCodeField, code)
-	req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	ctx := reqctx.WithSettings(req.Context(), f.settings)
-	if sessionID != "" {
-		ctx = reqctx.WithSessionIdentifier(ctx, sessionID)
-	}
-	return req.WithContext(ctx)
-}
-
 func (f *otpProofFixture) armValidSession(userID int64) *record.UserSession {
 	sess := &record.UserSession{
 		ID:                42,
@@ -449,7 +436,7 @@ func wrongOTPCodeForSecret(t *testing.T, secret string, at time.Time) string {
 	return ""
 }
 
-// POST /auth/otp (both code and recovery-code submissions) checks the sign-in's proof first,
+// POST /auth/otp checks the sign-in's proof first,
 // before using the submitted code: on a restart (303) a right code is not accepted, a wrong code
 // records no failure anywhere, and nothing is verified.
 func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing.T) {
@@ -459,32 +446,11 @@ func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing
 	wrongCode := wrongOTPCodeForSecret(t, secret, now)
 
 	submissions := []struct {
-		name   string
-		keyURL string
-		reqFn  func(f *otpProofFixture, sessionID string) *http.Request
+		name, keyURL, code string
 	}{
-		{
-			name:   "right enrolled code",
-			keyURL: "",
-			reqFn:  func(f *otpProofFixture, sid string) *http.Request { return f.postCodeRequest(sid, rightCode) },
-		},
-		{
-			name:   "wrong enrolled code",
-			keyURL: "",
-			reqFn:  func(f *otpProofFixture, sid string) *http.Request { return f.postCodeRequest(sid, wrongCode) },
-		},
-		{
-			name:   "right setup code",
-			keyURL: otpTestKeyURL(secret),
-			reqFn:  func(f *otpProofFixture, sid string) *http.Request { return f.postCodeRequest(sid, rightCode) },
-		},
-		{
-			name:   "recovery code",
-			keyURL: "",
-			reqFn: func(f *otpProofFixture, sid string) *http.Request {
-				return f.postRecoveryCodeRequest(sid, recoveryCodeTyped)
-			},
-		},
+		{"right enrolled code", "", rightCode},
+		{"wrong enrolled code", "", wrongCode},
+		{"right setup code", otpTestKeyURL(secret), rightCode},
 	}
 
 	failures := []struct {
@@ -567,7 +533,7 @@ func TestHandleAuthOTPPost_ProofFailureRestartsWithoutUsingSubmission(t *testing
 
 				expectSaveRestartedAuthContext(t, f.ceremonyStore)
 
-				req := sub.reqFn(f, fail.sessionID)
+				req := f.postCodeRequest(fail.sessionID, sub.code)
 				rr := httptest.NewRecorder()
 				f.postHandler().ServeHTTP(rr, req)
 
@@ -589,15 +555,12 @@ func TestHandleAuthOTPPost_DisabledAccountAnsweredThroughResponder(t *testing.T)
 
 	for _, tc := range []struct {
 		name     string
-		recovery bool
 		withheld bool
 		dcr      bool
 	}{
-		{name: "code submission, emitted to admin client", recovery: false, withheld: false},
-		{name: "code submission, withheld for DCR client", recovery: false, withheld: true, dcr: true},
-		{name: "code submission, withheld for unregistered redirect URI", recovery: false, withheld: true, dcr: false},
-		{name: "recovery code submission, emitted to admin client", recovery: true, withheld: false},
-		{name: "recovery code submission, withheld for DCR client", recovery: true, withheld: true, dcr: true},
+		{name: "code submission, emitted to admin client", withheld: false},
+		{name: "code submission, withheld for DCR client", withheld: true, dcr: true},
+		{name: "code submission, withheld for unregistered redirect URI", withheld: true, dcr: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newOTPProofFixture(t, true, "")
@@ -616,12 +579,7 @@ func TestHandleAuthOTPPost_DisabledAccountAnsweredThroughResponder(t *testing.T)
 			f.ceremonyStore.On("ClearAuthContext", mock.Anything, mock.Anything, testCeremonyID).
 				Run(func(mock.Arguments) { order = append(order, "clear") }).Return(nil).Once()
 
-			var req *http.Request
-			if tc.recovery {
-				req = f.postRecoveryCodeRequest("", recoveryCodeTyped)
-			} else {
-				req = f.postCodeRequest("", rightCode)
-			}
+			req := f.postCodeRequest("", rightCode)
 			rr := httptest.NewRecorder()
 
 			if tc.withheld {
@@ -659,31 +617,16 @@ func TestHandleAuthOTPPost_DisabledAccountAnsweredThroughResponder(t *testing.T)
 }
 
 func TestHandleAuthOTPPost_UserMissingAnswers500(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		recovery bool
-	}{
-		{name: "code submission", recovery: false},
-		{name: "recovery code submission", recovery: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newOTPProofFixture(t, true, "")
-			f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
+	f := newOTPProofFixture(t, true, "")
+	f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
-			var req *http.Request
-			if tc.recovery {
-				req = f.postRecoveryCodeRequest("", recoveryCodeTyped)
-			} else {
-				req = f.postCodeRequest("", "123456")
-			}
-			rr := httptest.NewRecorder()
-			f.pageRenderer.On("InternalServerError", rr, req, isTheMessage("user not found")).Return().Once()
+	req := f.postCodeRequest("", "123456")
+	rr := httptest.NewRecorder()
+	f.pageRenderer.On("InternalServerError", rr, req, isTheMessage("user not found")).Return().Once()
 
-			f.postHandler().ServeHTTP(rr, req)
+	f.postHandler().ServeHTTP(rr, req)
 
-			assert.Nil(t, req.PostForm, "submitted credential fields must not be extracted when user lookup fails")
-			f.assertNothingVerifiedOrWritten(t)
-			f.pageRenderer.AssertExpectations(t)
-		})
-	}
+	assert.Nil(t, req.PostForm, "submitted credential fields must not be extracted when user lookup fails")
+	f.assertNothingVerifiedOrWritten(t)
+	f.pageRenderer.AssertExpectations(t)
 }
