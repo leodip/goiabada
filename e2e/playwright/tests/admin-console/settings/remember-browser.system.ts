@@ -29,7 +29,7 @@ test("sidebar navigation, validation, review cancellation, and shortening confir
     await expectGroupRefusal(page, "level1-error", "level1-pwd", "Choose at least one sign-in method for level 1.");
     await page.locator("#level1-pwd").check();
     await page.locator("#btnSave").click();
-    await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
+    await expect(page.locator("#formSignInMethods").getByText("Sign-in methods saved.", { exact: true })).toBeVisible();
 
     await settingsNav.nth(2).click();
     await expect(page).toHaveURL(`${env.adminUrl}${rememberBrowserPath}`);

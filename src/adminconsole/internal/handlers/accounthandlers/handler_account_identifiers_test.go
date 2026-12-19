@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
@@ -100,7 +101,7 @@ func TestHandleAccountIdentifiersPost(t *testing.T) {
 				jar.keep(rr)
 
 				require.Equal(t, http.StatusFound, rr.Code)
-				assert.Equal(t, consoleBaseURL+"/account/profile", rr.Header().Get("Location"))
+				assert.Equal(t, consoleBaseURL+"/account/profile#formAccountUsername", rr.Header().Get("Location"))
 				require.Len(t, apiClient.sent, 1)
 				assert.Equal(t, handlertest.AccessToken, apiClient.token)
 				if tc.wantUsername == nil {
@@ -111,18 +112,42 @@ func TestHandleAccountIdentifiersPost(t *testing.T) {
 				}
 				assert.Equal(t, tc.wantPassword, apiClient.sent[0].CurrentPassword)
 
-				sess := readAccountSession(t, store, jar)
-				_, saved := sess.TakeFlash("/account/profile", "savedSuccessfully")
-				_, hasErr := sess.TakeFlash("/account/profile", "identifierError")
-				assert.True(t, saved)
-				assert.False(t, hasErr)
+				getHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, getHelper)
+				handlertest.ExpectRender(getHelper, "/layouts/menu_layout.html", "/account_profile.html").Once()
+				getReq := jar.send(handlertest.Request(http.MethodGet, "/account/profile", handlertest.WithAccessToken()))
+				getRR := httptest.NewRecorder()
+				HandleProfileGet(getHelper, store, &accountProfileRecorder{}).ServeHTTP(getRR, getReq)
+				jar.keep(getRR)
+
+				bind := handlertest.Bind(t, getHelper)
+				assert.Equal(t, true, bind["usernameSaved"])
+				assert.Equal(t, false, bind["savedSuccessfully"], "saving username must not flash profile savedSuccessfully")
+				assert.Empty(t, bind["identifierError"])
+
+				secondHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, secondHelper)
+				handlertest.ExpectRender(secondHelper, "/layouts/menu_layout.html", "/account_profile.html").Once()
+				secondGet := jar.send(handlertest.Request(http.MethodGet, "/account/profile", handlertest.WithAccessToken()))
+				HandleProfileGet(secondHelper, store, &accountProfileRecorder{}).ServeHTTP(httptest.NewRecorder(), secondGet)
+
+				secondBind := handlertest.Bind(t, secondHelper)
+				assert.Equal(t, false, secondBind["usernameSaved"], "usernameSaved flash must be consumed once")
+				assert.Equal(t, false, secondBind["savedSuccessfully"])
 			})
 		}
 	})
 
-	t.Run("HandleUsernamePost flashes identifierError on refusal without savedSuccessfully", func(t *testing.T) {
+	t.Run("HandleUsernamePost flashes identifierError on refusal and clears stale usernameSaved without savedSuccessfully", func(t *testing.T) {
 		store := newFlashTestStore()
 		jar := seedAccountSession(t, store, nil)
+		seedReq := jar.send(httptest.NewRequest(http.MethodGet, "/account/profile", nil))
+		seedSess, err := store.Get(seedReq, builtin.AdminConsoleSessionName)
+		require.NoError(t, err)
+		seedSess.SetFlash("/account/profile", "usernameSaved", "true")
+		seedRR := httptest.NewRecorder()
+		require.NoError(t, store.Save(seedReq, seedRR, seedSess))
+		jar.keep(seedRR)
 		apiClient := &recordingAccountUsernameAPI{
 			err: &apiclient.APIError{
 				StatusCode: http.StatusConflict,
@@ -149,9 +174,11 @@ func TestHandleAccountIdentifiersPost(t *testing.T) {
 
 		sess := readAccountSession(t, store, jar)
 		errMsg, hasErr := sess.TakeFlash("/account/profile", "identifierError")
+		_, usernameSaved := sess.TakeFlash("/account/profile", "usernameSaved")
 		_, saved := sess.TakeFlash("/account/profile", "savedSuccessfully")
 		assert.True(t, hasErr)
 		assert.Equal(t, "That username is already in use.", errMsg)
+		assert.False(t, usernameSaved, "refusal must clear stale usernameSaved")
 		assert.False(t, saved)
 	})
 
@@ -258,8 +285,10 @@ func TestHandleAccountIdentifiersPost(t *testing.T) {
 
 				sess := readAccountSession(t, store, jar)
 				_, saved := sess.TakeFlash(tc.returnPath, "savedSuccessfully")
+				_, usernameSaved := sess.TakeFlash(tc.returnPath, "usernameSaved")
 				_, hasErr := sess.TakeFlash(tc.returnPath, "identifierError")
 				assert.False(t, saved, "step-up must not flash savedSuccessfully")
+				assert.False(t, usernameSaved, "step-up must not flash usernameSaved")
 				assert.False(t, hasErr, "step-up must not flash identifierError")
 			})
 		}

@@ -845,7 +845,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Otomatiki"
 "adminconsole.account.profile.page_language_tooltip" = "Lugha ya kurasa hizi, ya kurasa za kuingia baada ya kuingiza nenosiri lako, na ya barua pepe unazotumiwa. Otomatiki hutumia lugha ambayo programu au kivinjari chako kinaomba, na lugha na eneo lako kwa barua pepe."
 "adminconsole.account.profile.saved_successfully" = "Wasifu umehifadhiwa."
-"adminconsole.account.profile.update_button" = "Hifadhi"
+"adminconsole.account.profile.update_button" = "Hifadhi wasifu"
+"adminconsole.account.profile.username_heading" = "Jina la mtumiaji la kuingia"
+"adminconsole.account.profile.save_username_button" = "Hifadhi jina la mtumiaji"
+"adminconsole.account.profile.username_saved" = "Jina la mtumiaji limehifadhiwa."
 
 # --- Account address --------------------------------------------------------
 
@@ -2730,6 +2733,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Sogeza juu"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Sogeza chini"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Sasisha chaguo"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Hifadhi mbinu za kuingia"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Mbinu za kuingia zimehifadhiwa."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Jina la kuingia"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Hifadhi jina la kuingia"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Jina la kuingia limehifadhiwa."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Aina za kipengele:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Mahitaji:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Mahitaji yanayokosekana:"

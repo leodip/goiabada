@@ -825,7 +825,10 @@
 "adminconsole.account.profile.page_language_automatic" = "自動"
 "adminconsole.account.profile.page_language_tooltip" = "これらのページ、パスワード入力後のログインページ、およびあなたに送信されるメールの言語です。「自動」では、アプリケーションまたはブラウザーが要求する言語を使用し、メールには「言語と地域」の設定を使用します。"
 "adminconsole.account.profile.saved_successfully" = "プロフィールを保存しました。"
-"adminconsole.account.profile.update_button" = "保存"
+"adminconsole.account.profile.update_button" = "プロフィールを保存"
+"adminconsole.account.profile.username_heading" = "ログイン用ユーザー名"
+"adminconsole.account.profile.save_username_button" = "ユーザー名を保存"
+"adminconsole.account.profile.username_saved" = "ユーザー名を保存しました。"
 
 # --- Account address --------------------------------------------------------
 
@@ -2689,6 +2692,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "上へ移動"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "下へ移動"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "選択を更新"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "ログイン方法を保存"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "ログイン方法を保存しました。"
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "ログイン名"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "ログイン名を保存"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "ログイン名を保存しました。"
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "要素の種類："
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "要件："
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "不足している前提条件："

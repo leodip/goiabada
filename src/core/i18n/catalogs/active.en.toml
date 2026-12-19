@@ -819,7 +819,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Automatic"
 "adminconsole.account.profile.page_language_tooltip" = "The language of these pages, of the sign-in pages once you have entered your password, and of the emails sent to you. Automatic uses the language the application or your browser asks for, and your language and region for emails."
 "adminconsole.account.profile.saved_successfully" = "Profile saved."
-"adminconsole.account.profile.update_button" = "Save"
+"adminconsole.account.profile.update_button" = "Save profile"
+"adminconsole.account.profile.username_heading" = "Sign-in username"
+"adminconsole.account.profile.save_username_button" = "Save username"
+"adminconsole.account.profile.username_saved" = "Username saved."
 
 # --- Account address --------------------------------------------------------
 
@@ -2704,6 +2707,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Move up"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Move down"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Update selection"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Save sign-in methods"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Sign-in methods saved."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Sign-in name"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Save sign-in name"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Sign-in name saved."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Factor kinds:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Requirements:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Missing prerequisites:"

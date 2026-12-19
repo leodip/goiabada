@@ -815,7 +815,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Automatique"
 "adminconsole.account.profile.page_language_tooltip" = "La langue de ces pages, des pages de connexion une fois votre mot de passe saisi, et des e-mails qui vous sont envoyés. Automatique utilise la langue que demande l’application ou votre navigateur et, pour les e-mails, votre langue et région."
 "adminconsole.account.profile.saved_successfully" = "Profil enregistré."
-"adminconsole.account.profile.update_button" = "Enregistrer"
+"adminconsole.account.profile.update_button" = "Enregistrer le profil"
+"adminconsole.account.profile.username_heading" = "Nom d’utilisateur de connexion"
+"adminconsole.account.profile.save_username_button" = "Enregistrer le nom d’utilisateur"
+"adminconsole.account.profile.username_saved" = "Nom d’utilisateur enregistré."
 
 # --- Account address --------------------------------------------------------
 
@@ -2700,6 +2703,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Monter"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Descendre"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Mettre à jour la sélection"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Enregistrer les méthodes de connexion"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Méthodes de connexion enregistrées."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Identifiant de connexion"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Enregistrer l’identifiant de connexion"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Identifiant de connexion enregistré."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Types de facteurs :"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Prérequis :"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Prérequis manquants :"

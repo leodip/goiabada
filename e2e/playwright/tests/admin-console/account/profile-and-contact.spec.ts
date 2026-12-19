@@ -9,7 +9,7 @@ import { uniqueIdentifier } from "../../../lib/unique";
 test("the user edits their own profile, refused fields keep what was typed, and the administrator sees what was saved", async ({ page, browser, users }) => {
   const user = await users.create();
   const own = await signInToConsole(browser, user);
-  const save = own.page.getByRole("button", { name: "Save", exact: true });
+  const save = own.page.getByRole("button", { name: "Save profile", exact: true });
   const dateOfBirth = own.page.locator("#dateOfBirth");
   await own.page.locator("#givenName").fill("Katherine");
   await own.page.locator("#familyName").fill("Johnson");
@@ -65,7 +65,7 @@ test("the user picks a time zone and a language by searching their lists, and th
   await language.fill("sw-CD");
   await language.press("Enter");
   await expect(language).toHaveValue(swCD);
-  await own.page.getByRole("button", { name: "Save", exact: true }).click();
+  await own.page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect(own.page.getByText("Profile saved.", { exact: true })).toBeVisible();
   await expect(zone).toHaveValue(lisbon);
   await expect(language).toHaveValue(swCD);
@@ -90,7 +90,7 @@ test("the user chooses a page language, which wins over ui_locales, and Automati
   await expect(pageLanguage).toHaveValue("");
   await expect(pageLanguage.locator("option").first()).toHaveText("Automatic");
   await pageLanguage.selectOption("pt-BR");
-  await own.page.getByRole("button", { name: "Save", exact: true }).click();
+  await own.page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect(own.page.getByText("Perfil salvo.", { exact: true })).toBeVisible();
   await expect(html).toHaveAttribute("lang", "pt-BR");
   await expect(own.page.getByLabel("Idioma das páginas", { exact: true })).toHaveValue("pt-BR");
@@ -101,7 +101,7 @@ test("the user chooses a page language, which wins over ui_locales, and Automati
 
   await own.page.goto(`${env.adminUrl}/account/profile`);
   await own.page.getByLabel("Idioma das páginas", { exact: true }).selectOption("");
-  await own.page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await own.page.getByRole("button", { name: "Salvar perfil", exact: true }).click();
   await expect(own.page.getByText("Profile saved.", { exact: true })).toBeVisible();
   await expect(html).toHaveAttribute("lang", "en");
   await expect(pageLanguage).toHaveValue("");
@@ -394,7 +394,7 @@ test("a filled language tag is saved", async ({ browser, users }) => {
   await own.page.locator("#givenName").focus();
   await autofill(language, "en-gb");
   await expect(language).toHaveValue(/^en-GB – /);
-  await own.page.getByRole("button", { name: "Save", exact: true }).click();
+  await own.page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect(own.page.getByText("Profile saved.", { exact: true })).toBeVisible();
   await own.page.reload();
   await expect(language).toHaveValue(/^en-GB – /);

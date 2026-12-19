@@ -811,7 +811,10 @@
 "adminconsole.account.profile.page_language_automatic" = "Otomatis"
 "adminconsole.account.profile.page_language_tooltip" = "Bahasa halaman-halaman ini, halaman masuk setelah Anda memasukkan kata sandi, dan email yang dikirimkan kepada Anda. Otomatis menggunakan bahasa yang diminta aplikasi atau browser Anda, serta bahasa dan wilayah Anda untuk email."
 "adminconsole.account.profile.saved_successfully" = "Profil disimpan."
-"adminconsole.account.profile.update_button" = "Simpan"
+"adminconsole.account.profile.update_button" = "Simpan profil"
+"adminconsole.account.profile.username_heading" = "Nama pengguna untuk masuk"
+"adminconsole.account.profile.save_username_button" = "Simpan nama pengguna"
+"adminconsole.account.profile.username_saved" = "Nama pengguna disimpan."
 
 # --- Account address --------------------------------------------------------
 
@@ -2677,6 +2680,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "Naikkan"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "Turunkan"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "Perbarui pilihan"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "Simpan metode masuk"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "Metode masuk disimpan."
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "Identitas masuk"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "Simpan identitas masuk"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "Identitas masuk disimpan."
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "Jenis faktor:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "Persyaratan:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "Prasyarat yang belum terpenuhi:"

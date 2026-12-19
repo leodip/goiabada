@@ -91,8 +91,9 @@ func HandleSignInMethodsGet(
 
 		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
 		_, draftExpired := sess.TakeFlash(r.URL.Path, "draftExpired")
+		_, identifierSaved := sess.TakeFlash(r.URL.Path, "identifierSaved")
 		identifierError, hasIdentifierError := sess.TakeFlash(r.URL.Path, "identifierError")
-		if hasIdentifierError || savedSuccessfully || draftExpired {
+		if hasIdentifierError || identifierSaved || savedSuccessfully || draftExpired {
 			if err = httpSession.Save(r, w, sess); err != nil {
 				httpHelper.InternalServerError(w, r, err)
 				return
@@ -102,9 +103,11 @@ func HandleSignInMethodsGet(
 		bind := map[string]interface{}{
 			"view":              buildSignInMethodsView(r.Context(), apiResp, apiResp.Level1, apiResp.Level2, "", true),
 			"savedSuccessfully": savedSuccessfully,
-			"identifierQuery":   r.URL.Query().Get("ui_locales"), "identifierError": identifierError,
-			"draftExpired": draftExpired,
-			"formAction":   rememberBrowserPathWithUILocales(r, signInMethodsSettingsPath),
+			"identifierSaved":   identifierSaved,
+			"identifierQuery":   r.URL.Query().Get("ui_locales"),
+			"identifierError":   identifierError,
+			"draftExpired":      draftExpired,
+			"formAction":        rememberBrowserPathWithUILocales(r, signInMethodsSettingsPath),
 		}
 
 		if err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_sign_in_methods.html", bind); err != nil {

@@ -20,7 +20,7 @@ type accountEmailRemovalAPI interface {
 }
 
 func HandleUsernamePost(helper HTTPHelper, store sessionstore.Store, client accountUsernameAPI, signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
-	return identifierPost(helper, store, signIn, baseURL, "/account/profile", func(r *http.Request, token string) error {
+	return identifierPost(helper, store, signIn, baseURL, "/account/profile", "usernameSaved", "#formAccountUsername", func(r *http.Request, token string) error {
 		var username *string
 		value := strings.TrimSpace(r.PostFormValue("username"))
 		if r.PostForm.Has("username") {
@@ -31,14 +31,14 @@ func HandleUsernamePost(helper HTTPHelper, store sessionstore.Store, client acco
 }
 
 func HandleEmailRemovePost(helper HTTPHelper, store sessionstore.Store, client accountEmailRemovalAPI, signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
-	return identifierPost(helper, store, signIn, baseURL, "/account/email", func(r *http.Request, token string) error {
+	return identifierPost(helper, store, signIn, baseURL, "/account/email", "savedSuccessfully", "", func(r *http.Request, token string) error {
 		return client.RemoveAccountEmail(r.Context(), token, &api.RemoveEmailRequest{CurrentPassword: r.PostFormValue("currentPassword")})
 	})
 }
 
 // Always re-read the profile after a credential change. Only the refusal text
 // crosses the redirect, never the password or a pending credential write.
-func identifierPost(helper HTTPHelper, store sessionstore.Store, signIn render.StepUpPreparer, baseURL, path string, update func(*http.Request, string) error) http.HandlerFunc {
+func identifierPost(helper HTTPHelper, store sessionstore.Store, signIn render.StepUpPreparer, baseURL, path, savedFlashKey, savedFragment string, update func(*http.Request, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		info, ok := reqctx.JWTInfoFrom(r.Context())
 		if !ok {
@@ -50,12 +50,12 @@ func identifierPost(helper HTTPHelper, store sessionstore.Store, signIn render.S
 			helper.InternalServerError(w, r, err)
 			return
 		}
-		redirect := func() {
+		redirect := func(fragment string) {
 			if err := store.Save(r, w, sess); err != nil {
 				helper.InternalServerError(w, r, err)
 				return
 			}
-			http.Redirect(w, r, baseURL+path, http.StatusFound)
+			http.Redirect(w, r, baseURL+path+fragment, http.StatusFound)
 		}
 		if err := update(r, info.TokenResponse.AccessToken); err != nil {
 			if render.IsStepUpRequired(err) {
@@ -63,12 +63,14 @@ func identifierPost(helper HTTPHelper, store sessionstore.Store, signIn render.S
 				return
 			}
 			render.HandleAPIErrorWithCallback(helper, w, r, err, func(message string) {
+				sess.TakeFlash(path, savedFlashKey)
 				sess.SetFlash(path, "identifierError", message)
-				redirect()
+				redirect("")
 			})
 			return
 		}
-		sess.SetFlash(path, "savedSuccessfully", "true")
-		redirect()
+		sess.TakeFlash(path, "identifierError")
+		sess.SetFlash(path, savedFlashKey, "true")
+		redirect(savedFragment)
 	}
 }

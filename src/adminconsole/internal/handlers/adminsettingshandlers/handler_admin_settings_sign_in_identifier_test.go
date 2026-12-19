@@ -43,8 +43,15 @@ func (f *fakeSignInIdentifierAPI) UpdateSettingsSignInIdentifier(
 }
 
 func TestHandleSignInIdentifierPost(t *testing.T) {
-	t.Run("splits body identifier ignoring query, invalidates cache once, flashes saved and preserves sanitized ui_locales", func(t *testing.T) {
+	t.Run("splits body identifier ignoring query, invalidates cache once, flashes identifierSaved without savedSuccessfully, clears stale error and preserves sanitized ui_locales", func(t *testing.T) {
 		store := newSettingsTestStore()
+		seedReq := httptest.NewRequest(http.MethodGet, signInMethodsSettingsPath, nil)
+		seedSess, err := store.Get(seedReq, builtin.AdminConsoleSessionName)
+		require.NoError(t, err)
+		seedSess.SetFlash(signInMethodsSettingsPath, "identifierError", "stale error")
+		seedRec := httptest.NewRecorder()
+		require.NoError(t, store.Save(seedReq, seedRec, seedSess))
+
 		apiClient := &fakeSignInIdentifierAPI{}
 		cache := &invalidationRecorder{}
 		httpHelper := handlersmocks.NewHTTPHelper(t)
@@ -56,30 +63,52 @@ func TestHandleSignInIdentifierPost(t *testing.T) {
 			handlertest.WithAccessToken(),
 			handlertest.WithForm(url.Values{"identifier": {"username:optional"}}),
 		)
+		for _, c := range seedRec.Result().Cookies() {
+			req.AddCookie(c)
+		}
 		rec := httptest.NewRecorder()
 
 		HandleSignInIdentifierPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusFound, rec.Code)
-		assert.Equal(t, consoleBaseURL+signInMethodsSettingsPath+"?ui_locales=pt-BR+de", rec.Header().Get("Location"))
+		assert.Equal(t, consoleBaseURL+signInMethodsSettingsPath+"?ui_locales=pt-BR+de#formSignInIdentifier", rec.Header().Get("Location"))
 		assert.Equal(t, handlertest.AccessToken, apiClient.token)
 		assert.Equal(t, []api.UpdateSettingsSignInIdentifierRequest{
 			{SignInIdentifier: "username", EmailCollection: "optional"},
 		}, apiClient.calls)
 		assert.Equal(t, 1, cache.invalidations)
 
+		cookies := rec.Result().Cookies()
 		getHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, getHelper)
 		handlertest.ExpectRender(getHelper, "/layouts/menu_layout.html", "/admin_settings_sign_in_methods.html").Once()
 		getReq := handlertest.Request(http.MethodGet, signInMethodsSettingsPath, handlertest.WithAccessToken())
-		for _, c := range rec.Result().Cookies() {
+		for _, c := range cookies {
 			getReq.AddCookie(c)
 		}
-		HandleSignInMethodsGet(getHelper, store, &fakeSignInMethodsAPI{current: defaultSignInMethodsFixture()}).ServeHTTP(httptest.NewRecorder(), getReq)
+		firstRec := httptest.NewRecorder()
+		HandleSignInMethodsGet(getHelper, store, &fakeSignInMethodsAPI{current: defaultSignInMethodsFixture()}).ServeHTTP(firstRec, getReq)
 
 		bind := handlertest.Bind(t, getHelper)
-		assert.Equal(t, true, bind["savedSuccessfully"])
-		assert.Empty(t, bind["identifierError"])
+		assert.Equal(t, true, bind["identifierSaved"])
+		assert.Equal(t, false, bind["savedSuccessfully"], "saving Sign in with must not flash Sign-in methods savedSuccessfully")
+		assert.Empty(t, bind["identifierError"], "successful save must clear stale identifierError")
+
+		if updated := firstRec.Result().Cookies(); len(updated) > 0 {
+			cookies = updated
+		}
+		secondHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, secondHelper)
+		handlertest.ExpectRender(secondHelper, "/layouts/menu_layout.html", "/admin_settings_sign_in_methods.html").Once()
+		secondGet := handlertest.Request(http.MethodGet, signInMethodsSettingsPath, handlertest.WithAccessToken())
+		for _, c := range cookies {
+			secondGet.AddCookie(c)
+		}
+		HandleSignInMethodsGet(secondHelper, store, &fakeSignInMethodsAPI{current: defaultSignInMethodsFixture()}).ServeHTTP(httptest.NewRecorder(), secondGet)
+
+		secondBind := handlertest.Bind(t, secondHelper)
+		assert.Equal(t, false, secondBind["identifierSaved"], "identifierSaved flash must be consumed once")
+		assert.Equal(t, false, secondBind["savedSuccessfully"])
 	})
 
 	for _, tc := range []struct {
@@ -103,6 +132,13 @@ func TestHandleSignInIdentifierPost(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newSettingsTestStore()
+			seedReq := httptest.NewRequest(http.MethodGet, signInMethodsSettingsPath, nil)
+			seedSess, err := store.Get(seedReq, builtin.AdminConsoleSessionName)
+			require.NoError(t, err)
+			seedSess.SetFlash(signInMethodsSettingsPath, "identifierSaved", "true")
+			seedRec := httptest.NewRecorder()
+			require.NoError(t, store.Save(seedReq, seedRec, seedSess))
+
 			apiClient := &fakeSignInIdentifierAPI{
 				err: &apiclient.APIError{StatusCode: tc.status, Code: tc.code, Message: tc.msg},
 			}
@@ -116,6 +152,9 @@ func TestHandleSignInIdentifierPost(t *testing.T) {
 				handlertest.WithAccessToken(),
 				handlertest.WithForm(url.Values{"identifier": {"username:none"}}),
 			)
+			for _, c := range seedRec.Result().Cookies() {
+				postReq.AddCookie(c)
+			}
 			postRec := httptest.NewRecorder()
 			HandleSignInIdentifierPost(httpHelper, store, apiClient, cache, &recordingStepUpPreparer{}, consoleBaseURL).ServeHTTP(postRec, postReq)
 
@@ -136,6 +175,7 @@ func TestHandleSignInIdentifierPost(t *testing.T) {
 
 			firstBind := handlertest.Bind(t, firstHelper)
 			assert.Equal(t, tc.msg, firstBind["identifierError"])
+			assert.Equal(t, false, firstBind["identifierSaved"], "refusal must clear stale identifierSaved")
 			assert.Equal(t, false, firstBind["savedSuccessfully"])
 
 			if updated := firstRec.Result().Cookies(); len(updated) > 0 {
@@ -152,6 +192,7 @@ func TestHandleSignInIdentifierPost(t *testing.T) {
 
 			secondBind := handlertest.Bind(t, secondHelper)
 			assert.Empty(t, secondBind["identifierError"], "identifierError flash must be consumed once")
+			assert.Equal(t, false, secondBind["identifierSaved"])
 			assert.Equal(t, false, secondBind["savedSuccessfully"])
 		})
 	}
@@ -205,8 +246,10 @@ func TestHandleSignInIdentifierPost(t *testing.T) {
 		sess, sessErr := store.Get(checkReq, builtin.AdminConsoleSessionName)
 		require.NoError(t, sessErr)
 		_, saved := sess.TakeFlash(signInMethodsSettingsPath, "savedSuccessfully")
+		_, identifierSaved := sess.TakeFlash(signInMethodsSettingsPath, "identifierSaved")
 		_, hasErr := sess.TakeFlash(signInMethodsSettingsPath, "identifierError")
 		assert.False(t, saved, "step-up must not flash savedSuccessfully")
+		assert.False(t, identifierSaved, "step-up must not flash identifierSaved")
 		assert.False(t, hasErr, "step-up must not flash identifierError")
 	})
 }

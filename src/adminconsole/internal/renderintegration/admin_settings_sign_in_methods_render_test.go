@@ -220,6 +220,9 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 
 		assert.Contains(t, out, `<form class="panel" id="formSignInMethods" method="post" action="/admin/settings/sign-in-methods" novalidate>`)
 		assert.Contains(t, out, `<form class="panel mt-6" id="formSignInIdentifier" method="post" action="/admin/settings/sign-in-identifier">`)
+		assert.Contains(t, text, `>Save sign-in methods</button>`)
+		assert.Contains(t, out, `<h2 class="panel-title">Sign-in name</h2>`)
+		assert.Contains(t, out, `<button id="btnSaveSignInIdentifier" class="button button-primary" type="submit">Save sign-in name</button>`)
 		assert.Contains(t, out, `id="level1-pwd"`)
 		assert.Contains(t, out, `<bdi dir="ltr">future_magic</bdi>`)
 		assert.Contains(t, out, `id="level1-future_magic"`)
@@ -253,6 +256,34 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 		require.Greater(t, idErrPos, idFormPos, "identifierError must render inside the Sign in with panel")
 		assert.Contains(t, outWithIdentifierErr[idFormPos:idErrPos], `<svg`, "identifierError notice must include its standard icon")
 
+		outWithIdentifierSaved := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", map[string]interface{}{
+				"view":            view,
+				"identifierSaved": true,
+			}, nil, "openid authserver:manage-settings", "en", settings)
+		idSavedFormPos := strings.Index(outWithIdentifierSaved, `id="formSignInIdentifier"`)
+		idSavedPos := strings.Index(outWithIdentifierSaved, "Sign-in name saved.")
+		require.Greater(t, idSavedFormPos, -1)
+		require.Greater(t, idSavedPos, idSavedFormPos, "identifierSaved must render inside #formSignInIdentifier")
+		assert.Contains(t, outWithIdentifierSaved[idSavedFormPos:idSavedPos], `<svg`, "identifierSaved notice must include its standard icon")
+		assert.NotContains(t, outWithIdentifierSaved[:idSavedFormPos], "notice-positive", "identifierSaved must not render inside #formSignInMethods")
+		assert.NotContains(t, outWithIdentifierSaved, "Sign-in methods saved.")
+
+		outWithMethodsSaved := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", map[string]interface{}{
+				"view":              view,
+				"savedSuccessfully": true,
+			}, nil, "openid authserver:manage-settings", "en", settings)
+		methodsSavedFormPos := strings.Index(outWithMethodsSaved, `id="formSignInMethods"`)
+		methodsSavedIDFormPos := strings.Index(outWithMethodsSaved, `id="formSignInIdentifier"`)
+		methodsSavedPos := strings.Index(outWithMethodsSaved, "Sign-in methods saved.")
+		require.Greater(t, methodsSavedFormPos, -1)
+		require.Greater(t, methodsSavedIDFormPos, methodsSavedFormPos)
+		require.Greater(t, methodsSavedPos, methodsSavedFormPos)
+		assert.Less(t, methodsSavedPos, methodsSavedIDFormPos, "savedSuccessfully must render inside #formSignInMethods")
+		assert.NotContains(t, outWithMethodsSaved[methodsSavedIDFormPos:], "notice-positive", "savedSuccessfully must not render inside #formSignInIdentifier")
+		assert.NotContains(t, outWithMethodsSaved, "Sign-in name saved.")
+
 		viewWithPreview := view
 		viewWithPreview.ShowUpdateSelection = true
 		outWithPreview := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html",
@@ -263,11 +294,22 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 
 	t.Run("reader sees detail lists with the same facts and advice, without form controls", func(t *testing.T) {
 		out := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html",
-			"/admin_settings_sign_in_methods.html", map[string]interface{}{"view": view}, nil, "openid authserver:read-settings", "en", settings)
+			"/admin_settings_sign_in_methods.html", map[string]interface{}{
+				"view":            view,
+				"identifierSaved": true,
+			}, nil, "openid authserver:read-settings", "en", settings)
 		text := html.UnescapeString(out)
 
 		assert.Contains(t, out, `<dl class="detail-list">`)
-		assert.Contains(t, out, `<div class="panel mt-6">`, "read-only Sign in with panel must have mt-6 spacing below Sign-in methods")
+		assert.Contains(t, out, `<div class="panel mt-6" id="signInIdentifierPanel">`, "read-only Sign in with panel must have mt-6 spacing below Sign-in methods")
+		idPanelPos := strings.Index(out, `id="signInIdentifierPanel"`)
+		idSavedPos := strings.Index(out, "Sign-in name saved.")
+		require.Greater(t, idPanelPos, -1)
+		require.Greater(t, idSavedPos, idPanelPos, "reader identifierSaved must render inside #signInIdentifierPanel")
+		assert.Contains(t, out[idPanelPos:idSavedPos], `<svg`, "reader identifierSaved notice must include its standard icon")
+		assert.NotContains(t, out[:idPanelPos], "notice-positive", "reader identifierSaved must not render inside the top Sign-in methods panel")
+		assert.Contains(t, out[idPanelPos:], `<h2 class="panel-title">Sign-in name</h2>`)
+		assert.Contains(t, out[idPanelPos:], `<dt>Sign in with</dt>`)
 		assert.Contains(t, text, "Password")
 		assert.Contains(t, out, `<bdi dir="ltr">future_magic</bdi>`)
 		assert.Contains(t, text, "Authenticator app")
@@ -276,6 +318,7 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 		assert.Contains(t, out, `<div class="notice notice-caution" role="status" id="level2-warning-0">`)
 		assert.NotContains(t, out, `<form`)
 		assert.NotContains(t, out, `id="btnSave"`)
+		assert.NotContains(t, out, `id="btnSaveSignInIdentifier"`)
 		assert.NotContains(t, out, `name="move"`)
 		assert.NotContains(t, out, `type="checkbox"`)
 	})

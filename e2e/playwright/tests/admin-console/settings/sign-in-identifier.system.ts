@@ -18,8 +18,9 @@ test("sign-in and signup use the active name for native validation, focus and au
   const select = async (choice: string) => {
     await page.goto(settings);
     await page.locator("#identifier").selectOption(choice);
-    await page.locator('form:has(#identifier) button[type="submit"]').click();
-    await expect(page.locator(".notice-positive")).toBeVisible();
+    await page.locator("#btnSaveSignInIdentifier").click();
+    await expect(page.locator("#formSignInIdentifier").getByText("Sign-in name saved.", { exact: true })).toBeVisible();
+    await expect(page.locator("#formSignInMethods .notice-positive")).toHaveCount(0);
     await expect(page.locator("#identifier")).toHaveValue(choice);
   };
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });

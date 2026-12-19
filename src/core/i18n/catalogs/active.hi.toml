@@ -862,7 +862,10 @@
 "adminconsole.account.profile.page_language_automatic" = "स्वचालित"
 "adminconsole.account.profile.page_language_tooltip" = "इन पेजों की भाषा, पासवर्ड दर्ज करने के बाद लॉग इन पेजों की भाषा, और आपको भेजे जाने वाले ईमेल की भाषा। स्वचालित पर पेज वह भाषा लेते हैं जो ऐप्लिकेशन या आपका ब्राउज़र मांगता है, और ईमेल आपकी भाषा और क्षेत्र से।"
 "adminconsole.account.profile.saved_successfully" = "प्रोफ़ाइल सेव कर दी गई है।"
-"adminconsole.account.profile.update_button" = "सेव करें"
+"adminconsole.account.profile.update_button" = "प्रोफ़ाइल सेव करें"
+"adminconsole.account.profile.username_heading" = "लॉग इन उपयोगकर्ता नाम"
+"adminconsole.account.profile.save_username_button" = "उपयोगकर्ता नाम सेव करें"
+"adminconsole.account.profile.username_saved" = "उपयोगकर्ता नाम सेव किया गया।"
 
 # --- Account address --------------------------------------------------------
 
@@ -2747,6 +2750,11 @@
 "adminconsole.admin_settings.sign_in_methods.move_up" = "ऊपर ले जाएं"
 "adminconsole.admin_settings.sign_in_methods.move_down" = "नीचे ले जाएं"
 "adminconsole.admin_settings.sign_in_methods.update_selection_button" = "चयन अपडेट करें"
+"adminconsole.admin_settings.sign_in_methods.save_button" = "लॉग इन तरीके सेव करें"
+"adminconsole.admin_settings.sign_in_methods.saved_successfully" = "लॉग इन तरीके सेव किए गए।"
+"adminconsole.admin_settings.sign_in_methods.identifier_heading" = "लॉग इन नाम"
+"adminconsole.admin_settings.sign_in_methods.save_identifier_button" = "लॉग इन नाम सेव करें"
+"adminconsole.admin_settings.sign_in_methods.identifier_saved" = "लॉग इन नाम सेव किया गया।"
 "adminconsole.admin_settings.sign_in_methods.kinds_label" = "कारक प्रकार:"
 "adminconsole.admin_settings.sign_in_methods.needs_label" = "आवश्यकताएं:"
 "adminconsole.admin_settings.sign_in_methods.missing_needs_label" = "अनुपस्थित पूर्व-आवश्यकताएं:"
