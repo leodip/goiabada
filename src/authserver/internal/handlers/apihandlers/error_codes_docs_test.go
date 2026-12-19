@@ -44,7 +44,6 @@ var apiErrorCodes = map[string]string{
 	"SECRET_KEY_NOT_ACCEPTED":              "adminconsole: isHandledAccountOTPError.",
 	"OTP_ALREADY_ENABLED":                  "adminconsole: handler_account_otp.go reloads the page on it, from the enable and from the enrolment fetch.",
 	"TWO_FACTOR_NOT_ENABLED":               "adminconsole: the Recovery codes page reloads if the last second factor is gone.",
-
 	"OTP_NOT_ENABLED":                      "adminconsole: handler_account_otp.go reloads the page on it, from the disable.",
 	"RECOVERY_CODES_NOT_FOUND":             "adminconsole: the Account recovery codes page and the admin user authentication page reload after a stale removal.",
 	"INVALID_RECOVERY_CODE":                "400 on the account's own deletion: the recovery code sent in place of an authenticator code is wrong or already used, the sign-in page's answer to both (#783).",

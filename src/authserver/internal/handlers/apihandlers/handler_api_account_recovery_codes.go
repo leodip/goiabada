@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
@@ -112,6 +113,15 @@ func recoveryCodesOwner(w http.ResponseWriter, r *http.Request, database account
 	return user, subject
 }
 
+func writeRecoveryCodesChangeError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, recoverycode.ErrPasswordChanged) {
+		// As on account deletion, a previously correct password was not a failed guess.
+		writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountPasswordIncorrect, nil), "AUTHENTICATION_FAILED", http.StatusBadRequest)
+		return
+	}
+	writeInternalServerError(w, r, err)
+}
+
 // HandleAccountRecoveryCodesPost creates or replaces a set and returns it once.
 func HandleAccountRecoveryCodesPost(
 	database accountRecoveryCodesDatabase,
@@ -132,7 +142,7 @@ func HandleAccountRecoveryCodesPost(
 
 		codes, current, replaced, err := recoverycode.CreateOrReplace(r.Context(), database, user)
 		if err != nil {
-			writeInternalServerError(w, r, err)
+			writeRecoveryCodesChangeError(w, r, err)
 			return
 		}
 		if len(codes) == 0 {
@@ -168,9 +178,9 @@ func HandleAccountRecoveryCodesDelete(database accountRecoveryCodesDatabase, aud
 		if user == nil {
 			return
 		}
-		current, deleted, err := recoverycode.Delete(r.Context(), database, user.ID)
+		current, deleted, err := recoverycode.Delete(r.Context(), database, user)
 		if err != nil {
-			writeInternalServerError(w, r, err)
+			writeRecoveryCodesChangeError(w, r, err)
 			return
 		}
 		if current == nil {

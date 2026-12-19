@@ -2642,7 +2642,9 @@ have plain names, which section 2.2.2 allows.
     malformed-`amr` grant is challenged before body parsing, user lookup, password verification or
     password failure charges. Only the console client can receive plaintext recovery codes.
     POST puts `RequireAdminConsoleClient` before both limiters. DELETE remains available to
-    any account client with the password. GET returns eligibility, total, unused count and
+    any account client with the password. Both mutations recheck the verified password hash
+    under the user lock. A concurrent password change returns `AUTHENTICATION_FAILED`
+    without charging a failed guess. GET returns eligibility, total, unused count and
     lockout status even on a remembered grant (#1171 decision 3, #1262).
   - In the admin console, `HandleChangePasswordPost` (`/account/change-password`), `HandleOTPGet`
     (on `GetAccountOTPEnrollment`), `HandleOTPPost` (on enable, disable and blank-code enrollment redraws),

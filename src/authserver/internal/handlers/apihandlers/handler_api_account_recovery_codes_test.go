@@ -94,6 +94,36 @@ func TestHandleAccountRecoveryCodesGet_UnknownUserIs404(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
 
+// The password was correct when verified, but another request changed it
+// before this request locked the row. Neither mutation may use that proof.
+func TestHandleAccountRecoveryCodes_PasswordChangedBeforeLock(t *testing.T) {
+	user := recoveryCodesUser(t)
+	changed := *user
+	changed.PasswordHash = hashTestPassword(t, "a different password")
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			db.EXPECT().GetUserBySubject(mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+			datamocks.ExpectRunInTransaction(db, recoveryCodesTx)
+			db.EXPECT().GetUserByIDForUpdate(mock.Anything, recoveryCodesTx, user.ID).Return(&changed, nil).Once()
+			notifier := &recordingAccountNotifier{}
+			credentials := &countingCredentials{}
+			handler := HandleAccountRecoveryCodesPost
+			if method == http.MethodDelete {
+				handler = HandleAccountRecoveryCodesDelete
+			}
+			req := recoveryCodesPostRequest(t, recoveryCodesPassword)
+			req.Method = method
+			rr := httptest.NewRecorder()
+			handler(db, handlersmocks.NewAuditLogger(t), credentials, notifier).ServeHTTP(rr, req)
+			require.Equal(t, http.StatusBadRequest, rr.Code)
+			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+			assert.Empty(t, notifier.sent)
+			assert.Zero(t, credentials.failures)
+		})
+	}
+}
+
 func TestHandleAccountRecoveryCodesDelete_AbsentSetLeavesFailuresAlone(t *testing.T) {
 	db := datamocks.NewDatabase(t)
 	user := recoveryCodesUser(t)

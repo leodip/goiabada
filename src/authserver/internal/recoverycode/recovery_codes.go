@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"errors"
 	"strings"
 	"unicode"
 
@@ -271,6 +272,21 @@ type lockingDatabase interface {
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 }
 
+// ErrPasswordChanged means the password verified before the transaction is no longer current.
+var ErrPasswordChanged = errors.New("the password changed before the recovery code update")
+
+// Compare under the lock on every attempt, keeping password verification outside the transaction.
+func lockOwner(ctx context.Context, db lockingDatabase, tx *sql.Tx, verified *record.User) (*record.User, error) {
+	current, err := db.GetUserByIDForUpdate(ctx, tx, verified.ID)
+	if err != nil || current == nil {
+		return nil, err
+	}
+	if current.PasswordHash != verified.PasswordHash {
+		return nil, ErrPasswordChanged
+	}
+	return current, nil
+}
+
 type CreateDatabase interface {
 	lockingDatabase
 	SetWriter
@@ -286,7 +302,7 @@ func CreateOrReplace(ctx context.Context, db CreateDatabase, user *record.User) 
 	}
 	err = db.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		codes, current, replaced = nil, nil, false
-		row, readErr := db.GetUserByIDForUpdate(ctx, tx, user.ID)
+		row, readErr := lockOwner(ctx, db, tx, user)
 		if readErr != nil {
 			return readErr
 		}
@@ -315,18 +331,18 @@ type DeleteDatabase interface {
 }
 
 // Delete removes the current set without changing sessions or Level2Generation.
-func Delete(ctx context.Context, db DeleteDatabase, userID int64) (current *record.User, deleted bool, err error) {
+func Delete(ctx context.Context, db DeleteDatabase, user *record.User) (current *record.User, deleted bool, err error) {
 	err = db.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		deleted = false
 		var txErr error
-		current, txErr = db.GetUserByIDForUpdate(ctx, tx, userID)
+		current, txErr = lockOwner(ctx, db, tx, user)
 		if txErr != nil || current == nil {
 			return txErr
 		}
 		// A stale explicit delete leaves even a nonzero failure count alone.
-		deleted, txErr = db.DeleteUserRecoveryCodes(ctx, tx, userID)
+		deleted, txErr = db.DeleteUserRecoveryCodes(ctx, tx, user.ID)
 		if txErr == nil && deleted {
-			txErr = db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, userID)
+			txErr = db.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
 		}
 		return txErr
 	})
