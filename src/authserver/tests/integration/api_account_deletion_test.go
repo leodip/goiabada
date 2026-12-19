@@ -419,6 +419,12 @@ func TestAPIAccountDeletion_OnlyTheThresholdDisablesRecoveryCodes(t *testing.T) 
 		assert.Equal(t, "INVALID_RECOVERY_CODE", body["error_code"])
 		assert.Equal(t, api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 10, LockedOut: true}, recoveryStatus(t, token))
 	}
+	// The same set is locked at sign-in. Even a valid unused code must be
+	// refused there without triggering another lockout audit or notice.
+	client, redirect := createPublicClientAt(t, record.ACRLevel2Mandatory)
+	_, refused, _ := recoveryCodeSignInTo(t, client, redirect, user, deletionUserPassword, codes[1])
+	assertRecoveryCodeRefused(t, refused)
+	assert.Equal(t, 10, unusedRecoveryCodesForTest(t, user.ID))
 	assert.Len(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesDisabled), 1)
 	require.Len(t, awaitMailWithSubject(t, user.Email, "Your recovery codes were disabled", 1), 1)
 	status, body := postRecoveryCodes(t, token, deletionUserPassword)
