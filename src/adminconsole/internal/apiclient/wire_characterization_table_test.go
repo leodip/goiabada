@@ -1985,6 +1985,23 @@ func wireCharacterization() []wireCase {
 			want: "/users/42/picture.png",
 		},
 		{
+			name: "GetUserRecoveryCodes",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return c.GetUserRecoveryCodes(ctx, charAccessToken, 42)
+			},
+			verb: "GET", path: "/api/v1/admin/users/42/recovery-codes",
+			successStatus: 200, reply: `{"total":10,"remaining":4,"lockedOut":true}`,
+			want: &api.UserRecoveryCodesResponse{Total: 10, Remaining: 4, LockedOut: true},
+		},
+		{
+			name: "DeleteUserRecoveryCodes",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.DeleteUserRecoveryCodes(ctx, charAccessToken, 42)
+			},
+			verb: "DELETE", path: "/api/v1/admin/users/42/recovery-codes",
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
 			name: "DeleteUserProfilePicture",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				return nil, c.DeleteUserProfilePicture(ctx, charAccessToken, 42)

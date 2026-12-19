@@ -50,6 +50,10 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/password":
 			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/recovery-codes":
+			_, _ = w.Write([]byte(`{"total":10,"remaining":4,"lockedOut":false}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/users/7/recovery-codes":
+			_, _ = w.Write([]byte(`{"success":true}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/otp":
 			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/profile-picture":
@@ -144,6 +148,7 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"address get", http.MethodGet, "/admin/users/7/address", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
 		{"address post", http.MethodPost, "/admin/users/7/address", "addressLine1=1+Main", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:support-users", http.StatusFound, false},
 		{"authentication get", http.MethodGet, "/admin/users/7/authentication", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"recovery codes removal", http.MethodPost, "/admin/users/7/authentication/remove-recovery-codes", "", "application/x-www-form-urlencoded", "openid authserver:support-users", "openid authserver:read-users", http.StatusFound, false},
 		{"authentication post", http.MethodPost, "/admin/users/7/authentication", "formAction=password&newPassword=Password123!", "application/x-www-form-urlencoded", "openid authserver:support-users", "openid authserver:read-users", http.StatusFound, false},
 		{"sessions get", http.MethodGet, "/admin/users/7/sessions", "", "", "openid authserver:support-users", "openid authserver:grant-permissions", http.StatusOK, false},
 		{"sessions post", http.MethodPost, "/admin/users/7/sessions", `{"userSessionId":99}`, "application/json", "openid authserver:support-users", "openid authserver:read-users", http.StatusOK, true},

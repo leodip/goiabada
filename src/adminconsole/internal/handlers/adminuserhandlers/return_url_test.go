@@ -265,3 +265,7 @@ func TestUserPageSaves_ReturnToTheListPositionEscaped(t *testing.T) {
 		})
 	}
 }
+
+func (returnURLStubAPIClient) GetUserRecoveryCodes(context.Context, string, int64) (*api.UserRecoveryCodesResponse, error) {
+	return &api.UserRecoveryCodesResponse{}, nil
+}

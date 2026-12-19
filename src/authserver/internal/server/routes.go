@@ -123,7 +123,7 @@ func (a adminRoutes) route(method, pattern string, ability abilities.Ability, cl
 }
 
 // Classify the registered API operation, never a caller-controlled request path.
-// Sign-in username, email, password and OTP changes also check the target under the administrators' lock.
+// Sign-in username, email, password, OTP and recovery code changes also check the target under the administrators' lock.
 func selectiveOperation(method, pattern string, class adminRouteCeilings) bool {
 	if slices.Contains(class.ceilings, ceilingGrant) {
 		return true
@@ -441,6 +441,8 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/users/{id}/phone", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserPhonePut(s.database, phoneValidator, auditLogger))
 		admin.route(http.MethodPut, "/users/{id}/password", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserPasswordPut(s.database, passwordValidator, auditLogger, notifier, logoutTokens))
 		admin.route(http.MethodPut, "/users/{id}/otp", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserOTPPut(s.database, auditLogger, notifier))
+		admin.read("/users/{id}/recovery-codes", abilities.UsersFind, apihandlers.HandleUserRecoveryCodesGet(s.database))
+		admin.route(http.MethodDelete, "/users/{id}/recovery-codes", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserRecoveryCodesDelete(s.database, auditLogger, notifier))
 		admin.read("/users/{id}/profile-picture", abilities.UsersFind, apihandlers.HandleUserProfilePictureGet(s.database, baseURL))
 		admin.route(http.MethodPost, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePicturePost(s.database, auditLogger, baseURL, maxUploadBytes))
 		admin.route(http.MethodDelete, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePictureDelete(s.database, auditLogger))

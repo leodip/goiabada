@@ -705,6 +705,11 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 			wantReturnPath: "/admin/users/9/authentication", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/users/9/password",
 		},
 		{
+			name: "user recovery codes removal", method: http.MethodPost, path: "/admin/users/9/authentication/remove-recovery-codes?page=2",
+			form:           url.Values{},
+			wantReturnPath: "/admin/users/9/authentication", wantAPIMethod: http.MethodDelete, wantAPIPath: "/api/v1/admin/users/9/recovery-codes",
+		},
+		{
 			name: "user authentication POST otp", method: http.MethodPost, path: "/admin/users/9/authentication?page=2",
 			form:           url.Values{},
 			wantReturnPath: "/admin/users/9/authentication", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/users/9/otp",

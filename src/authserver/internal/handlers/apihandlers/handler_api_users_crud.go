@@ -124,14 +124,14 @@ func HandleUserGet(
 	}
 }
 
-// Sign-in username, email, password and authenticator changes for the caller belong to Account,
+// The caller changes their own sign-in name and credentials through Account,
 // which checks the current password and any required second factor.
 func refuseSelfCredentialChange(w http.ResponseWriter, r *http.Request, userID int64) bool {
 	actor, ok := reqctx.ActingUserIDFrom(r.Context())
 	if !ok || actor != userID {
 		return false
 	}
-	writeJSONError(w, "Use the Account API to change your own email, sign-in username, password or two-factor authentication.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
+	writeJSONError(w, "Use the Account API to change your own email, sign-in username, password, two-factor authentication or recovery codes.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
 	return true
 }
 
@@ -409,7 +409,7 @@ func HandleUserOTPPut(
 		verifyTarget := holdsManage && middleware.AdminVerificationDue(r, time.Now())
 
 		// Disable OTP. Clearing the secret, turning otp_enabled off, resetting the consumed-step
-		// marker, deleting recovery codes, advancing otp_config_generation, purging remembered
+		// marker, deleting recovery codes on last-method removal, advancing otp_config_generation, purging remembered
 		// browsers, and lowering sessions are one atomic operation, shared with the account API's
 		// disable branch (#111 decisions 4 and 13, #1170 decision 4); otpcredential.Remove carries
 		// the reasoning. For callers below authserver:manage, the removal runs in a transaction

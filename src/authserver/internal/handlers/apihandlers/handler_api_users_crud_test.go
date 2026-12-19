@@ -2431,3 +2431,20 @@ func TestHandleUserCreatePost_UsernameValidationAndConflict(t *testing.T) {
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
+
+// The transaction can fail after the delete succeeds. No external effect belongs to that attempt.
+func TestUserRecoveryCodesDelete_CommitFailureSendsNoNoticeOrAudit(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	logger := handlersmocks.NewAuditLogger(t)
+	notifier := &recordingAccountNotifier{}
+	user := &record.User{ID: targetUserID, Enabled: true, EmailVerified: true, Email: "target@example.com"}
+	datamocks.ExpectRunInTransactionThenFail(database, otpDisableTx, errors.New("commit failed"))
+	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
+	database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(true, nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+	r := targetRequest(http.MethodDelete, "/api/v1/admin/users/52/recovery-codes", "", "authserver:manage", map[string]string{"id": "52"})
+	rr := httptest.NewRecorder()
+	HandleUserRecoveryCodesDelete(database, logger, notifier).ServeHTTP(rr, r)
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	assert.Empty(t, notifier.sent)
+}

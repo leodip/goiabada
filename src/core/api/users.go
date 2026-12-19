@@ -468,3 +468,10 @@ type UserExportRefreshTokenResponse struct {
 	UserAgent            string     `json:"userAgent"`
 	AuthenticatedAt      *time.Time `json:"authenticatedAt"`
 }
+
+// UserRecoveryCodesResponse exposes only the status of the current set.
+type UserRecoveryCodesResponse struct {
+	Total     int  `json:"total"`
+	Remaining int  `json:"remaining"`
+	LockedOut bool `json:"lockedOut"`
+}

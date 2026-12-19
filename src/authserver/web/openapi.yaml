@@ -664,6 +664,70 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/users/{id}/recovery-codes:
+    get:
+      tags: [Users]
+      summary: Get recovery code status
+      description: |
+        Read the current set's size, unused count and lockout status.
+        A fully used set has zero remaining. A missing set has a total of zero.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, `authserver:support-users`, or
+        `authserver:grant-permissions`.
+      operationId: getUserRecoveryCodes
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Recovery code status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRecoveryCodesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags: [Users]
+      summary: Remove recovery codes
+      description: |
+        Remove the user's entire set and clear its lockout. Existing sessions stay active.
+        If no set exists, the API returns 400 `RECOVERY_CODES_NOT_FOUND`.
+        Use the Account API for your own credentials. A self-reset returns
+        `403 SELF_CHANGE_REQUIRES_ACCOUNT`. Only `authserver:manage` can remove
+        another administrator's codes, subject to selective verification.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
+      operationId: deleteUserRecoveryCodes
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Recovery codes removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/users/{id}/profile-picture:
     get:
       tags: [Users]
@@ -10606,6 +10670,20 @@ components:
       properties:
         enabled:
           type: boolean
+
+    UserRecoveryCodesResponse:
+      type: object
+      required: [total, remaining, lockedOut]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        remaining:
+          type: integer
+          minimum: 0
+        lockedOut:
+          type: boolean
+          description: The set is disabled after too many consecutive failures.
 
     UpdateUserOTPRequest:
       type: object

@@ -225,3 +225,7 @@ func TestRender_PasswordPages_TheHintFollowsTheStoredPolicy(t *testing.T) {
 		})
 	}
 }
+
+func (passwordPage) GetUserRecoveryCodes(context.Context, string, int64) (*api.UserRecoveryCodesResponse, error) {
+	return &api.UserRecoveryCodesResponse{}, nil
+}

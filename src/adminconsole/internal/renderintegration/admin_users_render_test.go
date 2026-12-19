@@ -16,8 +16,10 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -800,4 +802,53 @@ func TestRender_AdminUsersTabs_HidesEmailTabWhenCollectionNone(t *testing.T) {
 	}
 	optionalOut := renderPageWith(t, "/admin/users/7/details", "/layouts/menu_layout.html", "/admin_users_details.html", bind, nil, "en", optionalSettings)
 	assert.Contains(t, optionalOut, `href="/admin/users/7/email`)
+}
+
+func TestRender_AdminUsersAuthentication_RecoveryCodes(t *testing.T) {
+	const action = "/admin/users/5/authentication/remove-recovery-codes"
+	codes := &api.UserRecoveryCodesResponse{Total: 10, Remaining: 3, LockedOut: true}
+	bind := map[string]any{
+		"user":          &api.UserResponse{ID: 5, Subject: "target", Email: "someone@example.com"},
+		"callerCan":     api.UserCallerCanResponse{Change: true},
+		"recoveryCodes": codes, "page": "3", "query": "a&b",
+	}
+	for _, locale := range i18n.CatalogTags() {
+		t.Run(locale, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_users_authentication.html", bind, locale, true)
+			_, panel, found := strings.Cut(out, `id="recoveryCodes"`)
+			require.True(t, found)
+			assert.Contains(t, panel, "3 / 10")
+			assert.Contains(t, panel, "notice-caution")
+			assert.Contains(t, panel, action+"?page=3&amp;query=a%26b")
+			assert.Contains(t, panel, `data-confirm-dialog="confirmRemoveRecoveryCodes"`)
+			assert.NotContains(t, panel, "adminconsole.admin_users.authentication.")
+			if locale == "en" {
+				assert.Contains(t, panel, "Remove recovery codes")
+			} else {
+				assert.NotContains(t, panel, "Remove recovery codes")
+			}
+		})
+	}
+	codes.Remaining, codes.LockedOut = 0, false
+	renderAs := func(scope, subject string) string {
+		return renderPageWithScope(t, sharedRenderer, "/admin/users/5/authentication", "/layouts/menu_layout.html", "/admin_users_authentication.html", bind,
+			jwt.MapClaims{"sub": subject}, "openid authserver:"+scope, "en", &api.PublicSettingsResponse{AppName: "Test"})
+	}
+	out := renderAs("support-users", "other")
+	assert.Contains(t, out, "0 / 10")
+	assert.Contains(t, out, action)
+	assert.NotContains(t, renderAs("manage", "target"), action)
+	readOnly := renderAs("read-users", "other")
+	assert.Contains(t, readOnly, "0 / 10")
+	assert.NotContains(t, readOnly, action)
+	bind["callerCan"] = api.UserCallerCanResponse{}
+	assert.NotContains(t, renderAs("support-users", "other"), action)
+	bind["callerCan"] = api.UserCallerCanResponse{Change: true}
+	codes.Total = 0
+	bind["recoveryCodesRemoved"] = true
+	out = renderAs("support-users", "other")
+	assert.NotContains(t, out, action)
+	_, panel, _ := strings.Cut(out, `id="recoveryCodes"`)
+	assert.Contains(t, panel, "No recovery codes.")
+	assert.Contains(t, panel, "Recovery codes removed.")
 }

@@ -269,6 +269,8 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 			refused, _ := sendAdmin(t, token, http.MethodPut, path+"/"+route, body)
 			assertSelectiveRefusal(t, refused)
 		}
+		codes, _ := sendAdmin(t, token, http.MethodDelete, path+"/recovery-codes", nil)
+		assertSelectiveRefusal(t, codes)
 		change := api.UpdateUserEmailRequest{Email: uniqueEmail("new@account.test")}
 		refused, requestID := sendAdmin(t, token, http.MethodPut, path+"/email", change)
 		assertSelectiveRefusal(t, refused)
@@ -286,6 +288,9 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		self, _ := sendAdmin(t, fresh.accessToken(t), http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/email", actor.ID), email)
 		require.Equal(t, http.StatusForbidden, self.StatusCode)
 		assert.Equal(t, "SELF_CHANGE_REQUIRES_ACCOUNT", errorCodeOf(t, self))
+		selfCodes, _ := sendAdmin(t, fresh.accessToken(t), http.MethodDelete, fmt.Sprintf("/api/v1/admin/users/%d/recovery-codes", actor.ID), nil)
+		require.Equal(t, http.StatusForbidden, selfCodes.StatusCode)
+		assert.Equal(t, "SELF_CHANGE_REQUIRES_ACCOUNT", errorCodeOf(t, selfCodes))
 	})
 
 	t.Run("selective protects administrator email verification code issuance", func(t *testing.T) {

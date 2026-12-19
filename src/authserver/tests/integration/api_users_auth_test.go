@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -637,4 +638,72 @@ func TestAPIUserSessionPut_MethodNotAllowed(t *testing.T) {
 
 	// Assert: The method is gone, not the path
 	assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
+}
+
+func TestAPIUserRecoveryCodes(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	useMailpitSMTP(t)
+	ctx := context.Background()
+	reader, readClient := createClientWithGranularScope(t, builtin.ReadUsersPermissionIdentifier)
+	support, supportClient := createClientWithGranularScope(t, builtin.SupportUsersPermissionIdentifier)
+	t.Cleanup(func() {
+		_ = database.DeleteClient(ctx, nil, readClient.ID)
+		_ = database.DeleteClient(ctx, nil, supportClient.ID)
+	})
+	id := ordinaryUser(t)
+	email := uniqueEmail("codes@admin.test")
+	updateStoredUser(t, id, func(user *record.User) {
+		user.Email = email
+		user.EmailVerified = true
+		user.Enabled = true
+		user.OTPEnabled = true
+		user.OTPSecretEncrypted = encryptOTPSecretForTest(t, "JBSWY3DPEHPK3PXP")
+	})
+	before := storedUser(t, id)
+	session := createTestUserSession(t, id, fake.UUID())
+	codes := giveRecoveryCodes(t, id)
+	require.True(t, claimRecoveryCodeForTest(t, id, codes[0]))
+	path := "/api/v1/admin/users/" + strconv.FormatInt(id, 10) + "/recovery-codes"
+	get := func(want string) {
+		t.Helper()
+		resp, _ := sendAdmin(t, reader, http.MethodGet, path, nil)
+		body := readBodyString(t, resp)
+		require.Equal(t, http.StatusOK, resp.StatusCode, body)
+		assert.JSONEq(t, want, body)
+	}
+	get(`{"total":10,"remaining":9,"lockedOut":false}`)
+	resp, _ := sendAdmin(t, reader, http.MethodDelete, path, nil)
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode, readBodyString(t, resp))
+	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		for range 100 {
+			if _, err := database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	get(`{"total":10,"remaining":9,"lockedOut":true}`)
+	resp, requestID := sendAdmin(t, support, http.MethodDelete, path, nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, readBodyString(t, resp))
+	after := storedUser(t, id)
+	assert.Zero(t, after.RecoveryCodeConsecutiveFailures)
+	assert.Equal(t, before.Level2Generation, after.Level2Generation)
+	assert.True(t, after.OTPEnabled)
+	sessions, err := database.GetUserSessionsByUserID(ctx, nil, id)
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	assert.Equal(t, session.SessionIdentifier, sessions[0].SessionIdentifier)
+	get(`{"total":0,"remaining":0,"lockedOut":false}`)
+	rows := auditDetailsByRequestID(t, "recovery_codes_deleted", requestID)
+	require.Len(t, rows, 1)
+	assert.Equal(t, supportClient.ClientIdentifier, rows[0]["logged_in_user"])
+	assert.InDelta(t, float64(id), rows[0]["user_id"], 0)
+	mail := awaitMailTo(t, email)
+	require.Len(t, mail, 1)
+	assert.Contains(t, mail[0].Subject, "An administrator removed your recovery codes")
+	resp, requestID = sendAdmin(t, support, http.MethodDelete, path, nil)
+	body := readBodyString(t, resp)
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode, body)
+	assert.Contains(t, body, "RECOVERY_CODES_NOT_FOUND")
+	assert.Empty(t, auditDetailsByRequestID(t, "recovery_codes_deleted", requestID))
 }

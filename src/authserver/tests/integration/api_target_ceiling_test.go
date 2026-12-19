@@ -205,6 +205,14 @@ var userTargetCeilingWrites = []targetCeilingWrite{
 		changed: func(t *testing.T, f *targetFixture) bool { return storedUser(t, f.userID).PasswordHash != f.before },
 	},
 	{
+		name: "DELETE users recovery codes", method: http.MethodDelete, route: "/api/v1/admin/users/{id}/recovery-codes", kind: "user",
+		prepare: func(t *testing.T, f *targetFixture) { seedRecoveryCodesForTest(t, f.userID) },
+		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
+			return sendAdmin(t, token, http.MethodDelete, fmt.Sprintf("/api/v1/admin/users/%d/recovery-codes", f.userID), nil)
+		},
+		changed: func(t *testing.T, f *targetFixture) bool { return unusedRecoveryCodesForTest(t, f.userID) == 0 },
+	},
+	{
 		name: "PUT users otp", method: http.MethodPut, route: "/api/v1/admin/users/{id}/otp", kind: "user",
 		prepare: func(t *testing.T, f *targetFixture) {
 			updateStoredUser(t, f.userID, func(user *record.User) {
@@ -558,7 +566,7 @@ func assertRefusedByTheTargetCeiling(t *testing.T, resp *http.Response, requestI
 	assert.NotContains(t, row, "permission_ids")
 }
 
-// Takes >1 s on SQL Server (~1.5 s; ~0.18 s on SQLite) because its 42 subtests exercise all 21
+// Takes >1 s on SQL Server (~1.5 s; ~0.18 s on SQLite) because its subtests exercise all
 // guarded user-write routes against direct and group-inherited administrative targets with live
 // HTTP requests and audit-log checks.
 func TestTargetCeiling_AGranularTokenCannotWriteToAnAdministratorUser(t *testing.T) {

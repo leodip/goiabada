@@ -17,7 +17,7 @@
      the top. The hidden username names the user being edited, so a password manager files the
      password under them and never offers to replace the administrator's own. Turning two-factor
      authentication off asks first, against the user as stored. */}}
-<form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_users.modal.save_title" }}">
+<form class="panel" method="post" action="/admin/users/{{ .user.ID }}/authentication?page={{ .page }}&amp;query={{ .query }}" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_users.modal.save_title" }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if eq .errorField "" }}
     <div class="notice notice-danger" role="alert" id="authentication-error">
@@ -112,5 +112,37 @@
     {{ end }}
   </div>
 </div>
+{{ end }}
+
+{{ with .recoveryCodes }}
+<section class="panel mt-4" id="recoveryCodes" aria-labelledby="recoveryCodesTitle">
+  <div class="panel-body stacked">
+    <h2 class="panel-title" id="recoveryCodesTitle">{{ T $.ctx "adminconsole.account.otp.recovery_codes.section_title" }}</h2>
+    {{ if $.recoveryCodesError }}
+    <div class="notice notice-danger" role="alert" tabindex="-1" autofocus><p>{{ $.recoveryCodesError }}</p></div>
+    {{ else if $.recoveryCodesRemoved }}
+    <div class="notice notice-positive" role="status"><p>{{ T $.ctx "adminconsole.admin_users.authentication.recovery_codes.removed" }}</p></div>
+    {{ end }}
+    {{ if .Total }}
+    <dl>
+      <dt class="field-label">{{ T $.ctx "adminconsole.admin_users.authentication.recovery_codes.unused" }}</dt>
+      <dd><bdi dir="ltr">{{ .Remaining }} / {{ .Total }}</bdi></dd>
+    </dl>
+    {{ if .LockedOut }}
+    <div class="notice notice-caution"><p>{{ T $.ctx "adminconsole.admin_users.authentication.recovery_codes.locked" }}</p></div>
+    {{ end }}
+    {{ else }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.authentication.recovery_codes.none" }}</p>
+    {{ end }}
+  </div>
+  {{ if and .Total $canEdit (not $self) }}
+  {{ $remove := T $.ctx "adminconsole.admin_users.authentication.recovery_codes.remove" }}
+  <form class="panel-footer" method="post" action="/admin/users/{{ $.user.ID }}/authentication/remove-recovery-codes?page={{ $.page }}&amp;query={{ $.query }}"
+    data-confirm-dialog="confirmRemoveRecoveryCodes" data-confirm-title="{{ $remove }}" data-confirm-always="{{ T $.ctx "adminconsole.admin_users.authentication.recovery_codes.confirm" }}">
+    <button class="button button-danger" type="submit">{{ $remove }}</button>
+  </form>
+  {{ template "modal_dialog" (args "confirmRemoveRecoveryCodes" "confirm_change" $.ctx $remove $remove) }}
+  {{ end }}
+</section>
 {{ end }}
 {{end}}

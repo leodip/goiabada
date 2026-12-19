@@ -802,3 +802,7 @@ func TestRender_AdminUserPickers_ErrorDirectlyUnderControlBeforeHelp(t *testing.
 		assertBuiltInPermissionHelpBlock(t, out, "pt-BR")
 	})
 }
+
+func (*userAuthRefusalAPI) GetUserRecoveryCodes(context.Context, string, int64) (*api.UserRecoveryCodesResponse, error) {
+	return &api.UserRecoveryCodesResponse{}, nil
+}

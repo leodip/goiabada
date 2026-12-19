@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
@@ -21,6 +22,7 @@ import (
 type authenticationAPIClient struct {
 	refusePassword bool
 	otpErr         error
+	removalErr     error
 	writes         []string
 }
 
@@ -115,4 +117,49 @@ func TestHandleAuthenticationPost_RefusedOTPRemovalStaysOnAuthenticationTab(t *t
 	assert.Empty(t, recorder.Header().Get("Location"), "refused OTP removal must stay on the Authentication tab")
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Contains(t, bind["error"], "authserver:manage")
+}
+
+func (*authenticationAPIClient) GetUserRecoveryCodes(context.Context, string, int64) (*api.UserRecoveryCodesResponse, error) {
+	return &api.UserRecoveryCodesResponse{}, nil
+}
+
+func (c *authenticationAPIClient) DeleteUserRecoveryCodes(_ context.Context, _ string, _ int64) error {
+	c.writes = append(c.writes, "remove codes")
+	return c.removalErr
+}
+
+func TestRemoveRecoveryCodes_ReloadsStoredOTPAndShowsOnlyTheRemovalResult(t *testing.T) {
+	const path = "/admin/users/42/authentication"
+	for _, tc := range []struct {
+		name    string
+		err     error
+		message string
+	}{
+		{"removed", nil, ""},
+		{"already removed", &apiclient.APIError{StatusCode: http.StatusBadRequest, Code: "RECOVERY_CODES_NOT_FOUND", Message: "No codes left."}, "No codes left."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			helper := handlersmocks.NewHTTPHelper(t)
+			handlertest.ExpectRender(helper, "/layouts/menu_layout.html", "/admin_users_authentication.html").Once()
+			client := &authenticationAPIClient{removalErr: tc.err}
+			store := newFlashTestStore()
+			post := handlertest.Request(http.MethodPost, path+"/remove-recovery-codes?page=2&query=a%26b", handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"))
+			post.AddCookie(flashInSession(t, store, path, "savedSuccessfully"))
+			rec := httptest.NewRecorder()
+			HandleRemoveRecoveryCodesPost(helper, store, client, nil, consoleBaseURL).ServeHTTP(rec, post)
+			assert.Equal(t, []string{"remove codes"}, client.writes)
+			require.Equal(t, http.StatusFound, rec.Code)
+			assert.Equal(t, consoleBaseURL+path+"?page=2&query=a%26b#recoveryCodes", rec.Header().Get("Location"))
+			get := handlertest.Request(http.MethodGet, path, handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"))
+			cookies := rec.Result().Cookies()
+			require.NotEmpty(t, cookies)
+			get.AddCookie(cookies[0])
+			HandleAuthenticationGet(helper, store, client).ServeHTTP(httptest.NewRecorder(), get)
+			bind := handlertest.Bind(t, helper)
+			assert.Equal(t, true, bind["otpEnabled"])
+			assert.Equal(t, false, bind["savedSuccessfully"])
+			assert.Equal(t, tc.err == nil, bind["recoveryCodesRemoved"])
+			assert.Equal(t, tc.message, bind["recoveryCodesError"])
+		})
+	}
 }

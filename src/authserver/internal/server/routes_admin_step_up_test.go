@@ -47,11 +47,11 @@ var expectedAdminStepUpSensitiveReads = []string{
 	"GET /api/v1/admin/users/{id}/export",
 }
 
-// expectedProtectedAdminRoutesBase is the independent inventory of the 100 protected Admin API
-// operations outside #1168's policy route (98 writes with side effects, including #1170's two
+// expectedProtectedAdminRoutesBase is the independent inventory of the 101 protected Admin API
+// operations outside #1168's policy route (99 writes with side effects, including #1170's two
 // user remembered-browser forget writes and both sign-in policy PUTs, + 2 sensitive reads).
 // With #1168's policy routes registered (detected independently via rememberBrowserPolicyGetRoute
-// and expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser makes 101 (#1171
+// and expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser makes 102 (#1171
 // decision 4, #1170 decision 11, #1110 decision 4).
 var expectedProtectedAdminRoutesBase = []string{
 	// Sensitive GETs (2)
@@ -138,7 +138,8 @@ var expectedProtectedAdminRoutesBase = []string{
 	"POST /api/v1/admin/brand-assets/font",
 	"POST /api/v1/admin/settings/keys/rotate",
 
-	// DELETEs (22)
+	// DELETEs (23)
+	"DELETE /api/v1/admin/users/{id}/recovery-codes",
 	"DELETE /api/v1/admin/users/{id}/profile-picture",
 	"DELETE /api/v1/admin/users/{id}",
 	"DELETE /api/v1/admin/user-attributes/{id}",
@@ -186,7 +187,7 @@ func (d *adminStepUpStubDB) GetUserPermissionScopes(_ context.Context, _ *sql.Tx
 // expectedProtectedAdminRoutes builds the expected protected Admin API route inventory from the
 // independent base table plus independent route evidence for #1168's remember-browser policy
 // endpoints. If either policy route exists on the router (or in expectedAdminRouteScopes), both
-// MUST exist and the expected protected count is 101; otherwise it is 100 (#1171 decision 4,
+// MUST exist and the expected protected count is 102; otherwise it is 101 (#1171 decision 4,
 // #1170 decision 11).
 func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []string {
 	t.Helper()
@@ -214,9 +215,9 @@ func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []st
 	expected := append([]string(nil), expectedProtectedAdminRoutesBase...)
 	if routerHasGet {
 		expected = append(expected, rememberBrowserPolicyPutRoute)
-		require.Len(t, expected, 101, "combined build with #1168, #1170 and #1110 must protect all 101 admin operations")
+		require.Len(t, expected, 102, "combined build with #1168, #1170 and #1110 must protect all 102 admin operations")
 	} else {
-		require.Len(t, expected, 100, "pre-#1168 base with #1170 and #1110 must protect all 100 admin operations")
+		require.Len(t, expected, 101, "pre-#1168 base with #1170 and #1110 must protect all 101 admin operations")
 	}
 	return expected
 }
