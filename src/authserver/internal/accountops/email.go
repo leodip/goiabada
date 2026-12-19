@@ -87,8 +87,8 @@ func RequestEmailChange(
 	}
 
 	user := in.User
-	if user == nil {
-		return nil, errs.New("accountops: user snapshot is required")
+	if err := requireUserSnapshot(in.Subject, user); err != nil {
+		return nil, err
 	}
 
 	email := strings.ToLower(strings.TrimSpace(in.Email))

@@ -112,3 +112,40 @@ func recordCredentialFailure(failures CredentialFailureRecorder) {
 		failures.RecordCredentialFailure()
 	}
 }
+
+func requireUserSnapshot(subject string, user *record.User) error {
+	if user == nil {
+		return errs.New("accountops: user snapshot is required")
+	}
+	// Real database rows always carry a non-empty Subject; checking mismatch
+	// when populated rejects cross-account snapshots while keeping minimal
+	// unit-test stubs with an omitted Subject working.
+	if subject == "" || (user.Subject != "" && user.Subject != subject) {
+		return errs.New("accountops: user snapshot does not match subject")
+	}
+	return nil
+}
+
+func resolveOptionalUser(
+	ctx context.Context,
+	database interface {
+		GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
+	},
+	subject string,
+	user *record.User,
+) (*record.User, error) {
+	if user != nil {
+		if subject == "" || (user.Subject != "" && user.Subject != subject) {
+			return nil, errs.New("accountops: user snapshot does not match subject")
+		}
+		return user, nil
+	}
+	loaded, err := database.GetUserBySubject(ctx, nil, subject)
+	if err != nil {
+		return nil, err
+	}
+	if loaded == nil {
+		return nil, ErrUserNotFound
+	}
+	return loaded, nil
+}

@@ -68,15 +68,9 @@ func UploadProfilePicture(
 	user *record.User,
 	in UploadProfilePictureInput,
 ) (string, error) {
-	if user == nil {
-		var err error
-		user, err = database.GetUserBySubject(ctx, nil, in.Subject)
-		if err != nil {
-			return "", err
-		}
-		if user == nil {
-			return "", ErrUserNotFound
-		}
+	user, err := resolveOptionalUser(ctx, database, in.Subject, user)
+	if err != nil {
+		return "", err
 	}
 
 	rules := imageupload.ProfilePicture(in.MaxUploadBytes)

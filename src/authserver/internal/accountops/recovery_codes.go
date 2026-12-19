@@ -10,7 +10,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/recoverycode"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
-	"github.com/leodip/goiabada/core/errs"
 )
 
 // RecoveryCodesDatabase is the narrow database port for self-service recovery
@@ -84,8 +83,8 @@ func CreateOrReplaceRecoveryCodes(
 	in CreateOrReplaceRecoveryCodesInput,
 ) ([]string, error) {
 	user := in.User
-	if user == nil {
-		return nil, errs.New("accountops: user snapshot is required")
+	if err := requireUserSnapshot(in.Subject, user); err != nil {
+		return nil, err
 	}
 
 	if !signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user) {
@@ -135,8 +134,8 @@ func DeleteRecoveryCodes(
 	in DeleteRecoveryCodesInput,
 ) error {
 	user := in.User
-	if user == nil {
-		return errs.New("accountops: user snapshot is required")
+	if err := requireUserSnapshot(in.Subject, user); err != nil {
+		return err
 	}
 
 	current, deleted, err := recoverycode.Delete(ctx, database, user)

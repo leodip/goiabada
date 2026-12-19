@@ -10,7 +10,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/identity"
 )
@@ -74,8 +73,8 @@ func changeAccountIdentifier(
 	removeEmail bool,
 	username string,
 ) (*record.User, error) {
-	if user == nil {
-		return nil, errs.New("accountops: user snapshot is required")
+	if err := requireUserSnapshot(subject, user); err != nil {
+		return nil, err
 	}
 
 	if !removeEmail && username != "" && !identity.ValidUsername(username) {

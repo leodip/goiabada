@@ -696,4 +696,55 @@ func TestSnapshotOperations_RejectNilUser(t *testing.T) {
 		Settings: settings,
 	})
 	require.ErrorContains(t, err, "user snapshot is required")
+
+	other := &record.User{ID: 99, Subject: "sub-other"}
+
+	_, err = RequestEmailChange(ctx, db, emailValidator, &fakeEmailRenderer{}, &fakeEmailSender{}, &fakeAuditLogger{}, cipher, RequestEmailChangeInput{
+		Subject:  "sub-caller",
+		Email:    "new@example.com",
+		Settings: settings,
+		User:     other,
+	})
+	require.ErrorContains(t, err, "does not match subject")
+
+	_, err = RemoveEmail(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, RemoveEmailInput{Subject: "sub-caller", User: other})
+	require.ErrorContains(t, err, "does not match subject")
+
+	_, err = ChangeUsername(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, ChangeUsernameInput{Subject: "sub-caller", Username: "alice", User: other})
+	require.ErrorContains(t, err, "does not match subject")
+
+	_, err = EnableOTP(ctx, db, &fakeAuditLogger{}, cipher, &fakeAccountNotifier{}, EnableOTPInput{Subject: "sub-caller", OTPCode: "123456", User: other})
+	require.ErrorContains(t, err, "does not match subject")
+
+	_, err = DisableOTP(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, DisableOTPInput{Subject: "sub-caller", User: other})
+	require.ErrorContains(t, err, "does not match subject")
+
+	_, err = CreateOrReplaceRecoveryCodes(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, CreateOrReplaceRecoveryCodesInput{Subject: "sub-caller", User: other})
+	require.ErrorContains(t, err, "does not match subject")
+
+	err = DeleteRecoveryCodes(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, DeleteRecoveryCodesInput{Subject: "sub-caller", User: other})
+	require.ErrorContains(t, err, "does not match subject")
+
+	err = DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeFailureRecorder{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
+		Subject:  "sub-caller",
+		Settings: settings,
+		User:     other,
+	})
+	require.ErrorContains(t, err, "does not match subject")
+
+	_, err = ChangePassword(ctx, db, accountvalidation.NewPasswordValidator(), &fakeAuditLogger{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, ChangePasswordInput{
+		Subject:     "sub-caller",
+		NewPassword: "NewPassword123!",
+		Settings:    settings,
+		User:        other,
+	})
+	require.ErrorContains(t, err, "does not match subject")
+
+	_, err = UploadProfilePicture(ctx, db, &fakeAuditLogger{}, other, UploadProfilePictureInput{
+		Subject:        "sub-caller",
+		PictureData:    testPNG(t),
+		BaseURL:        "https://auth.example.com",
+		MaxUploadBytes: 1024 * 1024,
+	})
+	require.ErrorContains(t, err, "does not match subject")
 }

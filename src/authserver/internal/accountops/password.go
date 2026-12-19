@@ -50,16 +50,9 @@ func ChangePassword(
 	logoutTokens LogoutTokenSender,
 	in ChangePasswordInput,
 ) (*record.User, error) {
-	user := in.User
-	if user == nil {
-		var err error
-		user, err = database.GetUserBySubject(ctx, nil, in.Subject)
-		if err != nil {
-			return nil, err
-		}
-		if user == nil {
-			return nil, ErrUserNotFound
-		}
+	user, err := resolveOptionalUser(ctx, database, in.Subject, in.User)
+	if err != nil {
+		return nil, err
 	}
 
 	words := accountvalidation.AccountWords{
@@ -67,7 +60,7 @@ func ChangePassword(
 		Username: user.Username,
 		AppName:  in.Settings.AppName,
 	}
-	if err := passwordValidator.ValidatePassword(in.Settings.PasswordPolicy, in.NewPassword, words); err != nil {
+	if err = passwordValidator.ValidatePassword(in.Settings.PasswordPolicy, in.NewPassword, words); err != nil {
 		return nil, err
 	}
 

@@ -59,14 +59,16 @@ type UpdateOTPResult struct {
 type EnableOTPInput struct {
 	Subject string
 	OTPCode string
-	// User is the required edge-read user snapshot compared unconditionally under lock.
+	// User is the required edge-read user snapshot; its OTP state and
+	// Level2Generation are compared under lock (not PasswordHash).
 	User *record.User
 }
 
 // DisableOTPInput holds the plain inputs for disabling OTP on an account.
 type DisableOTPInput struct {
 	Subject string
-	// User is the required edge-read user snapshot compared unconditionally under lock.
+	// User is the required edge-read user snapshot; its OTP state and
+	// Level2Generation are compared under lock (not PasswordHash).
 	User *record.User
 }
 
@@ -193,8 +195,8 @@ func EnableOTP(
 	in EnableOTPInput,
 ) (UpdateOTPResult, error) {
 	user := in.User
-	if user == nil {
-		return UpdateOTPResult{}, errs.New("accountops: user snapshot is required")
+	if err := requireUserSnapshot(in.Subject, user); err != nil {
+		return UpdateOTPResult{}, err
 	}
 
 	if user.OTPEnabled {
@@ -313,8 +315,8 @@ func DisableOTP(
 	in DisableOTPInput,
 ) (UpdateOTPResult, error) {
 	user := in.User
-	if user == nil {
-		return UpdateOTPResult{}, errs.New("accountops: user snapshot is required")
+	if err := requireUserSnapshot(in.Subject, user); err != nil {
+		return UpdateOTPResult{}, err
 	}
 
 	if !user.OTPEnabled {

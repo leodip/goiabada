@@ -379,15 +379,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `SatisfiesNoRememberedBrowser`, `EvaluateRecentAuthentication`, `SatisfiesRecentAuthentication`).
   Held to the standard library, `internal/oidc` and `internal/record` by `depguard` in
   `.golangci.yml` (list `authproof`), so bearer step-up middleware (`internal/middleware`) and
-  browser-session account guards share one evaluation rule (#1274)
-- `internal/accountops/` - Plain-value shared self-service account operations called by
-  `/api/v1/account/*` handlers and browser-session account cards: profile, profile picture, phone,
-  address, email change/cancel/verification, identifier changes, password change, OTP enrollment
-  and toggle, recovery codes, sessions, remembered browsers, connected clients, consents, legal
-  document acceptances, account export, and account deletion. Held off HTTP and `internal/reqctx`
-  by `depguard` in `.golangci.yml` (list `accountops`, mirroring `authflow`). Operations declare
-  narrow ports beside each function and emit audits, post-commit notices and logout deliveries
-  only after `RunInTransaction` commits (#1274)
+  planned browser-session account guards will share one evaluation rule (#1274)
+- `internal/accountops/` - Plain-value shared self-service account operations for
+  `/api/v1/account/*` handlers and planned browser-session account cards: profile, profile picture,
+  phone, address, email change/cancel/verification, identifier changes, password change, OTP
+  enrollment and toggle, recovery codes, sessions, remembered browsers, connected clients, consents,
+  legal document acceptances, account export, and account deletion. Held off HTTP and
+  `internal/reqctx` by `depguard` in `.golangci.yml` (list `accountops`, mirroring `authflow`).
+  Operations declare narrow ports beside each function, and operations using `RunInTransaction`
+  emit audits, post-commit notices and logout deliveries only after it commits (#1274)
 - `internal/{ceremony,issuance,signingkeys}/` - Provider-side issuance: codes, tokens, key rotation,
   ceremony context
 - `internal/authflow/` - The ceremony steps' operations, one per step: its loads, the decision it

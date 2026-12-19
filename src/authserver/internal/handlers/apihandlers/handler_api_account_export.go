@@ -2,7 +2,6 @@ package apihandlers
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
@@ -27,10 +26,9 @@ func HandleAccountExportGet(database accountExportDatabase, auditLogger AuditLog
 		}
 
 		prepared, err := accountops.PrepareAccountExport(r.Context(), database, accountops.PrepareAccountExportInput{
-			Subject:    subject,
-			Settings:   settings,
-			BaseURL:    baseURL,
-			ExportedAt: time.Now(),
+			Subject:  subject,
+			Settings: settings,
+			BaseURL:  baseURL,
 		})
 		if err != nil {
 			if prepared.UserID > 0 {
