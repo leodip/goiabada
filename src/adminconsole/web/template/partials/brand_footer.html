@@ -1,7 +1,7 @@
 {{define "brand_footer"}}
-{{- /* The brand's footer links and support contact, the inside of the page's footer landmark, which
-     each layout draws after main: a card page under its card, an Account page at the foot of its
-     content (#814 decisions 1 to 7). Called with the page's data, only while it binds brandFooter. */ -}}
+{{- /* The brand's footer links and support contact, the inside of a card page's footer landmark
+     drawn after main (#814 decisions 1 to 7). Called with the page's data, only while it binds
+     brandFooter. */ -}}
 {{- with .brandFooter }}
 {{- if .Links }}
 <ul class="brand-footer-links">

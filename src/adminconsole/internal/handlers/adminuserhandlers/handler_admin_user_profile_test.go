@@ -305,9 +305,9 @@ func TestHandleProfilePost_SendsThePageLanguageTheFormPosted(t *testing.T) {
 }
 
 // An administrator who saves a page language on their own user Profile page sees the console's next
-// page in it, as a save in Account > Profile does: the console's session copy follows what the API
-// saved (#631 decision 7). Saving another user's profile, or a session with no ID token, leaves the
-// administrator's copy as it was.
+// page in it, as returning from the auth server's profile card does: the console's session copy
+// follows what the API saved (#631 decision 7). Saving another user's profile, or a session with no
+// ID token, leaves the administrator's copy as it was.
 func TestHandleProfilePost_AnAdministratorsOwnSaveRefreshesTheConsoleLanguage(t *testing.T) {
 	const signedIn = "admin-subject"
 	for _, tc := range []struct {

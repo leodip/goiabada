@@ -80,7 +80,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   whose brand has a favicon links it as `icon` and `apple-touch-icon` and drops `favicon.ico` and
   the manifest. The console tells an admin page, one whose `menu` template calls `admin_menu`
   (`render.drawsAdminMenu`), from an end-user page: an admin page links `colorsStylesheetUrl` and
-  keeps Goiabada's icons, and every other console page, Account, home and every card page, links
+  keeps Goiabada's icons, and every other console page (home and every card page) links
   `stylesheetUrl` and the brand's favicon. Both draw the logo, in the header's and the sidebar's
   link to home on a menu page.
   Blueberry's declares no colors, since `ui.css` holds its values, which
@@ -110,9 +110,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   server's two layouts and `form_post.html` draw it from `render.FooterOf`, bound as `brandFooter`
   only for a brand with links or a contact, so a brand with neither is drawn as it was;
   `form_post.html`, parsed without template functions, takes its words in its data. The console
-  draws it from the public settings' brand on every end-user page through the `brand_footer`
-  partial: under the card on a card page, panel included from `hasBackground`, and on an Account
-  page after `main` as `.app-footer`, in the content column's gutters and never on a panel; an
+  draws it from the public settings' brand on every end-user card page through the `brand_footer`
+  partial, under the card with the panel included from `hasBackground`; an
   admin page binds no `brandFooter`. Each link's label is picked by `brandkit.FooterLinkLabel`
   for the catalog the page's `lang` names, the support address linked through
   `brandkit.MailtoAddress`.
@@ -238,7 +237,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   by side, `auth-steps`, `auth-qr`, `secret-key` with `secret-key-row`, `code-hint`, `auth-address`,
   `auth-section-title`, `identity-row` and `link-list` of `link-row`; the console's pages without a
   menu (home, the error pages, sign-out) draw the same card. Under it, `brand-footer` (with
-  `-panel` over a background image, and `app-footer` on an Account page) holds `brand-footer-links`
+  `-panel` over a background image) holds `brand-footer-links`
   and `brand-footer-contact` of `brand-footer-link`s. A form's group among several of its kind is a
   `footer-link` fieldset, whose per-language labels sit in `footer-languages` (`footer-language-row`s). An uploaded image is an `image-upload`
   with an `image-preview` (`-square` for a logo), cropped in the `crop_dialog` partial: a
@@ -794,15 +793,16 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   neither button autofocused (#1167); a page that reports (`auth_error.html`): an `auth-status` with a `status-icon` in the
   outcome's tone, the title and the icon centered, the message start-aligned, an address it names in
   an `auth-address`, and at most one action, a `button-block`. A list whose rows a person ends or
-  revokes (`account_user_sessions.html`): each row's button asks in a `confirm` dialog with the
-  row's own sentence in `data-confirm`, and on success gives way to a `tag` saying so, which takes
-  its focus unless the person moved it elsewhere meanwhile, while the page's live region says it
-  too; a row added the same way from a search (`admin_groups_members_add.html`) acts at once, with
-  no dialog, since one Remove undoes it. `account_user_sessions.html` and `admin_users_sessions.html`
-  (not `admin_clients_usersessions.html`) also draw the shared `partials/remembered_browsers_section.html`
+  revokes (`admin_users_sessions.html`): each row's button asks in a `confirm` dialog with the
+  row's own sentence in `data-confirm`; ending the current session returns `IsCurrentSession` and
+  submits sign-out, while ending any other session replaces the button with a `tag` saying so and
+  moves focus to that tag while the page's live region announces it too; a row added the same way
+  from a search (`admin_groups_members_add.html`) acts at once, with
+  no dialog, since one Remove undoes it. `admin_users_sessions.html`
+  (not `admin_clients_usersessions.html`) also draws `partials/remembered_browsers_section.html`
   beside `#live-sessions`, linked near the top to `#remembered-browsers` and back to `#live-sessions`
-  (#1170 decision 7): `SessionDevice` localizes synthesized session categories across all three
-  sessions pages (#1048, #1170 decision 8), while `RememberedBrowserName`, `RememberedBrowserOS` and
+  (#1170 decision 7): `SessionDevice` localizes synthesized session categories across both console
+  sessions pages and the auth server's `account_sessions.html` (#1048, #1170 decision 8), while `RememberedBrowserName`, `RememberedBrowserOS` and
   `RememberedBrowserLabel` format approximate browser and OS labels with localized unknown fallbacks
   and `<bdi>` / RTL isolation. A transient remembered-browser read failure degrades only that section
   to a localized `notice-danger` with a Retry button (`data-remembered-browsers-retry`) while keeping
@@ -1035,7 +1035,7 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
     which shows the fresh stored settings);
   - on a script request (`HandleAPIErrorJSON`), the console answers `403` JSON with
     `insufficient_scope`, `manage_scope_required` or `self_change_requires_account` and the localized sentence.
-- **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresScope` answer
+- **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresAccess` answer
   an authenticated page script (`X-Requested-With: XMLHttpRequest`) with the `403`
   `insufficient_scope` JSON refusal (`render.ForbiddenError`), while a script whose session holds
   no tokens still gets `session_ended`. An authenticated page navigation redirects to
@@ -1061,16 +1061,14 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   and JWT middleware. It checks the sealed handshake and posted state before reading the session
   with `GetFresh`, so a refused sign-in neither extends the idle deadline nor refreshes tokens
   (#1208). On GET pages returning with `?signed_in_again=1`,
-  `menu_layout.html` draws a shared localized retry-guidance notice (`adminconsole.step_up.signed_in_again`)
-  unless the page binds its own `signedInAgain` notice (as **Your data** does), and
+  `menu_layout.html` draws a shared localized retry-guidance notice (`adminconsole.step_up.signed_in_again`), and
   `render.HandleStepUpRedirect` offers Continue and Cancel before navigation, stopping a
   repeated GET challenge with a manual retry. Cancel on a challenged GET goes home so the
   same read cannot immediately prompt again. The layout offers verification before a protected
   edit. The dismissible notice explains that verification can wait until prompted.
   A live entry challenge can require a code even on a recent sign-in.
   Notices also cover reads and advance verification, so only users with unsaved
-  edits are asked to re-enter them. Account keeps recovery instructions outside the
-  dismissible notice. The authentication tab reads a stored secret only on an explicit
+  edits are asked to re-enter them. The authentication tab reads a stored secret only on an explicit
   Show or Copy POST. Copy starts a clipboard write during the click and supplies the
   text when the read succeeds. An unnamed field allows a manual copy if the browser
   refuses the write. Only a generated replacement participates in form submission.

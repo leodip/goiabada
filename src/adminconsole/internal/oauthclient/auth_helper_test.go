@@ -426,13 +426,12 @@ func TestRedirToAuthorize_TheOrdinarySignInSendsNoPromptAndNoACRValues(t *testin
 	}
 }
 
-// The sign-in the Your data page sends the browser through after the Account API's step-up
-// challenge asks for a fresh sign-in at the level the challenge names: prompt=login and
-// acr_values, and still no max_age, which would replace the user's session (#782 decision 1). The
-// rest of the request and its handshake are the ordinary sign-in's.
+// A step-up sign-in after a step-up challenge asks for a fresh sign-in at the level the challenge
+// names: prompt=login and acr_values, and still no max_age, which would replace the user's session
+// (#782 decision 1). The rest of the request and its handshake are the ordinary sign-in's.
 func TestRedirToAuthorizeWith_SendsPromptAndACRValuesWhenAsked(t *testing.T) {
 	query, handshake := authorizeQuery(t, func(h *oauthclient.AuthHelper, w http.ResponseWriter, r *http.Request) error {
-		return h.RedirToAuthorizeWith(w, r, helperClientID, helperScope, "https://console.example/account/data",
+		return h.RedirToAuthorizeWith(w, r, helperClientID, helperScope, "https://console.example/admin/users/7/details",
 			oauthclient.SignInOptions{Prompt: "login", ACRValues: "urn:goiabada:level2_optional"})
 	})
 
@@ -448,7 +447,7 @@ func TestRedirToAuthorizeWith_SendsPromptAndACRValuesWhenAsked(t *testing.T) {
 	assert.Equal(t, "S256", query.Get("code_challenge_method"))
 	assert.Len(t, handshake, 6, "the six values the callback reads, and nothing else")
 	assert.Equal(t, handshake[sessionkeys.State], query.Get("state"))
-	assert.Equal(t, "https://console.example/account/data", handshake[sessionkeys.RedirectBack])
+	assert.Equal(t, "https://console.example/admin/users/7/details", handshake[sessionkeys.RedirectBack])
 }
 
 // Only the options that are set are sent: an empty option is no parameter at all, not an empty one.
@@ -509,49 +508,6 @@ func TestIsAuthenticated(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, helper.IsAuthenticated(tc.jwtInfo))
-		})
-	}
-}
-
-// Authorized means the grant the token response records names one of the scopes asked for, matched
-// exactly. It is read from the response's scope, which the console sets to the effective grant on
-// arrival, never from inside the access token: the rows whose access token string would decode to
-// a matching scope, were anything to decode it, must still be refused (#427).
-func TestIsAuthorizedToAccessResource(t *testing.T) {
-	const manage = "authserver:manage"
-	const manageAccount = "authserver:manage-account"
-	withGrant := func(scope string) oauthclient.JWTInfo {
-		return oauthclient.JWTInfo{
-			TokenResponse: oauth.TokenResponse{AccessToken: "opaque", Scope: scope},
-			IDToken:       &oauth.JWTToken{TokenBase64: "i"},
-		}
-	}
-
-	testCases := []struct {
-		name        string
-		jwtInfo     oauthclient.JWTInfo
-		scopesAnyOf []string
-		want        bool
-	}{
-		{"nothing", oauthclient.JWTInfo{}, []string{manage}, false},
-		{"the one scope asked for", withGrant("openid " + manage), []string{manage}, true},
-		{"the second of two asked for", withGrant("openid " + manageAccount), []string{manage, manageAccount}, true},
-		{"none of those asked for", withGrant("openid profile"), []string{manage, manageAccount}, false},
-		{"nothing asked for", withGrant("openid " + manage), nil, false},
-		{"a prefix of the scope", withGrant("openid authserver:manag"), []string{manage}, false},
-		{"the scope as a prefix of a granted one", withGrant("openid " + manageAccount), []string{manage}, false},
-		{"a case variant", withGrant("openid AUTHSERVER:MANAGE"), []string{manage}, false},
-		{"an empty grant", withGrant(""), []string{manage}, false},
-		{"an empty scope asked for against a doubled space", withGrant("openid  " + manage), []string{""}, false},
-		{"the scope only inside the access token string",
-			oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: manage, Scope: "openid"}},
-			[]string{manage}, false},
-	}
-
-	helper := oauthclient.NewAuthHelper(nil, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom)
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, helper.IsAuthorizedToAccessResource(tc.jwtInfo, tc.scopesAnyOf))
 		})
 	}
 }

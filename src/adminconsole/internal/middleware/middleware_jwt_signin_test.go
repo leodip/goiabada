@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -24,7 +25,7 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore/sessiontest"
 )
 
-// The sign-in arm of RequiresScope at #620: an anonymous request starts a sign-in whose handshake
+// The sign-in arm of requireAccess at #620: an anonymous request starts a sign-in whose handshake
 // rides in a sealed cookie, so it writes no browser-session row, and the return target that cookie
 // carries is bounded so it no longer tracks the request line's length.
 
@@ -43,7 +44,7 @@ func (c *createCountingBackend) Create(ctx context.Context, id string, data []by
 // The real AuthHelper over the real store: anonymous requests to the console's pages each start a
 // sign-in and set the handshake cookie, and not one of them creates a row. The cookie opens to the
 // handshake the redirect sent.
-func TestRequiresScope_AnAnonymousRequestWritesNoRow(t *testing.T) {
+func TestRequiresAbilities_AnAnonymousRequestWritesNoRow(t *testing.T) {
 	sessionkeys.RegisterStoredTokenResponse()
 	backend := &createCountingBackend{MemoryBackend: sessiontest.NewMemoryBackend()}
 	store, err := sessionstore.NewServerSideStore(backend, sessionkeys.JWT, true, sessionstore.BrowserSessionCookie,
@@ -55,13 +56,13 @@ func TestRequiresScope_AnAnonymousRequestWritesNoRow(t *testing.T) {
 	authHelper := oauthclient.NewAuthHelper(store, "https://console.example", "https://auth.example", reqctx.SafeModeFrom)
 	mw := NewJWT(store, nil, builtin.AdminConsoleSessionName, nil, nil, authHelper,
 		stubErrorRenderer{}, "https://console.example", builtin.AdminConsoleClientIdentifier)
-	handler := mw.RequiresScope([]string{"required:scope"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := mw.RequiresAbilities(abilities.ReferenceRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("an anonymous request never reaches the page it asked for")
 	}))
 
 	requests := map[string]*http.Request{
 		"an /admin path":          httptest.NewRequest(http.MethodGet, "/admin/clients", nil),
-		"an /account path":        httptest.NewRequest(http.MethodGet, "/account/profile", nil),
+		"an /auth/account path":   httptest.NewRequest(http.MethodGet, "/auth/account/profile", nil),
 		"a path no route answers": httptest.NewRequest(http.MethodGet, "/admin/no-such-page", nil),
 	}
 
@@ -94,7 +95,7 @@ func TestRequiresScope_AnAnonymousRequestWritesNoRow(t *testing.T) {
 // The return target the sign-in seals for its callback is bounded, so the cookie it rides in no
 // longer tracks the request line's length: a path and query of exactly the bound pass through
 // whole, and one byte more is answered with the home page's target (#620).
-func TestRequiresScope_BoundsTheReturnTargetItStoresForTheSignIn(t *testing.T) {
+func TestRequiresAbilities_BoundsTheReturnTargetItStoresForTheSignIn(t *testing.T) {
 	padTo := func(n int) string {
 		prefix := "/admin/clients?pad="
 		return prefix + strings.Repeat("a", n-len(prefix))
@@ -135,7 +136,6 @@ func TestRequiresScope_BoundsTheReturnTargetItStoresForTheSignIn(t *testing.T) {
 				stubErrorRenderer{}, "http://localhost:9091", builtin.AdminConsoleClientIdentifier)
 
 			jwtInfo := oauthclient.JWTInfo{}
-			mockAuthHelper.On("IsAuthorizedToAccessResource", jwtInfo, []string{"required:scope"}).Return(false)
 			mockAuthHelper.On("IsAuthenticated", jwtInfo).Return(false)
 			mockAuthHelper.On("RedirToAuthorize", mock.Anything, mock.Anything,
 				builtin.AdminConsoleClientIdentifier, mock.AnythingOfType("string"),
@@ -148,7 +148,7 @@ func TestRequiresScope_BoundsTheReturnTargetItStoresForTheSignIn(t *testing.T) {
 			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				t.Error("an anonymous request never reaches the page it asked for")
 			})
-			mw.RequiresScope([]string{"required:scope"})(next).ServeHTTP(rr, req)
+			mw.RequiresAbilities(abilities.ReferenceRead)(next).ServeHTTP(rr, req)
 
 			// The redirect itself is the mock's to answer, so the recorded target is the
 			// assertion: what the sign-in was handed to seal for the callback.
@@ -162,7 +162,7 @@ func TestRequiresScope_BoundsTheReturnTargetItStoresForTheSignIn(t *testing.T) {
 // so past the cookie's bound, pass through whole; invalid UTF-8 costs three, its replacement rune,
 // which is what the callback then redirects to. Each answers the redirect with a handshake cookie
 // that opens (#620).
-func TestRequiresScope_ATargetWithinTheBoundAlwaysSeals(t *testing.T) {
+func TestRequiresAbilities_ATargetWithinTheBoundAlwaysSeals(t *testing.T) {
 	sessionkeys.RegisterStoredTokenResponse()
 	store, err := sessionstore.NewServerSideStore(sessiontest.NewMemoryBackend(), sessionkeys.JWT, true,
 		sessionstore.BrowserSessionCookie, sessionstore.KeyPair{
@@ -174,7 +174,7 @@ func TestRequiresScope_ATargetWithinTheBoundAlwaysSeals(t *testing.T) {
 	mw := NewJWT(store, nil, builtin.AdminConsoleSessionName, nil, nil,
 		oauthclient.NewAuthHelper(store, baseURL, "https://auth.example", reqctx.SafeModeFrom),
 		stubErrorRenderer{}, baseURL, builtin.AdminConsoleClientIdentifier)
-	handler := mw.RequiresScope([]string{"required:scope"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := mw.RequiresAbilities(abilities.ReferenceRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("an anonymous request never reaches the page it asked for")
 	}))
 
@@ -213,7 +213,7 @@ func TestRequiresScope_ATargetWithinTheBoundAlwaysSeals(t *testing.T) {
 // The fallback's branches, with the helper mocked: a seal refused for its length is tried once
 // more with the home page's target; any other refusal, and a refusal of the home page's target
 // itself, is the 500 it was.
-func TestRequiresScope_FallsBackToTheHomePageWhenTheSealIsTooLong(t *testing.T) {
+func TestRequiresAbilities_FallsBackToTheHomePageWhenTheSealIsTooLong(t *testing.T) {
 	tooLong := errs.Wrap(sessionstore.ErrCookieValuesTooLong, "unable to seal the cookie values")
 	testCases := []struct {
 		name       string
@@ -235,7 +235,6 @@ func TestRequiresScope_FallsBackToTheHomePageWhenTheSealIsTooLong(t *testing.T) 
 				stubErrorRenderer{}, "http://localhost:9091", builtin.AdminConsoleClientIdentifier)
 
 			jwtInfo := oauthclient.JWTInfo{}
-			mockAuthHelper.On("IsAuthorizedToAccessResource", jwtInfo, []string{"required:scope"}).Return(false)
 			mockAuthHelper.On("IsAuthenticated", jwtInfo).Return(false)
 			mockAuthHelper.On("RedirToAuthorize", mock.Anything, mock.Anything, builtin.AdminConsoleClientIdentifier,
 				mock.AnythingOfType("string"), "http://localhost:9091"+tc.requestURI).Return(tc.first).Once()
@@ -247,7 +246,7 @@ func TestRequiresScope_FallsBackToTheHomePageWhenTheSealIsTooLong(t *testing.T) 
 			req := httptest.NewRequest(http.MethodGet, tc.requestURI, nil)
 			req = req.WithContext(reqctx.WithJWTInfo(req.Context(), jwtInfo))
 			rr := httptest.NewRecorder()
-			mw.RequiresScope([]string{"required:scope"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mw.RequiresAbilities(abilities.ReferenceRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				t.Error("an anonymous request never reaches the page it asked for")
 			})).ServeHTTP(rr, req)
 

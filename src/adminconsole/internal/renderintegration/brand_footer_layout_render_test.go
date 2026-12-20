@@ -10,11 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console draws its brand's footer links and support contact on its end-user pages (#814
-// decisions 1 to 7). On a card page, home and each error page, the footer sits under the card. On
-// an Account page it sits at the foot of the content. Either way it is the page's footer landmark,
-// straight after main. An admin page draws none. Each link's label is the one for the language the
-// page is written in, picked from the public settings' brand.
+// The console draws its brand's footer links and support contact on its end-user card pages (#814
+// decisions 1 to 7), where the footer sits under the card as the page's footer landmark straight
+// after main. An admin page draws none. Each link's label is the one for the language the page is
+// written in, picked from the public settings' brand.
 
 // footerLinks are a brand's three footer links as the public settings carry them, the first with a
 // label for pt-BR and German.

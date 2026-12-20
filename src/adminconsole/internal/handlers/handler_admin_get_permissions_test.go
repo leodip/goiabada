@@ -187,7 +187,7 @@ func TestAdminGetPermissions_TheCallCarriesTheRequestsContext(t *testing.T) {
 }
 
 // Without a token set on the request the endpoint answers the JSON 500 and logs the one sentinel,
-// rather than a message of its own: every route reaching it is mounted under RequiresScope, so the
+// rather than a message of its own: every route reaching it is mounted under RequiresAbilities, so the
 // absence is a wiring defect an operator has to find (#440).
 func TestAdminGetPermissions_WithoutATokenSetAnswersTheSentinel(t *testing.T) {
 	capture := logtest.CaptureSlog(t)

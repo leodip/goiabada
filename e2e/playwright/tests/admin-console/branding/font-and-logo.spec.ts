@@ -7,8 +7,8 @@
 // spec runs in Chromium, Firefox and WebKit (playwright.config.ts).
 //
 // The brand is the test's own, given to a client of the test's own, so no other page changes, and
-// this is an ordinary parallel spec. The console's Account pages, which load the font from the auth
-// server's origin, are font.system.ts's.
+// this is an ordinary parallel spec. The console's end-user card pages, which load the font from
+// the auth server's origin, are font.system.ts's.
 import type { Browser, Page } from "@playwright/test";
 import { setClientBrand } from "../../../lib/admin-console";
 import { type BrandSlot, brandIdFromList, deleteBrand, fillBrandForm, kitFiles, listBrands, newBrandUrl, uploadInEditor } from "../../../lib/brands";

@@ -35,7 +35,7 @@ func TestMainCSS_NamesNoPhysicalSide(t *testing.T) {
 
 // TestTemplates_KeepTheStylingContract holds this server's end-user pages to the styling contract,
 // core/stylingcontract's lists for the admin console, through core/guard.AssertStylingContract:
-// every Account page and card names its data-page value, every listed value has a page, every hook
+// every end-user card page names its data-page value, every listed value has a page, every hook
 // class promised here is drawn by a contract page, a partial reached from one or a layout, every
 // non-outside template that draws a <body> writes data-page on it, and main.css declares every
 // variable (#816 decisions 6 and 7). The admin pages are outside the contract, since custom CSS

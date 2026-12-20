@@ -168,7 +168,7 @@ func serveIndex(t *testing.T, store sessionstore.Store, cookies []*http.Cookie, 
 	return handlertest.Bind(t, httpHelper)
 }
 
-// The home page is mounted outside RequiresScope, so it reads the token set itself: a signed-in
+// The home page is mounted outside RequiresAbilities and RequiresAccess, so it reads the token set itself: a signed-in
 // administrator is greeted by the name the ID token carries and offered the logout link, and a
 // visitor without a token set is anonymous rather than a fault. The real AuthHelper decides, so a
 // token set the reader lost on the way would read as anonymous here.
@@ -360,7 +360,7 @@ func TestHandleIndexGet_ShowsTheQuerysNoticeOnlyToAVisitorNotSignedIn(t *testing
 	assert.Equal(t, "/admin/users", reload["AdminLink"])
 }
 
-// #427 decision 18: the page RequiresScope sends a signed-in administrator without the scope to is a
+// #427 decision 18: the page RequiresAbilities and RequiresAccess send a signed-in administrator without the required abilities to is a
 // 403, since a 401 owes a WWW-Authenticate challenge the console does not have.
 // #1127 decision 19: the page accepts return_to only when it is a bounded path inside the console.
 func TestHandleUnauthorizedGet_Answers403(t *testing.T) {

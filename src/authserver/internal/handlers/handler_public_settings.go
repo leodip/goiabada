@@ -77,8 +77,8 @@ func HandlePublicSettingsGet(database publicSettingsDatabase, baseURL string) ht
 		// (#550 decision 11). The registration form already states them to anyone while registration
 		// is on, and NIST SP 800-63B assumes an attacker knows them.
 		//
-		// AccountDeletionEnabled is here because the admin console's account menu and page read it,
-		// as SMTPEnabled gates Email verification (#783 decision 6). It is a policy, not data about
+		// AccountDeletionEnabled is here because the admin console's user menu reads it to show or
+		// hide the Delete account launcher (#783 decision 6). It is a policy, not data about
 		// anyone.
 		//
 		// Brand is here because the admin console draws its pages in its own client's brand (#810

@@ -16,8 +16,8 @@ import (
 //
 // GET /auth/logout only renders the confirmation since #411, so a script that navigates there
 // after its own modal confirmed ending the current session asks the administrator a second time,
-// against the modal's "immediate sign-out". All three pages that can end the current session (the
-// account's, a client's, and a user's sessions) load the shared pages/user-sessions.js script,
+// against the modal's "immediate sign-out". Both pages that can end the current session (a
+// client's and a user's sessions) load the shared pages/user-sessions.js script,
 // which posts the sign-out instead through utils.js's submitSignOut — building the same form the
 // confirmation page's button submits.
 //

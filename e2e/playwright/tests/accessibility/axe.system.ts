@@ -175,8 +175,8 @@ test("the settings pages saved, refused, and asking first", async ({ page }) => 
   await checkStates(page, [asks(page, "signing keys, a rotation asking first", () => page.locator("#btnRotate").click())]);
 });
 
-// The console's own client given an automatic brand with a logo and a dark logo: an admin page's and
-// an Account page's header, and home's card, with the logo beside the app name and in its place. The
+// The console's own client given an automatic brand with a logo and a dark logo: an admin page's
+// header, and home's card, with the logo beside the app name and in its place. The
 // client is put back on the default brand.
 test("the console's header and cards with its brand's logo", async ({ page, request, clients }) => {
   const token = await brandKitToken(page, request, clients);

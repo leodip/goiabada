@@ -13,7 +13,7 @@ import (
 // SafeMode puts on the request whether it is in safe mode, which draws its page from the brand's safe
 // stylesheets and makes every authorization request it sends ask for safe mode (#816 decision 2). It
 // is mounted in each chain right after SessionHandler, which says whether anyone is signed in, and
-// before RequiresScope, whose sign-in must carry it.
+// before RequiresAbilities and RequiresAccess, whose sign-in must carry it.
 //
 // A signed-in console session is in safe mode while its session holds sessionkeys.SafeMode, which the
 // callback writes for a sign-in that asked for it. goiabada_safe_mode=true on a console URL turns it

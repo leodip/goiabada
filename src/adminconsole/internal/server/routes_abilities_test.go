@@ -274,7 +274,7 @@ func TestInitRoutes_AdminLandingAndLinks(t *testing.T) {
 
 // Sign-in asks for the scopes /api/public/settings lists plus the four always-sent scopes, or the
 // legacy five against an older auth server that lists none, never adding the route's scopes (#1127
-// decisions 3 and 4). Both ordinary sign-in and the Your data step-up use the request's settings.
+// decisions 3 and 4). Both ordinary sign-in and step-up re-authentication use the request's settings.
 func TestInitRoutes_SignInScopeComesFromPublicSettings(t *testing.T) {
 	allSixteen := abilities.AdminAPIScopes()
 	expectedWithList := []string{

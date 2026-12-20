@@ -53,9 +53,8 @@ func NewAuthHelper(sealer handshakeSealer, baseURL, authServerBaseURL string, sa
 }
 
 // SignInOptions are the authorize request's optional parameters a sign-in may add. The ordinary
-// sign-in, RedirToAuthorize, sends neither; a page that needs a fresh, stronger sign-in than the
-// session's, as the Your data page does after the Account API's step-up challenge, asks for one
-// (#782 decision 1).
+// sign-in, RedirToAuthorize, sends neither; a step-up challenge for a protected admin operation
+// asks for a fresh, stronger sign-in than the session's (#782 decision 1).
 type SignInOptions struct {
 	// Prompt is OpenID Connect Core 1.0 section 3.1.2.1's prompt, such as "login", which asks the
 	// auth server to authenticate the user again even while their session is live.
@@ -183,19 +182,6 @@ func (s *AuthHelper) RedirToAuthorizeWith(
 // DecodeAndValidateSignInResponse compares against it, so the scheme is written once (#427).
 func nonceHash(nonce string) string {
 	return hashutil.HashString(nonce)
-}
-
-// IsAuthorizedToAccessResource reports whether the grant the token response records includes any
-// of scopesAnyOf. It reads the response's scope through JWTInfo.HasScope, never the access token,
-// which the console carries without decoding (#427). A visitor with no token response has an empty
-// grant and is authorized for nothing.
-func (s *AuthHelper) IsAuthorizedToAccessResource(jwtInfo JWTInfo, scopesAnyOf []string) bool {
-	for _, scope := range scopesAnyOf {
-		if jwtInfo.HasScope(scope) {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *AuthHelper) IsAuthenticated(jwtInfo JWTInfo) bool {

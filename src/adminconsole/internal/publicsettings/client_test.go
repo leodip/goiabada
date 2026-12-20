@@ -143,7 +143,8 @@ func TestClient_ANonOKAnswerNamesItsStatus(t *testing.T) {
 }
 
 // Whether users may delete their own account reaches the console's cached public settings as the
-// auth server publishes it, which the account menu and page read (#783 decision 6).
+// auth server publishes it, which the console's user menu reads for the Delete account launcher
+// (#783 decision 6).
 func TestCache_CarriesAccountDeletionEnabled(t *testing.T) {
 	for _, published := range []bool{true, false} {
 		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","accountDeletionEnabled":` +

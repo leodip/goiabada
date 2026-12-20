@@ -337,9 +337,9 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	data["brandDarkLogo"] = brand.DarkLogo
 	data["brandHideAppName"] = brand.HideAppName
 	data["brandFavicon"] = brand.Favicon
-	// Every end-user page draws brandFooter, the brand's footer links and support contact: a card
-	// page under its card and an Account page after its content. It is bound only for a brand with
-	// either, and never for an admin page, which draws no footer (#814 decisions 6 and 7).
+	// Every end-user card page draws brandFooter, the brand's footer links and support contact,
+	// under its card. It is bound only for a brand with either, and never for an admin page, which
+	// draws no footer (#814 decisions 6 and 7).
 	if !adminPage {
 		if footer := footerOf(r.Context(), settings.Brand); footer != nil {
 			data["brandFooter"] = footer
@@ -352,14 +352,13 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 		data["safeModeNotice"] = notice
 	}
 	// An admin page shows a caution notice when the background release check knows of a newer
-	// stable release (#1050 decision 4). End-user and Account pages never bind or draw it.
+	// stable release (#1050 decision 4). End-user pages never bind or draw it.
 	if notice := h.adminReleaseNotice(adminPage); notice != nil {
 		data["releaseNotice"] = notice
 	}
 	// After a step-up sign-in brings the browser back to a canonical GET page with
-	// ?signed_in_again=1, draw the shared retry guidance banner unless the page binds its own
-	// specific notice (as Your data does with signedInAgain) (#1171 decision 5).
-	if r.Method == http.MethodGet && IsSignedInAgain(r) && data["signedInAgain"] == nil {
+	// ?signed_in_again=1, draw the shared retry guidance banner (#1171 decision 5).
+	if r.Method == http.MethodGet && IsSignedInAgain(r) {
 		data["stepUpSignedInAgain"] = true
 	}
 	// Both layouts write dataPage on <body>, the value an end-user page names in its data-page

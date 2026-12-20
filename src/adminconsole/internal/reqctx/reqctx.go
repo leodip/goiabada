@@ -24,8 +24,8 @@ import (
 )
 
 // ErrNoJWTInfo is what a reader answers its request with when no token set is on the context.
-// Every route that reads one is mounted under RequiresScope, which sends a browser without one to
-// sign in, so reaching a reader without it is a wiring defect.
+// Every route that reads one is mounted under RequiresAbilities or RequiresAccess, which sends a
+// browser without one to sign in, so reaching a reader without it is a wiring defect.
 var ErrNoJWTInfo = errors.New("no token set on the request context")
 
 // ErrNoSettings is what a reader answers its request with when the settings middleware did not
@@ -48,7 +48,7 @@ func WithJWTInfo(ctx context.Context, jwtInfo oauthclient.JWTInfo) context.Conte
 	return context.WithValue(ctx, jwtInfoKey, jwtInfo)
 }
 
-// JWTInfoFrom answers false when the browser holds no signed-in session, which the scope check and
+// JWTInfoFrom answers false when the browser holds no signed-in session, which the access check and
 // the page language treat as an anonymous request and every other reader as ErrNoJWTInfo.
 func JWTInfoFrom(ctx context.Context) (oauthclient.JWTInfo, bool) {
 	jwtInfo, ok := ctx.Value(jwtInfoKey).(oauthclient.JWTInfo)

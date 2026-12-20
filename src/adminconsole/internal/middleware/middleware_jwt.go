@@ -28,7 +28,6 @@ type tokenParser interface {
 
 type AuthHelper interface {
 	RedirToAuthorize(w http.ResponseWriter, r *http.Request, clientIdentifier string, scope string, redirectBack string) error
-	IsAuthorizedToAccessResource(jwtInfo oauthclient.JWTInfo, scopesAnyOf []string) bool
 	IsAuthenticated(jwtInfo oauthclient.JWTInfo) bool
 }
 
@@ -55,7 +54,7 @@ type tokenRefresher interface {
 // there, which is where initRoutes mounts it. Mounted above them, a failure here
 // renders nothing and panics into Recoverer instead.
 //
-// JSONError answers a page script's request whose sign-in has ended, which RequiresScope cannot
+// JSONError answers a page script's request whose sign-in has ended, which requireAccess cannot
 // send to sign in (see render.SessionEndedError).
 type ServerErrorRenderer interface {
 	InternalServerError(w http.ResponseWriter, r *http.Request, err error)
@@ -577,22 +576,6 @@ func (m *JWT) supersedingTokens(r *http.Request, presented oauth.TokenResponse, 
 	return &oauthclient.JWTInfo{TokenResponse: stored, IDToken: idToken}, storedExpiresAt, nil
 }
 
-// RequiresScope is a middleware that checks if the user has any of scopesAnyOf to access the
-// resource. The account pages mount it with authserver:manage-account.
-//
-// A request without a signed-in user is sent to sign in, unless one of the page scripts sent it: a
-// script cannot follow the sign-in, so it is answered with the session-ended JSON, which every
-// script follows to the session-ended route, and the home page then says the sign-in has ended. A
-// page's script runs only on a page drawn while signed in, so the session it meets with no tokens
-// is one that ended since, as when the auth server refused its refresh.
-func (m *JWT) RequiresScope(
-	scopesAnyOf []string,
-) func(http.Handler) http.Handler {
-	return m.requireAccess(func(jwtInfo oauthclient.JWTInfo) bool {
-		return m.authHelper.IsAuthorizedToAccessResource(jwtInfo, scopesAnyOf)
-	})
-}
-
 // RequiresAbilities requires a signed-in session whose granted scope satisfies every ability in
 // required through core/abilities (#1127 decision 5). Panics at registration if required is empty
 // or names an unknown ability, failing closed at startup.
@@ -621,6 +604,12 @@ func (m *JWT) RequiresAccess(allowed func(abilities.Set) bool) func(http.Handler
 	})
 }
 
+// requireAccess gates a route behind authorized. A request without a signed-in user is sent to
+// sign in, unless one of the page scripts sent it: a script cannot follow the sign-in, so it is
+// answered with the session-ended JSON, which every script follows to the session-ended route, and
+// the home page then says the sign-in has ended. A page's script runs only on a page drawn while
+// signed in, so the session it meets with no tokens is one that ended since, as when the auth
+// server refused its refresh.
 func (m *JWT) requireAccess(authorized func(oauthclient.JWTInfo) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

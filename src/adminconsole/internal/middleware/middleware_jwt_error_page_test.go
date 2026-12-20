@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -140,7 +141,6 @@ func TestJWT_ServerErrorsRenderThePageAndKeepTheCauseOutOfTheResponse(t *testing
 				jwtInfo := oauthclient.JWTInfo{}
 
 				helper := new(middlewaremocks.AuthHelper)
-				helper.On("IsAuthorizedToAccessResource", jwtInfo, []string{"required:scope"}).Return(false)
 				helper.On("IsAuthenticated", jwtInfo).Return(false)
 				helper.On("RedirToAuthorize", mock.Anything, mock.Anything,
 					builtin.AdminConsoleClientIdentifier, mock.AnythingOfType("string"),
@@ -151,7 +151,7 @@ func TestJWT_ServerErrorsRenderThePageAndKeepTheCauseOutOfTheResponse(t *testing
 				req := httptest.NewRequest(http.MethodGet, "/", nil)
 				req = req.WithContext(reqctx.WithJWTInfo(req.Context(), jwtInfo))
 
-				return m.RequiresScope([]string{"required:scope"})(mustNotRun(t)), req
+				return m.RequiresAbilities(abilities.ReferenceRead)(mustNotRun(t)), req
 			},
 		},
 	}

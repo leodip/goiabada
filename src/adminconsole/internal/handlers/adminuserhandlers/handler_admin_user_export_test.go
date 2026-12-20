@@ -3,6 +3,7 @@ package adminuserhandlers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/core/logging/logtest"
 )
 
 // userExportAPIClient answers the export the Download data button asks for, with export or err,
@@ -83,11 +85,27 @@ func TestHandleExportPost_PassesTheExportThroughUntouched(t *testing.T) {
 type deadlineRecorder struct {
 	*httptest.ResponseRecorder
 	deadlines []time.Time
+	err       error
 }
 
 func (d *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
 	d.deadlines = append(d.deadlines, deadline)
-	return nil
+	return d.err
+}
+
+// errReader returns partial bytes once and then fails with err, simulating a truncated export stream.
+type errReader struct {
+	data string
+	err  error
+	read bool
+}
+
+func (r *errReader) Read(p []byte) (int, error) {
+	if !r.read && len(r.data) > 0 {
+		r.read = true
+		return copy(p, r.data), r.err
+	}
+	return 0, r.err
 }
 
 // The console's listener gives this answer five minutes to reach the browser, in place of its 60
@@ -215,4 +233,58 @@ func TestHandleExportPost_AnAddressThatIsNotAnIDIsNotFound(t *testing.T) {
 	HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 	assert.Empty(t, apiClient.askedFor)
+}
+
+func TestHandleExportPost_LogsWarningsOnTruncatedStreamAndDeadlineError(t *testing.T) {
+	t.Run("truncated stream logs warning and still closes body", func(t *testing.T) {
+		logged := logtest.CaptureSlog(t)
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+
+		body := &closeRecorder{Reader: &errReader{data: "partial", err: errors.New("stream reset")}}
+		apiClient := &userExportAPIClient{export: &apiclient.UserExport{
+			ContentType:        "application/json",
+			ContentDisposition: `attachment; filename="user-7.json"`,
+			Body:               body,
+		}}
+
+		rec := httptest.NewRecorder()
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
+		HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
+
+		assert.True(t, body.closed)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "partial", rec.Body.String())
+		require.Len(t, logged.Records(), 1)
+		assert.Equal(t, "user export copy ended early", logged.Records()[0].Message)
+	})
+
+	t.Run("unsupported write deadline stays silent while real error logs warning", func(t *testing.T) {
+		logged := logtest.CaptureSlog(t)
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+
+		newExport := func() *apiclient.UserExport {
+			return &apiclient.UserExport{
+				ContentType: "application/json",
+				Body:        io.NopCloser(bytes.NewReader([]byte(`{"formatVersion":1}`))),
+			}
+		}
+
+		// httptest.ResponseRecorder returns http.ErrNotSupported, which stays silent.
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
+		HandleExportPost(httpHelper, &userExportAPIClient{export: newExport()}, nil, "").
+			ServeHTTP(httptest.NewRecorder(), req)
+		assert.Empty(t, logged.Records())
+
+		// Any other error from SetWriteDeadline is logged as a warning, and the export still streams.
+		failRec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), err: errors.New("conn closed")}
+		HandleExportPost(httpHelper, &userExportAPIClient{export: newExport()}, nil, "").
+			ServeHTTP(failRec, req)
+		assert.Equal(t, http.StatusOK, failRec.Code)
+		require.Len(t, logged.Records(), 1)
+		assert.Equal(t, "unable to extend the write deadline", logged.Records()[0].Message)
+	})
 }

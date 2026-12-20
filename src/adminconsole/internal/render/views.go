@@ -7,9 +7,8 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// SessionInfo is one row of the account sessions page and of the admin user sessions page, which
-// render the same fields. The client sessions page keeps its own, because its rows also name the
-// user each session belongs to (#440).
+// SessionInfo is one row of the admin user sessions page. The client sessions page keeps its own,
+// because its rows also name the user each session belongs to (#440).
 type SessionInfo struct {
 	UserSessionID int64
 	IsCurrent     bool
@@ -28,23 +27,15 @@ type SessionInfo struct {
 	// UserAgent is the raw header, shown as the Device cell's tooltip so two sessions
 	// whose labels read alike can still be told apart (#281).
 	UserAgent string
-	// Clients are the identifiers, which the admin page shows; ClientNames the same clients as
-	// their user is shown them, which the account page shows.
-	Clients     []string
-	ClientNames []ClientName
+	// Clients are the client identifiers shown on the admin user sessions page.
+	Clients []string
 }
 
-// ClientName is a client as its user is shown it, by the consent screen: the name, and whether
-// that name is the client's own claim about itself, which a page marks as unverified (#108).
-type ClientName struct {
-	Name       string
-	Unverified bool
-}
-
-// SessionInfos maps the API's sessions to the rows both session pages render: the session of the
-// device in use first, then the others by when each was last active, the most recent first, a
-// newer session first between two last active at once. IsCurrent is the response's: the auth server computes it from the sid of the very token the
-// console forwards, so there is one place that decides it (#373).
+// SessionInfos maps the API's sessions to the rows the admin user sessions page renders: the
+// session of the device in use first, then the others by when each was last active, the most recent
+// first, a newer session first between two last active at once. IsCurrent is the response's: the
+// auth server computes it from the sid of the very token the console forwards, so there is one
+// place that decides it (#373).
 func SessionInfos(sessions []api.UserSessionDetailResponse) []SessionInfo {
 	infos := make([]SessionInfo, 0, len(sessions))
 	for _, s := range sessions {
@@ -60,7 +51,6 @@ func SessionInfos(sessions []api.UserSessionDetailResponse) []SessionInfo {
 			DeviceOS:      s.DeviceOS,
 			UserAgent:     s.UserAgent,
 			Clients:       s.ClientIdentifiers,
-			ClientNames:   clientNames(s.Clients),
 		})
 	}
 
@@ -94,25 +84,15 @@ func lastAccessed(t *time.Time) time.Time {
 	return *t
 }
 
-// clientNames maps a session's clients to the names their user is shown for them.
-func clientNames(clients []api.SessionClientResponse) []ClientName {
-	names := make([]ClientName, 0, len(clients))
-	for _, c := range clients {
-		names = append(names, ClientName{Name: c.Name, Unverified: c.NameUnverified})
-	}
-	return names
-}
-
-// ConnectedClientInfo is one row of the account Applications page and of a user's Connected
-// clients tab: a client the user holds a stored consent with, a live refresh token with, or both
-// (#135 decision 4). Client is the identifier; ClientName and ClientNameUnverified are the name the
-// consent screen shows the user, which the account page shows, and the admin tab shows beside the
-// identifier when it is neither the identifier nor the description.
+// ConnectedClientInfo is one row of a user's Connected clients tab: a client the user holds a
+// stored consent with, a live refresh token with, or both (#135 decision 4). Client is the
+// identifier; ClientName and ClientNameUnverified are the display name shown beside the identifier
+// when it is neither the identifier nor the description.
 // HasConsent says whether the client has a stored consent, ConsentScope and GrantedAt being that
 // consent's; GrantScope is the scopes the user's live refresh tokens with it record. The page shows
 // each scope list under its own label, since either can hold a scope the other lacks (decision 7).
 // IsCurrent marks the client the caller's own token was issued to, on the caller's own user, which
-// neither page offers a Disconnect for (decision 5).
+// the page does not offer a Disconnect for (decision 5).
 type ConnectedClientInfo struct {
 	ClientID             int64
 	Client               string
@@ -154,9 +134,9 @@ func ConnectedClientInfos(clients []api.ConnectedClientResponse) []ConnectedClie
 	return infos
 }
 
-// RememberedBrowserInfo is one row of the Remembered browsers section shared by the Account
-// Sessions page and a selected user's Sessions tab (#1170 decisions 6 and 7). Instants stay as
-// time.Time values so templates format them with the viewer's localized DateTime and Since helpers.
+// RememberedBrowserInfo is one row of the Remembered browsers section on a selected user's
+// Sessions tab (#1170 decisions 6 and 7). Instants stay as time.Time values so templates format
+// them with the viewer's localized DateTime and Since helpers.
 type RememberedBrowserInfo struct {
 	ManagementID string
 	BrowserName  string

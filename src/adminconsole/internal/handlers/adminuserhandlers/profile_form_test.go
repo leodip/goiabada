@@ -1,4 +1,4 @@
-package render
+package adminuserhandlers
 
 import (
 	"net/http"
@@ -16,14 +16,13 @@ import (
 
 func profileFormRequest(t *testing.T, form url.Values) *http.Request {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/account/profile", strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, "/admin/users/1/profile", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return r
 }
 
-// The account profile page and the admin user profile page post the same form. The time-zone
-// select's value is the country name and the zone joined by ___, which the request carries apart,
-// and the free-text fields are trimmed.
+// The admin user profile page posts the time-zone select's value as the country name and the zone
+// joined by ___, which the request carries apart, and trims the free-text fields.
 func TestParseProfileForm_BuildsTheUpdateRequest(t *testing.T) {
 	r := profileFormRequest(t, url.Values{
 		"username":    {"  jdoe "},
@@ -38,7 +37,7 @@ func TestParseProfileForm_BuildsTheUpdateRequest(t *testing.T) {
 		"locale":      {"pt-BR"},
 	})
 
-	got, err := ParseProfileForm(r)
+	got, err := parseProfileForm(r)
 
 	require.NoError(t, err)
 	assert.Equal(t, &api.UpdateUserProfileRequest{
@@ -58,7 +57,7 @@ func TestParseProfileForm_BuildsTheUpdateRequest(t *testing.T) {
 
 // No zone chosen leaves both halves empty, which the API reads as clearing it.
 func TestParseProfileForm_NoZoneLeavesBothHalvesEmpty(t *testing.T) {
-	got, err := ParseProfileForm(profileFormRequest(t, url.Values{"username": {"jdoe"}}))
+	got, err := parseProfileForm(profileFormRequest(t, url.Values{"username": {"jdoe"}}))
 
 	require.NoError(t, err)
 	assert.Empty(t, got.ZoneInfoCountryName)
@@ -67,14 +66,14 @@ func TestParseProfileForm_NoZoneLeavesBothHalvesEmpty(t *testing.T) {
 }
 
 // The select only ever sends a country and a zone joined once. Anything else is a hand-edited
-// request, refused as an error, which both pages answer with today's 500 (#440 decision 7).
+// request, refused as an error, which the handler answers with a 500 (#440 decision 7).
 func TestParseProfileForm_RefusesAZoneValueThatIsNotTwoHalves(t *testing.T) {
 	for _, value := range []string{
 		"America/New_York",
 		"United States___America___New_York",
 	} {
 		t.Run(value, func(t *testing.T) {
-			got, err := ParseProfileForm(profileFormRequest(t, url.Values{"zoneInfo": {value}}))
+			got, err := parseProfileForm(profileFormRequest(t, url.Values{"zoneInfo": {value}}))
 
 			require.Error(t, err)
 			assert.Nil(t, got)
@@ -82,8 +81,8 @@ func TestParseProfileForm_RefusesAZoneValueThatIsNotTwoHalves(t *testing.T) {
 	}
 }
 
-// When the API refuses a profile, the page is rendered again with what the user typed rather than
-// what is stored, so nothing they entered is lost. The date of birth is left as stored: each page
+// When the API refuses a profile, the page is rendered again with what was typed rather than
+// what is stored, so nothing entered is lost. The date of birth is left as stored: the handler
 // binds the submitted text beside the user, and the form prefers it (#562 decision 3).
 func TestEchoProfileForm_ShowsTheSubmittedValues(t *testing.T) {
 	stored := time.Date(1980, 1, 2, 0, 0, 0, 0, time.UTC)
@@ -103,7 +102,7 @@ func TestEchoProfileForm_ShowsTheSubmittedValues(t *testing.T) {
 		Locale:              "en",
 	}
 
-	EchoProfileForm(user, &api.UpdateUserProfileRequest{
+	echoProfileForm(user, &api.UpdateUserProfileRequest{
 		Username:            "jdoe",
 		GivenName:           "Jane",
 		MiddleName:          "Q",
@@ -138,7 +137,7 @@ func TestEchoProfileForm_ShowsTheSubmittedValues(t *testing.T) {
 func TestEchoProfileForm_AnEmptiedGenderIsShownEmpty(t *testing.T) {
 	user := &api.UserResponse{Gender: "male"}
 
-	EchoProfileForm(user, &api.UpdateUserProfileRequest{})
+	echoProfileForm(user, &api.UpdateUserProfileRequest{})
 
 	assert.Empty(t, user.Gender)
 }
@@ -148,7 +147,7 @@ func TestEchoProfileForm_AnEmptiedGenderIsShownEmpty(t *testing.T) {
 func TestEchoProfileForm_AnUnparseableGenderKeepsTheStoredValue(t *testing.T) {
 	user := &api.UserResponse{Gender: "male"}
 
-	EchoProfileForm(user, &api.UpdateUserProfileRequest{Gender: "x"})
+	echoProfileForm(user, &api.UpdateUserProfileRequest{Gender: "x"})
 
 	assert.Equal(t, "male", user.Gender)
 }

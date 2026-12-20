@@ -8,13 +8,12 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// PageFooter is the footer an end-user page of the console draws: the brand's links, then "Need
-// help?" with its support contact (#814 decisions 1 to 7). A card page draws it under its card, and
-// an Account page at the foot of its content; either is the page's own footer landmark after main.
-// An admin page draws none.
+// PageFooter is the footer an end-user card page of the console draws: the brand's links, then
+// "Need help?" with its support contact (#814 decisions 1 to 7). It sits under the card as the
+// page's own footer landmark after main. An admin page draws none.
 //
-// Panel is whether the brand has a background image, which only a card page draws. The card page's
-// footer then sits on a panel in the card's color (decision 6, D1); an Account page ignores it.
+// Panel is whether the brand has a background image: the card page's footer then sits on a panel
+// in the card's color (decision 6, D1).
 // Links are in the brand's order, each with the label of the page's language. SupportEmail,
 // SupportPhone and SupportURL are each empty when unset. SupportMailto is the address as its mailto:
 // link carries it, percent-encoded where RFC 6068 says it must be. The page draws SupportEmail and

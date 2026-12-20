@@ -17,7 +17,7 @@ import (
 )
 
 // A request reaching a settings page with no token set on its context is a wiring defect: every
-// one of these routes is mounted under RequiresScope. Each handler answers it with the one
+// one of these routes is mounted under RequiresAbilities. Each handler answers it with the one
 // sentinel reqctx declares, through whichever writer its route answers with, and consults the API
 // with nothing (#440).
 func TestAdminSettingsHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.T) {
