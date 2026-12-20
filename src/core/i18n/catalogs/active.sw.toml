@@ -3541,7 +3541,6 @@
 "account.recovery_codes.page_title" = "Misimbo ya kurejesha akaunti"
 "account.recovery_codes.replace_button" = "Pata misimbo mipya ya kurejesha akaunti"
 "account.recovery_codes.requires_two_factor" = "Misimbo ya kurejesha akaunti hutengenezwa unaposanidi uthibitishaji wa hatua mbili."
-"account.recovery_codes.shown_once_warning" = "Tumia msimbo wa kurejesha akaunti ikiwa huwezi kutumia njia yako ya pili ya kuingia. Kila msimbo hufanya kazi mara moja. Ihifadhi mahali salama sasa, kama vile kidhibiti cha manenosiri. Haitaonyeshwa tena."
 "account.recovery_codes.title" = "Misimbo ya kurejesha akaunti"
 "account.sessions.active_heading" = "Vipindi vinavyoendelea"
 "account.sessions.all_browsers_forgotten" = "Vivinjari vyote vilivyokumbukwa vimesahauliwa."

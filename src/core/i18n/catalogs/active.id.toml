@@ -3484,7 +3484,6 @@
 "account.recovery_codes.page_title" = "Kode pemulihan"
 "account.recovery_codes.replace_button" = "Buat kode pemulihan baru"
 "account.recovery_codes.requires_two_factor" = "Kode pemulihan dibuat saat Anda menyiapkan autentikasi dua faktor."
-"account.recovery_codes.shown_once_warning" = "Gunakan kode pemulihan jika Anda tidak dapat menggunakan metode masuk kedua. Setiap kode hanya berlaku sekali. Simpan sekarang di tempat yang aman, misalnya pengelola kata sandi. Kode ini tidak ditampilkan lagi."
 "account.recovery_codes.title" = "Kode pemulihan"
 "account.sessions.active_heading" = "Sesi aktif"
 "account.sessions.all_browsers_forgotten" = "Semua browser yang diingat telah dilupakan."

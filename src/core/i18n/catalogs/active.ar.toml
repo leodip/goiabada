@@ -3688,7 +3688,6 @@
 "account.recovery_codes.page_title" = "رموز الاسترداد"
 "account.recovery_codes.replace_button" = "الحصول على رموز استرداد جديدة"
 "account.recovery_codes.requires_two_factor" = "يتم إنشاء رموز الاسترداد عند إعداد المصادقة الثنائية."
-"account.recovery_codes.shown_once_warning" = "يرجى استخدام رمز استرداد إذا تعذر عليك استخدام طريقة تسجيل الدخول الثانية. يعمل كل رمز مرة واحدة. يرجى حفظ الرموز الآن في مكان آمن، مثل مدير كلمات المرور. لن تظهر مرة أخرى."
 "account.recovery_codes.title" = "رموز الاسترداد"
 "account.sessions.active_heading" = "الجلسات النشطة"
 "account.sessions.all_browsers_forgotten" = "تم نسيان جميع المتصفحات المحفوظة."

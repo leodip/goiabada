@@ -3515,7 +3515,6 @@
 "account.recovery_codes.page_title" = "Recovery codes"
 "account.recovery_codes.replace_button" = "Generate new recovery codes"
 "account.recovery_codes.requires_two_factor" = "Recovery codes are created when you set up two-factor authentication."
-"account.recovery_codes.shown_once_warning" = "Use a recovery code if you can't use your second sign-in method. Each code works once. Save them somewhere safe now, such as a password manager. They are not shown again."
 "account.recovery_codes.title" = "Recovery codes"
 "account.sessions.active_heading" = "Live sessions"
 "account.sessions.all_browsers_forgotten" = "All remembered browsers forgotten."

@@ -3555,7 +3555,6 @@
 "account.recovery_codes.page_title" = "रिकवरी कोड"
 "account.recovery_codes.replace_button" = "नए रिकवरी कोड लें"
 "account.recovery_codes.requires_two_factor" = "टू-फ़ैक्टर ऑथेंटिकेशन सेट अप करते समय रिकवरी कोड बनते हैं।"
-"account.recovery_codes.shown_once_warning" = "अगर लॉग इन करने का दूसरा तरीका उपलब्ध नहीं है, तो रिकवरी कोड इस्तेमाल करें। हर कोड एक ही बार काम करता है। इन्हें अभी किसी सुरक्षित जगह सेव करें, जैसे किसी पासवर्ड मैनेजर में। ये दोबारा नहीं दिखाए जाएंगे।"
 "account.recovery_codes.title" = "रिकवरी कोड"
 "account.sessions.active_heading" = "सक्रिय सेशन"
 "account.sessions.all_browsers_forgotten" = "सभी याद रखे गए ब्राउज़र भुला दिए गए।"

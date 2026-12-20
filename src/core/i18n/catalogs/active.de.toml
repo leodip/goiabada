@@ -3505,7 +3505,6 @@
 "account.recovery_codes.page_title" = "Wiederherstellungscodes"
 "account.recovery_codes.replace_button" = "Neue Codes anfordern"
 "account.recovery_codes.requires_two_factor" = "Wenn Sie die Zwei-Faktor-Authentifizierung einrichten, werden Wiederherstellungscodes erstellt."
-"account.recovery_codes.shown_once_warning" = "Wenn Ihre zweite Anmeldemethode nicht verfügbar ist, verwenden Sie einen Wiederherstellungscode. Jeder Code funktioniert einmal. Speichern Sie die Codes jetzt an einem sicheren Ort, etwa in einem Passwort-Manager. Sie werden nicht erneut angezeigt."
 "account.recovery_codes.title" = "Wiederherstellungscodes"
 "account.sessions.active_heading" = "Aktive Sitzungen"
 "account.sessions.all_browsers_forgotten" = "Alle gemerkten Browser vergessen."

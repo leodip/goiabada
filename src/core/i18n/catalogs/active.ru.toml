@@ -3589,7 +3589,6 @@
 "account.recovery_codes.page_title" = "Коды восстановления"
 "account.recovery_codes.replace_button" = "Получить новые коды восстановления"
 "account.recovery_codes.requires_two_factor" = "Коды восстановления создаются при настройке двухфакторной аутентификации."
-"account.recovery_codes.shown_once_warning" = "Если второй способ входа недоступен, используйте код восстановления. Каждый код действует один раз. Сохраните их сейчас в надежном месте, например в менеджере паролей. Они больше не будут показаны."
 "account.recovery_codes.title" = "Коды восстановления"
 "account.sessions.active_heading" = "Активные сеансы"
 "account.sessions.all_browsers_forgotten" = "Все запомненные браузеры забыты."

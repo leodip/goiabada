@@ -3581,7 +3581,6 @@
 "account.recovery_codes.page_title" = "Kody odzyskiwania"
 "account.recovery_codes.replace_button" = "Wygeneruj nowe kody odzyskiwania"
 "account.recovery_codes.requires_two_factor" = "Kody odzyskiwania są tworzone podczas konfigurowania uwierzytelniania dwuskładnikowego."
-"account.recovery_codes.shown_once_warning" = "Użyj kodu odzyskiwania, jeśli nie możesz skorzystać z drugiej metody logowania. Każdy kod działa tylko raz. Zapisz je teraz w bezpiecznym miejscu, na przykład w menedżerze haseł. Nie zostaną pokazane ponownie."
 "account.recovery_codes.title" = "Kody odzyskiwania"
 "account.sessions.active_heading" = "Aktywne sesje"
 "account.sessions.all_browsers_forgotten" = "Wszystkie zapamiętane przeglądarki zostały zapomniane."

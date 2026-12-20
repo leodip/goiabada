@@ -3494,7 +3494,6 @@
 "account.recovery_codes.page_title" = "リカバリーコード"
 "account.recovery_codes.replace_button" = "新しいリカバリーコードを取得"
 "account.recovery_codes.requires_two_factor" = "二要素認証を設定するとリカバリーコードが生成されます。"
-"account.recovery_codes.shown_once_warning" = "2 つ目のログイン方法が使えない場合は、リカバリーコードでログインできます。各コードは 1 回だけ使用できます。今すぐパスワードマネージャーなどの安全な場所に保存してください。これらのコードは再表示されません。"
 "account.recovery_codes.title" = "リカバリーコード"
 "account.sessions.active_heading" = "現在のセッション"
 "account.sessions.all_browsers_forgotten" = "記憶されたブラウザーをすべて忘却しました。"
