@@ -3503,7 +3503,6 @@
 "account.recovery_codes.page_title" = "恢复代码"
 "account.recovery_codes.replace_button" = "获取新的恢复代码"
 "account.recovery_codes.requires_two_factor" = "设置双因素认证时会自动生成恢复代码。"
-"account.recovery_codes.shown_once_warning" = "如果无法使用第二种登录方式，请使用恢复代码。每个代码只能使用一次。请现在就把它们保存在安全的地方，例如密码管理器中。这些代码不会再次显示。"
 "account.recovery_codes.title" = "恢复代码"
 "account.sessions.active_heading" = "当前会话"
 "account.sessions.all_browsers_forgotten" = "已忘记所有记住的浏览器。"

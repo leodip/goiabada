@@ -3505,7 +3505,6 @@
 "account.recovery_codes.page_title" = "Códigos de recuperación"
 "account.recovery_codes.replace_button" = "Obtener códigos nuevos"
 "account.recovery_codes.requires_two_factor" = "Los códigos de recuperación se crean al configurar la autenticación de dos factores."
-"account.recovery_codes.shown_once_warning" = "Usa un código de recuperación si no puedes usar el segundo método de inicio de sesión. Cada código funciona una vez. Guárdalos ahora en un lugar seguro, como un gestor de contraseñas. No se vuelven a mostrar."
 "account.recovery_codes.title" = "Códigos de recuperación"
 "account.sessions.active_heading" = "Sesiones activas"
 "account.sessions.all_browsers_forgotten" = "Todos los navegadores recordados olvidados."

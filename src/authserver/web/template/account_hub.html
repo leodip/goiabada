@@ -11,8 +11,8 @@
     </div>
     {{- end }}
     <div class="min-w-0">
-      <h1 class="auth-title">{{ T $.ctx "account.hub.title" }}</h1>
-      <p class="auth-lead truncate"><bdi>{{ .displayName }}</bdi>{{ if and .userEmail (ne .displayName .userEmail) }} · <bdi dir="ltr">{{ .userEmail }}</bdi>{{ else if and .userUsername (ne .displayName .userUsername) }} · <bdi dir="ltr">{{ .userUsername }}</bdi>{{ end }}</p>
+      <h1 class="auth-title text-start">{{ T $.ctx "account.hub.title" }}</h1>
+      <p class="auth-lead truncate text-start mb-0"><bdi>{{ .displayName }}</bdi>{{ if and .userEmail (ne .displayName .userEmail) }} · <bdi dir="ltr">{{ .userEmail }}</bdi>{{ else if and .userUsername (ne .displayName .userUsername) }} · <bdi dir="ltr">{{ .userUsername }}</bdi>{{ end }}</p>
     </div>
   </div>
   <a class="button button-quiet" href="{{ .signOutURL }}">{{ T $.ctx "account.hub.sign_out" }}</a>

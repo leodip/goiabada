@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 	settings.RememberBrowserEnabled = true
 	settings.RememberBrowserLifetimeDays = 30
 
-	newRealRouter := func(t *testing.T, withOTPFlash, withTx bool) (*routing.Router, *accountlaunch.Store, *Deps) {
+	newRealRouter := func(t *testing.T, flashCard string, withTx bool) (*routing.Router, *accountlaunch.Store, *Deps) {
 		t.Helper()
 		db := datamocks.NewDatabase(t)
 		ss := newMemSessionStore()
@@ -160,8 +161,8 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			ProfilePictureMaxSizeBytes: 3 * 1024 * 1024,
 			Now:                        func() time.Time { return now },
 		}
-		if withOTPFlash {
-			require.NoError(t, deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), &uCopy, us.SessionIdentifier, "", CardOTP, []string{"ABCD-1234", "EFGH-5678"}))
+		if flashCard != "" {
+			require.NoError(t, deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), &uCopy, us.SessionIdentifier, "", flashCard, []string{"ABCD-1234", "EFGH-5678"}))
 		}
 		r := routing.New()
 		Register(r, nil, deps)
@@ -169,22 +170,24 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 	}
 
 	routes := []struct {
-		name           string
-		path           string
-		dataPage       string
-		withOTPFlash   bool
-		withDeleteFlow bool
-		allowPwdInputs bool
-		mustContain    []string
-		mustContainEn  []string
-		mustContainAr  []string
-		mustNotContain []string
+		name              string
+		path              string
+		dataPage          string
+		flashCard         string
+		withDeleteFlow    bool
+		allowPwdInputs    bool
+		mustContain       []string
+		mustContainEn     []string
+		mustContainAr     []string
+		mustContainOnceEn []string
+		mustContainOnceAr []string
+		mustNotContain    []string
 	}{
 		{
 			name:        "hub",
 			path:        "/account",
 			dataPage:    "account-hub",
-			mustContain: []string{"<bdi", "ada@example.com", `href="/auth/logout"`, `href="/account/password"`},
+			mustContain: []string{`<h1 class="auth-title text-start">`, `<p class="auth-lead truncate text-start mb-0">`, "<bdi", "ada@example.com", `href="/auth/logout"`, `href="/account/password"`},
 		},
 		{
 			name:     "deleted",
@@ -211,12 +214,14 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			mustContain: []string{"ada.new@example.com", `id="verificationCode"`},
 		},
 		{
-			name:           "otp-with-recovery-codes-flash",
-			path:           "/account/otp",
-			dataPage:       "account-authenticator",
-			withOTPFlash:   true,
-			mustContain:    []string{`id="new-recovery-codes"`, "ABCD-1234", "EFGH-5678", `data-copy-target="new-recovery-codes"`, `<form method="post" action="/account/done"`},
-			mustNotContain: []string{`href="/account"`},
+			name:              "otp-with-recovery-codes-flash",
+			path:              "/account/otp",
+			dataPage:          "account-authenticator",
+			flashCard:         CardOTP,
+			mustContain:       []string{`id="new-recovery-codes"`, "ABCD-1234", "EFGH-5678", `data-copy-target="new-recovery-codes"`, `<form method="post" action="/account/done"`},
+			mustContainOnceEn: []string{"Each code works once."},
+			mustContainOnceAr: []string{"يعمل كل رمز مرة واحدة."},
+			mustNotContain:    []string{`href="/account"`, "notice-caution"},
 		},
 		{
 			name:          "recovery-codes",
@@ -224,6 +229,16 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			dataPage:      "account-recovery-codes",
 			mustContainEn: []string{"8 of your 10"},
 			mustContainAr: []string{"8 من رموز الاسترداد العشرة"},
+		},
+		{
+			name:              "recovery-codes-with-flash",
+			path:              "/account/recovery-codes",
+			dataPage:          "account-recovery-codes",
+			flashCard:         CardRecoveryCodes,
+			mustContain:       []string{`id="new-recovery-codes"`, "ABCD-1234", "EFGH-5678", `data-copy-target="new-recovery-codes"`, `<form method="post" action="/account/done"`},
+			mustContainOnceEn: []string{"Each code works once."},
+			mustContainOnceAr: []string{"يعمل كل رمز مرة واحدة."},
+			mustNotContain:    []string{`href="/account"`, "notice-caution"},
 		},
 		{
 			name:     "data",
@@ -307,7 +322,7 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 	for _, tc := range routes {
 		for _, lang := range []string{"en", "ar"} {
 			t.Run(tc.name+"/"+lang, func(t *testing.T) {
-				router, ls, _ := newRealRouter(t, tc.withOTPFlash, tc.withDeleteFlow || tc.path == "/account/recovery-codes" || tc.path == "/account/sessions")
+				router, ls, _ := newRealRouter(t, tc.flashCard, tc.withDeleteFlow || (tc.path == "/account/recovery-codes" && tc.flashCard == "") || tc.path == "/account/sessions")
 
 				targetPath := tc.path
 				if tc.withDeleteFlow {
@@ -359,9 +374,15 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 					for _, want := range tc.mustContainEn {
 						assert.Contains(t, html, want, "%s (en) missing expected content %q", tc.name, want)
 					}
+					for _, want := range tc.mustContainOnceEn {
+						assert.Equal(t, 1, strings.Count(html, want), "%s (en) expected %q once", tc.name, want)
+					}
 				case "ar":
 					for _, want := range tc.mustContainAr {
 						assert.Contains(t, html, want, "%s (ar) missing expected content %q", tc.name, want)
+					}
+					for _, want := range tc.mustContainOnceAr {
+						assert.Equal(t, 1, strings.Count(html, want), "%s (ar) expected %q once", tc.name, want)
 					}
 				}
 				for _, forbid := range tc.mustNotContain {
