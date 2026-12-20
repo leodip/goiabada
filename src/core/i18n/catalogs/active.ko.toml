@@ -92,6 +92,11 @@
 "password_rules.list" = "{{.items}} 및 {{.last}}"
 "common.list_separator" = ", "
 "common.sentence_separator" = " "
+"common.decimal_separator" = "."
+"common.file_size.b" = "{{.value}}B"
+"common.file_size.kb" = "{{.value}}KB"
+"common.file_size.mb" = "{{.value}}MB"
+"common.file_size.gb" = "{{.value}}GB"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "서로 관련 없는 단어 몇 개를 조합하면 기억하기 쉬운 긴 비밀번호가 됩니다. 흔히 쓰이는 비밀번호, 계정의 이메일 주소 및 애플리케이션 이름은 사용할 수 없습니다."
 
@@ -3474,9 +3479,9 @@
 "account.picture.delete_button" = "사진 삭제"
 "account.picture.deleted" = "사진을 삭제했습니다."
 "account.picture.error_invalid_format" = "JPEG, PNG, GIF 또는 WebP 이미지를 선택하세요."
-"account.picture.error_too_large" = "이 파일은 3MB보다 큽니다. 더 작은 파일을 선택하세요."
+"account.picture.error_too_large" = "이 파일은 {{.maxSize}}보다 큽니다. 더 작은 파일을 선택하세요."
 "account.picture.error_unreadable" = "이 파일을 이미지로 읽을 수 없었습니다. 다른 파일을 선택하세요."
-"account.picture.hint" = "최대 3 MB의 JPEG, PNG, GIF 또는 WebP 이미지(직접 업로드 시 10×10~512×512 px, 브라우저에서는 최대 512×512 px 정사각형으로 자름)."
+"account.picture.hint" = "최대 {{.maxSize}}의 JPEG, PNG, GIF 또는 WebP 이미지(직접 업로드 시 10×10~512×512 px, 브라우저에서는 최대 512×512 px 정사각형으로 자름)."
 "account.picture.lead" = "애플리케이션이 이름 옆에 표시하는 사진입니다."
 "account.picture.page_title" = "프로필 사진"
 "account.picture.saved" = "사진을 저장했습니다."

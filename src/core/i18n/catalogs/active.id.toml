@@ -59,6 +59,11 @@
 "password_rules.list" = "{{.items}} dan {{.last}}"
 "common.list_separator" = ", "
 "common.sentence_separator" = " "
+"common.decimal_separator" = ","
+"common.file_size.b" = "{{.value}} B"
+"common.file_size.kb" = "{{.value}} KB"
+"common.file_size.mb" = "{{.value}} MB"
+"common.file_size.gb" = "{{.value}} GB"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "Beberapa kata yang tidak saling berkaitan menjadi kata sandi panjang yang mudah diingat. Kata sandi yang umum, alamat email akun, dan nama aplikasi tidak diterima."
 
@@ -3441,9 +3446,9 @@
 "account.picture.delete_button" = "Hapus foto"
 "account.picture.deleted" = "Foto dihapus."
 "account.picture.error_invalid_format" = "Pilih gambar JPEG, PNG, GIF, atau WebP."
-"account.picture.error_too_large" = "File ini lebih besar dari 3 MB. Pilih yang lebih kecil."
+"account.picture.error_too_large" = "File ini lebih besar dari {{.maxSize}}. Pilih yang lebih kecil."
 "account.picture.error_unreadable" = "File itu tidak dapat dibaca sebagai gambar. Pilih file lain."
-"account.picture.hint" = "Gambar JPEG, PNG, GIF, atau WebP hingga 3 MB (10×10 hingga 512×512 px saat mengunggah langsung, atau dipotong persegi hingga 512×512 px di browser)."
+"account.picture.hint" = "Gambar JPEG, PNG, GIF, atau WebP hingga {{.maxSize}} (10×10 hingga 512×512 px saat mengunggah langsung, atau dipotong persegi hingga 512×512 px di browser)."
 "account.picture.lead" = "Foto yang ditampilkan aplikasi di samping nama Anda."
 "account.picture.page_title" = "Foto"
 "account.picture.saved" = "Foto disimpan."

@@ -34,14 +34,14 @@
   data-max-size="{{ .maxSizeBytes }}"
   data-crop-alt="{{ T $.ctx "account.picture.crop.alt" }}"
   data-err-invalid-format="{{ T $.ctx "account.picture.error_invalid_format" }}"
-  data-err-too-large="{{ T $.ctx "account.picture.error_too_large" }}"
+  data-err-too-large="{{ T $.ctx "account.picture.error_too_large" "maxSize" .maxSizeLabel }}"
   data-err-unreadable="{{ T $.ctx "account.picture.error_unreadable" }}">
   <div class="field">
     <label class="field-label" for="pictureInput">{{ T $.ctx "account.picture.field_file" }}</label>
     <input class="control" id="pictureInput" type="file" name="picture" accept="image/jpeg,image/png,image/gif,image/webp" aria-describedby="{{ if and .error (eq .errorField "picture") }}picture-error {{ end }}pictureHint"
       {{- if and .error (eq .errorField "picture") }} aria-invalid="true" autofocus{{ end }}>
     <p class="field-error" id="picture-error"{{ if not (and .error (eq .errorField "picture")) }} hidden{{ end }}>{{ if and .error (eq .errorField "picture") }}{{ .error }}{{ end }}</p>
-    <p class="field-hint" id="pictureHint">{{ T $.ctx "account.picture.hint" }}</p>
+    <p class="field-hint" id="pictureHint">{{ T $.ctx "account.picture.hint" "maxSize" .maxSizeLabel }}</p>
     <span class="sr-only" id="pictureClientStatus" role="alert"></span>
   </div>
   <button class="button button-primary button-block" type="submit">{{ T $.ctx "account.picture.upload_button" }}</button>

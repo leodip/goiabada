@@ -1797,6 +1797,7 @@ func TestCardHandlers_BindErrorFieldOnValidationRefusal(t *testing.T) {
 			name           string
 			maxBytes       int64
 			makeReq        func(t *testing.T) *http.Request
+			wantError      string
 			wantErrorField string
 		}{
 			{
@@ -1804,23 +1805,35 @@ func TestCardHandlers_BindErrorFieldOnValidationRefusal(t *testing.T) {
 				makeReq: func(t *testing.T) *http.Request {
 					return newMultipartReq(t, "", "", nil)
 				},
+				wantError:      "Choose an image file to upload.",
 				wantErrorField: "picture",
 			},
 			{
-				name:     "oversized upload (ErrUploadTooLarge) binds picture",
+				name:     "oversized upload (ErrUploadTooLarge) binds picture with formatted limit",
 				maxBytes: 256,
 				makeReq: func(t *testing.T) *http.Request {
 					return newMultipartReq(t, "picture", "big.png", bytes.Repeat([]byte("x"), 2048))
 				},
+				wantError:      "This file is larger than 256 B. Choose a smaller one.",
 				wantErrorField: "picture",
 			},
 			{
-				name: "non-multipart body (ErrNotMultipart) leaves errorField empty",
+				name:     "oversized upload in validate overhead window (ErrCodeImageTooLarge) binds picture with formatted limit",
+				maxBytes: 256,
+				makeReq: func(t *testing.T) *http.Request {
+					return newMultipartReq(t, "picture", "slightly-big.png", bytes.Repeat([]byte("x"), 257))
+				},
+				wantError:      "This file is larger than 256 B. Choose a smaller one.",
+				wantErrorField: "picture",
+			},
+			{
+				name: "non-multipart body (ErrNotMultipart) leaves errorField empty with invalid-upload error",
 				makeReq: func(t *testing.T) *http.Request {
 					req := httptest.NewRequest(http.MethodPost, "/account/picture", strings.NewReader("picture=raw"))
 					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 					return req
 				},
+				wantError:      "The uploaded file could not be read. Try again.",
 				wantErrorField: "",
 			},
 			{
@@ -1850,7 +1863,11 @@ func TestCardHandlers_BindErrorFieldOnValidationRefusal(t *testing.T) {
 
 				require.Equal(t, http.StatusBadRequest, rr.Code)
 				assert.Equal(t, "/account_picture.html", h.renderer.last.template)
-				assert.NotEmpty(t, h.renderer.last.data["error"])
+				if tc.wantError != "" {
+					assert.Equal(t, tc.wantError, h.renderer.last.data["error"])
+				} else {
+					assert.NotEmpty(t, h.renderer.last.data["error"])
+				}
 				assert.Equal(t, tc.wantErrorField, h.renderer.last.data["errorField"])
 			})
 		}

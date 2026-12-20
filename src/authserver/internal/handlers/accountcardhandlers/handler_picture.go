@@ -23,16 +23,18 @@ func (d *Deps) handlePictureGet() cardHandlerFunc {
 func (d *Deps) handlePicturePost() cardHandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, cc *cardContext) {
 		ctx := r.Context()
-		maxBytes := d.ProfilePictureMaxSizeBytes
-		if maxBytes <= 0 {
-			maxBytes = 3 * 1024 * 1024
+		maxBytes := d.profilePictureMaxSizeBytes()
+		tooLargeMsg := func() string {
+			return i18n.T(ctx, "account.picture.error_too_large", map[string]any{
+				"maxSize": formatByteSize(ctx, maxBytes),
+			})
 		}
 
 		data, err := imageupload.Read(w, r, "picture", maxBytes)
 		switch {
 		case err == nil:
 		case errors.Is(err, imageupload.ErrUploadTooLarge):
-			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_invalid_upload"), "picture", "")
+			d.renderPictureCard(w, r, cc, tooLargeMsg(), "picture", "")
 			return
 		case errors.Is(err, imageupload.ErrNotMultipart):
 			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_invalid_upload"), "", "")
@@ -58,6 +60,10 @@ func (d *Deps) handlePicturePost() cardHandlerFunc {
 			},
 		)
 		if err != nil {
+			if domainErrorCode(err) == i18n.ErrCodeImageTooLarge {
+				d.renderPictureCard(w, r, cc, tooLargeMsg(), "picture", "")
+				return
+			}
 			if msg, ok := localizeDomainError(ctx, err); ok {
 				d.renderPictureCard(w, r, cc, msg, domainErrorField(err, pictureErrorFields), "")
 				return
@@ -95,16 +101,14 @@ func (d *Deps) renderPictureCard(w http.ResponseWriter, r *http.Request, cc *car
 		d.Renderer.InternalServerError(w, r, err)
 		return
 	}
-	maxBytes := d.ProfilePictureMaxSizeBytes
-	if maxBytes <= 0 {
-		maxBytes = 3 * 1024 * 1024
-	}
+	maxBytes := d.profilePictureMaxSizeBytes()
 	bind := d.baseBind(r, cc, CardPicture)
 	bind["uploadAction"] = cardURL("/account/picture", cc.flowID)
 	bind["deleteAction"] = cardURL("/account/picture/delete", cc.flowID)
 	bind["hasPicture"] = info.HasPicture
 	bind["pictureURL"] = info.PictureURL
 	bind["maxSizeBytes"] = maxBytes
+	bind["maxSizeLabel"] = formatByteSize(r.Context(), maxBytes)
 	if errMsg != "" {
 		bind["error"] = errMsg
 		bind["errorField"] = errorField

@@ -115,6 +115,11 @@
 # What the language writes after a sentence, or after a label that ends in its colon, before text
 # that follows on the same line (#931 decisions 1 and 5).
 "common.sentence_separator" = " "
+"common.decimal_separator" = "."
+"common.file_size.b" = "{{.value}} بايت"
+"common.file_size.kb" = "{{.value}} كيلوبايت"
+"common.file_size.mb" = "{{.value}} ميغابايت"
+"common.file_size.gb" = "{{.value}} غيغابايت"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "بضع كلمات لا علاقة بينها تشكل كلمة مرور طويلة يسهل تذكرها. يتم رفض كلمات المرور الشائعة وعنوان البريد الإلكتروني للحساب واسم التطبيق."
 
@@ -3645,9 +3650,9 @@
 "account.picture.delete_button" = "حذف الصورة"
 "account.picture.deleted" = "تم حذف الصورة."
 "account.picture.error_invalid_format" = "يرجى اختيار صورة JPEG أو PNG أو GIF أو WebP."
-"account.picture.error_too_large" = "حجم هذا الملف أكبر من 3 ميغابايت. يرجى اختيار ملف أصغر."
+"account.picture.error_too_large" = "حجم هذا الملف أكبر من {{.maxSize}}. يرجى اختيار ملف أصغر."
 "account.picture.error_unreadable" = "تعذرت قراءة هذا الملف كصورة. يرجى اختيار ملف آخر."
-"account.picture.hint" = "صورة JPEG أو PNG أو GIF أو WebP بحجم يصل إلى 3 ميغابايت (من 10×10 إلى 512×512 بكسل عند الرفع المباشر، أو مقصوصة إلى مربع حتى 512×512 بكسل في المتصفح)."
+"account.picture.hint" = "صورة JPEG أو PNG أو GIF أو WebP بحجم يصل إلى {{.maxSize}} (من 10×10 إلى 512×512 بكسل عند الرفع المباشر، أو مقصوصة إلى مربع حتى 512×512 بكسل في المتصفح)."
 "account.picture.lead" = "الصورة التي تعرضها التطبيقات بجانب اسمك."
 "account.picture.page_title" = "الصورة"
 "account.picture.saved" = "تم حفظ الصورة."

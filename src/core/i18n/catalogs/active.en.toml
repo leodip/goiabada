@@ -51,6 +51,15 @@
 # that follows on the same line: a space in most languages, nothing in Japanese and Simplified
 # Chinese (#931 decisions 1 and 5).
 "common.sentence_separator" = " "
+# What the language writes between the whole and fractional parts of a number formatted with
+# Western digits: a comma in de, es, fr, id, it, pl, pt-BR and ru, and a dot in the rest (#1282).
+"common.decimal_separator" = "."
+# Binary file-size units (1024-based) formatted with {{.value}} in each language's own spelling,
+# spacing and word order (#1282).
+"common.file_size.b" = "{{.value}} B"
+"common.file_size.kb" = "{{.value}} KB"
+"common.file_size.mb" = "{{.value}} MB"
+"common.file_size.gb" = "{{.value}} GB"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "A few unrelated words make a long password that's easy to remember. Common passwords, and the account's email address or the app's name, are refused."
 
@@ -3472,9 +3481,9 @@
 "account.picture.delete_button" = "Delete picture"
 "account.picture.deleted" = "Picture deleted."
 "account.picture.error_invalid_format" = "Choose a JPEG, PNG, GIF or WebP image."
-"account.picture.error_too_large" = "This file is larger than 3 MB. Choose a smaller one."
+"account.picture.error_too_large" = "This file is larger than {{.maxSize}}. Choose a smaller one."
 "account.picture.error_unreadable" = "That file couldn't be read as an image. Choose another one."
-"account.picture.hint" = "A JPEG, PNG, GIF or WebP image of up to 3 MB (10×10 to 512×512 px when uploading directly, or cropped to a square up to 512×512 px in the browser)."
+"account.picture.hint" = "A JPEG, PNG, GIF or WebP image of up to {{.maxSize}} (10×10 to 512×512 px when uploading directly, or cropped to a square up to 512×512 px in the browser)."
 "account.picture.lead" = "The picture applications show beside your name."
 "account.picture.page_title" = "Picture"
 "account.picture.saved" = "Picture saved."

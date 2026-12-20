@@ -77,6 +77,11 @@
 "password_rules.list" = "{{.items}} и {{.last}}"
 "common.list_separator" = ", "
 "common.sentence_separator" = " "
+"common.decimal_separator" = ","
+"common.file_size.b" = "{{.value}} Б"
+"common.file_size.kb" = "{{.value}} КБ"
+"common.file_size.mb" = "{{.value}} МБ"
+"common.file_size.gb" = "{{.value}} ГБ"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "Несколько не связанных между собой слов образуют длинный пароль, который легко запомнить. Распространенные пароли, адрес электронной почты аккаунта и название приложения не принимаются."
 
@@ -3546,9 +3551,9 @@
 "account.picture.delete_button" = "Удалить фото"
 "account.picture.deleted" = "Фото удалено."
 "account.picture.error_invalid_format" = "Выберите изображение JPEG, PNG, GIF или WebP."
-"account.picture.error_too_large" = "Этот файл больше 3 МБ. Выберите файл поменьше."
+"account.picture.error_too_large" = "Этот файл больше {{.maxSize}}. Выберите файл поменьше."
 "account.picture.error_unreadable" = "Этот файл не удается прочитать как изображение. Выберите другой."
-"account.picture.hint" = "Изображение JPEG, PNG, GIF или WebP размером до 3 МБ (от 10×10 до 512×512 пикс. при прямой загрузке или обрезанное до квадрата до 512×512 пикс. в браузере)."
+"account.picture.hint" = "Изображение JPEG, PNG, GIF или WebP размером до {{.maxSize}} (от 10×10 до 512×512 пикс. при прямой загрузке или обрезанное до квадрата до 512×512 пикс. в браузере)."
 "account.picture.lead" = "Фото, которое приложения показывают рядом с вашим именем."
 "account.picture.page_title" = "Фото"
 "account.picture.saved" = "Фото сохранено."

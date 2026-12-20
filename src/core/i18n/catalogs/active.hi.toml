@@ -101,6 +101,11 @@
 "password_rules.list" = "{{.items}} और {{.last}}"
 "common.list_separator" = ", "
 "common.sentence_separator" = " "
+"common.decimal_separator" = "."
+"common.file_size.b" = "{{.value}} B"
+"common.file_size.kb" = "{{.value}} KB"
+"common.file_size.mb" = "{{.value}} MB"
+"common.file_size.gb" = "{{.value}} GB"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "कुछ असंबंधित शब्दों को मिलाकर लंबा पासवर्ड बनता है, जिसे याद रखना आसान होता है। आम पासवर्ड, और खाते का ईमेल पता या ऐप्लिकेशन का नाम, स्वीकार नहीं किए जाते।"
 
@@ -3512,9 +3517,9 @@
 "account.picture.delete_button" = "फ़ोटो मिटाएं"
 "account.picture.deleted" = "फ़ोटो मिटा दी गई है।"
 "account.picture.error_invalid_format" = "JPEG, PNG, GIF या WebP इमेज चुनें।"
-"account.picture.error_too_large" = "यह फ़ाइल 3 MB से बड़ी है। कोई छोटी फ़ाइल चुनें।"
+"account.picture.error_too_large" = "यह फ़ाइल {{.maxSize}} से बड़ी है। कोई छोटी फ़ाइल चुनें।"
 "account.picture.error_unreadable" = "यह फ़ाइल इमेज के रूप में पढ़ी नहीं जा सकी। कोई दूसरी फ़ाइल चुनें।"
-"account.picture.hint" = "अधिकतम 3 MB की JPEG, PNG, GIF या WebP छवि (सीधे अपलोड करने पर 10×10 से 512×512 px, या ब्राउज़र में 512×512 px तक वर्गाकार क्रॉप की गई)।"
+"account.picture.hint" = "अधिकतम {{.maxSize}} की JPEG, PNG, GIF या WebP छवि (सीधे अपलोड करने पर 10×10 से 512×512 px, या ब्राउज़र में 512×512 px तक वर्गाकार क्रॉप की गई)।"
 "account.picture.lead" = "वह फ़ोटो जो ऐप्लिकेशन आपके नाम के पास दिखाते हैं।"
 "account.picture.page_title" = "फ़ोटो"
 "account.picture.saved" = "फ़ोटो सेव कर दी गई है।"
