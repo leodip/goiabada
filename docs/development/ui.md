@@ -893,8 +893,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   sign out, client, one-time code, two-factor authentication, auth server. Client and application
   are one thing with a name per reader. Wherever an administrator or a developer reads, the
   console's admin pages, the admin API's messages and the docs, it is a client, which is OAuth's
-  word and the API's. Wherever the person signing in reads, the auth server's pages and the
-  console's account pages, it is an application, since that person never registered one; a page
+  word and the API's. Wherever the person signing in reads, the auth server's pages (including its
+  account pages), it is an application, since that person never registered one; a page
   quoting such a screen quotes it as it reads. No page calls it both, though a parameter's name,
   such as `client_id`, stays as it is. On an administrator's page "app" names a kind of software,
   such as a single-page app or a mobile app, and never a client: a sentence about what uses a client

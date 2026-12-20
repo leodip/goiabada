@@ -22,7 +22,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// refusingImageAPI answers every call the three image pages make with the admin API's 401, which
+// refusingImageAPI answers every call the two admin image pages make with the admin API's 401, which
 // is what RequireValidSession answers once the administrator's session has ended.
 type refusingImageAPI struct{}
 
@@ -54,7 +54,7 @@ func (refusingImageAPI) GetClientLogo(context.Context, string, int64) (*api.Clie
 	return nil, sessionRefusal()
 }
 
-// pictureForm is a one-file multipart body under the field all three upload handlers read.
+// pictureForm is a one-file multipart body under the field both upload handlers read.
 func pictureForm(t *testing.T) []handlertest.Option {
 	t.Helper()
 	body := &bytes.Buffer{}
@@ -67,7 +67,7 @@ func pictureForm(t *testing.T) []handlertest.Option {
 	return []handlertest.Option{handlertest.WithBody(body), handlertest.WithContentType(writer.FormDataContentType())}
 }
 
-// The six image handlers are the ones that answer through HandleAPIErrorJSON to image-upload.js,
+// The four image handlers are the ones that answer through HandleAPIErrorJSON to image-upload.js,
 // which follows the session-ended code rather than reading the status. This is the Go half of that
 // contract at each of them, through the production JSON writer, so what is asserted is the wire: a
 // 403 whose body carries the code (#427 decisions 17 and 18; plan review round 2, finding 1).

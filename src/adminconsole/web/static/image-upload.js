@@ -1,4 +1,4 @@
-// image-upload.js is the image upload of the account picture, client logo and user picture pages:
+// image-upload.js is the image upload of the client logo and user picture pages:
 // a file chosen, cropped in a dialog with Cropper.js, sent, and deleted after a confirmation. Each
 // page draws the same widget and configures it on #imageUploadContainer:
 //
