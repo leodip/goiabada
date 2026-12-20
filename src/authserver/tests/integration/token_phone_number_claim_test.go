@@ -16,15 +16,14 @@ import (
 
 // phone_number off the real wire, after a phone saved the way an administrator saves one: through
 // the admin API, which stores the country's calling code in its own column and the number as
-// typed after it. The ID token and /userinfo then carry the number in strict E.164, the calling
-// code followed by the digits, with no space or hyphen the user typed (#563 decision 4). A number
-// the save accepts that would make more than E.164's 15 digits with its calling code is not sent in
-// either token or at /userinfo, while phone_number_verified still is.
+// typed after it. The ID token, access token and /userinfo then carry the number in strict E.164,
+// the calling code followed by the digits, with no space or hyphen the user typed (#563 decision
+// 4, #720).
 //
-// The unit tier holds the rule at the mapper. This is here because a client reads the claim from a
-// token issued off a stored row, and only this tier stores the row through the route that writes
-// it. Both tokens' settings are turned on, so a missing claim is the mapper's doing and not the
-// deployment's.
+// The unit tier holds the rule at the mapper and validator. This is here because a client reads
+// the claim from a token issued off a stored row, and only this tier stores the row through the
+// route that writes it. Both tokens' settings are turned on, so a missing claim is the mapper's
+// doing and not the deployment's.
 func TestToken_PhoneNumber_IsE164AfterAnAdminAPISave(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) {
 		settings.IncludeOpenIDConnectClaimsInIDToken = true
@@ -32,12 +31,13 @@ func TestToken_PhoneNumber_IsE164AfterAnAdminAPISave(t *testing.T) {
 	})
 
 	tests := []struct {
-		name   string
-		number string
-		want   string
+		name      string
+		countryID string
+		number    string
+		want      string
 	}{
-		{name: "typed with spaces", number: "912 345 678", want: "+351912345678"},
-		{name: "sixteen digits with the calling code", number: "9123456789123", want: ""},
+		{name: "typed with spaces", countryID: "PRT_0", number: "912 345 678", want: "+351912345678"},
+		{name: "short Niue four-digit number", countryID: "NIU_0", number: "4123", want: "+6834123"},
 	}
 
 	for _, test := range tests {
@@ -48,7 +48,7 @@ func TestToken_PhoneNumber_IsE164AfterAnAdminAPISave(t *testing.T) {
 			adminToken, _ := createAdminClientWithToken(t)
 			phoneURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(code.UserID, 10) + "/phone"
 			saveResp := makeAPIRequest(t, "PUT", phoneURL, adminToken, api.UpdateUserPhoneRequest{
-				PhoneCountryUniqueID: "PRT_0",
+				PhoneCountryUniqueID: test.countryID,
 				PhoneNumber:          test.number,
 				PhoneNumberVerified:  true,
 			})
@@ -67,11 +67,7 @@ func TestToken_PhoneNumber_IsE164AfterAnAdminAPISave(t *testing.T) {
 
 			assertPhoneClaims := func(where string, claims map[string]interface{}) {
 				t.Helper()
-				if test.want == "" {
-					assert.NotContainsf(t, claims, "phone_number", "%s sends no number that is not E.164", where)
-				} else {
-					assert.Equalf(t, test.want, claims["phone_number"], "%s", where)
-				}
+				assert.Equalf(t, test.want, claims["phone_number"], "%s", where)
 				assert.Equalf(t, true, claims["phone_number_verified"], "%s", where)
 			}
 

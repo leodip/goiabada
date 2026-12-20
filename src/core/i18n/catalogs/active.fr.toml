@@ -2767,10 +2767,8 @@
 
 "validator.phone.country_invalid" = "Le pays du numéro de téléphone est invalide."
 "validator.phone.number_required" = "Saisissez le numéro de téléphone. Pour le supprimer, choisissez Non renseigné pour le pays."
-"validator.phone.number_too_short" = "Le numéro de téléphone doit comporter au moins {{.min}} chiffres."
-"validator.phone.simple_pattern" = "Le numéro de téléphone semble suivre une suite trop simple. Veuillez saisir un numéro valide."
 "validator.phone.invalid_format" = "Veuillez saisir un numéro valide. Les numéros de téléphone ne peuvent contenir que des chiffres, séparés éventuellement par un espace ou un trait d’union unique."
-"validator.phone.number_too_long" = "Le numéro de téléphone ne doit pas dépasser {{.max}} caractères."
+"validator.phone.too_many_digits" = "Avec {{.callingCode}}, ce numéro compte {{.digits}} chiffres ; un numéro international en compte au maximum {{.max}}. Vérifiez qu’il est saisi tel qu’il est composé depuis l’étranger."
 "validator.phone.country_required" = "Vous devez choisir un pays pour votre numéro de téléphone."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------
@@ -3452,6 +3450,7 @@
 "account.phone.country_none" = "Non renseigné"
 "account.phone.field_country" = "Pays"
 "account.phone.field_number" = "Numéro de téléphone"
+"account.phone.field_number_hint" = "Saisissez le numéro tel qu’il est composé depuis l’étranger, après l’indicatif du pays."
 "account.phone.lead" = "Votre numéro de téléphone, que les applications autorisées peuvent lire."
 "account.phone.page_title" = "Téléphone"
 "account.phone.save_button" = "Enregistrer"

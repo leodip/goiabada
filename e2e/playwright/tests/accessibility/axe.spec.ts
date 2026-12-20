@@ -1244,7 +1244,7 @@ test("the users' list, new and delete pages, and a user's details, profile and c
     }),
     at(page, "a user's phone", tab("phone")),
     refused(page, "a user's phone, the number refused", "phoneNumber", async () => {
-      await page.locator("#phoneNumber").fill("12");
+      await page.locator("#phoneNumber").fill("abc");
       await page.locator("#btnSave").click();
     }),
     at(page, "a user's address", tab("address")),

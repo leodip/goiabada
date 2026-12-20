@@ -2690,10 +2690,8 @@
 
 "validator.phone.country_invalid" = "País do telefone inválido."
 "validator.phone.number_required" = "Digite o número de telefone. Para removê-lo, defina o país como Não definido."
-"validator.phone.number_too_short" = "O número de telefone precisa ter pelo menos {{.min}} dígitos."
-"validator.phone.simple_pattern" = "O número de telefone parece um padrão simples. Informe um número válido."
 "validator.phone.invalid_format" = "Informe um número válido. O número de telefone pode conter apenas dígitos, e pode incluir espaços simples ou hífens como separadores."
-"validator.phone.number_too_long" = "O comprimento máximo permitido para um número de telefone é {{.max}} caracteres."
+"validator.phone.too_many_digits" = "Com {{.callingCode}}, este número tem {{.digits}} dígitos; um número internacional tem no máximo {{.max}}. Verifique se ele foi digitado como é discado de outro país."
 "validator.phone.country_required" = "Selecione um país para o seu número de telefone."
 
 "handler.email.required" = "O e-mail é obrigatório."
@@ -3345,6 +3343,7 @@
 "account.phone.country_none" = "Não definido"
 "account.phone.field_country" = "País"
 "account.phone.field_number" = "Número de telefone"
+"account.phone.field_number_hint" = "Digite o número como é discado de outro país, depois do código do país."
 "account.phone.lead" = "Seu número de telefone, que os aplicativos que você autorizar podem ler."
 "account.phone.page_title" = "Telefone"
 "account.phone.save_button" = "Salvar"

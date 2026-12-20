@@ -649,40 +649,65 @@ func TestProfilePhoneAddressPictureCards_RenderFieldErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("phone inline field error and non-field top alert", func(t *testing.T) {
-		for _, field := range []string{"phoneCountryUniqueId", "phoneNumber"} {
-			t.Run(field, func(t *testing.T) {
-				deps, _ := newDeps(t)
-				settings := defaultSettings()
-				user := &record.User{ID: 92, Subject: "sub-92", Enabled: true, Email: "ada@example.com"}
-				us := freshSession(now, user)
-				req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/phone", nil), settings, us.SessionIdentifier)
-				rr := httptest.NewRecorder()
-
-				deps.renderPhoneCard(rr, req, &cardContext{settings: settings, session: us, user: user}, "", "555", "Invalid phone input.", field, "")
-				require.Equal(t, http.StatusBadRequest, rr.Code)
-				html := rr.Body.String()
-				assert.Contains(t, html, `aria-invalid="true"`)
-				assert.Contains(t, html, `aria-describedby="`+field+`-error"`)
-				assert.Contains(t, html, `autofocus`)
-				assert.Contains(t, html, `<p class="field-error" id="`+field+`-error">Invalid phone input.</p>`)
-				assert.NotContains(t, html, `role="alert"`)
-			})
-		}
-
-		t.Run("non-field error", func(t *testing.T) {
+	t.Run("phone inline field error, hint wiring, and non-field top alert", func(t *testing.T) {
+		renderPhone := func(t *testing.T, errMsg, errorField string) (int, string) {
+			t.Helper()
 			deps, _ := newDeps(t)
 			settings := defaultSettings()
 			user := &record.User{ID: 92, Subject: "sub-92", Enabled: true, Email: "ada@example.com"}
 			us := freshSession(now, user)
 			req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/phone", nil), settings, us.SessionIdentifier)
 			rr := httptest.NewRecorder()
+			deps.renderPhoneCard(rr, req, &cardContext{settings: settings, session: us, user: user}, "", "555", errMsg, errorField, "")
+			return rr.Code, rr.Body.String()
+		}
 
-			deps.renderPhoneCard(rr, req, &cardContext{settings: settings, session: us, user: user}, "", "", "Phone update refused.", "", "")
-			require.Equal(t, http.StatusBadRequest, rr.Code)
-			html := rr.Body.String()
+		const phoneHintText = "Enter the number as it&#39;s dialled from another country, after the country code."
+		const phoneHintTag = `<p class="field-hint" id="phoneNumberHint">` + phoneHintText + `</p>`
+
+		t.Run("clean page shows hint and describes phoneNumber by hint alone", func(t *testing.T) {
+			code, html := renderPhone(t, "", "")
+			require.Equal(t, http.StatusOK, code)
+			assert.Contains(t, html, phoneHintTag)
+			assert.Contains(t, html, `aria-describedby="phoneNumberHint"`)
+			assert.NotContains(t, html, `aria-invalid="true"`)
+			assert.NotContains(t, html, `class="field-error"`)
+			assert.NotContains(t, html, `role="alert"`)
+		})
+
+		t.Run("phoneNumber refusal names error before hint", func(t *testing.T) {
+			code, html := renderPhone(t, "Invalid phone input.", "phoneNumber")
+			require.Equal(t, http.StatusBadRequest, code)
+			assert.Contains(t, html, `aria-invalid="true"`)
+			assert.Contains(t, html, `aria-describedby="phoneNumber-error phoneNumberHint"`)
+			assert.Contains(t, html, `autofocus`)
+			errTag := `<p class="field-error" id="phoneNumber-error">Invalid phone input.</p>`
+			errIdx := strings.Index(html, errTag)
+			hintIdx := strings.Index(html, phoneHintTag)
+			require.Positive(t, errIdx)
+			require.Greater(t, hintIdx, errIdx, "#phoneNumber-error must render before #phoneNumberHint")
+			assert.NotContains(t, html, `role="alert"`)
+		})
+
+		t.Run("phoneCountryUniqueId refusal leaves phoneNumber described by hint alone", func(t *testing.T) {
+			code, html := renderPhone(t, "Invalid phone input.", "phoneCountryUniqueId")
+			require.Equal(t, http.StatusBadRequest, code)
+			assert.Contains(t, html, `aria-invalid="true"`)
+			assert.Contains(t, html, `aria-describedby="phoneCountryUniqueId-error"`)
+			assert.Contains(t, html, `aria-describedby="phoneNumberHint"`)
+			assert.Contains(t, html, `autofocus`)
+			assert.Contains(t, html, `<p class="field-error" id="phoneCountryUniqueId-error">Invalid phone input.</p>`)
+			assert.Contains(t, html, phoneHintTag)
+			assert.NotContains(t, html, `role="alert"`)
+		})
+
+		t.Run("non-field error", func(t *testing.T) {
+			code, html := renderPhone(t, "Phone update refused.", "")
+			require.Equal(t, http.StatusBadRequest, code)
 			assert.Contains(t, html, `role="alert"`)
 			assert.Contains(t, html, "Phone update refused.")
+			assert.Contains(t, html, `aria-describedby="phoneNumberHint"`)
+			assert.Contains(t, html, phoneHintTag)
 			assert.NotContains(t, html, `aria-invalid="true"`)
 			assert.NotContains(t, html, `class="field-error"`)
 		})

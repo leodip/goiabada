@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/phonecountries"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -861,9 +863,9 @@ func TestAddOpenIDConnectClaims_AddressScopeWithoutAnAddress(t *testing.T) {
 // stored the whole number with its "+" and left the calling code empty, and is sent with its
 // separators removed. A number with neither carries no country anyone can tell, so it sends no
 // phone_number, while phone_number_verified is still sent with the scope, as it always is. Nor
-// does one that is not E.164 once assembled: more than the 15 digits ITU-T E.164 allows,
-// which a save accepts, since it bounds the number typed and not the code before it, or a pre-v0.7
-// row holding anything but a "+", a code not starting with 0, and digits.
+// does a legacy row that is not E.164 once assembled: more than the 15 digits ITU-T E.164 allows
+// (stored before saves enforced the 15-digit international limit, #720), or a pre-v0.7 row
+// holding anything but a "+", a code not starting with 0, and digits.
 //
 // The expected values are literals: a test that rebuilt them from the fixture the way the mapper
 // does would pass with the mapper reverted to the stored number alone.
@@ -879,11 +881,13 @@ func TestAddOpenIDConnectClaims_PhoneNumberIsE164(t *testing.T) {
 		{name: "calling code and a number with hyphens", callingCode: "+351", number: "912-345-678", verified: true, want: "+351912345678"},
 		{name: "calling code and a number with both", callingCode: "+44", number: "7700 900-123", verified: false, want: "+447700900123"},
 		{name: "calling code and a number of digits alone", callingCode: "+1", number: "5551234567", verified: false, want: "+15551234567"},
+		{name: "short Niue four-digit number", callingCode: "+683", number: "4123", verified: false, want: "+6834123"},
+		{name: "leading zero kept as typed", callingCode: "+44", number: "07911 123456", verified: false, want: "+4407911123456"},
 		{name: "a pre-v0.7 number carrying its code, no calling code", callingCode: "", number: "+351 912345678", verified: true, want: "+351912345678"},
 		{name: "a pre-v0.7 number with hyphens, no calling code", callingCode: "", number: "+351-912-345-678", verified: false, want: "+351912345678"},
 		{name: "a national number with no calling code", callingCode: "", number: "912 345 678", verified: true, want: ""},
 		{name: "calling code and number at fifteen digits", callingCode: "+351", number: "912 345 678 912", verified: true, want: "+351912345678912"},
-		{name: "calling code and number at sixteen digits", callingCode: "+351", number: "912 345 678 9123", verified: true, want: ""},
+		{name: "legacy calling code and number at sixteen digits", callingCode: "+351", number: "912 345 678 9123", verified: true, want: ""},
 		{name: "a pre-v0.7 number at fifteen digits", callingCode: "", number: "+351 912345678912", verified: true, want: "+351912345678912"},
 		{name: "a pre-v0.7 number at sixteen digits", callingCode: "", number: "+351 9123456789123", verified: true, want: ""},
 		{name: "a pre-v0.7 number with parentheses", callingCode: "", number: "+351 (912) 345 678", verified: false, want: ""},
@@ -918,6 +922,69 @@ func TestAddOpenIDConnectClaims_PhoneNumberIsE164(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPhoneNumberClaim_AcceptsEveryNumberValidatePhoneAccepts holds ValidatePhone and
+// phoneNumberClaim to the same rule (#720): every number ValidatePhone accepts with a country
+// reaches the phone_number claim as the country's calling code followed by the raw digits,
+// built independently of FormatE164.
+func TestPhoneNumberClaim_AcceptsEveryNumberValidatePhoneAccepts(t *testing.T) {
+	validator := accountvalidation.NewPhoneValidator()
+	mapper := Mapper{Database: datamocks.NewDatabase(t), BaseURL: "https://auth.example.com", Inclusion: InclusionIDToken}
+
+	cases := []struct {
+		name      string
+		countryID string
+		number    string
+		wantClaim string
+	}{
+		{name: "Portugal 15-digit max", countryID: "PRT_0", number: "912 345 678 912", wantClaim: "+351912345678912"},
+		{name: "Niue 4123", countryID: "NIU_0", number: "4123", wantClaim: "+6834123"},
+		{name: "Niue 4567", countryID: "NIU_0", number: "4567", wantClaim: "+6834567"},
+		{name: "Niue 4444", countryID: "NIU_0", number: "4444", wantClaim: "+6834444"},
+		{name: "UK leading zero", countryID: "GBR_0", number: "07911 123456", wantClaim: "+4407911123456"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pc, found := phonecountries.ByUniqueID(tc.countryID)
+			require.True(t, found)
+
+			err := validator.ValidatePhone(&accountvalidation.ValidatePhoneInput{
+				PhoneCountryUniqueID: tc.countryID,
+				PhoneNumber:          tc.number,
+			})
+			require.NoError(t, err)
+
+			claims := jwt.MapClaims{}
+			mapper.AddOpenIDConnectClaims(context.Background(), nil, claims, &record.User{
+				PhoneNumberCountryUniqueID:    pc.UniqueID,
+				PhoneNumberCountryCallingCode: pc.CallingCode,
+				PhoneNumber:                   tc.number,
+			}, []string{"openid", "phone"})
+			assert.Equal(t, tc.wantClaim, claims["phone_number"])
+		})
+	}
+
+	t.Run("every phonecountries entry at its 15-digit maximum", func(t *testing.T) {
+		for _, pc := range phonecountries.All() {
+			rawDigits := strings.Repeat("1", 15-len(strings.TrimPrefix(pc.CallingCode, "+")))
+			formatted := strings.Join(strings.Split(rawDigits, ""), "-")
+			err := validator.ValidatePhone(&accountvalidation.ValidatePhoneInput{
+				PhoneCountryUniqueID: pc.UniqueID,
+				PhoneNumber:          formatted,
+			})
+			require.NoErrorf(t, err, "%s max number must pass ValidatePhone", pc.UniqueID)
+
+			claims := jwt.MapClaims{}
+			mapper.AddOpenIDConnectClaims(context.Background(), nil, claims, &record.User{
+				PhoneNumberCountryUniqueID:    pc.UniqueID,
+				PhoneNumberCountryCallingCode: pc.CallingCode,
+				PhoneNumber:                   formatted,
+			}, []string{"openid", "phone"})
+			assert.Equalf(t, pc.CallingCode+rawDigits, claims["phone_number"], "%s", pc.UniqueID)
+		}
+	})
 }
 
 // TestLoadGroupsAndAttributes_FollowsTheScopeRule holds the one read rule for every caller:

@@ -1660,9 +1660,7 @@ func TestDomainErrorField(t *testing.T) {
 		{"phone country invalid wrapped in CodedError", &accountops.CodedError{Code: "VALIDATION_ERROR", Message: i18n.NewLocalizedError(i18n.ErrCodePhoneCountryInvalid, nil)}, phoneErrorFields, "phoneCountryUniqueId"},
 		{"phone country required", loc(i18n.ErrCodePhoneCountryRequired), phoneErrorFields, "phoneCountryUniqueId"},
 		{"phone number required", loc(i18n.ErrCodePhoneNumberRequired), phoneErrorFields, "phoneNumber"},
-		{"phone number too short", loc(i18n.ErrCodePhoneNumberTooShort), phoneErrorFields, "phoneNumber"},
-		{"phone number too long", loc(i18n.ErrCodePhoneNumberTooLong), phoneErrorFields, "phoneNumber"},
-		{"phone simple pattern", loc(i18n.ErrCodePhoneSimplePattern), phoneErrorFields, "phoneNumber"},
+		{"phone too many digits", loc(i18n.ErrCodePhoneTooManyDigits), phoneErrorFields, "phoneNumber"},
 		{"phone invalid format", loc(i18n.ErrCodePhoneInvalidFormat), phoneErrorFields, "phoneNumber"},
 
 		// Address
@@ -1686,7 +1684,7 @@ func TestDomainErrorField(t *testing.T) {
 		// Fallbacks
 		{"nil error", nil, profileErrorFields, ""},
 		{"unmapped plain error", errors.New("boom"), profileErrorFields, ""},
-		{"code from another form", loc(i18n.ErrCodePhoneNumberTooShort), addressErrorFields, ""},
+		{"code from another form", loc(i18n.ErrCodePhoneTooManyDigits), addressErrorFields, ""},
 	}
 
 	for _, tc := range cases {

@@ -2775,10 +2775,8 @@
 
 "validator.phone.country_invalid" = "Phone country is invalid."
 "validator.phone.number_required" = "Enter the phone number. To remove it, set the country to Not set."
-"validator.phone.number_too_short" = "The phone number must be at least {{.min}} digits long."
-"validator.phone.simple_pattern" = "The phone number appears to be a simple pattern. Please enter a valid phone number."
 "validator.phone.invalid_format" = "Please enter a valid number. Phone numbers can contain only digits, and may include single spaces or hyphens as separators."
-"validator.phone.number_too_long" = "The maximum allowed length for a phone number is {{.max}} characters."
+"validator.phone.too_many_digits" = "With {{.callingCode}}, this number has {{.digits}} digits; an international number has at most {{.max}}. Check it's entered as dialled from another country."
 "validator.phone.country_required" = "You must select a country for your phone number."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------
@@ -3465,6 +3463,7 @@
 "account.phone.country_none" = "Not set"
 "account.phone.field_country" = "Country"
 "account.phone.field_number" = "Phone number"
+"account.phone.field_number_hint" = "Enter the number as it's dialled from another country, after the country code."
 "account.phone.lead" = "Your phone number, which applications you allow can read."
 "account.phone.page_title" = "Phone"
 "account.phone.save_button" = "Save"

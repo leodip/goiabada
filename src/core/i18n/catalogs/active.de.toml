@@ -2766,10 +2766,8 @@
 
 "validator.phone.country_invalid" = "Ungültiges Land für die Telefonnummer."
 "validator.phone.number_required" = "Geben Sie die Telefonnummer ein. Wählen Sie „Nicht angegeben“ als Land, um die Nummer zu entfernen."
-"validator.phone.number_too_short" = "Die Telefonnummer muss mindestens {{.min}} Ziffern lang sein."
-"validator.phone.simple_pattern" = "Die Telefonnummer scheint einem einfachen Muster zu folgen. Bitte geben Sie eine gültige Telefonnummer ein."
 "validator.phone.invalid_format" = "Bitte geben Sie eine gültige Nummer ein. Telefonnummern dürfen nur Ziffern sowie einzelne Leerzeichen oder Bindestriche als Trennzeichen enthalten."
-"validator.phone.number_too_long" = "Die Telefonnummer darf höchstens {{.max}} Zeichen lang sein."
+"validator.phone.too_many_digits" = "Mit {{.callingCode}} hat diese Nummer {{.digits}} Ziffern; eine internationale Nummer darf höchstens {{.max}} Ziffern haben. Prüfen Sie, ob sie so eingegeben ist, wie sie aus dem Ausland gewählt wird."
 "validator.phone.country_required" = "Wählen Sie ein Land für Ihre Telefonnummer aus."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------
@@ -3451,6 +3449,7 @@
 "account.phone.country_none" = "Nicht angegeben"
 "account.phone.field_country" = "Land"
 "account.phone.field_number" = "Telefonnummer"
+"account.phone.field_number_hint" = "Geben Sie die Nummer nach der Ländervorwahl so ein, wie sie aus dem Ausland gewählt wird."
 "account.phone.lead" = "Ihre Telefonnummer, die Anwendungen mit Ihrer Zustimmung lesen können."
 "account.phone.page_title" = "Telefon"
 "account.phone.save_button" = "Speichern"

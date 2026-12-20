@@ -2814,10 +2814,8 @@
 
 "validator.phone.country_invalid" = "फ़ोन का देश अमान्य है।"
 "validator.phone.number_required" = "फ़ोन नंबर दर्ज करें। नंबर हटाने के लिए देश में \"सेट नहीं\" चुनें।"
-"validator.phone.number_too_short" = "फ़ोन नंबर में कम से कम {{.min}} अंक होने चाहिए।"
-"validator.phone.simple_pattern" = "फ़ोन नंबर कोई सरल पैटर्न लगता है। मान्य फ़ोन नंबर दर्ज करें।"
 "validator.phone.invalid_format" = "मान्य नंबर दर्ज करें। फ़ोन नंबर में सिर्फ़ अंक हो सकते हैं, और अंकों को अलग करने के लिए एक-एक स्पेस या हाइफ़न हो सकते हैं।"
-"validator.phone.number_too_long" = "फ़ोन नंबर अधिकतम {{.max}} वर्णों का हो सकता है।"
+"validator.phone.too_many_digits" = "{{.callingCode}} के साथ इस नंबर में {{.digits}} अंक हैं, जबकि अंतरराष्ट्रीय नंबर में अधिकतम {{.max}} अंक हो सकते हैं। जांचें कि इसे किसी दूसरे देश से डायल किए जाने वाले रूप में दर्ज किया गया है।"
 "validator.phone.country_required" = "अपने फ़ोन नंबर के लिए देश चुनें।"
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------
@@ -3501,6 +3499,7 @@
 "account.phone.country_none" = "सेट नहीं"
 "account.phone.field_country" = "देश"
 "account.phone.field_number" = "फ़ोन नंबर"
+"account.phone.field_number_hint" = "नंबर वैसे दर्ज करें, जैसे वह किसी दूसरे देश से डायल किया जाता है, देश के कोड के बाद।"
 "account.phone.lead" = "आपका फ़ोन नंबर, जिसे वे ऐप्लिकेशन पढ़ सकते हैं जिन्हें आपने अनुमति दी है।"
 "account.phone.page_title" = "फ़ोन"
 "account.phone.save_button" = "सेव करें"

@@ -2797,10 +2797,8 @@
 
 "validator.phone.country_invalid" = "Nchi ya simu si sahihi."
 "validator.phone.number_required" = "Ingiza nambari ya simu. Ili kuiondoa, weka nchi kuwa Haijawekwa."
-"validator.phone.number_too_short" = "Nambari ya simu lazima iwe na angalau tarakimu {{.min}}."
-"validator.phone.simple_pattern" = "Nambari ya simu inaonekana kuwa na mpangilio rahisi mno. Tafadhali ingiza nambari halali ya simu."
 "validator.phone.invalid_format" = "Tafadhali ingiza nambari halali. Nambari za simu zinaweza kuwa na tarakimu pekee, na zinaweza kujumuisha nafasi moja au vistari kama vitenganishi."
-"validator.phone.number_too_long" = "Urefu wa juu unaoruhusiwa kwa nambari ya simu ni herufi {{.max}}."
+"validator.phone.too_many_digits" = "Pamoja na {{.callingCode}}, nambari hii ina tarakimu {{.digits}}; nambari ya kimataifa ina tarakimu zisizozidi {{.max}}. Hakikisha imeingizwa kama inavyopigwa kutoka nchi nyingine."
 "validator.phone.country_required" = "Lazima uchague nchi kwa nambari yako ya simu."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------
@@ -3487,6 +3485,7 @@
 "account.phone.country_none" = "Haijawekwa"
 "account.phone.field_country" = "Nchi"
 "account.phone.field_number" = "Nambari ya simu"
+"account.phone.field_number_hint" = "Ingiza nambari kama inavyopigwa kutoka nchi nyingine, baada ya msimbo wa nchi."
 "account.phone.lead" = "Nambari yako ya simu, ambayo programu unazoruhusu zinaweza kusoma."
 "account.phone.page_title" = "Simu"
 "account.phone.save_button" = "Hifadhi"

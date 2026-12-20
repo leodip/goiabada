@@ -92,10 +92,8 @@ const (
 	// Phone validator — used for user phone-number fields.
 	ErrCodePhoneCountryInvalid  = "validator.phone.country_invalid"
 	ErrCodePhoneNumberRequired  = "validator.phone.number_required"
-	ErrCodePhoneNumberTooShort  = "validator.phone.number_too_short" // Args: {"min": int}
-	ErrCodePhoneSimplePattern   = "validator.phone.simple_pattern"
 	ErrCodePhoneInvalidFormat   = "validator.phone.invalid_format"
-	ErrCodePhoneNumberTooLong   = "validator.phone.number_too_long" // Args: {"max": int}
+	ErrCodePhoneTooManyDigits   = "validator.phone.too_many_digits" // Args: {"callingCode": string, "digits": int, "max": int}
 	ErrCodePhoneCountryRequired = "validator.phone.country_required"
 
 	// Password validator — settings-driven policy enforcement. Used by

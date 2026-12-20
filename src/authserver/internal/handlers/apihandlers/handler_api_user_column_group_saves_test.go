@@ -267,11 +267,15 @@ func TestPhonePuts_SaveThePhoneColumnsNarrowly(t *testing.T) {
 	}
 	selfService := []phoneCase{
 		{name: "a number, previously verified", number: "912 345 678", countryID: "PRT_0", wantCalling: "+351"},
+		{name: "a short Niue number", number: "4123", countryID: "NIU_0", wantCalling: "+683"},
+		{name: "a leading zero kept as typed", number: "07911 123456", countryID: "GBR_0", wantCalling: "+44"},
 		{name: "a cleared number", number: "", countryID: ""},
 	}
 	administrator := []phoneCase{
 		{name: "a number sent verified", number: "912 345 678", countryID: "PRT_0", sendVerified: true, wantCalling: "+351", wantVerified: true},
 		{name: "a number sent unverified", number: "912 345 678", countryID: "PRT_0", wantCalling: "+351"},
+		{name: "a short Niue number", number: "4123", countryID: "NIU_0", wantCalling: "+683"},
+		{name: "a leading zero kept as typed", number: "07911 123456", countryID: "GBR_0", wantCalling: "+44"},
 		{name: "a cleared number sent verified", number: "", countryID: "", sendVerified: true},
 	}
 

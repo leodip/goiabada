@@ -48,11 +48,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/personname"
 )
@@ -406,37 +406,20 @@ func addClaimIfNotEmpty(claims jwt.MapClaims, claimName string, claimValue strin
 // "+351912345678" (#563 decision 4). OIDC Core 1.0 section 5.1 recommends E.164 for the claim and
 // requires it when phone_number_verified is true.
 //
-// A number stored with no calling code is a save from before v0.7, which kept the whole number,
-// "+" and code included, in the one column. One that starts with "+" is sent with its separators
-// removed; any other carries no country anyone can tell, so it is not sent at all, rather than
-// sent as a national number no client could dial (#563 decision 5). The empty string it returns
-// then is what keeps the claim out.
-//
-// Either way the assembled value is sent only when it is E.164, which allows at most 15 digits,
-// the calling code's included. A save bounds the number typed and not the code before it, so it
-// accepts a Portuguese "9123 4567 89123", which with "+351" makes 16; and a pre-v0.7 row may hold
-// anything after its "+". Neither is truncated or reshaped into something the user never entered:
-// it is not sent, as a number of no known country is not.
+// It delegates to accountvalidation.FormatE164 so claim construction and save validation share one
+// rule and cannot disagree (#720). A number stored with no calling code is a save from before
+// v0.7, which kept the whole number, "+" and code included, in the one column: one that starts
+// with "+" is sent with its separators removed when valid E.164, while any other carries no country
+// anyone can tell and is omitted (#563 decision 5). Rows saved before saves enforced the 15-digit
+// international limit keep their stored value and are still omitted from the claim rather than
+// truncated or reshaped.
 func phoneNumberClaim(user *record.User) string {
-	number := strings.NewReplacer(" ", "", "-", "").Replace(user.PhoneNumber)
-	if number == "" {
+	formatted, ok := accountvalidation.FormatE164(user.PhoneNumberCountryCallingCode, user.PhoneNumber)
+	if !ok {
 		return ""
 	}
-	candidate := ""
-	if callingCode := strings.TrimSpace(user.PhoneNumberCountryCallingCode); callingCode != "" {
-		candidate = callingCode + number
-	} else if strings.HasPrefix(number, "+") {
-		candidate = number
-	}
-	if !e164Shape.MatchString(candidate) {
-		return ""
-	}
-	return candidate
+	return formatted
 }
-
-// e164Shape is an international number as E.164 writes it: a "+", then a calling code, which
-// never starts with 0, and the rest of the number, 15 digits at most in all.
-var e164Shape = regexp.MustCompile(`^\+[1-9][0-9]{1,14}$`)
 
 // hasAddress reports whether any of the six address columns holds more than whitespace. It was
 // record.User.HasAddress until #387: it exists to gate the address claim and has no other caller.

@@ -2755,10 +2755,8 @@
 
 "validator.phone.country_invalid" = "電話番号の国が無効です。"
 "validator.phone.number_required" = "電話番号を入力してください。削除するには、国を「未設定」にしてください。"
-"validator.phone.number_too_short" = "電話番号は {{.min}} 桁以上で入力してください。"
-"validator.phone.simple_pattern" = "この電話番号は単純なパターンのようです。有効な電話番号を入力してください。"
 "validator.phone.invalid_format" = "有効な番号を入力してください。電話番号には数字のみを使用でき、区切りとして半角スペースまたはハイフンを 1 つずつ入れることができます。"
-"validator.phone.number_too_long" = "電話番号は {{.max}} 文字以内で入力してください。"
+"validator.phone.too_many_digits" = "{{.callingCode}} を含めるとこの番号は {{.digits}} 桁になりますが、国際電話番号は最大 {{.max}} 桁です。海外からダイヤルするときの形式で入力されているか確認してください。"
 "validator.phone.country_required" = "電話番号の国を選択してください。"
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------
@@ -3440,6 +3438,7 @@
 "account.phone.country_none" = "未設定"
 "account.phone.field_country" = "国"
 "account.phone.field_number" = "電話番号"
+"account.phone.field_number_hint" = "国番号に続けて、海外からダイヤルするときの形式で番号を入力してください。"
 "account.phone.lead" = "あなたの電話番号です。許可したアプリケーションが読み取れます。"
 "account.phone.page_title" = "電話番号"
 "account.phone.save_button" = "保存"

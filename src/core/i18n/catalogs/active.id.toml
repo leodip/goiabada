@@ -2744,10 +2744,8 @@
 
 "validator.phone.country_invalid" = "Negara telepon tidak valid."
 "validator.phone.number_required" = "Masukkan nomor telepon. Untuk menghapusnya, atur negara ke Belum diatur."
-"validator.phone.number_too_short" = "Nomor telepon harus terdiri dari minimal {{.min}} digit."
-"validator.phone.simple_pattern" = "Nomor telepon tampaknya berupa pola sederhana. Masukkan nomor telepon yang valid."
 "validator.phone.invalid_format" = "Masukkan nomor yang valid. Nomor telepon hanya boleh berisi digit, dan boleh memakai satu spasi atau tanda hubung sebagai pemisah."
-"validator.phone.number_too_long" = "Panjang maksimum nomor telepon adalah {{.max}} karakter."
+"validator.phone.too_many_digits" = "Dengan {{.callingCode}}, nomor ini memiliki {{.digits}} digit; nomor internasional memiliki maksimal {{.max}} digit. Pastikan nomor dimasukkan seperti saat dihubungi dari negara lain."
 "validator.phone.country_required" = "Anda harus memilih negara untuk nomor telepon Anda."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------
@@ -3430,6 +3428,7 @@
 "account.phone.country_none" = "Belum diatur"
 "account.phone.field_country" = "Negara"
 "account.phone.field_number" = "Nomor telepon"
+"account.phone.field_number_hint" = "Masukkan nomor seperti saat dihubungi dari negara lain, setelah kode negara."
 "account.phone.lead" = "Nomor telepon Anda, yang dapat dibaca oleh aplikasi yang Anda izinkan."
 "account.phone.page_title" = "Telepon"
 "account.phone.save_button" = "Simpan"

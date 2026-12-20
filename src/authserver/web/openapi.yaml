@@ -10719,9 +10719,10 @@ components:
       properties:
         phoneCountryUniqueId:
           type: string
-          description: An entry's uniqueId from GET /api/v1/admin/phone-countries, e.g. USA_0
+          description: An entry's uniqueId from GET /api/v1/admin/phone-countries, e.g. USA_0. Send empty strings for both phoneCountryUniqueId and phoneNumber to clear.
         phoneNumber:
           type: string
+          description: Digits with optional single spaces or hyphens, at most 15 digits in all including the country calling code (E.164). Send empty strings for both phoneCountryUniqueId and phoneNumber to clear.
         phoneNumberVerified:
           type: boolean
 
@@ -16458,10 +16459,10 @@ components:
           description: |
             The phone country, as `<alpha3>_<index>`: the country's ISO 3166-1 alpha-3 code and
             the position of the calling code among that country's codes, from 0, such as `PRT_0`
-            for Portugal and +351. Required when phoneNumber is not empty.
+            for Portugal and +351. Required when phoneNumber is not empty; send empty strings for both phoneCountryUniqueId and phoneNumber to clear.
         phoneNumber:
           type: string
-          description: Empty string to clear
+          description: Digits with optional single spaces or hyphens, at most 15 digits in all including the country calling code (E.164). Send empty strings for both phoneCountryUniqueId and phoneNumber to clear.
 
     UpdateAccountPasswordRequest:
       type: object
