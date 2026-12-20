@@ -16,7 +16,7 @@ func (d *Deps) handlePictureGet() cardHandlerFunc {
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
-		d.renderPictureCard(w, r, cc, "", flash)
+		d.renderPictureCard(w, r, cc, "", "", flash)
 	}
 }
 
@@ -31,11 +31,14 @@ func (d *Deps) handlePicturePost() cardHandlerFunc {
 		data, err := imageupload.Read(w, r, "picture", maxBytes)
 		switch {
 		case err == nil:
-		case errors.Is(err, imageupload.ErrUploadTooLarge), errors.Is(err, imageupload.ErrNotMultipart):
-			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_invalid_upload"), "")
+		case errors.Is(err, imageupload.ErrUploadTooLarge):
+			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_invalid_upload"), "picture", "")
+			return
+		case errors.Is(err, imageupload.ErrNotMultipart):
+			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_invalid_upload"), "", "")
 			return
 		case errors.Is(err, imageupload.ErrNoUpload):
-			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_file_required"), "")
+			d.renderPictureCard(w, r, cc, i18n.T(ctx, "account.picture.error_file_required"), "picture", "")
 			return
 		default:
 			d.Renderer.InternalServerError(w, r, err)
@@ -56,7 +59,7 @@ func (d *Deps) handlePicturePost() cardHandlerFunc {
 		)
 		if err != nil {
 			if msg, ok := localizeDomainError(ctx, err); ok {
-				d.renderPictureCard(w, r, cc, msg, "")
+				d.renderPictureCard(w, r, cc, msg, domainErrorField(err, pictureErrorFields), "")
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
@@ -86,7 +89,7 @@ func (d *Deps) handlePictureDeletePost() cardHandlerFunc {
 	}
 }
 
-func (d *Deps) renderPictureCard(w http.ResponseWriter, r *http.Request, cc *cardContext, errMsg, successMsg string) {
+func (d *Deps) renderPictureCard(w http.ResponseWriter, r *http.Request, cc *cardContext, errMsg, errorField, successMsg string) {
 	info, err := accountops.GetProfilePicture(r.Context(), d.Database, cc.user.Subject, d.BaseURL)
 	if err != nil {
 		d.Renderer.InternalServerError(w, r, err)
@@ -104,6 +107,7 @@ func (d *Deps) renderPictureCard(w http.ResponseWriter, r *http.Request, cc *car
 	bind["maxSizeBytes"] = maxBytes
 	if errMsg != "" {
 		bind["error"] = errMsg
+		bind["errorField"] = errorField
 		bind["_httpStatus"] = http.StatusBadRequest
 	}
 	if successMsg != "" {

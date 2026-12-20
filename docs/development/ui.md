@@ -685,13 +685,16 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   For form refusals, the auth server's sign-in and registration cards keep a `notice-danger`
   (`role="alert"`) above their fields, with a refused field marked `aria-invalid="true"` and
   naming the notice in its `aria-describedby` under the same `{{if .error}}` the notice renders
-  under (#845 decision 2); the `#1281` self-service cards `account_password.html`,
-  `account_email.html`, `account_email_verification.html`, `account_otp.html`, and
-  `account_delete.html` draw a refusal about a field inline as a `field-error` directly under that
-  field (`aria-invalid="true"`, `aria-describedby="<field>-error"`) and reserve the top
-  `notice-danger` (`role="alert"`) for refusals that name no field, while `account_profile.html`,
-  `account_phone.html`, `account_address.html`, and `account_picture.html` still render refusals
-  only in the top `notice-danger`.
+  under (#845 decision 2); all nine `#1281` self-service form cards (`account_password.html`,
+  `account_email.html`, `account_email_verification.html`, `account_otp.html`,
+  `account_delete.html`, `account_profile.html`, `account_phone.html`, `account_address.html`, and
+  `account_picture.html`, #1294) draw a refusal about a field inline as a `field-error` directly
+  under that field (`aria-invalid="true"`, `aria-describedby` listing `<field>-error` before any
+  hint; `account-picture.js` uses the same `#picture-error` slot for script-detected file refusals
+  and announces them through a pre-mounted `sr-only` `role="alert"` region) and reserve the top
+  `notice-danger` (`role="alert"`) for refusals that name no field, with `account_delete.html`,
+  `account_profile.html`, `account_phone.html`, `account_address.html`, and `account_picture.html`
+  also adding `autofocus` on the refused control.
   In the admin console, a refusal about a field is drawn
   once, directly under that field (or its options or upload row) with class `field-error` and
   `id="<field>-error"` (leaving the element type to the surrounding markup — for example, `<p>`
@@ -735,9 +738,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   layout check, not measured on the real forms: at 390×844 the message under a nine-option group or
   a 20-row text area falls below the edge in every engine; Safari on a phone with its keyboard open
   was not measured.
-  A handler whose form has several fields says which in `errorField`, and in the console reads it
+  A handler whose form has several fields says which in `errorField`: in the console it reads it
   off the admin API's error code through `render.ErrorField`, or, for the API's `VALIDATION_ERROR`,
-  which names no field, the first required field sent blank through `render.ErrorFieldOrBlank`. A
+  which names no field, the first required field sent blank through `render.ErrorFieldOrBlank`; in
+  the auth server's account cards it reads `errorField` off the domain error's catalog code through
+  the `accountcardhandlers` error-field maps (mirroring the console's `render` maps for profile,
+  phone, and address). A
   refusal about one member of a list item carries the admin API's `error_field` (see the
   conventions guide), which `render.ErrorPointer` reads into reference tokens and the handler maps
   to the input's id, such as `footerLinks-1-url`.

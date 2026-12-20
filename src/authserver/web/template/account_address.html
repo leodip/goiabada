@@ -13,42 +13,54 @@
 </div>
 {{- end }}
 
-{{- if .error }}
+{{- if and .error (not .errorField) }}
 <div class="notice notice-danger mt-4" role="alert"><p>{{ .error }}</p></div>
 {{- end }}
 
 <form method="post" action="{{ .formAction }}" class="stacked mt-4" novalidate data-submit-once>
   <div class="field">
     <label class="field-label" for="addressLine1">{{ T $.ctx "account.address.field_line1" }}</label>
-    <input class="control" id="addressLine1" type="text" name="addressLine1" value="{{ .form.AddressLine1 }}" autocomplete="address-line1">
+    <input class="control" id="addressLine1" type="text" name="addressLine1" value="{{ .form.AddressLine1 }}" autocomplete="address-line1"
+      {{- if and .error (eq .errorField "addressLine1") }} aria-invalid="true" aria-describedby="addressLine1-error" autofocus{{ end }}>
+    {{- if and .error (eq .errorField "addressLine1") }}<p class="field-error" id="addressLine1-error">{{ .error }}</p>{{ end }}
   </div>
   <div class="field">
     <label class="field-label" for="addressLine2">{{ T $.ctx "account.address.field_line2" }}</label>
-    <input class="control" id="addressLine2" type="text" name="addressLine2" value="{{ .form.AddressLine2 }}" autocomplete="address-line2">
+    <input class="control" id="addressLine2" type="text" name="addressLine2" value="{{ .form.AddressLine2 }}" autocomplete="address-line2"
+      {{- if and .error (eq .errorField "addressLine2") }} aria-invalid="true" aria-describedby="addressLine2-error" autofocus{{ end }}>
+    {{- if and .error (eq .errorField "addressLine2") }}<p class="field-error" id="addressLine2-error">{{ .error }}</p>{{ end }}
   </div>
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="field">
       <label class="field-label" for="addressLocality">{{ T $.ctx "account.address.field_locality" }}</label>
-      <input class="control" id="addressLocality" type="text" name="addressLocality" value="{{ .form.AddressLocality }}" autocomplete="address-level2">
+      <input class="control" id="addressLocality" type="text" name="addressLocality" value="{{ .form.AddressLocality }}" autocomplete="address-level2"
+        {{- if and .error (eq .errorField "addressLocality") }} aria-invalid="true" aria-describedby="addressLocality-error" autofocus{{ end }}>
+      {{- if and .error (eq .errorField "addressLocality") }}<p class="field-error" id="addressLocality-error">{{ .error }}</p>{{ end }}
     </div>
     <div class="field">
       <label class="field-label" for="addressRegion">{{ T $.ctx "account.address.field_region" }}</label>
-      <input class="control" id="addressRegion" type="text" name="addressRegion" value="{{ .form.AddressRegion }}" autocomplete="address-level1">
+      <input class="control" id="addressRegion" type="text" name="addressRegion" value="{{ .form.AddressRegion }}" autocomplete="address-level1"
+        {{- if and .error (eq .errorField "addressRegion") }} aria-invalid="true" aria-describedby="addressRegion-error" autofocus{{ end }}>
+      {{- if and .error (eq .errorField "addressRegion") }}<p class="field-error" id="addressRegion-error">{{ .error }}</p>{{ end }}
     </div>
   </div>
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="field">
       <label class="field-label" for="addressPostalCode">{{ T $.ctx "account.address.field_postal_code" }}</label>
-      <input class="control" id="addressPostalCode" type="text" dir="ltr" name="addressPostalCode" value="{{ .form.AddressPostalCode }}" autocomplete="postal-code">
+      <input class="control" id="addressPostalCode" type="text" dir="ltr" name="addressPostalCode" value="{{ .form.AddressPostalCode }}" autocomplete="postal-code"
+        {{- if and .error (eq .errorField "addressPostalCode") }} aria-invalid="true" aria-describedby="addressPostalCode-error" autofocus{{ end }}>
+      {{- if and .error (eq .errorField "addressPostalCode") }}<p class="field-error" id="addressPostalCode-error">{{ .error }}</p>{{ end }}
     </div>
     <div class="field">
       <label class="field-label" for="addressCountry">{{ T $.ctx "account.address.field_country" }}</label>
-      <select class="control" id="addressCountry" name="addressCountry" autocomplete="country">
+      <select class="control" id="addressCountry" name="addressCountry" autocomplete="country"
+        {{- if and .error (eq .errorField "addressCountry") }} aria-invalid="true" aria-describedby="addressCountry-error" autofocus{{ end }}>
         <option value="">{{ T $.ctx "account.address.country_none" }}</option>
         {{- range .countries }}
         <option value="{{ .Alpha2 }}"{{ if eq $.form.AddressCountry .Alpha2 }} selected{{ end }}>{{ RefCountry $.ctx .Alpha2 .Name }}</option>
         {{- end }}
       </select>
+      {{- if and .error (eq .errorField "addressCountry") }}<p class="field-error" id="addressCountry-error">{{ .error }}</p>{{ end }}
     </div>
   </div>
 

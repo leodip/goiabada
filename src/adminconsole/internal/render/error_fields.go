@@ -46,8 +46,9 @@ func ErrorFieldOrBlank(err error, fields map[string]string, required ...Required
 	return ""
 }
 
-// ProfileErrorFields are the profile form's, which the account profile page and the admin user
-// profile page both post.
+// ProfileErrorFields are the profile form's, which the admin user profile page
+// posts. Keep in sync with authserver/internal/handlers/accountcardhandlers/error_fields.go
+// (profileErrorFields, phoneErrorFields, addressErrorFields) when adding validator codes.
 var ProfileErrorFields = map[string]string{
 	i18n.ErrCodeProfileUsernameInvalid:       "username",
 	i18n.ErrCodeProfileUsernameTaken:         "username",
