@@ -3,6 +3,7 @@ package accountcardhandlers
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,8 +31,9 @@ import (
 )
 
 type memSessionStore struct {
-	mu     sync.Mutex
-	values map[string]any
+	mu        sync.Mutex
+	values    map[string]any
+	changeErr error
 }
 
 func newMemSessionStore() *memSessionStore {
@@ -52,6 +54,9 @@ func (s *memSessionStore) ChangeAndSave(_ *http.Request, _ http.ResponseWriter, 
 	change func(values map[string]any) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.changeErr != nil {
+		return s.changeErr
+	}
 	return change(s.values)
 }
 
@@ -1563,6 +1568,25 @@ func TestRecoveryCodesFlash_ExpiredEntryPurgedFromSession(t *testing.T) {
 		h.router.ServeHTTP(rrOTP, reqOTP)
 		require.Equal(t, http.StatusOK, rrOTP.Code)
 		assert.Empty(t, h.renderer.last.data["newRecoveryCodes"])
+	})
+
+	t.Run("deleting recovery codes aborts before DB deletion if clearing flash fails", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 155, Subject: "sub-155", Enabled: true, Email: "ada@example.com", PasswordHash: "hash-1", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"OTP-CODE-1"}))
+		h.deps.SessionStore.(*memSessionStore).changeErr = errors.New("session store write failed")
+
+		reqDel := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/recovery-codes", strings.NewReader("action=delete")), settings, us.SessionIdentifier)
+		reqDel.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrDel := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDel, reqDel)
+		assert.Equal(t, http.StatusInternalServerError, rrDel.Code)
+		h.db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		h.db.AssertNotCalled(t, "DeleteUserRecoveryCodes", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("disabling OTP clears active recovery codes flash", func(t *testing.T) {

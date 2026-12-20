@@ -1,7 +1,6 @@
 package accountcardhandlers
 
 import (
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -66,6 +65,11 @@ func (d *Deps) handleRecoveryCodesPost() cardHandlerFunc {
 			http.Redirect(w, r, cardURL("/account/recovery-codes", cc.flowID), http.StatusSeeOther)
 
 		case "delete":
+			if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+				d.Renderer.InternalServerError(w, r, clearErr)
+				return
+			}
+
 			notices := deferNotices(r, d.AccountNotifier)
 			defer notices.Flush()
 
@@ -87,9 +91,6 @@ func (d *Deps) handleRecoveryCodesPost() cardHandlerFunc {
 				}
 				d.Renderer.InternalServerError(w, r, err)
 				return
-			}
-			if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
-				slog.ErrorContext(ctx, "unable to clear recovery codes flash after deleting recovery codes", "error", clearErr)
 			}
 			d.finishMutation(w, r, cc, CardRecoveryCodes, "/account/recovery-codes", i18n.T(ctx, "account.recovery_codes.deleted_success"))
 
