@@ -602,13 +602,22 @@ Both paths check the saving administrator's ability to return through the consol
 narrowed policy. `recover --reset-sign-in-methods` also clears the built-in console client's
 exclusions in the same transaction, leaving other clients unchanged (#1111).
 
-**Recovery reset and shared change auditing (#1110 decisions 7 and 14).** `recovery.Run` accepts
-`ResetSignInMethods` (`recover --reset-sign-in-methods`) alone, beside `--disable-turnstile` or
-`--register-admin-console-uris`, or beside named-user actions in the same transaction. Turnstile
+**Recovery reset and shared change auditing (#1110 decisions 7 and 14, #1277).** `recovery.Run`
+accepts `ResetSignInMethods` (`recover --reset-sign-in-methods`) alone, beside `--disable-turnstile`
+or `--register-admin-console-uris`, or beside named-user actions in the same transaction. Turnstile
 and sign-in-method recovery share one `AcquireSettingsRow` lock, one fresh `GetSettingsByID` read
 and at most one `UpdateSettings` write, preserving every unrelated settings column and leaving
-users, sessions, remembered browsers and tokens untouched when no `--email` is given. Change
-detection (`signinmethods.Registry.DetectPolicyChange`) compares locked `Configured` lists against
+users, sessions, remembered browsers and tokens untouched when no `--email` is given. When
+`RegisterAdminConsoleURIs` is set, `Run` takes `AcquireManagePermissionRow` alongside `GrantManage`
+(before `AcquireSettingsRow`), and `runWithoutUser` takes `AcquireManagePermissionRow` first before
+`applySettingsRecovery`, keeping the documented lock order (`AcquireManagePermissionRow` ->
+`AcquireSettingsRow`) and leaving MySQL's snapshot unfixed across the wait; `registerAdminConsoleURIs`
+adds any missing callback redirect URI, post-logout redirect URI, and Account return URI for
+`admin-console-client` under that caller-held lock. Startup seeding
+(`recovery.EnsureAdminConsoleAccountReturnURI`) likewise runs in its own `RunInTransaction`, taking
+`AcquireManagePermissionRow` first before reading the client and Account return URIs on `tx`,
+validating the candidate with `urlmatch.RedirectURIListAccountReturn`, and auditing
+`EventUpdatedAccountReturnURIs` after commit. Change detection (`signinmethods.Registry.DetectPolicyChange`) compares locked `Configured` lists against
 the target `LevelPolicy` and marks repairs whenever `InvalidLevels` is non-empty, counting
 additions, removals (including unavailable configured choices), reorders and repairs while
 ignoring pure JSON formatting differences. On a committed change only (resetting captured state on

@@ -2,12 +2,11 @@
 // deletable, another brand made the default (drawing the console and sign-in pages at once and
 // leaving an audit event), the default brand renamed, and the admin console's own client given a
 // brand (#812), a custom palette (#815), or a background image with custom CSS (#816) drawn on
-// Account and console card pages (and never custom CSS on admin pages, nor a background on Account
-// pages), with the account-deleted email in the brand. Runs alone and puts back what it found;
+// console card pages (and never custom CSS on admin pages). Runs alone and puts back what it found;
 // per-brand create/edit/delete lifecycle lives in editor.spec.ts.
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "../../../lib/fixtures";
-import { clientBrandChoice, clientIdFromList, confirmDialog, setClientBrand } from "../../../lib/admin-console";
+import { clientBrandChoice, clientIdFromList, setClientBrand } from "../../../lib/admin-console";
 import {
   brandClientCounts,
   brandUrl,
@@ -21,7 +20,6 @@ import {
   expectDrawnInSeededDefault,
   kitFiles,
   listBrands,
-  mailLook,
   makeBrandDefault,
   pageBackgrounds as backgrounds,
   pageBrandStylesheets,
@@ -38,7 +36,6 @@ import { openSignIn } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { signInToConsole } from "../../../lib/console-user";
 import { emailTemplateUrl } from "../../../lib/email-templates";
-import { waitForMail } from "../../../lib/mailpit";
 import { expectNewestAuditEvent } from "../../../lib/sessions";
 import { browserSignInClient } from "../../../lib/test-clients";
 import { uniqueIdentifier } from "../../../lib/unique";
@@ -67,7 +64,7 @@ async function expectSignInDrawnInPlum(browser: Browser, appearance: Appearance)
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const signIn = await context.newPage();
-    await signIn.goto(`${env.adminUrl}/account/profile`);
+    await signIn.goto(`${env.adminUrl}/admin/clients`);
     await expect(signIn.locator('input[name="password"]')).toBeVisible();
     expect(new URL(signIn.url()).origin, "the sign-in page is the auth server's").toBe(new URL(env.authUrl).origin);
     await expectDrawnInPlum(signIn, appearance);
@@ -159,7 +156,7 @@ test("the admin console's own client given a brand draws the console and its sig
       await expectDrawnInPlumDark(page, brand.id);
       const signIn = await browser.newContext({ storageState: { cookies: [], origins: [] } });
       const consoleSignIn = await signIn.newPage();
-      await consoleSignIn.goto(`${env.adminUrl}/account/profile`);
+      await consoleSignIn.goto(`${env.adminUrl}/admin/clients`);
       await expect(consoleSignIn.locator('input[name="password"]')).toBeVisible();
       expect(new URL(consoleSignIn.url()).origin, "the sign-in page is the auth server's").toBe(new URL(env.authUrl).origin);
       await expectDrawnInPlumDark(consoleSignIn, brand.id);
@@ -189,7 +186,7 @@ test("the admin console's own client given a brand draws the console and its sig
   });
 });
 
-test("the admin console's own client given a brand in a custom palette draws the console's admin and Account pages and its sign-in in the palette's colors, and it is put back", async ({
+test("the admin console's own client given a brand in a custom palette draws the console's admin and card pages and its sign-in in the palette's colors, and it is put back", async ({
   page,
   browser,
 }) => {
@@ -201,13 +198,13 @@ test("the admin console's own client given a brand in a custom palette draws the
     try {
       await setClientBrand(page, consoleClient, brand);
 
-      // An admin page links the brand's colors-only stylesheet, an Account page its full one, and
-      // both are drawn in the palette.
+      // An admin page links the brand's colors-only stylesheet, a console card page its full one,
+      // and both are drawn in the palette.
       await page.goto(brandingUrl);
       expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "colors" }]);
       await expectDrawnInPalette(page, "light", warmBasicPalette.light);
       await expectDrawnInPalette(page, "dark", warmBasicPalette.dark);
-      await page.goto(`${env.adminUrl}/account/profile`);
+      await page.goto(`${env.adminUrl}/`);
       expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "full" }]);
       await expectDrawnInPalette(page, "light", warmBasicPalette.light);
       await expectDrawnInPalette(page, "dark", warmBasicPalette.dark);
@@ -215,7 +212,7 @@ test("the admin console's own client given a brand in a custom palette draws the
       // The console's sign-in, the auth server's page, too.
       const signIn = await browser.newContext({ storageState: { cookies: [], origins: [] } });
       const consoleSignIn = await signIn.newPage();
-      await consoleSignIn.goto(`${env.adminUrl}/account/profile`);
+      await consoleSignIn.goto(`${env.adminUrl}/admin/clients`);
       await expect(consoleSignIn.locator('input[name="password"]')).toBeVisible();
       await expectDrawnInPalette(consoleSignIn, "light", warmBasicPalette.light);
       await expectDrawnInPalette(consoleSignIn, "dark", warmBasicPalette.dark);
@@ -241,13 +238,11 @@ async function consoleCardLook(page: Page) {
   }));
 }
 
-// The console's own client given a brand with a background image and custom CSS (#816): Account
-// pages draw the CSS (full stylesheet) and no background, admin pages draw neither (colors-only
-// stylesheet), and each console card page draws both, with the account-deleted email in the brand.
-test("the admin console's own client given a brand with a background and custom CSS draws custom CSS on Account and card pages, not admin pages, and puts it back", async ({
+// The console's own client given a brand with a background image and custom CSS (#816): admin pages
+// draw neither (colors-only stylesheet), and each console card page draws both (full stylesheet).
+test("the admin console's own client given a brand with a background and custom CSS draws custom CSS on card pages, not admin pages, and puts it back", async ({
   page,
   browser,
-  request,
   users,
 }) => {
   const consoleClient = await clientIdFromList(page, "admin-console-client");
@@ -267,30 +262,21 @@ test("the admin console's own client given a brand with a background and custom 
     try {
       await setClientBrand(page, consoleClient, brand);
 
-      // Account page links the full stylesheet and draws the custom CSS; admin page links the
-      // colors-only one and never draws it.
-      await page.goto(`${env.adminUrl}/account/profile`);
-      await expect(page.locator("body")).toHaveAttribute("data-page", "account-profile");
-      expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "full" }]);
-      expect(await titleDecoration(), "an Account page draws the custom CSS").toBe("underline");
-
+      // Admin page links the colors-only stylesheet and never draws custom CSS.
       await page.goto(brandingUrl);
       expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "colors" }]);
       expect(await titleDecoration(), "an admin page never draws it").toBe("none");
 
       const want = (dataPage: string) => ({ dataPage, background: `url("${background}")`, outline: outlined });
 
-      // A user who is no administrator, signed in to the console in a browser of their own.
-      const { context, page: own } = await signInToConsole(browser, user);
-      try {
-        // An Account page has no card and no background.
-        await expect(own.locator("body")).toHaveAttribute("data-page", "account-profile");
-        await expect(own.locator(".auth-page")).toHaveCount(0);
-        expect(await own.evaluate(() => getComputedStyle(document.body).backgroundImage), "no background behind an Account page").toBe("none");
+      // Console home (as administrator) draws the full stylesheet, background and custom CSS.
+      await page.goto(`${env.adminUrl}/`);
+      expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "full" }]);
+      expect(await consoleCardLook(page), "home").toEqual(want("console-home"));
 
-        await own.goto(`${env.adminUrl}/`);
-        expect(await consoleCardLook(own), "home").toEqual(want("console-home"));
-        await own.goto(`${env.adminUrl}/admin/clients`);
+      // A user who is no administrator, signed in to the console in a browser of their own.
+      const { context, page: own } = await signInToConsole(browser, user, "/admin/clients");
+      try {
         await expect(own).toHaveURL(`${env.adminUrl}/unauthorized?return_to=%2Fadmin%2Fclients`);
         expect(await consoleCardLook(own), "access denied").toEqual(want("console-unauthorized"));
         const missing = await own.goto(`${env.adminUrl}/no-such-page-e2e`);
@@ -299,19 +285,6 @@ test("the admin console's own client given a brand with a background and custom 
         await own.goto(`${env.adminUrl}/auth/logout`);
         await expect(own.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
         expect(await consoleCardLook(own), "sign out").toEqual(want("console-sign-out"));
-
-        // The user deletes their account: the page saying so is a card page too, and the notice the
-        // deletion sends, through the Account API, is drawn in the brand.
-        await own.goto(`${env.adminUrl}/account/delete`);
-        await own.getByLabel("Password", { exact: true }).fill(user.password);
-        await own.getByRole("button", { name: "Delete my account" }).click();
-        await confirmDialog(own, "This can't be undone.");
-        user.markDeleted();
-        await expect(own).toHaveURL(`${env.adminUrl}/account/deleted`);
-        expect(await consoleCardLook(own), "account deleted").toEqual(want("account-deleted"));
-        const notice = await waitForMail(request, user.email);
-        expect(notice.subject).toBe("Your account was deleted");
-        expect(mailLook(notice.html), "the console's own client's brand, Plum light").toMatchObject({ canvas: "#f6f4f7", colorScheme: "light" });
       } finally {
         await context.close();
       }
@@ -319,10 +292,10 @@ test("the admin console's own client given a brand with a background and custom 
       await setClientBrand(page, consoleClient, "default");
     }
 
-    // Put back: the console is drawn in the default again, its Account pages without the CSS.
-    await page.goto(`${env.adminUrl}/account/profile`);
+    // Put back: the console is drawn in the default again, its card pages without the custom CSS.
+    await page.goto(`${env.adminUrl}/`);
     await expectDrawnInSeededDefault(page, seeded.id);
-    expect(await titleDecoration()).toBe("none");
+    expect((await consoleCardLook(page)).outline).not.toBe(outlined);
   });
 });
 

@@ -14,7 +14,7 @@ import {
   saveAndExpectSaved,
 } from "../../../lib/admin-console";
 import { declineKeepSignedInIfShown, openSignIn, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
-import { signInToConsole } from "../../../lib/console-user";
+import { signInToAccountHub } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { clientCredentialsToken, errorCodeOr } from "../../../lib/oauth";
@@ -157,18 +157,17 @@ test("a self-registered client with outer blank lines and mixed breaks preserves
           await attempt.context.close();
         }
 
-        const own = await signInToConsole(browser, user, "/account/applications");
+        const own = await signInToAccountHub(browser, user, "/account/applications");
         try {
-          const row = own.page.locator("table tbody tr").filter({ hasText: "Self Registered Line 4" });
-          await expect(row).toHaveCount(1);
-          const nameBdi = row.locator("span.font-semibold > bdi");
+          const card = own.page.locator("li.panel").filter({ hasText: "Self Registered Line 4" });
+          await expect(card).toHaveCount(1);
+          const nameBdi = card.locator("p.font-medium > bdi");
           expect(await nameBdi.evaluate((el) => getComputedStyle(el).whiteSpace)).not.toBe("pre-line");
           const renderedName = await nameBdi.innerText();
           expect(renderedName).not.toContain("\n");
           expect(renderedName.trim()).toBe("Self Registered Line 4");
-          await expect(row.locator(".tag.tag-caution")).toHaveText("Unverified");
-          await expect(row).toContainText("This application registered itself and has not been verified.");
-          await expect(row.locator(".row-description")).toHaveCount(0);
+          await expect(card.locator(".tag.tag-caution")).toHaveText("Unverified");
+          await expect(card).toContainText("This application registered itself and has not been verified.");
         } finally {
           await own.context.close();
         }
@@ -211,13 +210,13 @@ test("a self-registered client with outer blank lines and mixed breaks preserves
           await attempt.context.close();
         }
 
-        const own = await signInToConsole(browser, user, "/account/applications");
+        const own = await signInToAccountHub(browser, user, "/account/applications");
         try {
-          const row = rowWithCell(own.page, "Reviewed Payroll");
-          await expect(row.locator(".tag.tag-caution")).toHaveCount(0);
-          await expect(row).not.toContainText("This application registered itself and has not been verified.");
-          const descWrap = row.locator(".row-description.row-description-secondary");
-          await expect(descWrap).toHaveCount(1);
+          const card = own.page.locator("li.panel").filter({ hasText: "Reviewed Payroll" });
+          await expect(card).toHaveCount(1);
+          await expect(card.locator(".tag.tag-caution")).toHaveCount(0);
+          await expect(card).not.toContainText("This application registered itself and has not been verified.");
+          const descWrap = card.locator("p.field-hint").first();
           await expect(descWrap.locator("details")).toHaveCount(0);
           const descBdi = descWrap.locator("bdi");
           expect(await descBdi.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("pre-line");

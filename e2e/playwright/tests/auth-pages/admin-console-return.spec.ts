@@ -22,7 +22,7 @@ test("the admin console, a client itself, returns a user only to its own pages a
   await catchElsewhere(context);
   const tab = await context.newPage();
 
-  await tab.goto(`${env.adminUrl}/account//evil.example?next=${encodeURIComponent(elsewhere)}`);
+  await tab.goto(`${env.adminUrl}/admin//evil.example?next=${encodeURIComponent(elsewhere)}`);
   await expect(tab).toHaveURL(/\/auth\/pwd/);
   await submitPassword(tab, user.email, user.password);
   await tab.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || (url.origin !== env.authUrl && url.pathname !== "/auth/callback"));
@@ -31,6 +31,6 @@ test("the admin console, a client itself, returns a user only to its own pages a
   // The path asked for, on the console's own origin.
   const landed = new URL(tab.url());
   expect(landed.origin).toBe(env.adminUrl);
-  expect(landed.pathname).toBe("/account//evil.example");
+  expect(landed.pathname).toBe("/admin//evil.example");
   await context.close();
 });

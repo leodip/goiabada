@@ -40,7 +40,7 @@
 
   {{- if .pendingEmail }}
   <div class="notice notice-note">
-    <p>{{ T $.ctx "account.email.pending_notice" "email" .pendingEmail }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="{{ .verifyURL }}">{{ T $.ctx "account.email.verify_link" }}</a></p>
+    <p>{{ T $.ctx "account.email.pending_notice" "email" .pendingEmail }}{{- if .smtpEnabled }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="{{ .verifyURL }}">{{ T $.ctx "account.email.verify_link" }}</a>{{- end }}</p>
   </div>
   <form method="post" action="{{ .cancelPendingAction }}" data-submit-once>
     <button class="button button-quiet" type="submit">{{ T $.ctx "account.email.cancel_pending_button" }}</button>

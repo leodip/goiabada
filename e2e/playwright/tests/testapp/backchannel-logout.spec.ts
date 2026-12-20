@@ -4,8 +4,8 @@
 // sessions the token names and answers 200. Each test drives a real end of the user's session, or a
 // disconnect of the app from the user's account, and watches the app sign the user out, from the
 // tokens it shows it accepted for this browser's user.
-import { confirmDialog, rowWithCell, userUrl } from "../../lib/admin-console";
-import { signInToConsole } from "../../lib/console-user";
+import { confirmDialog, userUrl } from "../../lib/admin-console";
+import { signInToAccountHub } from "../../lib/console-user";
 import { expect, test } from "../../lib/fixtures";
 import {
   expectResult,
@@ -46,11 +46,10 @@ test("ending the session under Account tells the app, which signs the user out",
   const idToken = await shownClaims(app, "ID token claims");
 
   // The user ends the app's session from another device's Account, Sessions.
-  const own = await signInToConsole(browser, user, "/account/sessions");
-  const otherRow = own.page.locator("table tbody tr").filter({ hasNotText: "This device" });
-  await otherRow.getByRole("button", { name: /^End session/ }).click();
-  await confirmDialog(own.page, "including ones that keep working in the background, will need you to sign in again");
-  await expect(own.page.locator("#sessions-status")).toHaveText("Session ended.");
+  const own = await signInToAccountHub(browser, user, "/account/sessions");
+  const otherCard = own.page.locator("li.panel").filter({ hasNotText: "This device" });
+  await otherCard.getByRole("button", { name: "End session", exact: true }).click();
+  await expect(own.page.getByRole("status")).toHaveText("Session ended.");
   await own.context.close();
 
   const [token] = await waitForLogoutTokens(app, testapp.web, 1);
@@ -150,12 +149,11 @@ test("disconnecting the app from the user's account tells it with a token naming
   const idToken = await shownClaims(app, "ID token claims");
 
   // The user disconnects it, consent and all, from another device's Account, Applications.
-  const own = await signInToConsole(browser, user, "/account/applications");
-  const row = rowWithCell(own.page, testapp.web.clientId);
-  await expect(row).toContainText("You allowed");
-  await row.getByRole("button", { name: `Disconnect ${testapp.web.clientId}`, exact: true }).click();
-  await confirmDialog(own.page, `Disconnect ${testapp.web.clientId}?`);
-  await expect(own.page.locator("#row-actions-status")).toHaveText("Application disconnected.");
+  const own = await signInToAccountHub(browser, user, "/account/applications");
+  const card = own.page.locator("li.panel").filter({ hasText: testapp.web.clientId });
+  await expect(card).toContainText("Consent");
+  await card.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(own.page.getByRole("status")).toHaveText("Application disconnected.");
   await own.context.close();
 
   const [token] = await waitForLogoutTokens(app, testapp.web, 1);

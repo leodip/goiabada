@@ -73,20 +73,19 @@ test("two tabs of one console session refreshing at once both stay signed in", a
         await waitIntoRefreshWindow(first, storedFrom, storedBy);
 
         // The save sets a flash for the page it redirects to and saves the session, while the other tab
-        // and two background requests of the same session refresh beside it. The account profile page
-        // takes a saved notice under the same key, but only its own, so the saving tab keeps this one.
+        // and two background requests of the same session refresh beside it.
         storedFrom = Date.now();
-        const [, , listed, account] = await Promise.all([
+        const [, , listed, clients] = await Promise.all([
           saveAndExpectSaved(first, "Settings saved."),
           second.goto(`${env.adminUrl}/admin/users`),
           context.request.get(`${env.adminUrl}/admin/groups`),
-          context.request.get(`${env.adminUrl}/account/profile`),
+          context.request.get(`${env.adminUrl}/admin/clients`),
         ]);
         storedBy = Date.now();
 
         await expect(first, `round ${round}: the saving tab is still signed in`).toHaveURL(groupUrl(group.id, "settings"));
         await expect(second, `round ${round}: the other tab is still signed in`).toHaveURL(`${env.adminUrl}/admin/users`);
-        for (const response of [listed, account]) {
+        for (const response of [listed, clients]) {
           expect(response.url(), `round ${round}: a background request is still signed in`).toMatch(new RegExp(`^${env.adminUrl}/`));
           expect(response.status(), `round ${round}: ${response.url()}`).toBe(200);
         }

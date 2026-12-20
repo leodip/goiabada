@@ -11,9 +11,8 @@
 // covers most of what a field needs. Each journey scrolls the next field under the header, wholly or
 // in part, with the focus on its neighbour, then moves the focus onto it by keyboard.
 import type { Locator, Page } from "@playwright/test";
-import { clientUrl } from "../../lib/admin-console";
+import { clientUrl, userUrl } from "../../lib/admin-console";
 import { newBrandUrl } from "../../lib/brands";
-import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { expectFocused, expectWhollyBelowHeader, expectWhollyInView } from "../../lib/focus";
 import { uniqueIdentifier } from "../../lib/unique";
@@ -59,8 +58,9 @@ async function moveFocusOnto(page: Page, { from, to, key, placement }: { from: L
   await expectWhollyBelowHeader(to);
 }
 
-test("on the profile, Shift+Tab onto a field wholly under the header brings it into view below it", async ({ page }) => {
-  await page.goto(`${env.adminUrl}/account/profile`);
+test("on a user's profile, Shift+Tab onto a field wholly under the header brings it into view below it", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "profile"));
   await moveFocusOnto(page, {
     from: page.getByLabel("Middle name", { exact: true }),
     to: page.getByLabel("Given name", { exact: true }),
@@ -69,8 +69,9 @@ test("on the profile, Shift+Tab onto a field wholly under the header brings it i
   });
 });
 
-test("on the profile, Tab onto a field wholly under the header brings it into view below it", async ({ page }) => {
-  await page.goto(`${env.adminUrl}/account/profile`);
+test("on a user's profile, Tab onto a field wholly under the header brings it into view below it", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "profile"));
   await moveFocusOnto(page, {
     from: page.getByLabel("Given name", { exact: true }),
     to: page.getByLabel("Middle name", { exact: true }),
@@ -79,16 +80,18 @@ test("on the profile, Tab onto a field wholly under the header brings it into vi
   });
 });
 
-test("on the profile, Shift+Tab and Tab onto a field partly under the header bring it whole below it", async ({ page }) => {
-  await page.goto(`${env.adminUrl}/account/profile`);
+test("on a user's profile, Shift+Tab and Tab onto a field partly under the header bring it whole below it", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "profile"));
   const givenName = page.getByLabel("Given name", { exact: true });
   const middleName = page.getByLabel("Middle name", { exact: true });
   await moveFocusOnto(page, { from: middleName, to: givenName, key: "Shift+Tab", placement: "partly" });
   await moveFocusOnto(page, { from: givenName, to: middleName, key: "Tab", placement: "partly" });
 });
 
-test("on the address, Shift+Tab and Tab onto a field under the header bring it into view below it", async ({ page }) => {
-  await page.goto(`${env.adminUrl}/account/address`);
+test("on a user's address, Shift+Tab and Tab onto a field under the header bring it into view below it", async ({ page, users }) => {
+  const user = await users.create();
+  await page.goto(userUrl(user.id, "address"));
   const line1 = page.getByLabel("Address line 1", { exact: true });
   const line2 = page.getByLabel("Address line 2", { exact: true });
   await moveFocusOnto(page, { from: line2, to: line1, key: "Shift+Tab", placement: "wholly" });

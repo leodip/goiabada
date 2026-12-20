@@ -19,7 +19,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { choose, signInAsAdmin, submitNewUser } from "../lib/admin-console";
+import { signInAsAdmin, submitNewUser } from "../lib/admin-console";
 import { submitPassword } from "../lib/browser-sign-in";
 import { env } from "../lib/environment";
 import { fillSettingsForm, saveSettings } from "../lib/settings";
@@ -72,15 +72,21 @@ async function setUp(browser: Browser) {
   await fillSettingsForm(page, { selfRegistrationEnabled: true });
   await saveSettings(page);
 
-  await page.goto(`${env.adminUrl}/account/profile`);
+  await page.goto(`${env.authUrl}/account/profile`);
   await page.locator("#givenName").fill(administrator.givenName);
   await page.locator("#familyName").fill(administrator.familyName);
   await page.locator("#username").fill(administrator.username);
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect(page.getByText("Profile saved.", { exact: true })).toBeVisible();
 
-  await page.goto(`${env.adminUrl}/account/phone`);
-  await choose(page, "phoneCountryUniqueId", administrator.phoneCountry, new RegExp(`${administrator.phoneCountry} \\(\\+\\d+\\)$`));
+  await page.goto(`${env.authUrl}/account/phone`);
+  const phoneCountryValue = await page.locator("#phoneCountryUniqueId option").evaluateAll((options, country) => {
+    const pattern = new RegExp(`${country} \\(\\+\\d+\\)$`);
+    const match = options.find((opt) => pattern.test((opt.textContent ?? "").trim()));
+    return match ? (match as HTMLOptionElement).value : "";
+  }, administrator.phoneCountry);
+  expect(phoneCountryValue, `country option for ${administrator.phoneCountry}`).not.toBe("");
+  await page.locator("#phoneCountryUniqueId").selectOption(phoneCountryValue);
   await page.locator("#phoneNumber").fill(administrator.phoneNumber);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Phone number saved.", { exact: true })).toBeVisible();
@@ -212,14 +218,27 @@ async function usersList(page: Page): Promise<Buffer> {
   return encodePng(roundCorners(await capture(page), cornerRadius), { alpha: true });
 }
 
-// The administrator's own Phone page, with the number the set-up session saved.
+// The administrator's own auth-server Phone card, with the number the set-up session saved.
 async function accountPhone(page: Page): Promise<Buffer> {
-  await page.goto(`${env.adminUrl}/account/phone`);
-  await expectHeaderNamesTheAdministrator(page);
-  await expect(page.getByRole("combobox", { name: "Country" })).toHaveValue(new RegExp(`${administrator.phoneCountry} \\(\\+\\d+\\)$`));
+  await page.setViewportSize({ width: signInWidth, height: 1000 });
+  await page.goto(`${env.authUrl}/account/phone`);
+  const selectedLabel = await page.locator("#phoneCountryUniqueId option:checked").innerText();
+  expect(selectedLabel).toMatch(new RegExp(`${administrator.phoneCountry} \\(\\+\\d+\\)$`));
   await expect(page.locator("#phoneNumber")).toHaveValue(administrator.phoneNumber);
+  await page.evaluate(() => document.fonts.ready);
 
-  await fitConsolePage(page);
+  const card = page.locator(".auth-card");
+  const height = (await card.boundingBox())!.height;
+  expect(Number.isInteger(height), `the card is ${height} pixels tall, not a whole number`).toBe(true);
+  await page.setViewportSize({ width: signInWidth, height: height + 2 * signInCardSpace });
+  const box = (await card.boundingBox())!;
+  expect(box, `the card is not ${signInCardSpace} pixels from the top and the bottom`).toEqual({
+    x: box.x,
+    y: signInCardSpace,
+    width: box.width,
+    height,
+  });
+
   return encodePng(roundCorners(await capture(page), cornerRadius), { alpha: true });
 }
 

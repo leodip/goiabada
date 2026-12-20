@@ -797,8 +797,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   handler it is passed to, embedding no interface, so a method a handler starts calling that a fake
   lacks fails to compile rather than panicking at test time.
   `TestAuthServerClient_TheCharacterizationCoversEveryMethod` holds every exported method to a wire
-  characterization row. One file per resource the methods call, with no `_client.go` suffix, and a
-  test beside the file of the method it tests (#386, #441)
+  characterization row and guards that the console calls only `/api/v1/account/profile` and
+  `/api/v1/account/logout-request` under `/api/v1/account/` after #1277 retired console My Account.
+  One file per resource the methods call, with no `_client.go` suffix, and a test beside the file of
+  the method it tests (#386, #441, #1277)
 - `internal/noredirect/` - The redirect refusal every one of the console's five clients of the
   auth server sends through, outside its `upstreammetrics` recording: a redirect net/http would
   follow fails as `noredirect.Error`, naming the target's origin alone and
@@ -829,9 +831,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `TokenSource` port, which `oauthclient.SessionTokenSource` implements as a cache over the token
   client's client-credentials grant. It left `apiclient` in #441
 - `internal/sessionkeys/` - The console's browser-session keys (the token set, its expiry, page
-  language, safe mode, session-ended return path and the three confirmation-draft keys listed by
-  `ConfirmationDraftKeys`: `RolePermissionsDrafts`, `RememberBrowserSettingsDrafts` and
-  `SignInMethodsSettingsDrafts`) and the sealed sign-in handshake keys (`State`, `Nonce`,
+  language, safe mode, session-ended return path, the account-card launch return keys
+  `AccountLaunchState`, `AccountLaunchCard`, `AccountLaunchReturnTo` (#1277), and the three
+  confirmation-draft keys listed by `ConfirmationDraftKeys`: `RolePermissionsDrafts`,
+  `RememberBrowserSettingsDrafts` and `SignInMethodsSettingsDrafts`) and the sealed sign-in handshake
+  keys (`State`, `Nonce`,
   `RedirectURI`, `CodeVerifier`, `RedirectBack`, `RequestedScope`, `SafeMode` and
   `ExpectedSubject`). Stored data: a live session carries the stored spellings, so renaming the
   authenticated-session keys signs every administrator out at deploy, and renaming one of the

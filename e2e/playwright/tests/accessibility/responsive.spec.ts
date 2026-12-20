@@ -206,7 +206,6 @@ for (const viewport of viewports) {
         { url: newBrandUrl, form: "main .brand-editor" },
         { url: `${env.adminUrl}/admin/settings/keys` },
         { url: `${env.adminUrl}/admin/settings/audit-log-viewer` },
-        { url: `${env.adminUrl}/account/profile`, form: "main form.panel" },
         { url: `${env.authUrl}/account` },
         { url: `${env.authUrl}/account/profile`, form: "main form" },
         { url: `${env.authUrl}/account/deleted` },
@@ -248,7 +247,7 @@ for (const viewport of viewports) {
       // The auth server's forms, in a browser nobody is signed in to: the console sends it to sign in.
       const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: size });
       const signedOut = await context.newPage();
-      for (const url of [`${env.adminUrl}/account/profile`, `${env.authUrl}/forgot-password`]) {
+      for (const url of [`${env.adminUrl}/admin/clients`, `${env.authUrl}/forgot-password`]) {
         await test.step(url, async () => {
           await signedOut.goto(url);
           expect.soft(await sidewaysScroll(signedOut), `${signedOut.url()} scrolls sideways by`).toBeLessThanOrEqual(0);

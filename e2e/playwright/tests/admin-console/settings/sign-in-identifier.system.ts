@@ -5,7 +5,7 @@ import { fillSettingsForm, saveSettings, withSettingsRestored } from "../../../l
 // The system project runs serially after the user fixtures have been removed.
 // Leave the administrator's address in place so email sign-in can always be restored.
 test("sign-in and signup use the active name for native validation, focus and autofill", async ({ page, browser }) => {
-  const profile = env.adminUrl + "/account/profile";
+  const profile = env.authUrl + "/account/profile";
   const settings = env.adminUrl + "/admin/settings/sign-in-methods";
   await page.goto(profile);
   const original = await page.locator("#username").inputValue();
@@ -33,7 +33,7 @@ test("sign-in and signup use the active name for native validation, focus and au
       try {
         for (const choice of ["email:required", "username:optional", "email_or_username:optional"]) {
           if (choice !== "email:required") await select(choice);
-          await visitor.goto(profile);
+          await visitor.goto(env.authUrl + "/account");
           const login = visitor.locator("#email");
           await expect(login).toBeFocused();
           await expect(login).toHaveAttribute("autocomplete", "username");

@@ -75,9 +75,9 @@ test("a client given a brand on its Settings tab has its sign-in, forgot-passwor
     await own.page.goto(`${env.authUrl}/forgot-password`);
     await expect(own.page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
     await expectDrawnInSeededDefault(own.page, seeded.id);
-    // Its sign-in link leads to the console's account page: a bare password step would be refused
+    // Its sign-in link leads to the auth server's Account Hub: a bare password step would be refused
     // as no longer active while this browser holds the client's sign-in.
-    await expect(own.page.getByRole("link", { name: "Sign in to your account", exact: true })).toHaveAttribute("href", `${env.adminUrl}/account/profile`);
+    await expect(own.page.getByRole("link", { name: "Sign in to your account", exact: true })).toHaveAttribute("href", `${env.authUrl}/account`);
     await own.context.close();
 
     // Another client's sign-in keeps the default.
@@ -162,12 +162,7 @@ test("the console's admin pages link its brand's colors-only stylesheet and Goia
     expect(await pageIcons(page), path).toEqual(consoleIcons);
   }
 
-  // The end-user pages: an Account page, home, and an error answered for an admin URL, a card page.
-  await page.goto(`${env.adminUrl}/account/profile`);
-  await expect(page.getByRole("navigation", { name: "Account", exact: true })).toBeVisible();
-  expect(await pageBrandStylesheets(page), "an Account page").toEqual([{ brandId: seeded.id, kind: "full" }]);
-  expect(await pageIcons(page), "an Account page").toEqual(consoleIcons);
-
+  // The card pages: home, and an error answered for an admin URL.
   await page.goto(`${env.adminUrl}/`);
   await expect(page.locator(".auth-card")).toBeVisible();
   expect(await pageBrandStylesheets(page), "home").toEqual([{ brandId: seeded.id, kind: "full" }]);

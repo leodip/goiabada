@@ -1,12 +1,12 @@
 // The console drawn in its brand's kit (#813): the admin console's own client given a brand with a
 // logo, a dark logo and a favicon. Its admin pages take the brand's colors and logo and keep Goiabada's
-// icons; its end-user pages, Account, home and an error page, take the full stylesheet and the brand's
-// favicon. The logo sits before the app name in the header's link to home and above it on a card, the
+// icons; its card pages (home and error pages) take the full stylesheet and the brand's favicon.
+// The logo sits before the app name in the header's link to home and above it on a card, the
 // light one or the dark one as the device asks, and stands in for the name while the brand's switch
-// hides it. The console's end-user pages also draw the brand's footer links and support contact
-// (#814): under the card on home and an error page, after the content on an Account page, each
-// label in the page's language. Its admin pages draw none. The console's own client's brand is what
-// every console page is drawn in, so this runs alone, and puts the client back on the default brand.
+// hides it. The console's card pages also draw the brand's footer links and support contact (#814):
+// under the card on home and an error page, each label in the page's language. Its admin pages draw
+// none. The console's own client's brand is what every console page is drawn in, so this runs alone,
+// and puts the client back on the default brand.
 import type { Browser, Locator, Page } from "@playwright/test";
 import { clientIdFromList, setClientBrand } from "../../../lib/admin-console";
 import {
@@ -69,13 +69,7 @@ test("the console's own client given a brand with a logo and a favicon draws the
       await expect(homeLink(page)).toHaveAccessibleName(appName);
       await expectLogoFollowsDevice(page, homeLink(page).locator("img"), logo.url, darkLogo.url, "an admin page");
 
-      // An Account page: the full stylesheet, the brand's favicon, and the logo in its header.
-      await page.goto(`${env.adminUrl}/account/profile`);
-      expect(await pageBrandStylesheets(page)).toEqual([{ brandId: brand.id, kind: "full" }]);
-      expect(await pageIcons(page)).toEqual(brandFaviconIcons(favicon.url));
-      await expectLogoFollowsDevice(page, homeLink(page).locator("img"), logo.url, darkLogo.url, "an Account page");
-
-      // Cards: home, and an error answered for an admin URL, an end-user page too. The logo sits above
+      // Cards: home, and an error answered for an admin URL. The logo sits above
       // the app name.
       for (const [name, url, status] of [
         ["home", `${env.adminUrl}/`, 200],
@@ -96,12 +90,10 @@ test("the console's own client given a brand with a logo and a favicon draws the
       // draws every console page again at once.
       await setBrandKit(request, token, brand.id, { logo, darkLogo, favicon, hideAppName: true });
       await saveBrand(page, brand.id, {});
-      for (const path of ["/admin/settings/branding", "/account/profile"]) {
-        await page.goto(`${env.adminUrl}${path}`);
-        await expect(homeLink(page).locator(".app-brand-name"), path).toHaveCount(0);
-        await expect(homeLink(page).locator("img"), path).toHaveAttribute("alt", appName);
-        await expect(homeLink(page), path).toHaveAccessibleName(appName);
-      }
+      await page.goto(`${env.adminUrl}/admin/settings/branding`);
+      await expect(homeLink(page).locator(".app-brand-name")).toHaveCount(0);
+      await expect(homeLink(page).locator("img")).toHaveAttribute("alt", appName);
+      await expect(homeLink(page)).toHaveAccessibleName(appName);
       await page.goto(`${env.adminUrl}/`);
       await expect(page.locator(".auth-card .auth-brand")).toHaveCount(0);
       await expect(page.locator(".auth-card .auth-logo img")).toHaveAttribute("alt", appName);
@@ -127,7 +119,7 @@ async function openGermanHome(browser: Browser) {
   return { context, home };
 }
 
-test("the console's own client given a brand with footer links and a support contact draws them under its cards and after an Account page's content, none on its admin pages, and is put back", async ({
+test("the console's own client given a brand with footer links and a support contact draws them under its cards, none on its admin pages, and is put back", async ({
   page,
   request,
   clients,
@@ -181,18 +173,6 @@ test("the console's own client given a brand with footer links and a support con
         const drawn = await footer.boundingBox();
         expect(drawn!.y, `${name}: the footer is under the card`).toBeGreaterThanOrEqual(card!.y + card!.height);
       }
-
-      // An Account page: the footer after the content, outside main.
-      await page.goto(`${env.adminUrl}/account/profile`);
-      await expect(page.getByRole("navigation", { name: "Account", exact: true })).toBeVisible();
-      const accountFooter = footerOf(page);
-      await expect(accountFooter).toBeVisible();
-      await expect(page.locator("main footer")).toHaveCount(0);
-      await expect(accountFooter.getByRole("link", { name: "Privacy (opens in a new tab)", exact: true })).toBeVisible();
-      await expect(accountFooter.getByRole("link", { name: "help@example.com", exact: true })).toBeVisible();
-      const content = await page.locator("main").boundingBox();
-      const accountDrawn = await accountFooter.boundingBox();
-      expect(accountDrawn!.y, "the footer follows the content").toBeGreaterThanOrEqual(content!.y + content!.height);
 
       // Admin pages draw no footer.
       for (const path of ["/admin/clients", "/admin/settings/branding"]) {

@@ -263,19 +263,21 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `aria-labelledby` to the isolated title element inside the link rather than the link itself, so
   the link keeps its own `sr-only` new-tab announcement and opens independently of the wrapping
   label.
-- **Styling contract**: what CSS written for the pages can rely on from release to release (#816),
-  published on the docs' Styling contract page, which `stylingcontract_docs_test.go` holds to the
-  lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 46 hook classes,
-  each promised on the server whose pages draw it. Every auth server page and every console
-  end-user page (the Account pages, and the cards: home, verification, the error pages and sign-out) defines `{{define "data-page"}}<value>{{end}}` beside its title, one value per template whatever
-  state it is drawn in, a console one beginning `account-` or `console-`. The renderers read it
-  through `stylingcontract.PageName` and bind `dataPage`, which all four layouts write on `<body>`;
-  `form_post.html`, parsed alone, writes its own. The admin pages and `settings_unavailable.html`
-  define none and carry none. `core/guard.AssertStylingContract` holds both servers' templates to
-  the lists in their unit tiers, so a new end-user page needs a value added to the list and to the
-  reference page, and removing or renaming a listed variable, value or hook class, or no longer
-  drawing a hook class on a server it is promised on, needs the list, the page and the release
-  notes changed with it. Tailwind utilities and a class one page draws are never promised.
+- **Styling contract**: what CSS written for the pages can rely on from release to release (#816,
+  #1277), published on the docs' Styling contract page, which `stylingcontract_docs_test.go` holds
+  to the lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 39 hook
+  classes, each promised on the server whose pages draw it. Every auth server page (including the
+  Account Hub and cards, beginning `account-`) and every console card page (home, account launch,
+  verification, the error pages and sign-out, beginning `console-`) defines
+  `{{define "data-page"}}<value>{{end}}` beside its title, one value per template whatever state it
+  is drawn in. The renderers read it through `stylingcontract.PageName` and bind `dataPage`, which
+  all four layouts write on `<body>`; `form_post.html`, parsed alone, writes its own. The admin
+  pages and `settings_unavailable.html` define none and carry none. `core/guard.AssertStylingContract`
+  holds both servers' templates to the lists in their unit tiers, so a new end-user page needs a
+  value added to the list and to the reference page, and removing or renaming a listed variable,
+  value or hook class, or no longer drawing a hook class on a server it is promised on, needs the
+  list, the page and the release notes changed with it. Tailwind utilities and a class one page draws
+  are never promised.
 - **Direction**: every document either server draws states the direction it is read in beside its
   language, `dir` beside `lang` on `<html>`, both from the same tag (#936): the layouts write
   `lang="{{ Lang $.ctx }}" dir="{{ Dir $.ctx }}"`, `form_post.html` and
@@ -683,7 +685,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   For form refusals, the auth server's cards keep a `notice-danger` (`role="alert"`) above their
   fields, with a refused field marked `aria-invalid="true"` and naming the notice in its
   `aria-describedby` under the same `{{if .error}}` the notice renders under (#845 decision 2).
-  In the admin console, on admin pages and Account pages alike, a refusal about a field is drawn
+  In the admin console, a refusal about a field is drawn
   once, directly under that field (or its options or upload row) with class `field-error` and
   `id="<field>-error"` (leaving the element type to the surrounding markup — for example, `<p>`
   under a control or group, or `<span>` inside a `check-row` `<label>`), not in a top notice and
@@ -955,11 +957,14 @@ and the console read the single ability table in `src/core/abilities`.
   `Needs` or `Uses`.
 - **Menu, landing, and templates**: `render.PageAccess` records the declared GET routes to drive
   three things from one source: `canOpenAdmin` (whether the home page and user menu show
-  **Administration**, linking to `/admin`), `adminMenu` (showing only open entries and omitting
-  empty lists and the Settings heading when none of its entries open), and `GET /admin`'s redirect
-  to the first open page in menu order. Templates check individual abilities with
-  `{{ Can $.ctx "ability-name" }}`, which errors on an unknown ability name rather than silently
-  returning false.
+  **Administration**, linking to `/admin`; signed-in visitors without admin access are redirected
+  from `/` to the auth server's Account Hub when enabled or `/unauthorized` otherwise), `adminMenu`
+  (showing only open entries and omitting empty lists and the Settings heading when none of its
+  entries open), and `GET /admin`'s redirect to the first open page in menu order. The user menu
+  launches the auth server's 13 account cards via `POST /auth/account/{card}` (gating **Delete
+  account** on `accountDeletionEnabled`) rather than serving retired console `/account/*` pages
+  (#1277). Templates check individual abilities with `{{ Can $.ctx "ability-name" }}`, which errors
+  on an unknown ability name rather than silently returning false.
 
 ## Drawing for a reader
 

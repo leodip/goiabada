@@ -146,10 +146,10 @@ test("a signed-in person given a role with authserver:support-users signs in aga
   await expect(page).toHaveURL(roleUrl(supportRole.id, "permissions"));
   await expect(page.getByText("Permissions saved.", { exact: true })).toBeVisible();
 
-  const session = await signInToConsole(browser, person, "/account/profile");
+  const session = await signInToConsole(browser, person, "/admin/users");
   try {
     const personPage = session.page;
-    await expect(personPage).toHaveURL(`${env.adminUrl}/account/profile`);
+    await expect(personPage).toHaveURL(`${env.adminUrl}/unauthorized?return_to=%2Fadmin%2Fusers`);
 
     // Give the support role while the user is already signed in.
     await giveRoleToUser(page, supportRole.id, person.email);

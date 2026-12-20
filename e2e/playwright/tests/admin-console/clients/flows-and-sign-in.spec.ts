@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 import { clientUrl, confirmDialog, enablePasswordGrant, readClientSecret, rowWithCell, saveAndExpectSaved } from "../../../lib/admin-console";
 import { declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../../lib/browser-sign-in";
-import { signInToConsole } from "../../../lib/console-user";
+import { signInToAccountHub } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { solidPng } from "../../../lib/images";
@@ -140,37 +140,24 @@ test("multiline client descriptions stay full across sign-in, consent and accoun
     await firstAttempt.context.close();
   }
 
-  // Account applications: full description without disclosure, compact name, and clean narrow stacked layout.
-  const own = await signInToConsole(browser, user, "/account/applications");
+  // Account applications: full description without disclosure, compact name, and clean narrow layout.
+  const own = await signInToAccountHub(browser, user, "/account/applications");
   try {
-    const appRow = rowWithCell(own.page, "Acme Reports");
-    const nameBdi = appRow.locator("span.font-semibold > bdi");
+    const appCard = own.page.locator("li.panel").filter({ hasText: "Acme Reports" });
+    await expect(appCard).toHaveCount(1);
+    const nameBdi = appCard.locator("p.font-medium > bdi");
     await expect(nameBdi).toHaveText("Acme Reports");
     expect(await nameBdi.evaluate((el) => getComputedStyle(el).whiteSpace)).not.toBe("pre-line");
 
-    const descWrap = appRow.locator(".row-description.row-description-secondary");
-    await expect(descWrap).toHaveCount(1);
-    await expect(appRow.locator(".cell-secondary")).toHaveCount(0);
+    const descWrap = appCard.locator("p.field-hint").first();
     await expect(descWrap.locator("details")).toHaveCount(0);
     const descBdi = descWrap.locator("bdi");
     expect(await descBdi.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("pre-line");
     expect(await descBdi.evaluate((el) => el.textContent)).toBe(description);
 
     await own.page.setViewportSize({ width: 375, height: 812 });
-    const stackedStyle = await descWrap.evaluate((el) => {
-      const style = getComputedStyle(el);
-      const before = getComputedStyle(el, "::before");
-      return {
-        display: style.display,
-        fontWeight: style.fontWeight,
-        beforeContent: before.content,
-        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      };
-    });
-    expect(stackedStyle.display).toBe("block");
-    expect(stackedStyle.fontWeight).toBe("400");
-    expect(stackedStyle.beforeContent).toBe("none");
-    expect(stackedStyle.overflow).toBeLessThanOrEqual(0);
+    const overflow = await own.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
   } finally {
     await own.context.close();
   }
@@ -197,11 +184,11 @@ test("multiline client descriptions stay full across sign-in, consent and accoun
     await hiddenAttempt.context.close();
   }
 
-  const hiddenAccount = await signInToConsole(browser, user, "/account/applications");
+  const hiddenAccount = await signInToAccountHub(browser, user, "/account/applications");
   try {
-    const appRow = rowWithCell(hiddenAccount.page, "Acme Reports");
-    await expect(appRow.locator(".row-description")).toHaveCount(0);
-    await expect(appRow).not.toContainText("Sales summary");
+    const appCard = hiddenAccount.page.locator("li.panel").filter({ hasText: "Acme Reports" });
+    await expect(appCard).toHaveCount(1);
+    await expect(appCard).not.toContainText("Sales summary");
   } finally {
     await hiddenAccount.context.close();
   }

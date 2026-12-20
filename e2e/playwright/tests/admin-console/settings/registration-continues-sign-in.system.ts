@@ -151,7 +151,7 @@ test("with email verification, the mailed link carries on the sign-in in the sam
       await expectDrawnInSeededDefault(other, seeded.id);
       await expect(other.getByText("Go back to the application you were signing in to")).toBeVisible();
       await expect(other.locator("code.auth-address")).toHaveText(otherBrowser);
-      await expect(other.getByRole("link", { name: "Sign in to your account" })).toHaveAttribute("href", `${env.adminUrl}/account/profile`);
+      await expect(other.getByRole("link", { name: "Sign in to your account" })).toHaveAttribute("href", `${env.authUrl}/account`);
       await elsewhere.close();
       await started.context.close();
     });

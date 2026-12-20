@@ -1,5 +1,5 @@
 import { confirmDialog, deleteRole, giveRoleToUser, grantUserPermission, roleIdFrom, rowWithCell, userUrl } from "../../../lib/admin-console";
-import { signInToConsole } from "../../../lib/console-user";
+import { signInToAccountHub, signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { uniqueIdentifier } from "../../../lib/unique";
@@ -99,7 +99,7 @@ test("a person given a User support role can support a regular user and cannot c
     await ruiPage.locator("#btnSave").click();
     await expect(ruiPage.getByText("Changes saved.")).toBeVisible();
 
-    regularSession = await signInToConsole(browser, { email: regularUser.email, password: newPassword }, "/account/profile");
+    regularSession = await signInToAccountHub(browser, { email: regularUser.email, password: newPassword }, "/account");
 
     // Sessions: end the regular user's active session.
     await tabs.getByRole("link", { name: "Sessions", exact: true }).click();

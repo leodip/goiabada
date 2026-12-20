@@ -695,6 +695,29 @@ func TestEmailHandlers_StaleSessionNoStepUpAndConfirmRequiredAndUnchanged(t *tes
 		assert.Equal(t, "/account/email/verify", rr.Header().Get("Location"))
 	})
 
+	t.Run("pending cancel redirects to /account/email when SMTP is disabled", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		settings.SMTPEnabled = false
+		user := &record.User{
+			ID:                            121,
+			Subject:                       "sub-121",
+			Enabled:                       true,
+			Email:                         "ada@example.com",
+			PendingEmail:                  sql.NullString{String: "new@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: h.now.Add(-2 * time.Minute), Valid: true},
+		}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+		h.db.On("TryCancelPendingEmailChange", mock.Anything, mock.Anything, user.ID, user.Email, "new@example.com", mock.Anything, mock.Anything).Return(true, h.now, nil)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email/pending/cancel", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, "/account/email", rr.Header().Get("Location"))
+	})
+
 	t.Run("missing confirmEmail refused and current email unchanged even with pending change", func(t *testing.T) {
 		h := newTestHarness(t)
 		settings := defaultSettings()

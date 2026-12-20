@@ -204,11 +204,6 @@ test("administrator verification follows the policy across secret reads, setting
       await adminTab.locator("#btnSave").click();
       await expect(adminTab.getByText("Settings saved.", { exact: true })).toBeVisible();
 
-      await adminTab.goto(`${env.adminUrl}/account/otp`);
-      await adminTab.locator('form[action="/auth/verify"]').getByRole("button", { name: "Dismiss" }).click();
-      await expect(adminTab.getByText(/Lost your phone\?/).filter({ visible: true })).toBeVisible();
-      await expect(adminTab.getByRole("link", { name: /Help for the last administrator/ })).toBeVisible();
-
       await adminTab.goto(`${env.adminUrl}${rememberBrowserPath}`);
 
       // The warning is visible before editing. Declining it leaves the page usable.
