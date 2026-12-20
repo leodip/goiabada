@@ -69,13 +69,64 @@ test("Profile picture card crops progressively with cropperjs and removes pictur
     await signInAtAuthServerAccount(tab, user.email, user.password, "/account/picture");
     await expect(tab.locator('body[data-page="account-picture"]')).toBeVisible();
 
-    // Selecting an image opens the progressive crop dialog from vendored cropperjs.
-    await tab.locator("#pictureInput").setInputFiles({
+    // Empty submission triggers server-side inline field-error on #pictureInput.
+    const pictureInput = tab.locator("#pictureInput");
+    const pictureError = tab.locator("#picture-error");
+    const pictureAlert = tab.locator("#pictureClientStatus");
+    const cropDialog = tab.locator("#cropDialog");
+
+    await tab.locator('#pictureUploadForm button[type="submit"]').click();
+    await expect(pictureError).toBeVisible();
+    await expect(pictureError).toHaveText("Choose an image file to upload.");
+    await expect(pictureInput).toHaveAttribute("aria-invalid", "true");
+    await expect(pictureInput).toHaveAttribute("aria-describedby", "picture-error pictureHint");
+    await expect(pictureInput).toBeFocused();
+    await expect(tab.locator(".notice-danger")).toHaveCount(0);
+    await expect(pictureAlert).toHaveText("");
+
+    // Unsupported file type replaces the server error in the same inline slot and announces via alert.
+    await pictureInput.setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("not an image"),
+    });
+    await expect(pictureError).toBeVisible();
+    await expect(pictureError).toHaveText("Choose a JPEG, PNG, GIF or WebP image.");
+    await expect(pictureInput).toHaveAttribute("aria-invalid", "true");
+    await expect(pictureInput).toHaveAttribute("aria-describedby", "picture-error pictureHint");
+    await expect(pictureInput).toBeFocused();
+    await expect(pictureAlert).toHaveText("Choose a JPEG, PNG, GIF or WebP image.");
+    await expect(cropDialog).toBeHidden();
+
+    // Oversized file (built in-page from data-max-size) uses the same inline slot and alert.
+    await tab.evaluate(() => {
+      const form = document.getElementById("pictureUploadForm") as HTMLFormElement;
+      const input = document.getElementById("pictureInput") as HTMLInputElement;
+      const maxSize = Number(form.dataset.maxSize) || 3 * 1024 * 1024;
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(maxSize + 1)], "huge.png", { type: "image/png" }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await expect(pictureError).toBeVisible();
+    await expect(pictureError).toHaveText("This file is larger than 3 MB. Choose a smaller one.");
+    await expect(pictureInput).toHaveAttribute("aria-invalid", "true");
+    await expect(pictureInput).toHaveAttribute("aria-describedby", "picture-error pictureHint");
+    await expect(pictureInput).toBeFocused();
+    await expect(pictureAlert).toHaveText("This file is larger than 3 MB. Choose a smaller one.");
+    await expect(cropDialog).toBeHidden();
+
+    // Selecting a valid image clears the inline error and opens the progressive crop dialog.
+    await pictureInput.setInputFiles({
       name: "avatar.png",
       mimeType: "image/png",
       buffer: solidPng(640, 640, [32, 110, 210]),
     });
-    const cropDialog = tab.locator("#cropDialog");
+    await expect(pictureError).toBeHidden();
+    await expect(pictureError).toHaveText("");
+    await expect(pictureInput).not.toHaveAttribute("aria-invalid", /.+/);
+    await expect(pictureInput).toHaveAttribute("aria-describedby", "pictureHint");
+    await expect(pictureAlert).toHaveText("");
     await expect(cropDialog).toBeVisible();
     await cropDialog.locator("#confirmCropBtn").click();
     await expect(tab.locator('[role="status"]')).toBeVisible();

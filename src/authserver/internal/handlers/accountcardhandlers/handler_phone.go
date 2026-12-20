@@ -16,7 +16,7 @@ func (d *Deps) handlePhoneGet() cardHandlerFunc {
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
-		d.renderPhoneCard(w, r, cc, cc.user.PhoneNumberCountryUniqueID, cc.user.PhoneNumber, "", flash)
+		d.renderPhoneCard(w, r, cc, cc.user.PhoneNumberCountryUniqueID, cc.user.PhoneNumber, "", "", flash)
 	}
 }
 
@@ -39,7 +39,7 @@ func (d *Deps) handlePhonePost() cardHandlerFunc {
 		)
 		if err != nil {
 			if msg, ok := localizeDomainError(ctx, err); ok {
-				d.renderPhoneCard(w, r, cc, countryID, number, msg, "")
+				d.renderPhoneCard(w, r, cc, countryID, number, msg, domainErrorField(err, phoneErrorFields), "")
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
@@ -50,7 +50,7 @@ func (d *Deps) handlePhonePost() cardHandlerFunc {
 	}
 }
 
-func (d *Deps) renderPhoneCard(w http.ResponseWriter, r *http.Request, cc *cardContext, countryID, number, errMsg, successMsg string) {
+func (d *Deps) renderPhoneCard(w http.ResponseWriter, r *http.Request, cc *cardContext, countryID, number, errMsg, errorField, successMsg string) {
 	bind := d.baseBind(r, cc, CardPhone)
 	bind["formAction"] = cardURL("/account/phone", cc.flowID)
 	bind["phoneCountryUniqueId"] = countryID
@@ -58,6 +58,7 @@ func (d *Deps) renderPhoneCard(w http.ResponseWriter, r *http.Request, cc *cardC
 	bind["phoneCountries"] = phonecountries.All()
 	if errMsg != "" {
 		bind["error"] = errMsg
+		bind["errorField"] = errorField
 		bind["_httpStatus"] = http.StatusBadRequest
 	}
 	if successMsg != "" {

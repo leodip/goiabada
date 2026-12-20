@@ -13,7 +13,7 @@
 </div>
 {{- end }}
 
-{{- if .error }}
+{{- if and .error (or (not .errorField) (and (eq .errorField "username") (not .canEditUsername))) }}
 <div class="notice notice-danger mt-4" role="alert"><p>{{ .error }}</p></div>
 {{- end }}
 
@@ -21,95 +21,93 @@
   {{- if .canEditUsername }}
   <div class="field">
     <label class="field-label" for="username">{{ T $.ctx "account.profile.field_username" }}</label>
-    <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .form.Username }}" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <input class="control" id="username" type="text" dir="ltr" name="username" value="{{ .form.Username }}" autocomplete="username" autocapitalize="none" spellcheck="false"
+      {{- if and .error (eq .errorField "username") }} aria-invalid="true" aria-describedby="username-error" autofocus{{ end }}>
+    {{- if and .error (eq .errorField "username") }}<p class="field-error" id="username-error">{{ .error }}</p>{{ end }}
   </div>
   {{- end }}
 
   <div class="grid gap-4 sm:grid-cols-3">
     {{- if .familyFirst }}
-    <div class="field">
-      <label class="field-label" for="familyName">{{ T $.ctx "account.profile.field_family_name" }}</label>
-      <input class="control" id="familyName" type="text" name="familyName" value="{{ .form.FamilyName }}" autocomplete="family-name">
-    </div>
-    <div class="field">
-      <label class="field-label" for="givenName">{{ T $.ctx "account.profile.field_given_name" }}</label>
-      <input class="control" id="givenName" type="text" name="givenName" value="{{ .form.GivenName }}" autocomplete="given-name">
-    </div>
-    <div class="field">
-      <label class="field-label" for="middleName">{{ T $.ctx "account.profile.field_middle_name" }}</label>
-      <input class="control" id="middleName" type="text" name="middleName" value="{{ .form.MiddleName }}" autocomplete="additional-name">
-    </div>
+    {{ template "profile_family_name_field" . }}
+    {{ template "profile_given_name_field" . }}
+    {{ template "profile_middle_name_field" . }}
     {{- else }}
-    <div class="field">
-      <label class="field-label" for="givenName">{{ T $.ctx "account.profile.field_given_name" }}</label>
-      <input class="control" id="givenName" type="text" name="givenName" value="{{ .form.GivenName }}" autocomplete="given-name">
-    </div>
-    <div class="field">
-      <label class="field-label" for="middleName">{{ T $.ctx "account.profile.field_middle_name" }}</label>
-      <input class="control" id="middleName" type="text" name="middleName" value="{{ .form.MiddleName }}" autocomplete="additional-name">
-    </div>
-    <div class="field">
-      <label class="field-label" for="familyName">{{ T $.ctx "account.profile.field_family_name" }}</label>
-      <input class="control" id="familyName" type="text" name="familyName" value="{{ .form.FamilyName }}" autocomplete="family-name">
-    </div>
+    {{ template "profile_given_name_field" . }}
+    {{ template "profile_middle_name_field" . }}
+    {{ template "profile_family_name_field" . }}
     {{- end }}
   </div>
 
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="field">
       <label class="field-label" for="nickname">{{ T $.ctx "account.profile.field_nickname" }}</label>
-      <input class="control" id="nickname" type="text" name="nickname" value="{{ .form.Nickname }}" autocomplete="nickname">
+      <input class="control" id="nickname" type="text" name="nickname" value="{{ .form.Nickname }}" autocomplete="nickname"
+        {{- if and .error (eq .errorField "nickname") }} aria-invalid="true" aria-describedby="nickname-error" autofocus{{ end }}>
+      {{- if and .error (eq .errorField "nickname") }}<p class="field-error" id="nickname-error">{{ .error }}</p>{{ end }}
     </div>
     <div class="field">
       <label class="field-label" for="website">{{ T $.ctx "account.profile.field_website" }}</label>
-      <input class="control" id="website" type="url" dir="ltr" name="website" value="{{ .form.Website }}" autocomplete="url">
+      <input class="control" id="website" type="url" dir="ltr" name="website" value="{{ .form.Website }}" autocomplete="url"
+        {{- if and .error (eq .errorField "website") }} aria-invalid="true" aria-describedby="website-error" autofocus{{ end }}>
+      {{- if and .error (eq .errorField "website") }}<p class="field-error" id="website-error">{{ .error }}</p>{{ end }}
     </div>
   </div>
 
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="field">
       <label class="field-label" for="gender">{{ T $.ctx "account.profile.field_gender" }}</label>
-      <select class="control" id="gender" name="gender">
+      <select class="control" id="gender" name="gender"
+        {{- if and .error (eq .errorField "gender") }} aria-invalid="true" aria-describedby="gender-error" autofocus{{ end }}>
         <option value=""{{ if eq .form.Gender "" }} selected{{ end }}>{{ T $.ctx "account.profile.gender_none" }}</option>
         <option value="0"{{ if or (eq .form.Gender "female") (eq .form.Gender "0") }} selected{{ end }}>{{ T $.ctx "account.profile.gender_female" }}</option>
         <option value="1"{{ if or (eq .form.Gender "male") (eq .form.Gender "1") }} selected{{ end }}>{{ T $.ctx "account.profile.gender_male" }}</option>
         <option value="2"{{ if or (eq .form.Gender "other") (eq .form.Gender "2") }} selected{{ end }}>{{ T $.ctx "account.profile.gender_other" }}</option>
       </select>
+      {{- if and .error (eq .errorField "gender") }}<p class="field-error" id="gender-error">{{ .error }}</p>{{ end }}
     </div>
     <div class="field">
       <label class="field-label" for="dateOfBirth">{{ T $.ctx "account.profile.field_dob" }}</label>
-      <input class="control" id="dateOfBirth" type="date" dir="ltr" name="dateOfBirth" value="{{ .form.DateOfBirth }}" autocomplete="bday">
+      <input class="control" id="dateOfBirth" type="date" dir="ltr" name="dateOfBirth" value="{{ .form.DateOfBirth }}" autocomplete="bday"
+        {{- if and .error (eq .errorField "dateOfBirth") }} aria-invalid="true" aria-describedby="dateOfBirth-error" autofocus{{ end }}>
+      {{- if and .error (eq .errorField "dateOfBirth") }}<p class="field-error" id="dateOfBirth-error">{{ .error }}</p>{{ end }}
     </div>
   </div>
 
   <div class="field">
     <label class="field-label" for="zoneInfo">{{ T $.ctx "account.profile.field_timezone" }}</label>
-    <select class="control" id="zoneInfo" name="zoneInfo">
+    <select class="control" id="zoneInfo" name="zoneInfo"
+      {{- if and .error (eq .errorField "zoneInfo") }} aria-invalid="true" aria-describedby="zoneInfo-error" autofocus{{ end }}>
       <option value="">{{ T $.ctx "account.profile.option_none" }}</option>
       {{- range .timezones }}
       <option value="{{ .CountryName }}___{{ .Name }}"{{ if and (eq $.form.ZoneInfoCountryName .CountryName) (eq $.form.ZoneInfo .Name) }} selected{{ end }}>{{ RefTimezone $.ctx .Name .CountryCode .CountryName .Comments }}</option>
       {{- end }}
     </select>
+    {{- if and .error (eq .errorField "zoneInfo") }}<p class="field-error" id="zoneInfo-error">{{ .error }}</p>{{ end }}
   </div>
 
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="field">
       <label class="field-label" for="locale">{{ T $.ctx "account.profile.field_locale" }}</label>
-      <select class="control" id="locale" name="locale">
+      <select class="control" id="locale" name="locale"
+        {{- if and .error (eq .errorField "locale") }} aria-invalid="true" aria-describedby="locale-error" autofocus{{ end }}>
         <option value="">{{ T $.ctx "account.profile.option_none" }}</option>
         {{- range .locales }}
         <option value="{{ .ID }}"{{ if eq $.form.Locale .ID }} selected{{ end }}>{{ LocaleLabel .ID .Name }}</option>
         {{- end }}
       </select>
+      {{- if and .error (eq .errorField "locale") }}<p class="field-error" id="locale-error">{{ .error }}</p>{{ end }}
     </div>
     <div class="field">
       <label class="field-label" for="pageLanguage">{{ T $.ctx "account.profile.field_page_language" }}</label>
-      <select class="control" id="pageLanguage" name="pageLanguage">
+      <select class="control" id="pageLanguage" name="pageLanguage"
+        {{- if and .error (eq .errorField "pageLanguage") }} aria-invalid="true" aria-describedby="pageLanguage-error" autofocus{{ end }}>
         <option value=""{{ if eq .form.PageLanguage "" }} selected{{ end }}>{{ T $.ctx "account.profile.page_language_automatic" }}</option>
         {{- range .pageLanguages }}
         <option value="{{ .Tag }}"{{ if eq $.form.PageLanguage .Tag }} selected{{ end }}>{{ LocaleLabel .Tag .Name }}</option>
         {{- end }}
       </select>
+      {{- if and .error (eq .errorField "pageLanguage") }}<p class="field-error" id="pageLanguage-error">{{ .error }}</p>{{ end }}
     </div>
   </div>
 
@@ -123,4 +121,31 @@
 {{- else if .hubURL }}
 <p class="auth-footer"><a class="text-link" href="{{ .hubURL }}">{{ T $.ctx "account.common.back_to_account" }}</a></p>
 {{- end }}
+{{end}}
+
+{{define "profile_family_name_field"}}
+<div class="field">
+  <label class="field-label" for="familyName">{{ T $.ctx "account.profile.field_family_name" }}</label>
+  <input class="control" id="familyName" type="text" name="familyName" value="{{ .form.FamilyName }}" autocomplete="family-name"
+    {{- if and .error (eq .errorField "familyName") }} aria-invalid="true" aria-describedby="familyName-error" autofocus{{ end }}>
+  {{- if and .error (eq .errorField "familyName") }}<p class="field-error" id="familyName-error">{{ .error }}</p>{{ end }}
+</div>
+{{end}}
+
+{{define "profile_given_name_field"}}
+<div class="field">
+  <label class="field-label" for="givenName">{{ T $.ctx "account.profile.field_given_name" }}</label>
+  <input class="control" id="givenName" type="text" name="givenName" value="{{ .form.GivenName }}" autocomplete="given-name"
+    {{- if and .error (eq .errorField "givenName") }} aria-invalid="true" aria-describedby="givenName-error" autofocus{{ end }}>
+  {{- if and .error (eq .errorField "givenName") }}<p class="field-error" id="givenName-error">{{ .error }}</p>{{ end }}
+</div>
+{{end}}
+
+{{define "profile_middle_name_field"}}
+<div class="field">
+  <label class="field-label" for="middleName">{{ T $.ctx "account.profile.field_middle_name" }}</label>
+  <input class="control" id="middleName" type="text" name="middleName" value="{{ .form.MiddleName }}" autocomplete="additional-name"
+    {{- if and .error (eq .errorField "middleName") }} aria-invalid="true" aria-describedby="middleName-error" autofocus{{ end }}>
+  {{- if and .error (eq .errorField "middleName") }}<p class="field-error" id="middleName-error">{{ .error }}</p>{{ end }}
+</div>
 {{end}}

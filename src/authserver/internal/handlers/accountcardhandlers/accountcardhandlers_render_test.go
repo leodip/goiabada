@@ -552,3 +552,224 @@ func TestDeleteCard_RenderVariants(t *testing.T) {
 		assert.NotContains(t, html, `id="confirmIdentifier-error"`)
 	})
 }
+
+func TestProfilePhoneAddressPictureCards_RenderFieldErrors(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	rend := render.New(web.TemplateFS(), web.StaticFS(), nil)
+
+	newDeps := func(t *testing.T) (*Deps, *datamocks.Database) {
+		t.Helper()
+		db := datamocks.NewDatabase(t)
+		ss := newMemSessionStore()
+		return &Deps{
+			Database:         db,
+			Renderer:         rend,
+			SessionStore:     ss,
+			LaunchStore:      accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName),
+			SessionValidator: stubSessionValidator{valid: true},
+			BaseURL:          "https://auth.example.com",
+			Now:              func() time.Time { return now },
+		}, db
+	}
+
+	t.Run("profile inline field error on text input, select, and name orderings", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			lang  string
+			field string
+			msg   string
+		}{
+			{"website input", "en", "website", "Enter a valid website URL."},
+			{"familyName given-first", "en", "familyName", "Family name is invalid."},
+			{"familyName family-first", "ja", "familyName", "姓が無効です。"},
+			{"zoneInfo select", "en", "zoneInfo", "Select a valid time zone."},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				deps, _ := newDeps(t)
+				settings := defaultSettings()
+				user := &record.User{ID: 90, Subject: "sub-90", Enabled: true, Email: "ada@example.com"}
+				us := freshSession(now, user)
+				req := httptest.NewRequest(http.MethodPost, "/account/profile", nil)
+				ctx := i18n.WithLocale(req.Context(), true, tc.lang)
+				ctx = reqctx.WithSettings(ctx, settings)
+				ctx = reqctx.WithSessionIdentifier(ctx, us.SessionIdentifier)
+				req = req.WithContext(ctx)
+				rr := httptest.NewRecorder()
+
+				deps.renderProfileCard(rr, req, &cardContext{settings: settings, session: us, user: user}, profileFormValues{Website: "bad"}, tc.msg, tc.field, "")
+				require.Equal(t, http.StatusBadRequest, rr.Code)
+				html := rr.Body.String()
+				assert.Contains(t, html, `aria-invalid="true"`)
+				assert.Contains(t, html, `aria-describedby="`+tc.field+`-error"`)
+				assert.Contains(t, html, `autofocus`)
+				assert.Contains(t, html, `<p class="field-error" id="`+tc.field+`-error">`+tc.msg+`</p>`)
+				assert.NotContains(t, html, `role="alert"`)
+			})
+		}
+	})
+
+	t.Run("profile non-field error and hidden username fallback render top alert", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			signInMode string
+			errorField string
+		}{
+			{"non-field error", identity.Email, ""},
+			{"hidden username fallback", identity.Username, "username"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				deps, _ := newDeps(t)
+				settings := defaultSettings()
+				settings.SignInIdentifier = tc.signInMode
+				if tc.signInMode == identity.Username {
+					settings.EmailCollection = identity.Optional
+				}
+				user := &record.User{ID: 91, Subject: "sub-91", Enabled: true, Email: "ada@example.com"}
+				us := freshSession(now, user)
+				req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/profile", nil), settings, us.SessionIdentifier)
+				rr := httptest.NewRecorder()
+
+				deps.renderProfileCard(rr, req, &cardContext{settings: settings, session: us, user: user}, profileFormValues{}, "Change your username from the sign-in screen.", tc.errorField, "")
+				require.Equal(t, http.StatusBadRequest, rr.Code)
+				html := rr.Body.String()
+				assert.Contains(t, html, `notice-danger`)
+				assert.Contains(t, html, `role="alert"`)
+				assert.Contains(t, html, "Change your username from the sign-in screen.")
+				assert.NotContains(t, html, `aria-invalid="true"`)
+				assert.NotContains(t, html, `class="field-error"`)
+			})
+		}
+	})
+
+	t.Run("phone inline field error and non-field top alert", func(t *testing.T) {
+		for _, field := range []string{"phoneCountryUniqueId", "phoneNumber"} {
+			t.Run(field, func(t *testing.T) {
+				deps, _ := newDeps(t)
+				settings := defaultSettings()
+				user := &record.User{ID: 92, Subject: "sub-92", Enabled: true, Email: "ada@example.com"}
+				us := freshSession(now, user)
+				req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/phone", nil), settings, us.SessionIdentifier)
+				rr := httptest.NewRecorder()
+
+				deps.renderPhoneCard(rr, req, &cardContext{settings: settings, session: us, user: user}, "", "555", "Invalid phone input.", field, "")
+				require.Equal(t, http.StatusBadRequest, rr.Code)
+				html := rr.Body.String()
+				assert.Contains(t, html, `aria-invalid="true"`)
+				assert.Contains(t, html, `aria-describedby="`+field+`-error"`)
+				assert.Contains(t, html, `autofocus`)
+				assert.Contains(t, html, `<p class="field-error" id="`+field+`-error">Invalid phone input.</p>`)
+				assert.NotContains(t, html, `role="alert"`)
+			})
+		}
+
+		t.Run("non-field error", func(t *testing.T) {
+			deps, _ := newDeps(t)
+			settings := defaultSettings()
+			user := &record.User{ID: 92, Subject: "sub-92", Enabled: true, Email: "ada@example.com"}
+			us := freshSession(now, user)
+			req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/phone", nil), settings, us.SessionIdentifier)
+			rr := httptest.NewRecorder()
+
+			deps.renderPhoneCard(rr, req, &cardContext{settings: settings, session: us, user: user}, "", "", "Phone update refused.", "", "")
+			require.Equal(t, http.StatusBadRequest, rr.Code)
+			html := rr.Body.String()
+			assert.Contains(t, html, `role="alert"`)
+			assert.Contains(t, html, "Phone update refused.")
+			assert.NotContains(t, html, `aria-invalid="true"`)
+			assert.NotContains(t, html, `class="field-error"`)
+		})
+	})
+
+	t.Run("address inline field error and non-field top alert", func(t *testing.T) {
+		for _, field := range []string{"addressLine1", "addressCountry"} {
+			t.Run(field, func(t *testing.T) {
+				deps, _ := newDeps(t)
+				settings := defaultSettings()
+				user := &record.User{ID: 93, Subject: "sub-93", Enabled: true, Email: "ada@example.com"}
+				us := freshSession(now, user)
+				req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/address", nil), settings, us.SessionIdentifier)
+				rr := httptest.NewRecorder()
+
+				deps.renderAddressCard(rr, req, &cardContext{settings: settings, session: us, user: user}, addressFormValues{}, "Invalid address field.", field, "")
+				require.Equal(t, http.StatusBadRequest, rr.Code)
+				html := rr.Body.String()
+				assert.Contains(t, html, `aria-invalid="true"`)
+				assert.Contains(t, html, `aria-describedby="`+field+`-error"`)
+				assert.Contains(t, html, `autofocus`)
+				assert.Contains(t, html, `<p class="field-error" id="`+field+`-error">Invalid address field.</p>`)
+				assert.NotContains(t, html, `role="alert"`)
+			})
+		}
+
+		t.Run("non-field error", func(t *testing.T) {
+			deps, _ := newDeps(t)
+			settings := defaultSettings()
+			user := &record.User{ID: 93, Subject: "sub-93", Enabled: true, Email: "ada@example.com"}
+			us := freshSession(now, user)
+			req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/address", nil), settings, us.SessionIdentifier)
+			rr := httptest.NewRecorder()
+
+			deps.renderAddressCard(rr, req, &cardContext{settings: settings, session: us, user: user}, addressFormValues{}, "Address fields cannot contain < or >.", "", "")
+			require.Equal(t, http.StatusBadRequest, rr.Code)
+			html := rr.Body.String()
+			assert.Contains(t, html, `role="alert"`)
+			assert.Contains(t, html, "Address fields cannot contain &lt; or &gt;.")
+			assert.NotContains(t, html, `aria-invalid="true"`)
+			assert.NotContains(t, html, `class="field-error"`)
+		})
+	})
+
+	t.Run("picture inline field error, non-field alert, and clean state", func(t *testing.T) {
+		renderPic := func(t *testing.T, errMsg, errorField string) (int, string) {
+			t.Helper()
+			deps, db := newDeps(t)
+			settings := defaultSettings()
+			user := &record.User{ID: 94, Subject: "sub-94", Enabled: true, Email: "ada@example.com"}
+			us := freshSession(now, user)
+			db.On("GetUserBySubject", mock.Anything, mock.Anything, user.Subject).Return(user, nil).Once()
+			db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Once()
+
+			req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/picture", nil), settings, us.SessionIdentifier)
+			rr := httptest.NewRecorder()
+			deps.renderPictureCard(rr, req, &cardContext{settings: settings, session: us, user: user}, errMsg, errorField, "")
+			return rr.Code, rr.Body.String()
+		}
+
+		t.Run("field error renders inline before hint with no top notice-danger", func(t *testing.T) {
+			code, html := renderPic(t, "Choose an image file to upload.", "picture")
+			require.Equal(t, http.StatusBadRequest, code)
+			assert.NotContains(t, html, `notice-danger`)
+			assert.Contains(t, html, `aria-describedby="picture-error pictureHint"`)
+			assert.Contains(t, html, `aria-invalid="true"`)
+			assert.Contains(t, html, `autofocus`)
+			errTag := `<p class="field-error" id="picture-error">Choose an image file to upload.</p>`
+			hintTag := `<p class="field-hint" id="pictureHint">`
+			assert.Equal(t, 1, strings.Count(html, "Choose an image file to upload."), "error message must appear once (not repeated in alert region)")
+			errIdx := strings.Index(html, errTag)
+			hintIdx := strings.Index(html, hintTag)
+			require.Positive(t, errIdx)
+			require.Greater(t, hintIdx, errIdx, "#picture-error must render before #pictureHint")
+			assert.Contains(t, html, `<span class="sr-only" id="pictureClientStatus" role="alert"></span>`)
+		})
+
+		t.Run("non-field error renders top notice-danger and keeps input valid", func(t *testing.T) {
+			code, html := renderPic(t, "The uploaded file could not be read. Try again.", "")
+			require.Equal(t, http.StatusBadRequest, code)
+			assert.Contains(t, html, `<div class="notice notice-danger mt-4" role="alert"><p>The uploaded file could not be read. Try again.</p></div>`)
+			assert.Contains(t, html, `aria-describedby="pictureHint"`)
+			assert.NotContains(t, html, `aria-invalid="true"`)
+			assert.NotContains(t, html, `autofocus`)
+			assert.Contains(t, html, `<p class="field-error" id="picture-error" hidden></p>`)
+		})
+
+		t.Run("clean GET keeps #picture-error hidden and sr-only alert mounted", func(t *testing.T) {
+			code, html := renderPic(t, "", "")
+			require.Equal(t, http.StatusOK, code)
+			assert.NotContains(t, html, `notice-danger`)
+			assert.Contains(t, html, `aria-describedby="pictureHint"`)
+			assert.NotContains(t, html, `aria-invalid="true"`)
+			assert.Contains(t, html, `<p class="field-error" id="picture-error" hidden></p>`)
+			assert.Contains(t, html, `<span class="sr-only" id="pictureClientStatus" role="alert"></span>`)
+		})
+	})
+}

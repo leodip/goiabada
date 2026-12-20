@@ -1,9 +1,11 @@
 package accountcardhandlers
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
+	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
@@ -20,6 +23,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/logging/logtest"
@@ -153,6 +157,8 @@ func newTestHarness(t *testing.T) *testHarness {
 		SessionValidator: stubSessionValidator{valid: true},
 		AuditLogger:      audit,
 		ProfileValidator: accountvalidation.NewProfileValidator(db),
+		PhoneValidator:   accountvalidation.NewPhoneValidator(),
+		AddressValidator: accountvalidation.NewAddressValidator(),
 		BaseURL:          "https://auth.example.com",
 		Now:              func() time.Time { return h.now },
 	}
@@ -1621,5 +1627,232 @@ func TestRecoveryCodesFlash_ExpiredEntryPurgedFromSession(t *testing.T) {
 		sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
 		require.NoError(t, err)
 		assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "disabling OTP must clear active recovery codes flash")
+	})
+}
+
+func TestDomainErrorField(t *testing.T) {
+	loc := func(code string) error { return i18n.NewLocalizedError(code, nil) }
+
+	cases := []struct {
+		name   string
+		err    error
+		fields map[string]string
+		want   string
+	}{
+		// Profile
+		{"profile username taken code", loc(i18n.ErrCodeProfileUsernameTaken), profileErrorFields, "username"},
+		{"profile username taken sentinel", accountops.ErrUsernameTaken, profileErrorFields, "username"},
+		{"profile username invalid sentinel", accountops.ErrUsernameInvalid, profileErrorFields, "username"},
+		{"profile wrapped localized error", errs.Wrap(loc(i18n.ErrCodeProfileWebsiteInvalid), "updating profile"), profileErrorFields, "website"},
+		{"profile given name", loc(i18n.ErrCodeProfileGivenNameInvalid), profileErrorFields, "givenName"},
+		{"profile middle name", loc(i18n.ErrCodeProfileMiddleNameInvalid), profileErrorFields, "middleName"},
+		{"profile family name", loc(i18n.ErrCodeProfileFamilyNameInvalid), profileErrorFields, "familyName"},
+		{"profile nickname angle brackets", loc(i18n.ErrCodeProfileNicknameAngleBrackets), profileErrorFields, "nickname"},
+		{"profile gender", loc(i18n.ErrCodeProfileGenderInvalid), profileErrorFields, "gender"},
+		{"profile dob in future", loc(i18n.ErrCodeProfileDobInFuture), profileErrorFields, "dateOfBirth"},
+		{"profile zone info", loc(i18n.ErrCodeProfileZoneInfoInvalid), profileErrorFields, "zoneInfo"},
+		{"profile locale", loc(i18n.ErrCodeProfileLocaleInvalid), profileErrorFields, "locale"},
+		{"profile page language", loc(i18n.ErrCodeProfilePageLanguageInvalid), profileErrorFields, "pageLanguage"},
+		{"profile username change requires password is non-field", loc(i18n.ErrCodeUsernameChangeRequiresPassword), profileErrorFields, ""},
+
+		// Phone
+		{"phone country invalid direct", loc(i18n.ErrCodePhoneCountryInvalid), phoneErrorFields, "phoneCountryUniqueId"},
+		{"phone country invalid wrapped in CodedError", &accountops.CodedError{Code: "VALIDATION_ERROR", Message: i18n.NewLocalizedError(i18n.ErrCodePhoneCountryInvalid, nil)}, phoneErrorFields, "phoneCountryUniqueId"},
+		{"phone country required", loc(i18n.ErrCodePhoneCountryRequired), phoneErrorFields, "phoneCountryUniqueId"},
+		{"phone number required", loc(i18n.ErrCodePhoneNumberRequired), phoneErrorFields, "phoneNumber"},
+		{"phone number too short", loc(i18n.ErrCodePhoneNumberTooShort), phoneErrorFields, "phoneNumber"},
+		{"phone number too long", loc(i18n.ErrCodePhoneNumberTooLong), phoneErrorFields, "phoneNumber"},
+		{"phone simple pattern", loc(i18n.ErrCodePhoneSimplePattern), phoneErrorFields, "phoneNumber"},
+		{"phone invalid format", loc(i18n.ErrCodePhoneInvalidFormat), phoneErrorFields, "phoneNumber"},
+
+		// Address
+		{"address line1 too long", loc(i18n.ErrCodeAddressLine1TooLong), addressErrorFields, "addressLine1"},
+		{"address line2 too long", loc(i18n.ErrCodeAddressLine2TooLong), addressErrorFields, "addressLine2"},
+		{"address locality too long", loc(i18n.ErrCodeAddressLocalityTooLong), addressErrorFields, "addressLocality"},
+		{"address region too long", loc(i18n.ErrCodeAddressRegionTooLong), addressErrorFields, "addressRegion"},
+		{"address postal code too long", loc(i18n.ErrCodeAddressPostalCodeTooLong), addressErrorFields, "addressPostalCode"},
+		{"address country invalid", loc(i18n.ErrCodeAddressCountryInvalid), addressErrorFields, "addressCountry"},
+		{"address angle brackets is non-field", loc(i18n.ErrCodeAddressAngleBrackets), addressErrorFields, ""},
+
+		// Picture
+		{"image too large", loc(i18n.ErrCodeImageTooLarge), pictureErrorFields, "picture"},
+		{"image empty", loc(i18n.ErrCodeImageEmpty), pictureErrorFields, "picture"},
+		{"image unsupported type", loc(i18n.ErrCodeImageUnsupportedType), pictureErrorFields, "picture"},
+		{"image undecodable", loc(i18n.ErrCodeImageUndecodable), pictureErrorFields, "picture"},
+		{"image animated", loc(i18n.ErrCodeImageAnimated), pictureErrorFields, "picture"},
+		{"image dimensions too small", loc(i18n.ErrCodeImageDimensionsTooSmall), pictureErrorFields, "picture"},
+		{"image dimensions too large", loc(i18n.ErrCodeImageDimensionsTooLarge), pictureErrorFields, "picture"},
+
+		// Fallbacks
+		{"nil error", nil, profileErrorFields, ""},
+		{"unmapped plain error", errors.New("boom"), profileErrorFields, ""},
+		{"code from another form", loc(i18n.ErrCodePhoneNumberTooShort), addressErrorFields, ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, domainErrorField(tc.err, tc.fields))
+		})
+	}
+}
+
+func TestCardHandlers_BindErrorFieldOnValidationRefusal(t *testing.T) {
+	t.Run("profile invalid website binds website", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 201, Subject: "sub-201", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		form := url.Values{"website": {"not a url"}}
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/profile", strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/account_profile.html", h.renderer.last.template)
+		assert.NotEmpty(t, h.renderer.last.data["error"])
+		assert.Equal(t, "website", h.renderer.last.data["errorField"])
+	})
+
+	t.Run("profile username refusal clears errorField when username input is hidden", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		settings.SignInIdentifier = identity.Username
+		settings.EmailCollection = identity.Optional
+		user := &record.User{ID: 202, Subject: "sub-202", Enabled: true, Email: "ada@example.com", Username: "bad username!"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+		h.db.On("GetUserByUsername", mock.Anything, mock.Anything, "bad username!").Return(nil, nil).Once()
+
+		form := url.Values{"givenName": {"Ada"}}
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/profile", strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/account_profile.html", h.renderer.last.template)
+		assert.NotEmpty(t, h.renderer.last.data["error"])
+		assert.Empty(t, h.renderer.last.data["errorField"])
+	})
+
+	t.Run("phone missing country binds phoneCountryUniqueId", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 203, Subject: "sub-203", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		form := url.Values{"phoneNumber": {"555-0199"}}
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/phone", strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/account_phone.html", h.renderer.last.template)
+		assert.NotEmpty(t, h.renderer.last.data["error"])
+		assert.Equal(t, "phoneCountryUniqueId", h.renderer.last.data["errorField"])
+	})
+
+	t.Run("address line1 too long binds addressLine1", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 204, Subject: "sub-204", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		form := url.Values{"addressLine1": {strings.Repeat("a", 61)}}
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/address", strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/account_address.html", h.renderer.last.template)
+		assert.NotEmpty(t, h.renderer.last.data["error"])
+		assert.Equal(t, "addressLine1", h.renderer.last.data["errorField"])
+	})
+
+	t.Run("picture upload branches bind picture or non-field errorField", func(t *testing.T) {
+		newMultipartReq := func(t *testing.T, fieldName, filename string, content []byte) *http.Request {
+			t.Helper()
+			var buf bytes.Buffer
+			mw := multipart.NewWriter(&buf)
+			if fieldName != "" {
+				part, err := mw.CreateFormFile(fieldName, filename)
+				require.NoError(t, err)
+				_, err = part.Write(content)
+				require.NoError(t, err)
+			}
+			require.NoError(t, mw.Close())
+			req := httptest.NewRequest(http.MethodPost, "/account/picture", &buf)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			return req
+		}
+
+		subtests := []struct {
+			name           string
+			maxBytes       int64
+			makeReq        func(t *testing.T) *http.Request
+			wantErrorField string
+		}{
+			{
+				name: "missing file (ErrNoUpload) binds picture",
+				makeReq: func(t *testing.T) *http.Request {
+					return newMultipartReq(t, "", "", nil)
+				},
+				wantErrorField: "picture",
+			},
+			{
+				name:     "oversized upload (ErrUploadTooLarge) binds picture",
+				maxBytes: 256,
+				makeReq: func(t *testing.T) *http.Request {
+					return newMultipartReq(t, "picture", "big.png", bytes.Repeat([]byte("x"), 2048))
+				},
+				wantErrorField: "picture",
+			},
+			{
+				name: "non-multipart body (ErrNotMultipart) leaves errorField empty",
+				makeReq: func(t *testing.T) *http.Request {
+					req := httptest.NewRequest(http.MethodPost, "/account/picture", strings.NewReader("picture=raw"))
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+					return req
+				},
+				wantErrorField: "",
+			},
+			{
+				name: "invalid image bytes (imageupload.Validate) binds picture",
+				makeReq: func(t *testing.T) *http.Request {
+					return newMultipartReq(t, "picture", "notes.txt", []byte("not an image"))
+				},
+				wantErrorField: "picture",
+			},
+		}
+
+		for _, tc := range subtests {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newTestHarness(t)
+				if tc.maxBytes > 0 {
+					h.deps.ProfilePictureMaxSizeBytes = tc.maxBytes
+				}
+				settings := defaultSettings()
+				user := &record.User{ID: 205, Subject: "sub-205", Enabled: true, Email: "ada@example.com"}
+				us := freshSession(h.now, user)
+				h.stubLiveSession(us)
+				h.db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Once()
+
+				req := withRequestContext(tc.makeReq(t), settings, us.SessionIdentifier)
+				rr := httptest.NewRecorder()
+				h.router.ServeHTTP(rr, req)
+
+				require.Equal(t, http.StatusBadRequest, rr.Code)
+				assert.Equal(t, "/account_picture.html", h.renderer.last.template)
+				assert.NotEmpty(t, h.renderer.last.data["error"])
+				assert.Equal(t, tc.wantErrorField, h.renderer.last.data["errorField"])
+			})
+		}
 	})
 }

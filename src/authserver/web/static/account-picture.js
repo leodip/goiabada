@@ -7,6 +7,7 @@
 (function () {
   const form = document.getElementById("pictureUploadForm");
   const fileInput = document.getElementById("pictureInput");
+  const errorEl = document.getElementById("picture-error");
   const statusEl = document.getElementById("pictureClientStatus");
   const cropDialog = document.getElementById("cropDialog");
   const cropArea = document.getElementById("cropArea");
@@ -32,13 +33,49 @@
   let drawn = null;
   let submitting = false;
   let choice = 0;
+  let announceTimer = 0;
+
+  function setDescribedByError(on) {
+    const tokens = (fileInput.getAttribute("aria-describedby") || "")
+      .split(/\s+/)
+      .filter(function (token) { return token && token !== "picture-error"; });
+    if (on) {
+      tokens.unshift("picture-error");
+    }
+    if (tokens.length > 0) {
+      fileInput.setAttribute("aria-describedby", tokens.join(" "));
+    } else {
+      fileInput.removeAttribute("aria-describedby");
+    }
+  }
 
   function showError(msg) {
-    if (!statusEl) {
-      return;
+    const text = msg || "";
+    if (announceTimer) {
+      window.clearTimeout(announceTimer);
+      announceTimer = 0;
     }
-    statusEl.textContent = msg || "";
-    statusEl.hidden = !msg;
+    if (statusEl) {
+      statusEl.textContent = "";
+    }
+    if (errorEl) {
+      errorEl.textContent = text;
+      errorEl.hidden = !text;
+    }
+    if (text) {
+      fileInput.setAttribute("aria-invalid", "true");
+      setDescribedByError(true);
+      if (statusEl) {
+        announceTimer = window.setTimeout(function () {
+          announceTimer = 0;
+          statusEl.textContent = text;
+        }, 0);
+      }
+      fileInput.focus();
+    } else {
+      fileInput.removeAttribute("aria-invalid");
+      setDescribedByError(false);
+    }
   }
 
   function clamp(v, lo, hi) {

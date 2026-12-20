@@ -78,7 +78,7 @@ func (d *Deps) handleProfileGet() cardHandlerFunc {
 			Locale:              user.Locale,
 			PageLanguage:        pageLang,
 		}
-		d.renderProfileCard(w, r, cc, vals, "", flash)
+		d.renderProfileCard(w, r, cc, vals, "", "", flash)
 	}
 }
 
@@ -143,7 +143,11 @@ func (d *Deps) handleProfilePost() cardHandlerFunc {
 		)
 		if err != nil {
 			if msg, ok := localizeDomainError(ctx, err); ok {
-				d.renderProfileCard(w, r, cc, vals, msg, "")
+				errorField := domainErrorField(err, profileErrorFields)
+				if errorField == "username" && idPolicy.Mode != identity.Email {
+					errorField = ""
+				}
+				d.renderProfileCard(w, r, cc, vals, msg, errorField, "")
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
@@ -159,7 +163,7 @@ func (d *Deps) handleProfilePost() cardHandlerFunc {
 	}
 }
 
-func (d *Deps) renderProfileCard(w http.ResponseWriter, r *http.Request, cc *cardContext, vals profileFormValues, errMsg, successMsg string) {
+func (d *Deps) renderProfileCard(w http.ResponseWriter, r *http.Request, cc *cardContext, vals profileFormValues, errMsg, errorField, successMsg string) {
 	bind := d.baseBind(r, cc, CardProfile)
 	bind["layoutWide"] = true
 	bind["formAction"] = cardURL("/account/profile", cc.flowID)
@@ -171,6 +175,7 @@ func (d *Deps) renderProfileCard(w http.ResponseWriter, r *http.Request, cc *car
 	bind["pageLanguages"] = pageLanguageOptions()
 	if errMsg != "" {
 		bind["error"] = errMsg
+		bind["errorField"] = errorField
 		bind["_httpStatus"] = http.StatusBadRequest
 	}
 	if successMsg != "" {

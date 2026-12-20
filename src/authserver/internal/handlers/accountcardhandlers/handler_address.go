@@ -33,7 +33,7 @@ func (d *Deps) handleAddressGet() cardHandlerFunc {
 			AddressPostalCode: cc.user.AddressPostalCode,
 			AddressCountry:    cc.user.AddressCountry,
 		}
-		d.renderAddressCard(w, r, cc, vals, "", flash)
+		d.renderAddressCard(w, r, cc, vals, "", "", flash)
 	}
 }
 
@@ -66,7 +66,7 @@ func (d *Deps) handleAddressPost() cardHandlerFunc {
 		)
 		if err != nil {
 			if msg, ok := localizeDomainError(ctx, err); ok {
-				d.renderAddressCard(w, r, cc, vals, msg, "")
+				d.renderAddressCard(w, r, cc, vals, msg, domainErrorField(err, addressErrorFields), "")
 				return
 			}
 			d.Renderer.InternalServerError(w, r, err)
@@ -77,7 +77,7 @@ func (d *Deps) handleAddressPost() cardHandlerFunc {
 	}
 }
 
-func (d *Deps) renderAddressCard(w http.ResponseWriter, r *http.Request, cc *cardContext, vals addressFormValues, errMsg, successMsg string) {
+func (d *Deps) renderAddressCard(w http.ResponseWriter, r *http.Request, cc *cardContext, vals addressFormValues, errMsg, errorField, successMsg string) {
 	bind := d.baseBind(r, cc, CardAddress)
 	bind["layoutWide"] = true
 	bind["formAction"] = cardURL("/account/address", cc.flowID)
@@ -85,6 +85,7 @@ func (d *Deps) renderAddressCard(w http.ResponseWriter, r *http.Request, cc *car
 	bind["countries"] = countries.All()
 	if errMsg != "" {
 		bind["error"] = errMsg
+		bind["errorField"] = errorField
 		bind["_httpStatus"] = http.StatusBadRequest
 	}
 	if successMsg != "" {

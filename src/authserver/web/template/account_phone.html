@@ -13,24 +13,28 @@
 </div>
 {{- end }}
 
-{{- if .error }}
+{{- if and .error (not .errorField) }}
 <div class="notice notice-danger mt-4" role="alert"><p>{{ .error }}</p></div>
 {{- end }}
 
 <form method="post" action="{{ .formAction }}" class="stacked mt-4" novalidate data-submit-once>
   <div class="field">
     <label class="field-label" for="phoneCountryUniqueId">{{ T $.ctx "account.phone.field_country" }}</label>
-    <select class="control" id="phoneCountryUniqueId" name="phoneCountryUniqueId">
+    <select class="control" id="phoneCountryUniqueId" name="phoneCountryUniqueId"
+      {{- if and .error (eq .errorField "phoneCountryUniqueId") }} aria-invalid="true" aria-describedby="phoneCountryUniqueId-error" autofocus{{ end }}>
       <option value="">{{ T $.ctx "account.phone.country_none" }}</option>
       {{- range .phoneCountries }}
       <option value="{{ .UniqueID }}"{{ if eq $.phoneCountryUniqueId .UniqueID }} selected{{ end }}>{{ RefPhoneCountry $.ctx .Emoji .Alpha2 .CallingCode .Name }}</option>
       {{- end }}
     </select>
+    {{- if and .error (eq .errorField "phoneCountryUniqueId") }}<p class="field-error" id="phoneCountryUniqueId-error">{{ .error }}</p>{{ end }}
   </div>
 
   <div class="field">
     <label class="field-label" for="phoneNumber">{{ T $.ctx "account.phone.field_number" }}</label>
-    <input class="control" id="phoneNumber" type="tel" dir="ltr" name="phoneNumber" value="{{ .phoneNumber }}" autocomplete="tel-national">
+    <input class="control" id="phoneNumber" type="tel" dir="ltr" name="phoneNumber" value="{{ .phoneNumber }}" autocomplete="tel-national"
+      {{- if and .error (eq .errorField "phoneNumber") }} aria-invalid="true" aria-describedby="phoneNumber-error" autofocus{{ end }}>
+    {{- if and .error (eq .errorField "phoneNumber") }}<p class="field-error" id="phoneNumber-error">{{ .error }}</p>{{ end }}
   </div>
 
   <button class="button button-primary button-block" type="submit">{{ T $.ctx "account.phone.save_button" }}</button>
