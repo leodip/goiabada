@@ -210,6 +210,9 @@ test("the system client warns that it is the admin console's own, and keeps its 
   await expect(page.getByText("The admin console's client must stay enabled.")).toBeVisible();
   await expect(page.locator("#administrativeScopesAllowed")).toBeDisabled();
   await expect(page.getByText("The admin console's client may always request the administrative scopes.")).toBeVisible();
+  await expect(page.locator("#trustedFirstParty")).not.toBeChecked();
+  await expect(page.locator("#trustedFirstParty")).toBeDisabled();
+  await expect(page.getByText("The admin console's client cannot be marked as a trusted first-party client.")).toBeVisible();
   // Saving it asks first. Cancel is pressed: the suite never changes the system client.
   await page.locator("#btnSave").click();
   await cancelDialog(page, "This is the admin console's own client: a wrong change can stop administrators");
@@ -264,6 +267,50 @@ test("Remember consent asks first, Cancel saves nothing, confirming saves it, an
   await saveAndExpectSaved(page, saved);
   await page.goto(clientUrl(client.id, "settings"));
   await expect(page.locator("#rememberConsent")).not.toBeChecked();
+});
+
+test("Trusted First-Party asks first when turning on, saves, unticks without asking, and enforces the manage-clients target ceiling", async ({
+  page,
+  browser,
+  clients,
+  users,
+}) => {
+  const client = await clients.create();
+  const editorUser = await users.create();
+  await grantUserPermission(page, editorUser.id, "authserver", "manage-clients");
+
+  await page.goto(clientUrl(client.id, "settings"));
+  const tfpBox = page.locator("#trustedFirstParty");
+  await expect(tfpBox).not.toBeChecked();
+  await tfpBox.check();
+  await page.locator("#btnSave").click();
+  await cancelDialog(page, "You're marking this client as a trusted first-party client.");
+  await expect(page.getByText(saved)).toHaveCount(0);
+
+  await page.goto(clientUrl(client.id, "settings"));
+  await expect(tfpBox).not.toBeChecked();
+
+  await tfpBox.check();
+  await page.locator("#btnSave").click();
+  await confirmDialog(page, "You're marking this client as a trusted first-party client.");
+  await expect(page.getByText(saved)).toBeVisible();
+  await page.goto(clientUrl(client.id, "settings"));
+  await expect(tfpBox).toBeChecked();
+
+  // While Trusted First-Party is on, a manage-clients editor sees the client read-only.
+  const editor = await signInToConsole(browser, editorUser, `/admin/clients/${client.id}/settings`);
+  try {
+    await expect(editor.page.locator("#btnSave")).toHaveCount(0);
+    await expect(detail(editor.page, "Trusted First-Party")).toHaveText("Yes");
+  } finally {
+    await editor.context.close();
+  }
+
+  // Unticking asks nothing.
+  await tfpBox.uncheck();
+  await saveAndExpectSaved(page, saved);
+  await page.goto(clientUrl(client.id, "settings"));
+  await expect(tfpBox).not.toBeChecked();
 });
 
 test("remembered-browser participation can be changed by keyboard and saved under Level 3 and non-code overrides", async ({

@@ -59,6 +59,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"DeleteClient":                       {abilities.ClientsWrite},
 	"GetClientSecret":                    {abilities.ClientsSecret},
 	"UpdateClientAdministrativeScopes":   {abilities.FullAdministrator},
+	"UpdateClientTrustedFirstParty":      {abilities.FullAdministrator},
 	"UpdateClientDPoP":                   {abilities.ClientsWrite},
 	"UpdateClientBrand":                  {abilities.ClientsWrite},
 	"GetClientLogo":                      {abilities.ClientsRead},

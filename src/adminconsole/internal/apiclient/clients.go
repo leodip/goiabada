@@ -251,6 +251,23 @@ func (c *AuthServerClient) UpdateClientAdministrativeScopes(ctx context.Context,
 	return &response.Client, nil
 }
 
+// UpdateClientTrustedFirstParty switches whether a client is a Trusted First-Party client for
+// Tier-2 Account API routes and (when confidential) the AlwaysOwed consent exemption (#1278).
+func (c *AuthServerClient) UpdateClientTrustedFirstParty(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientTrustedFirstPartyRequest) (*api.ClientResponse, error) {
+	response, err := execute[api.UpdateClientResponse](ctx, c, accessToken, apiRequest{
+		method:        "PUT",
+		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + "/trusted-first-party",
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.FullAdministrator},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &response.Client, nil
+}
+
 // UpdateClientDPoP sets a client's "Require DPoP for token requests", on the one route that changes
 // it, and answers the client as it now is (#42 decision 12). It accepts 200 alone, as
 // UpdateClientAdministrativeScopes above does.

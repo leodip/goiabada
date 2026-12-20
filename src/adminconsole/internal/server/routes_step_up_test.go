@@ -177,6 +177,7 @@ func defaultAdminReadFixture(w http.ResponseWriter, r *http.Request) bool {
 				Change:                       true,
 				ReadOrReplaceSecret:          true,
 				SwitchAdministrativeScopes:   true,
+				SwitchTrustedFirstParty:      true,
 				SetBackchannelLogoutURI:      true,
 				AddAuthServerToIntrospection: true,
 			},
@@ -1030,7 +1031,11 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 	})
 
 	t.Run("multi-call client settings stops on step-up at second and third writes without partial-success redraw", func(t *testing.T) {
-		for _, failAt := range []string{"/api/v1/admin/clients/7/administrative-scopes", "/api/v1/admin/clients/7/brand"} {
+		for _, failAt := range []string{
+			"/api/v1/admin/clients/7/administrative-scopes",
+			"/api/v1/admin/clients/7/trusted-first-party",
+			"/api/v1/admin/clients/7/brand",
+		} {
 			t.Run(failAt, func(t *testing.T) {
 				var mu sync.Mutex
 				var called []string
@@ -1067,6 +1072,7 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 					"displayName":                 {""},
 					"enabled":                     {"on"},
 					"administrativeScopesAllowed": {"on"},
+					"trustedFirstParty":           {"on"},
 					"brandId":                     {"8"},
 					"expectedSettings":            {expectedClientSettings},
 				}
