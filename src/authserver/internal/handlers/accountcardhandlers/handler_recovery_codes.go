@@ -1,6 +1,7 @@
 package accountcardhandlers
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -58,7 +59,7 @@ func (d *Deps) handleRecoveryCodesPost() cardHandlerFunc {
 				d.Renderer.InternalServerError(w, r, err)
 				return
 			}
-			if err := d.setRecoveryCodesFlash(w, r, cc.user.ID, cc.flowID, CardRecoveryCodes, codes); err != nil {
+			if err := d.setRecoveryCodesFlash(w, r, cc.user, cc.currentSessionID(), cc.flowID, CardRecoveryCodes, codes); err != nil {
 				d.Renderer.InternalServerError(w, r, err)
 				return
 			}
@@ -87,6 +88,9 @@ func (d *Deps) handleRecoveryCodesPost() cardHandlerFunc {
 				d.Renderer.InternalServerError(w, r, err)
 				return
 			}
+			if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+				slog.ErrorContext(ctx, "unable to clear recovery codes flash after deleting recovery codes", "error", clearErr)
+			}
 			d.finishMutation(w, r, cc, CardRecoveryCodes, "/account/recovery-codes", i18n.T(ctx, "account.recovery_codes.deleted_success"))
 
 		default:
@@ -106,6 +110,9 @@ func (d *Deps) renderRecoveryCodesCard(w http.ResponseWriter, r *http.Request, c
 	bind["newRecoveryCodes"] = newCodes
 	if len(newCodes) > 0 {
 		bind["newRecoveryCodesText"] = strings.Join(newCodes, "\n")
+		if !cc.isClientLaunched() && cc.settings.AccountHubEnabled {
+			bind["doneAction"] = "/account/done"
+		}
 	}
 	if errMsg != "" {
 		bind["error"] = errMsg

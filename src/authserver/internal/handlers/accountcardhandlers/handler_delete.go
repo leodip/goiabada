@@ -110,6 +110,7 @@ func (d *Deps) handleDeletePost() cardHandlerFunc {
 			slog.ErrorContext(ctx, "unable to load session after account deletion", "error", sessErr)
 		} else if saveErr := d.SessionStore.ChangeAndSave(r, w, sess, func(values map[string]any) error {
 			delete(values, sessionkeys.SessionIdentifier)
+			delete(values, sessionkeys.AccountRecoveryCodesFlash)
 			return nil
 		}); saveErr != nil {
 			slog.ErrorContext(ctx, "unable to clear session identifier after account deletion", "error", saveErr)

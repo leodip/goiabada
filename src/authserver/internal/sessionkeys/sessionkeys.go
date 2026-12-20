@@ -69,6 +69,7 @@ const AccountDeleteProofs string = "AccountDeleteProofs"
 // AccountCardFlash holds a one-time PRG status notice for an authserver account card (#1276).
 const AccountCardFlash string = "AccountCardFlash"
 
-// AccountRecoveryCodesFlash holds newly minted one-time recovery codes across the single PRG
-// redirect from POST /account/otp or POST /account/recovery-codes to its read-only display (#1276).
+// AccountRecoveryCodesFlash holds newly minted one-time recovery codes across PRG redirects and
+// reloads of /account/otp or /account/recovery-codes until the user clicks Done/Cancel, an
+// invalidating account or session change occurs, or the 15-minute flash expires (#1276, #1288).
 const AccountRecoveryCodesFlash string = "AccountRecoveryCodesFlash"

@@ -60,6 +60,7 @@ func (d *Deps) handleSessionsEndPost() cardHandlerFunc {
 			if sess, sessErr := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName); sessErr == nil {
 				_ = d.SessionStore.ChangeAndSave(r, w, sess, func(values map[string]any) error {
 					delete(values, sessionkeys.SessionIdentifier)
+					delete(values, sessionkeys.AccountRecoveryCodesFlash)
 					return nil
 				})
 			}

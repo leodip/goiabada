@@ -24,8 +24,6 @@
   <form method="post" action="{{ .doneAction }}" data-submit-once>
     <button class="button button-primary button-block" type="submit">{{ T $.ctx "account.common.done" }}</button>
   </form>
-  {{- else if .hubURL }}
-  <a class="button button-primary button-block" href="{{ .hubURL }}">{{ T $.ctx "account.common.done" }}</a>
   {{- end }}
 </div>
 

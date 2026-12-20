@@ -1,6 +1,7 @@
 package accountcardhandlers
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -10,8 +11,8 @@ import (
 
 func (d *Deps) handleOTPGet() cardHandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, cc *cardContext) {
-		// P11: if one-time recovery codes were just minted by POST /account/otp, render them once
-		// and wait for Done/Continue before returning.
+		// P11: if one-time recovery codes were just minted by POST /account/otp, render them
+		// across reloads until the user clicks Done/Cancel or the flash expires (#1288).
 		if len(cc.recoveryCodes) > 0 {
 			d.renderOTPCard(w, r, cc, accountops.OTPEnrollmentResult{}, cc.recoveryCodes, "", "")
 			return
@@ -89,9 +90,13 @@ func (d *Deps) handleOTPPost() cardHandlerFunc {
 			}
 
 			// When first-time OTP enable mints 10 recovery codes, flash them across PRG and wait
-			// for the user to save them and click Done before returning to the client.
+			// for the user to save them and click Done before returning.
 			if len(res.RecoveryCodes) > 0 {
-				if err := d.setRecoveryCodesFlash(w, r, cc.user.ID, cc.flowID, CardOTP, res.RecoveryCodes); err != nil {
+				flashUser := cc.user
+				if res.User != nil {
+					flashUser = res.User
+				}
+				if err := d.setRecoveryCodesFlash(w, r, flashUser, cc.currentSessionID(), cc.flowID, CardOTP, res.RecoveryCodes); err != nil {
 					d.Renderer.InternalServerError(w, r, err)
 					return
 				}
@@ -124,6 +129,10 @@ func (d *Deps) handleOTPPost() cardHandlerFunc {
 				return
 			}
 
+			if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+				slog.ErrorContext(ctx, "unable to clear recovery codes flash after disabling otp", "error", clearErr)
+			}
+
 			d.finishMutation(w, r, cc, CardOTP, "/account/otp", i18n.T(ctx, "account.otp.disabled_success"))
 
 		default:
@@ -141,6 +150,9 @@ func (d *Deps) renderOTPCard(w http.ResponseWriter, r *http.Request, cc *cardCon
 	bind["newRecoveryCodes"] = newCodes
 	if len(newCodes) > 0 {
 		bind["newRecoveryCodesText"] = strings.Join(newCodes, "\n")
+		if !cc.isClientLaunched() && cc.settings.AccountHubEnabled {
+			bind["doneAction"] = "/account/done"
+		}
 	}
 	if errMsg != "" {
 		bind["error"] = errMsg
