@@ -2836,7 +2836,7 @@ password confirmation on the card itself.
     and `$self` user tabs via `POST /auth/account/{card}` (mounted in its own `adminGroupAuth`
     subrouter so unauthenticated requests redirect rather than leaking `405 Allow: POST`). It stores
     `AccountLaunchState`, `AccountLaunchCard`, and `AccountLaunchReturnTo` in the console session
-    and form-posts `client_id`, `id_token_hint`, `return_to` (`<adminConsoleBaseURL>/`), `state`,
+    and form-posts `client_id`, `id_token_hint`, `return_to` (`<adminConsoleBaseURL>`), `state`,
     and `ui_locales` to `<authServerBaseURL>/account/launch/{card}`. `HandleIndexGet` matches
     `status` + constant-time `state` before `canOpenAdmin`: `status=deleted` clears the console
     session and redirects to `<authServerBaseURL>/account/deleted` even if token refresh already
@@ -2846,6 +2846,6 @@ password confirmation on the card itself.
     otherwise.
   - Fresh installs (`bootstrap/seed.go`), authserver startup
     (`recovery.EnsureAdminConsoleAccountReturnURI`, warn-and-continue on DB errors), and
-    `recover --register-admin-console-uris` keep `<adminConsoleBaseURL>/` registered as an Account
-    return URI on `admin-console-client`, and the startup unregistered-URI warning checks Account
-    return URIs alongside redirect and post-logout URIs.
+    `recover --register-admin-console-uris` keep `<adminConsoleBaseURL>` (bare base URL, no trailing
+    slash) registered as an Account return URI on `admin-console-client`, and the startup
+    unregistered-URI warning checks Account return URIs alongside redirect and post-logout URIs.
