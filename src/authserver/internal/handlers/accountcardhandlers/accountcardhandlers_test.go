@@ -1439,6 +1439,24 @@ func TestRecoveryCodesFlash_ExpiredEntryPurgedFromSession(t *testing.T) {
 		assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "expired recovery codes flash must be purged from session storage")
 	})
 
+	t.Run("slightly future CreatedAt from replica clock skew is not treated as expired", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 150, Subject: "sub-150", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		// Mint flash on a replica whose clock is 2s ahead of the replica handling the PRG GET.
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"SKEW-1111"}))
+		h.now = h.now.Add(-2 * time.Second)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, []string{"SKEW-1111"}, h.renderer.last.data["newRecoveryCodes"])
+	})
+
 	t.Run("expired entry lazily purged on Hub GET /account", func(t *testing.T) {
 		h := newTestHarness(t)
 		settings := defaultSettings()

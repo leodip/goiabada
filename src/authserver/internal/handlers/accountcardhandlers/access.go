@@ -626,11 +626,7 @@ func (d *Deps) setRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, use
 }
 
 func isRecoveryCodesFlashExpired(createdAt, now time.Time) bool {
-	if createdAt.IsZero() {
-		return true
-	}
-	age := now.Sub(createdAt)
-	return age < 0 || age > recoveryCodesFlashLifetime
+	return createdAt.IsZero() || now.Sub(createdAt) > recoveryCodesFlashLifetime
 }
 
 func (d *Deps) peekRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, user *record.User, sessionID, flowID, card string) ([]string, bool, error) {
