@@ -310,24 +310,43 @@ func ResolveLaunch(
 	dataCipher *encryption.DataCipher,
 	now time.Time,
 ) (*LaunchContext, error) {
+	resolved, _, err := ResolveLaunchWithLocales(ctx, db, settings, query, tokenParser, dataCipher, now)
+	return resolved, err
+}
+
+// ResolveLaunchWithLocales behaves like ResolveLaunch and also returns any raw ui_locales value
+// recovered from a consumed parked POST launch even when ValidateLaunch fails, so callers can
+// localize the refusal page for POST-launched requests (#1276).
+func ResolveLaunchWithLocales(
+	ctx context.Context,
+	db ResolveDatabase,
+	settings *record.Settings,
+	query url.Values,
+	tokenParser idtokenhint.TokenParser,
+	dataCipher *encryption.DataCipher,
+	now time.Time,
+) (*LaunchContext, string, error) {
 	if query.Has(parkedrequest.HandleParameter) {
 		handles := query[parkedrequest.HandleParameter]
 		if len(handles) != 1 {
-			return nil, errs.Wrap(ErrRepeatedParameter, "request_handle appeared more than once")
+			return nil, "", errs.Wrap(ErrRepeatedParameter, "request_handle appeared more than once")
 		}
 		if len(query) != 1 {
-			return nil, errs.Wrap(ErrParkedRequestUnavailable, "request_handle must not be combined with other query parameters")
+			return nil, "", errs.Wrap(ErrParkedRequestUnavailable, "request_handle must not be combined with other query parameters")
 		}
 		form, found, err := parkedrequest.Consume(ctx, db, parkedrequest.EndpointAccountLaunch, handles[0])
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if !found {
-			return nil, ErrParkedRequestUnavailable
+			return nil, "", ErrParkedRequestUnavailable
 		}
-		return ValidateLaunch(ctx, db, settings, form, tokenParser, dataCipher, now)
+		parkedLocales := form.Get("ui_locales")
+		resolved, err := ValidateLaunch(ctx, db, settings, form, tokenParser, dataCipher, now)
+		return resolved, parkedLocales, err
 	}
-	return ValidateLaunch(ctx, db, settings, query, tokenParser, dataCipher, now)
+	resolved, err := ValidateLaunch(ctx, db, settings, query, tokenParser, dataCipher, now)
+	return resolved, "", err
 }
 
 // BuildReturnURL appends ONLY the coarse status (done, cancelled, or deleted) and optional echoed

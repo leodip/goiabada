@@ -57,6 +57,13 @@ func loadClientAndDisplay(ctx context.Context, database ceremonyClientDisplayDat
 	return client, getClientDisplayInfo(ctx, database, client), nil
 }
 
+// GetClientDisplayInfo builds the client display block for client (name, logo, description,
+// website URL) from its display settings, shared by sign-in steps and client-launched account
+// cards (#1276).
+func GetClientDisplayInfo(ctx context.Context, database clientDisplayDatabase, client *record.Client) *ClientDisplayInfo {
+	return getClientDisplayInfo(ctx, database, client)
+}
+
 // getClientDisplayInfo is the client block for client, from its display settings. The logo is read
 // only when the client shows one, and a failed read shows none, with a warn record: the block is
 // decoration, and a sign-in does not fail over it.

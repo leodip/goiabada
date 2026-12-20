@@ -54,30 +54,32 @@ func Variables() []string {
 // pageGroup is a group of pages in the contract and the data-page value of each, one per page
 // template, whatever state the page is drawn in.
 type pageGroup struct {
-	Name   string
-	Server Server
-	Pages  []string
+	Name    string
+	Servers []Server
+	Pages   []string
 }
 
-// pageGroups are the contract's pages. Every console value has a prefix, so no two pages share a
-// value and a prefix selects a group.
+// pageGroups are the contract's pages. Every Account page (including the auth server's Account Hub)
+// begins with account-, and every other console page begins with console-, so no two pages share a
+// value.
 var pageGroups = []pageGroup{
-	{Name: "Auth server pages", Server: AuthServer, Pages: []string{
+	{Name: "Auth server pages", Servers: authServer, Pages: []string{
 		"sign-in", "two-factor-setup-choice", "one-time-code", "authenticator-setup", "recovery-code", "new-recovery-codes",
 		"keep-signed-in", "consent", "legal-acceptance", "legal-document",
 		"register", "register-check-email", "register-success", "activation-result", "activate-account",
 		"forgot-password", "reset-password",
 		"sign-in-error", "redirect-blocked",
 		"sign-out", "sign-out-declined", "signed-out",
+		"account-hub",
 		"form-post", "error", "not-found",
 	}},
-	{Name: "Account pages", Server: AdminConsole, Pages: []string{
+	{Name: "Account pages", Servers: bothServers, Pages: []string{
 		"account-profile", "account-email", "account-email-verification", "account-phone",
 		"account-address", "account-password", "account-authenticator", "account-recovery-codes", "account-picture",
 		"account-applications", "account-legal-documents", "account-sessions", "account-data",
 		"account-delete", "account-deleted",
 	}},
-	{Name: "Other console pages", Server: AdminConsole, Pages: []string{
+	{Name: "Other console pages", Servers: adminConsole, Pages: []string{
 		"console-home", "console-sign-out", "console-sign-out-form-post", "console-sign-in-error", "console-verification",
 		"console-unauthorized", "console-error", "console-not-found", "console-method-not-allowed",
 	}},
@@ -120,11 +122,11 @@ var classGroups = []classGroup{
 	}},
 	{Name: "Components", Classes: []hookClass{
 		{"panel", bothServers}, {"button", bothServers}, {"button-primary", bothServers},
-		{"button-danger", adminConsole}, {"button-quiet", adminConsole},
+		{"button-danger", bothServers}, {"button-quiet", bothServers},
 		{"field", bothServers}, {"field-label", bothServers}, {"field-hint", bothServers},
-		{"field-error", adminConsole},
+		{"field-error", bothServers},
 		{"control", bothServers}, {"input-row", bothServers},
-		{"notice", bothServers}, {"notice-danger", bothServers}, {"notice-positive", adminConsole},
+		{"notice", bothServers}, {"notice-danger", bothServers}, {"notice-positive", bothServers},
 		{"notice-caution", bothServers}, {"notice-note", authServer},
 		{"status-icon", bothServers}, {"text-link", bothServers},
 		{"check-list", authServer}, {"check-row", authServer},
@@ -140,8 +142,11 @@ var classGroups = []classGroup{
 func PagesOn(server Server) []string {
 	var pages []string
 	for _, g := range pageGroups {
-		if g.Server == server {
-			pages = append(pages, g.Pages...)
+		for _, s := range g.Servers {
+			if s == server {
+				pages = append(pages, g.Pages...)
+				break
+			}
 		}
 	}
 	return pages

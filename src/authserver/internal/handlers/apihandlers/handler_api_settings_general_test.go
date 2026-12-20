@@ -66,6 +66,7 @@ func TestHandleSettingsGeneralPut_KeepsEmailVerificationWhileSelfRegistrationIsO
 			SelfRegistrationRequiresEmailVerification: requiresVerification,
 			PasswordPolicy:         "low",
 			AccountDeletionEnabled: accountDeletionOf(true),
+			AccountHubEnabled:      accountHubOf(true),
 		})
 		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))
@@ -112,6 +113,7 @@ func TestHandleSettingsGeneral_NistIsStoredAsFour(t *testing.T) {
 		body, err := json.Marshal(api.UpdateSettingsGeneralRequest{
 			AppName: "Goiabada", Issuer: "https://auth.example.com", PasswordPolicy: " nist ",
 			AccountDeletionEnabled: accountDeletionOf(true),
+			AccountHubEnabled:      accountHubOf(true),
 		})
 		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))
@@ -136,6 +138,7 @@ func putSettingsGeneral(t *testing.T, database *datamocks.Database, auditLogger 
 	body, err := json.Marshal(api.UpdateSettingsGeneralRequest{
 		AppName: appName, Issuer: "https://auth.example.com", PasswordPolicy: "low",
 		AccountDeletionEnabled: accountDeletionOf(true),
+		AccountHubEnabled:      accountHubOf(true),
 	})
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))
@@ -201,6 +204,11 @@ func accountDeletionOf(enabled bool) *bool {
 	return &enabled
 }
 
+// accountHubOf is a general settings save's accountHubEnabled, which the PUT requires.
+func accountHubOf(enabled bool) *bool {
+	return &enabled
+}
+
 // GET answers whether users may delete their own account, as stored (#783 decision 5).
 func TestHandleSettingsGeneralGet_AnswersAccountDeletionEnabled(t *testing.T) {
 	for _, stored := range []bool{true, false} {
@@ -257,7 +265,7 @@ func TestHandleSettingsGeneralPut_StoresAccountDeletionEnabledAsSent(t *testing.
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedGeneralSettings, mock.Anything).Return().Once()
 
 		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","passwordPolicy":"low",` +
-			`"accountDeletionEnabled":` + map[bool]string{false: "false", true: "true"}[sent] + `}`
+			`"accountDeletionEnabled":` + map[bool]string{false: "false", true: "true"}[sent] + `,"accountHubEnabled":true}`
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", strings.NewReader(body))
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1,
 			Issuer: "https://auth.example.com", PasswordPolicy: record.PasswordPolicyLow, AccountDeletionEnabled: !sent}))
@@ -271,6 +279,77 @@ func TestHandleSettingsGeneralPut_StoresAccountDeletionEnabledAsSent(t *testing.
 		var answered map[string]any
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answered))
 		assert.Equal(t, sent, answered["accountDeletionEnabled"], "sent %v", sent)
+	}
+}
+
+// GET answers whether the Account Hub is enabled, as stored (#1276).
+func TestHandleSettingsGeneralGet_AnswersAccountHubEnabled(t *testing.T) {
+	for _, stored := range []bool{true, false} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings/general", nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(),
+			&record.Settings{ID: 1, PasswordPolicy: record.PasswordPolicyLow, AccountHubEnabled: stored}))
+		rr := httptest.NewRecorder()
+
+		HandleSettingsGeneralGet().ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		assert.Equal(t, stored, body["accountHubEnabled"], "stored %v", stored)
+	}
+}
+
+// The PUT requires accountHubEnabled: absent and null are refused with the refusal naming the
+// setting, nothing saved and nothing audited (#1276).
+func TestHandleSettingsGeneralPut_RequiresAccountHubEnabled(t *testing.T) {
+	const rest = `"appName":"Goiabada","issuer":"https://auth.example.com","passwordPolicy":"low","accountDeletionEnabled":true`
+	for name, body := range map[string]string{
+		"absent": `{` + rest + `}`,
+		"null":   `{` + rest + `,"accountHubEnabled":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", strings.NewReader(body))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1,
+				Issuer: "https://auth.example.com", PasswordPolicy: record.PasswordPolicyLow, AccountHubEnabled: true}))
+			rr := httptest.NewRecorder()
+
+			HandleSettingsGeneralPut(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), "http://localhost:9090").ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			code, description := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.settings_general.account_hub_enabled_required", code)
+			assert.Equal(t, "Choose whether to enable the Account Hub.", description)
+		})
+	}
+}
+
+// The PUT stores accountHubEnabled as sent, either way, and answers it (#1276).
+func TestHandleSettingsGeneralPut_StoresAccountHubEnabledAsSent(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		var saved *record.Settings
+		expectSettingsSave(database)
+		database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.Anything).
+			Run(func(args mock.Arguments) { saved = args.Get(2).(*record.Settings) }).Return(nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedGeneralSettings, mock.Anything).Return().Once()
+
+		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","passwordPolicy":"low",` +
+			`"accountDeletionEnabled":true,"accountHubEnabled":` + map[bool]string{false: "false", true: "true"}[sent] + `}`
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", strings.NewReader(body))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1,
+			Issuer: "https://auth.example.com", PasswordPolicy: record.PasswordPolicyLow, AccountHubEnabled: !sent}))
+		rr := httptest.NewRecorder()
+
+		HandleSettingsGeneralPut(database, auditLogger, "http://localhost:9090").ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		require.NotNil(t, saved)
+		assert.Equal(t, sent, saved.AccountHubEnabled, "sent %v", sent)
+		var answered map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answered))
+		assert.Equal(t, sent, answered["accountHubEnabled"], "sent %v", sent)
 	}
 }
 
@@ -296,6 +375,7 @@ func TestHandleSettingsGeneralPut_RefusesEmailVerificationWhenEmailNotRequired(t
 				SelfRegistrationRequiresEmailVerification: true,
 				PasswordPolicy:         "low",
 				AccountDeletionEnabled: accountDeletionOf(true),
+				AccountHubEnabled:      accountHubOf(true),
 			})
 			require.NoError(t, err)
 			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewReader(body))

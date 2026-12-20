@@ -40,6 +40,7 @@ type browserSessionStore interface {
 // keyed by FlowID.
 type StoredLaunch struct {
 	FlowID          string    `json:"flow_id"`
+	Card            string    `json:"card,omitempty"`
 	ClientID        string    `json:"client_id"`
 	ExpectedSubject string    `json:"expected_subject"`
 	ReturnTo        string    `json:"return_to"`

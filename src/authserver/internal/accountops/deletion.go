@@ -136,6 +136,12 @@ type DeleteAccountInput struct {
 	User            *record.User
 	OTPCodeVerified bool
 	RecoveryCode    string
+	// CeremonyVerified is true when the auth server's Delete Account card already
+	// verified a flow-scoped post-launch fresh authentication ceremony proof (#1276).
+	// When true, inline OTP/recovery-code parameters are not required, while all
+	// in-lock snapshot checks (PasswordHash, AuthStateGeneration, Level2Generation,
+	// newly enabled second factor, and last-administrator lock) remain enforced.
+	CeremonyVerified bool
 }
 
 // DeleteAccount deletes the caller's own account inside a single transaction
@@ -164,7 +170,7 @@ func DeleteAccount(
 	hasSecondFactor := signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user)
 	recoveryCodeSent := !recoverycode.IsBlankRecoveryCode(in.RecoveryCode)
 	useRecoveryCode := false
-	if hasSecondFactor {
+	if hasSecondFactor && !in.CeremonyVerified {
 		switch {
 		case user.OTPEnabled && in.OTPCodeVerified:
 			// OTP code was verified by VerifyDeletionOTPCode ahead of the transaction.
@@ -176,7 +182,7 @@ func DeleteAccount(
 	}
 
 	var recovery recoverycode.RecoveryCodeResult
-	usedOTPCode := user.OTPEnabled && !useRecoveryCode
+	usedOTPCode := !in.CeremonyVerified && user.OTPEnabled && !useRecoveryCode
 	var current *record.User
 	var deliveries []backchannel.Delivery
 	var forgottenRememberedBrowsers int64
@@ -201,9 +207,15 @@ func DeleteAccount(
 		if locked.PasswordHash != user.PasswordHash {
 			return ErrPasswordReplaced
 		}
+		if in.CeremonyVerified && locked.AuthStateGeneration != user.AuthStateGeneration {
+			return ErrConcurrentUpdate
+		}
 		stillRequired := signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, locked)
 		if stillRequired && !hasSecondFactor {
 			return ErrSecondFactorRequired
+		}
+		if stillRequired && in.CeremonyVerified && locked.Level2Generation != user.Level2Generation {
+			return ErrAuthenticatorReplaced
 		}
 		if stillRequired && usedOTPCode && (!locked.OTPEnabled || locked.Level2Generation != user.Level2Generation) {
 			return ErrAuthenticatorReplaced

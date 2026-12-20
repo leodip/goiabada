@@ -1,0 +1,71 @@
+{{define "title"}}{{ T $.ctx "account.hub.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "data-page"}}account-hub{{end}}
+{{define "head"}}{{end}}
+
+{{define "body"}}
+<div class="flex flex-wrap items-center justify-between gap-4">
+  <div class="flex min-w-0 items-center gap-3">
+    {{- if .hasPicture }}
+    <div class="image-preview h-12 w-12">
+      <img src="{{ .pictureURL }}" alt="" data-hide-on-error>
+    </div>
+    {{- end }}
+    <div class="min-w-0">
+      <h1 class="auth-title">{{ T $.ctx "account.hub.title" }}</h1>
+      <p class="auth-lead truncate"><bdi>{{ .displayName }}</bdi>{{ if and .userEmail (ne .displayName .userEmail) }} · <bdi dir="ltr">{{ .userEmail }}</bdi>{{ else if and .userUsername (ne .displayName .userUsername) }} · <bdi dir="ltr">{{ .userUsername }}</bdi>{{ end }}</p>
+    </div>
+  </div>
+  <a class="button button-quiet" href="{{ .signOutURL }}">{{ T $.ctx "account.hub.sign_out" }}</a>
+</div>
+
+{{- if .emailNeedsVerification }}
+<div class="notice notice-caution mt-4">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+  <p>{{ T $.ctx "account.hub.email_unverified_notice" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/account/email/verify">{{ T $.ctx "account.hub.verify_email_link" }}</a></p>
+</div>
+{{- end }}
+
+<div class="stacked mt-6">
+  <section aria-labelledby="hub-security-heading">
+    <h2 class="text-sm font-semibold text-ink-muted" id="hub-security-heading">{{ T $.ctx "account.hub.section_security" }}</h2>
+    <ul class="mt-2 grid gap-2 sm:grid-cols-2">
+      {{- range .securityLinks }}
+      <li>
+        <a class="panel block p-3 hover:border-line-strong" href="{{ .Href }}">
+          <span class="block font-medium text-ink">{{ .Title }}</span>
+          <span class="field-hint mt-0.5 block">{{ .Description }}</span>
+        </a>
+      </li>
+      {{- end }}
+    </ul>
+  </section>
+
+  <section aria-labelledby="hub-profile-heading">
+    <h2 class="text-sm font-semibold text-ink-muted" id="hub-profile-heading">{{ T $.ctx "account.hub.section_profile" }}</h2>
+    <ul class="mt-2 grid gap-2 sm:grid-cols-2">
+      {{- range .profileLinks }}
+      <li>
+        <a class="panel block p-3 hover:border-line-strong" href="{{ .Href }}">
+          <span class="block font-medium text-ink">{{ .Title }}</span>
+          <span class="field-hint mt-0.5 block">{{ .Description }}</span>
+        </a>
+      </li>
+      {{- end }}
+    </ul>
+  </section>
+
+  <section aria-labelledby="hub-data-heading">
+    <h2 class="text-sm font-semibold text-ink-muted" id="hub-data-heading">{{ T $.ctx "account.hub.section_data" }}</h2>
+    <ul class="mt-2 grid gap-2 sm:grid-cols-2">
+      {{- range .dataLinks }}
+      <li>
+        <a class="panel block p-3 hover:border-line-strong" href="{{ .Href }}">
+          <span class="block font-medium {{ if .Danger }}text-danger-ink{{ else }}text-ink{{ end }}">{{ .Title }}</span>
+          <span class="field-hint mt-0.5 block">{{ .Description }}</span>
+        </a>
+      </li>
+      {{- end }}
+    </ul>
+  </section>
+</div>
+{{end}}

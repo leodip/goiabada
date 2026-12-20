@@ -478,6 +478,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 			ImplicitFlowEnabled:                       origSettings.ImplicitFlowEnabled,
 			ResourceOwnerPasswordCredentialsEnabled:   origSettings.ResourceOwnerPasswordCredentialsEnabled,
 			AccountDeletionEnabled:                    &origSettings.AccountDeletionEnabled,
+			AccountHubEnabled:                         &origSettings.AccountHubEnabled,
 		}
 		resp, _ = sendAdmin(t, markedToken, http.MethodPut, "/api/v1/admin/settings/general", generalBody)
 		assertSelectiveRefusal(t, resp)

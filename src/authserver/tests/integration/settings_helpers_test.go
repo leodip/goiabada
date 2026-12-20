@@ -106,3 +106,8 @@ func settingsChanges(before, after *record.Settings) []string {
 func accountDeletionOf(enabled bool) *bool {
 	return &enabled
 }
+
+// accountHubOf is a general settings save's accountHubEnabled, which the PUT requires (#1276).
+func accountHubOf(enabled bool) *bool {
+	return &enabled
+}

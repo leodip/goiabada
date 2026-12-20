@@ -57,8 +57,8 @@ func TestRateLimiter_OnlyPerEmailRequestTiersAreCapped(t *testing.T) {
 	for _, ft := range m.methodFailures {
 		seen[ft.name] = true // fallback and primary share one counter
 	}
-	if len(seen) != 23 {
-		t.Fatalf("inspected %d tiers, want 23: %v", len(seen), seen)
+	if len(seen) != 24 {
+		t.Fatalf("inspected %d tiers, want 24: %v", len(seen), seen)
 	}
 	for name := range wantCaps {
 		if !seen[name] {

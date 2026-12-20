@@ -72,6 +72,11 @@ type Settings struct {
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.
 	AccountDeletionEnabled bool `db:"account_deletion_enabled"`
+	// AccountHubEnabled is whether authserver's /account Account Hub and direct (non-client-launched)
+	// single-card visits are enabled (#1276). Client-launched cards and /account/deleted stay
+	// available regardless of this setting. Migration 000119 turns it on for an existing installation,
+	// as the seed does for a new one.
+	AccountHubEnabled bool `db:"account_hub_enabled"`
 	// AESEncryptionKeyLegacy is the data key as historically stored in the DB.
 	// The key now comes from the environment ((*config.Config).DataKeys, issue
 	// #83). Do NOT use it for encrypt/decrypt at runtime.

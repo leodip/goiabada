@@ -252,7 +252,12 @@ export function walkPagesIn(translation: Translation) {
     if (await allow.isVisible()) await allow.click();
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.backToApplication);
     await fitsIn(own, translation);
-    for (const path of ["/forgot-password", "/reset-password?code=invalid", "/account/activate?code=invalid", `/${missingPage}`, "/auth/logout", "/auth/logout/declined"]) {
+    for (const path of ["/forgot-password", "/reset-password?code=invalid", "/account/activate?code=invalid", "/account/deleted", `/${missingPage}`, "/auth/logout", "/auth/logout/declined"]) {
+      await own.goto(`${env.authUrl}${path}`);
+      await fitsIn(own, translation);
+    }
+    // Signed-in authserver Account Hub and single-card pages fit every language.
+    for (const path of ["/account", "/account/profile", "/account/picture", "/account/phone", "/account/address", "/account/sessions", "/account/applications", "/account/legal-documents", "/account/recovery-codes"]) {
       await own.goto(`${env.authUrl}${path}`);
       await fitsIn(own, translation);
     }

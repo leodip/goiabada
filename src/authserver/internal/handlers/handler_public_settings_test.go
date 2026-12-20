@@ -57,10 +57,11 @@ func TestPublicSettings_Success(t *testing.T) {
 	handler := HandlePublicSettingsGet(database, publicSettingsBaseURL)
 
 	database.On("GetSettingsByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.Settings{
-		ID:          1,
-		AppName:     "Goiabada Test",
-		SMTPEnabled: true,
-		Issuer:      "https://issuer.example",
+		ID:                1,
+		AppName:           "Goiabada Test",
+		SMTPEnabled:       true,
+		Issuer:            "https://issuer.example",
+		AccountHubEnabled: true,
 	}, nil).Once()
 	expectNoDefaultBrand(database)
 
@@ -75,6 +76,7 @@ func TestPublicSettings_Success(t *testing.T) {
 	assert.Equal(t, "Goiabada Test", body.AppName)
 	assert.True(t, body.SMTPEnabled)
 	assert.Equal(t, "https://issuer.example", body.Issuer)
+	assert.True(t, body.AccountHubEnabled)
 
 	var wire struct {
 		AdminConsoleScopes []string `json:"adminConsoleScopes"`
@@ -530,6 +532,9 @@ var publicSettingsAllowedFields = map[string]string{
 	// read (#783 decision 6). A policy, not data about anyone: an anonymous caller learning it is
 	// harmless.
 	"AccountDeletionEnabled": "accountDeletionEnabled",
+	// Whether the auth server's direct Account Hub (/account) is enabled (#1276). A deployment
+	// switch, not data about anyone: an anonymous caller probing /account already learns it.
+	"AccountHubEnabled": "accountHubEnabled",
 	// The sixteen built-in authserver scope strings that open the Admin API, which the console
 	// will request from #1127 alongside openid, email, profile and authserver:manage-account
 	// (#1131 decision 10, assumption 8). Built-in scope names only: discloses no secret or data

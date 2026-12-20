@@ -46,6 +46,10 @@ type PublicSettingsResponse struct {
 	// decision 6).
 	AccountDeletionEnabled bool `json:"accountDeletionEnabled"`
 
+	// AccountHubEnabled is whether authserver's /account Account Hub is enabled (#1276).
+	// It is a policy switch, not data about anyone.
+	AccountHubEnabled bool `json:"accountHubEnabled"`
+
 	PasswordRules PasswordRulesResponse `json:"passwordRules"`
 
 	// AdminConsoleScopes is the sixteen full authserver scope strings that open the Admin API, in
@@ -137,6 +141,8 @@ type SettingsGeneralResponse struct {
 	ResourceOwnerPasswordCredentialsEnabled bool `json:"resourceOwnerPasswordCredentialsEnabled"`
 	// AccountDeletionEnabled is whether users may delete their own account (#783).
 	AccountDeletionEnabled bool `json:"accountDeletionEnabled"`
+	// AccountHubEnabled is whether authserver's /account Account Hub is enabled (#1276).
+	AccountHubEnabled bool `json:"accountHubEnabled"`
 }
 
 // UpdateSettingsGeneralRequest contains the general settings fields
@@ -160,6 +166,9 @@ type UpdateSettingsGeneralRequest struct {
 	// is told from false and refused, rather than turning deletion off for a caller that does not
 	// know the field (#783 decision 5).
 	AccountDeletionEnabled *bool `json:"accountDeletionEnabled"`
+	// AccountHubEnabled is required on the wire for the same reason as AccountDeletionEnabled:
+	// an absent or null field must not silently disable the Account Hub (#1276).
+	AccountHubEnabled *bool `json:"accountHubEnabled"`
 }
 
 // NewUserDefaultRoleResponse names one role selected for every newly created user, returned on

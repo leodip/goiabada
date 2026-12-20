@@ -1,4 +1,4 @@
-package render
+package displayfmt
 
 import (
 	"context"
@@ -19,31 +19,31 @@ func localeCtx(tags ...string) context.Context {
 func TestReference_FallbackChain(t *testing.T) {
 	// "BR" resolves via CLDR for the active (English) locale (no country TOML ships).
 	englishCtx := localeCtx("en")
-	assert.Equal(t, "Brazil", refCountry(englishCtx, "BR", "fallback"))
+	assert.Equal(t, "Brazil", RefCountry(englishCtx, "BR", "fallback"))
 
 	// Uncurated but valid code: resolved via CLDR for the active locale.
-	assert.Equal(t, "Italy", refCountry(englishCtx, "IT", "fallback"))
+	assert.Equal(t, "Italy", RefCountry(englishCtx, "IT", "fallback"))
 
 	// A locale with no catalog renders an English page, and its names are English.
 	unknownCtx := localeCtx("xx")
-	assert.Equal(t, "Brazil", refCountry(unknownCtx, "BR", "fallback"))
+	assert.Equal(t, "Brazil", RefCountry(unknownCtx, "BR", "fallback"))
 
 	// Unparseable country code: fallback wins.
-	assert.Equal(t, "fallback", refCountry(englishCtx, "not-a-code", "fallback"))
+	assert.Equal(t, "fallback", RefCountry(englishCtx, "not-a-code", "fallback"))
 
 	// No context at all: defaults to the English CLDR name.
-	assert.Equal(t, "Brazil", refCountry(context.Background(), "BR", "fallback"))
+	assert.Equal(t, "Brazil", RefCountry(context.Background(), "BR", "fallback"))
 }
 
 func TestReference_CountryCLDR(t *testing.T) {
 	ptCtx := localeCtx("pt-BR")
 
 	// "BR" resolves via CLDR in pt-BR (no country TOML ships).
-	assert.Equal(t, "Brasil", refCountry(ptCtx, "BR", "Brazil"))
+	assert.Equal(t, "Brasil", RefCountry(ptCtx, "BR", "Brazil"))
 	// Other codes resolve via CLDR in pt-BR.
-	assert.Equal(t, "Itália", refCountry(ptCtx, "IT", "Italy"))
-	assert.Equal(t, "México", refCountry(ptCtx, "MX", "Mexico"))
-	assert.Equal(t, "Espanha", refCountry(ptCtx, "ES", "Spain"))
+	assert.Equal(t, "Itália", RefCountry(ptCtx, "IT", "Italy"))
+	assert.Equal(t, "México", RefCountry(ptCtx, "MX", "Mexico"))
+	assert.Equal(t, "Espanha", RefCountry(ptCtx, "ES", "Spain"))
 }
 
 func TestReference_PhoneCountryAssembly(t *testing.T) {
@@ -51,22 +51,22 @@ func TestReference_PhoneCountryAssembly(t *testing.T) {
 
 	// Assembled from emoji + CLDR-localized name + calling code (no phone-country
 	// TOML ships), which reproduces the previously-curated pt-BR label exactly.
-	assert.Equal(t, "🇧🇷 - Brasil (+55)", refPhoneCountry(ptCtx, "🇧🇷", "BR", "+55", "fallback"))
+	assert.Equal(t, "🇧🇷 - Brasil (+55)", RefPhoneCountry(ptCtx, "🇧🇷", "BR", "+55", "fallback"))
 
 	// Same assembly path for any other code: emoji + CLDR name + calling code;
 	// emoji and calling code pass through untouched.
-	assert.Equal(t, "🇮🇹 - Itália (+39)", refPhoneCountry(ptCtx, "🇮🇹", "IT", "+39", "🇮🇹 - Italy (+39)"))
+	assert.Equal(t, "🇮🇹 - Itália (+39)", RefPhoneCountry(ptCtx, "🇮🇹", "IT", "+39", "🇮🇹 - Italy (+39)"))
 
 	// Unparseable code: the pre-assembled English fallback label wins.
-	assert.Equal(t, "🏳 - Nowhere (+0)", refPhoneCountry(ptCtx, "🏳", "not-a-code", "+0", "🏳 - Nowhere (+0)"))
+	assert.Equal(t, "🏳 - Nowhere (+0)", RefPhoneCountry(ptCtx, "🏳", "not-a-code", "+0", "🏳 - Nowhere (+0)"))
 }
 
 func TestReference_PerKindHelpers(t *testing.T) {
 	ctx := localeCtx("en")
-	assert.Equal(t, "🇧🇷 - Brazil (+55)", refPhoneCountry(ctx, "🇧🇷", "BR", "+55", "fallback"))
+	assert.Equal(t, "🇧🇷 - Brazil (+55)", RefPhoneCountry(ctx, "🇧🇷", "BR", "+55", "fallback"))
 	// Assembled label: CLDR country + IANA zone + comment (no curated TOML anymore).
 	assert.Equal(t, "United States - America/New_York - Eastern (most areas)",
-		refTimezone(ctx, "America/New_York", "US", "United States", "Eastern (most areas)"))
+		RefTimezone(ctx, "America/New_York", "US", "United States", "Eastern (most areas)"))
 }
 
 func TestReference_TimezoneFallbackAssembly(t *testing.T) {
@@ -74,24 +74,24 @@ func TestReference_TimezoneFallbackAssembly(t *testing.T) {
 	englishCtx := localeCtx("en")
 	assert.Equal(t,
 		"Japan - Asia/Tokyo",
-		refTimezone(englishCtx, "Asia/Tokyo", "JP", "Japan", ""))
+		RefTimezone(englishCtx, "Asia/Tokyo", "JP", "Japan", ""))
 	assert.Equal(t,
 		"Antarctica - Antarctica/Casey - Casey",
-		refTimezone(englishCtx, "Antarctica/Casey", "AQ", "Antarctica", "Casey"))
+		RefTimezone(englishCtx, "Antarctica/Casey", "AQ", "Antarctica", "Casey"))
 
 	// pt-BR: country name is localized via CLDR, zone + comment stay in English.
 	ptCtx := localeCtx("pt-BR")
 	assert.Equal(t,
 		"Japão - Asia/Tokyo",
-		refTimezone(ptCtx, "Asia/Tokyo", "JP", "Japan", ""))
+		RefTimezone(ptCtx, "Asia/Tokyo", "JP", "Japan", ""))
 	assert.Equal(t,
 		"Estados Unidos - America/Los_Angeles - Pacific",
-		refTimezone(ptCtx, "America/Los_Angeles", "US", "United States", "Pacific"))
+		RefTimezone(ptCtx, "America/Los_Angeles", "US", "United States", "Pacific"))
 
 	// Empty country code: falls back to the supplied English name.
 	assert.Equal(t,
 		"UTC - Etc/Custom",
-		refTimezone(ptCtx, "Etc/Custom", "", "UTC", ""))
+		RefTimezone(ptCtx, "Etc/Custom", "", "UTC", ""))
 }
 
 func TestReference_LocalizedRegionName(t *testing.T) {
@@ -125,9 +125,9 @@ func TestReference_LabelsFollowTheCatalogLanguage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := localeCtx(tc.tags...)
-			assert.Equal(t, tc.country, refCountry(ctx, "DE", "fallback"))
-			assert.Equal(t, tc.phoneCountry, refPhoneCountry(ctx, "🇩🇪", "DE", "+49", "fallback"))
-			assert.Equal(t, tc.timezone, refTimezone(ctx, "Europe/Berlin", "DE", "fallback", "most of Germany"))
+			assert.Equal(t, tc.country, RefCountry(ctx, "DE", "fallback"))
+			assert.Equal(t, tc.phoneCountry, RefPhoneCountry(ctx, "🇩🇪", "DE", "+49", "fallback"))
+			assert.Equal(t, tc.timezone, RefTimezone(ctx, "Europe/Berlin", "DE", "fallback", "most of Germany"))
 		})
 	}
 }
@@ -137,8 +137,8 @@ func TestReference_LabelsFollowTheCatalogLanguage(t *testing.T) {
 // as often as not (#936 decision 3). The country's name, in the page's language, is not.
 func TestReference_LabelsIsolateTheirLeftToRightPartsRightToLeft(t *testing.T) {
 	ctx := localeCtx("ar")
-	assert.Equal(t, "🇩🇪 - ألمانيا (\u2066+49\u2069)", refPhoneCountry(ctx, "🇩🇪", "DE", "+49", "fallback"))
+	assert.Equal(t, "🇩🇪 - ألمانيا (\u2066+49\u2069)", RefPhoneCountry(ctx, "🇩🇪", "DE", "+49", "fallback"))
 	assert.Equal(t, "ألمانيا - \u2066Europe/Berlin\u2069 - \u2066most of Germany (BW, BY)\u2069",
-		refTimezone(ctx, "Europe/Berlin", "DE", "fallback", "most of Germany (BW, BY)"))
-	assert.Equal(t, "ألمانيا - \u2066Europe/Berlin\u2069", refTimezone(ctx, "Europe/Berlin", "DE", "fallback", ""))
+		RefTimezone(ctx, "Europe/Berlin", "DE", "fallback", "most of Germany (BW, BY)"))
+	assert.Equal(t, "ألمانيا - \u2066Europe/Berlin\u2069", RefTimezone(ctx, "Europe/Berlin", "DE", "fallback", ""))
 }

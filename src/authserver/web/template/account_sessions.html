@@ -1,0 +1,102 @@
+{{define "title"}}{{ T $.ctx "account.sessions.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "data-page"}}account-sessions{{end}}
+{{define "head"}}{{end}}
+
+{{define "body"}}
+<h1 class="auth-title">{{ T $.ctx "account.sessions.title" }}</h1>
+<p class="auth-lead">{{ T $.ctx "account.sessions.lead" }}</p>
+
+{{- if .flashSuccess }}
+<div class="notice notice-positive mt-4" role="status">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+  <p>{{ .flashSuccess }}</p>
+</div>
+{{- end }}
+
+{{- if .error }}
+<div class="notice notice-danger mt-4" role="alert"><p>{{ .error }}</p></div>
+{{- end }}
+
+<section class="mt-6" aria-labelledby="sessions-heading">
+  <h2 class="text-sm font-semibold text-ink-muted" id="sessions-heading">{{ T $.ctx "account.sessions.active_heading" }}</h2>
+  {{- if .sessions }}
+  <ul class="stacked mt-2">
+    {{- range .sessions }}
+    <li class="panel p-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <p class="font-medium text-ink">
+            {{ SessionDevice $.ctx .DeviceName .DeviceType .DeviceOS }}
+            {{- if .IsCurrent }} <span class="field-hint">({{ T $.ctx "account.sessions.current_badge" }})</span>{{ end }}
+          </p>
+          <p class="field-hint mt-1">
+            {{ T $.ctx "account.sessions.started_label" }} <bdi dir="ltr">{{ DateTime $.ctx .Started }}</bdi> <span class="cell-since">({{ Since $.ctx .Started }})</span>
+          </p>
+          <p class="field-hint">
+            {{ T $.ctx "account.sessions.last_active_label" }} <bdi dir="ltr">{{ DateTime $.ctx .LastAccessed }}</bdi> <span class="cell-since">({{ Since $.ctx .LastAccessed }})</span>
+          </p>
+          {{- if .IPAddress }}
+          <p class="field-hint">{{ T $.ctx "account.sessions.ip_label" }} <bdi dir="ltr">{{ .IPAddress }}</bdi></p>
+          {{- end }}
+          {{- if .Clients }}
+          <p class="field-hint">{{ T $.ctx "account.sessions.apps_label" }} {{ range $i, $c := .Clients }}{{ if $i }}, {{ end }}<bdi>{{ $c.Name }}</bdi>{{ end }}</p>
+          {{- end }}
+        </div>
+        <form method="post" action="{{ $.endSessionAction }}" data-submit-once>
+          <input type="hidden" name="sessionId" value="{{ .ID }}">
+          <button class="button button-danger button-sm" type="submit">{{ T $.ctx "account.sessions.end_button" }}</button>
+        </form>
+      </div>
+    </li>
+    {{- end }}
+  </ul>
+  {{- else }}
+  <p class="field-hint mt-2">{{ T $.ctx "account.sessions.none" }}</p>
+  {{- end }}
+</section>
+
+{{- if .rememberBrowserEnabled }}
+<section class="mt-6" aria-labelledby="remembered-browsers-heading">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-sm font-semibold text-ink-muted" id="remembered-browsers-heading">{{ T $.ctx "account.sessions.remembered_heading" }}</h2>
+    {{- if .rememberedBrowsers }}
+    <form method="post" action="{{ .forgetAllBrowsersAction }}" data-submit-once>
+      <button class="button button-danger button-sm" type="submit">{{ T $.ctx "account.sessions.forget_all_button" }}</button>
+    </form>
+    {{- end }}
+  </div>
+  {{- if .rememberedBrowsers }}
+  <ul class="stacked mt-2">
+    {{- range .rememberedBrowsers }}
+    <li class="panel p-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <p class="font-medium text-ink">{{ RememberedBrowserLabel $.ctx .BrowserName .BrowserOS }}</p>
+          <p class="field-hint mt-1">{{ T $.ctx "account.sessions.remembered_created" }} <bdi dir="ltr">{{ DateTime $.ctx .CreatedAt }}</bdi></p>
+          {{- if .LastUsedAt }}
+          <p class="field-hint">{{ T $.ctx "account.sessions.remembered_last_used" }} <bdi dir="ltr">{{ DateTime $.ctx .LastUsedAt }}</bdi> <span class="cell-since">({{ Since $.ctx .LastUsedAt }})</span></p>
+          {{- end }}
+          <p class="field-hint">{{ T $.ctx "account.sessions.remembered_expires" }} <bdi dir="ltr">{{ DateTime $.ctx .ExpiresAt }}</bdi></p>
+        </div>
+        <form method="post" action="{{ $.forgetBrowserAction }}" data-submit-once>
+          <input type="hidden" name="managementId" value="{{ .ManagementID }}">
+          <button class="button button-danger button-sm" type="submit">{{ T $.ctx "account.sessions.forget_button" }}</button>
+        </form>
+      </div>
+    </li>
+    {{- end }}
+  </ul>
+  {{- else }}
+  <p class="field-hint mt-2">{{ T $.ctx "account.sessions.remembered_none" }}</p>
+  {{- end }}
+</section>
+{{- end }}
+
+{{- if .doneAction }}
+<form method="post" action="{{ .doneAction }}" class="mt-6" data-submit-once>
+  <button class="button button-primary button-block" type="submit">{{ T $.ctx "account.common.done" }}</button>
+</form>
+{{- else if .hubURL }}
+<p class="auth-footer"><a class="text-link" href="{{ .hubURL }}">{{ T $.ctx "account.common.back_to_account" }}</a></p>
+{{- end }}
+{{end}}

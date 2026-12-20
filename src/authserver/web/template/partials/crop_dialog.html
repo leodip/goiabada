@@ -1,0 +1,24 @@
+{{define "crop_dialog"}}
+{{- /* (args ctx title cancel confirm): square-crop dialog for account-picture.js on the
+     auth server's Profile picture card (#1276). The crop area and left-right slider stay LTR
+     even on RTL pages so left stays left on the picture (#936 decision 9). */ -}}
+{{- $ctx := index . 0 }}
+<dialog class="dialog dialog-wide" id="cropDialog" aria-labelledby="cropDialogTitle">
+  <div class="dialog-panel">
+    <h2 class="dialog-title" id="cropDialogTitle">{{ index . 1 }}</h2>
+    <div class="crop-area" id="cropArea" dir="ltr"></div>
+    <div class="crop-controls">
+      <label class="field-label" for="cropZoom">{{ T $ctx "account.picture.crop.zoom" }}</label>
+      <input class="crop-slider" id="cropZoom" type="range" min="0" max="100" step="1" value="0" disabled>
+      <label class="field-label" for="cropX">{{ T $ctx "account.picture.crop.left_right" }}</label>
+      <input class="crop-slider" id="cropX" dir="ltr" type="range" min="0" max="100" step="1" value="50" disabled>
+      <label class="field-label" for="cropY">{{ T $ctx "account.picture.crop.up_down" }}</label>
+      <input class="crop-slider" id="cropY" type="range" min="0" max="100" step="1" value="50" disabled>
+    </div>
+    <div class="dialog-actions">
+      <button class="button" id="cancelCropBtn" type="button">{{ index . 2 }}</button>
+      <button class="button button-primary" id="confirmCropBtn" type="button" disabled>{{ index . 3 }}</button>
+    </div>
+  </div>
+</dialog>
+{{end}}

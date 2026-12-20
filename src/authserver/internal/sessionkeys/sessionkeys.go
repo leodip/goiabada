@@ -65,3 +65,10 @@ const AccountLaunches string = "AccountLaunches"
 // proofs minted when an internal Delete Account step-up ceremony completes (#1275). Only
 // accountlaunch.Store reads or writes it.
 const AccountDeleteProofs string = "AccountDeleteProofs"
+
+// AccountCardFlash holds a one-time PRG status notice for an authserver account card (#1276).
+const AccountCardFlash string = "AccountCardFlash"
+
+// AccountRecoveryCodesFlash holds newly minted one-time recovery codes across the single PRG
+// redirect from POST /account/otp or POST /account/recovery-codes to its read-only display (#1276).
+const AccountRecoveryCodesFlash string = "AccountRecoveryCodesFlash"

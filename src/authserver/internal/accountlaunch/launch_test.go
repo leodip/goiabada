@@ -394,6 +394,7 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 			"client_id":     {"mobile-app"},
 			"id_token_hint": {rawHint},
 			"return_to":     {"https://app.example.com/settings"},
+			"ui_locales":    {"pt-BR"},
 		})
 		require.NoError(t, err)
 
@@ -401,10 +402,11 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 		client.Enabled = false
 		t.Cleanup(func() { client.Enabled = true })
 
-		_, err = ResolveLaunch(context.Background(), db, settings, url.Values{
+		_, parkedLocales, err := ResolveLaunchWithLocales(context.Background(), db, settings, url.Values{
 			parkedrequest.HandleParameter: {handle},
 		}, parser, cipher, now)
-		assert.ErrorIs(t, err, ErrInvalidLaunch)
+		require.ErrorIs(t, err, ErrInvalidLaunch)
+		assert.Equal(t, "pt-BR", parkedLocales)
 	})
 
 	t.Run("return_to removed during 5-minute parking window is refused on GET", func(t *testing.T) {
@@ -422,7 +424,7 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 		_, err = ResolveLaunch(context.Background(), db, settings, url.Values{
 			parkedrequest.HandleParameter: {handle},
 		}, parser, cipher, now)
-		assert.ErrorIs(t, err, ErrInvalidLaunch)
+		require.ErrorIs(t, err, ErrInvalidLaunch)
 	})
 }
 

@@ -27,6 +27,7 @@ func TestAPISettingsGeneralPut_AcceptsAndReturnsNist(t *testing.T) {
 		Issuer:                 settings.Issuer,
 		PasswordPolicy:         "nist",
 		AccountDeletionEnabled: accountDeletionOf(settings.AccountDeletionEnabled),
+		AccountHubEnabled:      accountHubOf(settings.AccountHubEnabled),
 	})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)

@@ -178,11 +178,11 @@ The auth server limits these endpoints. The limits counted by a user or a sign-i
 | `POST /auth/pwd`<br/>Limiter: `pwd_ip_requests` | 120 per minute | every request | IP address | switch on |
 | `POST /auth/otp`<br/>Limiter: `otp` | 5 per 15 minutes | failed authenticator codes | user | always |
 | `POST /auth/recovery-code`<br/>Limiter: `recovery_code` | 5 per 15 minutes | failed recovery codes | user | always |
-| `POST /api/v1/account/email/verification`<br/>Limiter: `email_verification` | 5 per 15 minutes | failed codes | the token's user | always |
-| `POST /api/v1/account/email/verification/send`<br/>Limiter: `email_verification_send` | 5 per 60 minutes | every request | the token's user | always |
-| `PUT /api/v1/account/email`<br/>Limiter: `account_email_change` | 5 per 60 minutes | every request | the token's user | always |
-| `PUT /api/v1/account/password`, `PUT /api/v1/account/otp`, `POST /api/v1/account/recovery-codes`, `DELETE /api/v1/account/recovery-codes`, `DELETE /api/v1/account/email` and `PUT /api/v1/account/username`<br/>Limiter: `account_credential_change` | 10 per 60 minutes, for the six together | every request | the token's user | always |
-| `GET /api/v1/account/export` (downloading one's own data)<br/>Limiter: `account_export` | 5 per 60 minutes | every request | the token's user | always |
+| `POST /api/v1/account/email/verification` and `POST /account/email/verify`<br/>Limiter: `email_verification` | 5 per 15 minutes | failed codes | the signed-in user | always |
+| `POST /api/v1/account/email/verification/send` and `POST /account/email/verify/send`<br/>Limiter: `email_verification_send` | 5 per 60 minutes | every request | the signed-in user | always |
+| `PUT /api/v1/account/email` and `POST /account/email`<br/>Limiter: `account_email_change` | 5 per 60 minutes | every request | the signed-in user | always |
+| `PUT /api/v1/account/password`, `PUT /api/v1/account/otp`, `POST /api/v1/account/recovery-codes`, `DELETE /api/v1/account/recovery-codes`, `DELETE /api/v1/account/email`, `PUT /api/v1/account/username`, `POST /account/password`, `POST /account/email/username`, `POST /account/email/remove`, `POST /account/otp` and `POST /account/recovery-codes`<br/>Limiter: `account_credential_change` | 10 per 60 minutes, together | every request | the signed-in user | always |
+| `GET /api/v1/account/export` and `POST /account/data` (downloading one's own data)<br/>Limiter: `account_export` | 5 per 60 minutes | every request | the signed-in user | always |
 | `PUT /api/v1/account/password`, `PUT /api/v1/account/otp`, `PUT /api/v1/account/email`, `DELETE /api/v1/account/email`, `PUT /api/v1/account/username`, `POST /api/v1/account/recovery-codes`, `DELETE /api/v1/account/recovery-codes` and `POST /api/v1/account/deletion`<br/>Limiter: `account_password` | 5 per 15 minutes, for the eight together | failed passwords, and on the deletion failed authenticator and recovery codes | the token's user | always |
 | `POST /forgot-password`<br/>Limiter: `forgot_pwd_email` | 5 per 5 minutes | every request | sign-in name | always |
 | `POST /forgot-password`<br/>Limiter: `forgot_pwd_ip` | 20 per 5 minutes | every request | IP address | switch on |
@@ -192,6 +192,7 @@ The auth server limits these endpoints. The limits counted by a user or a sign-i
 | `GET /account/activate` and `POST /account/activate`<br/>Limiter: `activate` | 30 per 5 minutes, for the two together | every request | IP address | switch on |
 | `GET /auth/authorize` and `POST /auth/authorize`<br/>Limiter: `authorize` | 120 per minute, for the two together | every request | IP address | switch on |
 | `POST /auth/logout`<br/>Limiter: `logout` | 120 per minute | every request | IP address | switch on |
+| `POST /account/launch/{card}` and `GET /account/launch/{card}`<br/>Limiter: `account_launch` | 120 per minute, for the two together | every request | IP address | switch on |
 | `POST /connect/register` (dynamic client registration)<br/>Limiter: `dcr` | 10 per minute | every request | IP address | switch on |
 | `POST /auth/token` with `grant_type=password`<br/>Limiter: `pwd_account_net` | 10 per 15 minutes | failed sign-ins | IP address and sign-in name, shared with `POST /auth/pwd` | switch on |
 | `POST /auth/token` with `grant_type=password`<br/>Limiter: `pwd_account` | 100 per 60 minutes | failed sign-ins | sign-in name, shared with `POST /auth/pwd` | always |

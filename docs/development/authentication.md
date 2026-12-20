@@ -2754,3 +2754,79 @@ or direct `GET`) or directly from the authserver Account Hub (with no `client_id
   client's row ID for client-launched cards), renders local refusals on `ExpectedSubject` mismatch
   or disabled account, mints `AccountDeletionProof` when `AccountFlowID != ""`, clears the
   ceremony, and redirects to `AccountReturnPath`.
+
+## Authserver Single-Card Account Screens and Account Hub (#1276)
+
+Authserver serves 13 self-service single-card screens, an optional Account Hub (`GET /account`,
+gated by `settings.account_hub_enabled`, default `true`), client launch/return endpoints, and the
+public deletion confirmation page (`GET /account/deleted`) from
+`src/authserver/internal/handlers/accountcardhandlers/`. Every mutation delegates directly to
+`internal/accountops` — none calls the Account REST API over HTTP and none asks for a separate
+password confirmation on the card itself.
+
+- **Canonical card slugs and URLs:**
+  - Launch (`POST` & `GET`, guarded by per-IP `account_launch` limiter `120/min`):
+    `/account/launch/{card}` for each of the 13 slugs: `password`, `email`, `otp`,
+    `recovery-codes`, `data`, `delete`, `sessions`, `applications`, `profile`, `picture`, `phone`,
+    `address`, `legal-documents` (`password` replaces the console's legacy `change-password`).
+    Unknown slugs answer `404`.
+  - Cards & sub-actions:
+    - `/account` (`GET`, Account Hub) and `/account/deleted` (`GET`, public static landing)
+    - `/account/cancel` (`POST`) and `/account/done` (`POST`): delete the launch and redirect
+      `303` to `BuildReturnURL` (`cancelled` / `done`) for client launches, or delete the Hub
+      marker and redirect `303` to `/account` (or `404` if Hub is off)
+    - `/account/password` (`GET`, `POST`)
+    - `/account/email` (`GET`, `POST`), `/account/email/username` (`POST`),
+      `/account/email/remove` (`POST`), `/account/email/pending/cancel` (`POST`),
+      `/account/email/verify` (`GET`, `POST`), `/account/email/verify/send` (`POST`). When
+      `EmailCollection == none`, `/account/email` stays reachable showing only the sign-in
+      username form and the Hub labels it `"Sign-in username"`.
+    - `/account/otp` (`GET`, `POST`)
+    - `/account/recovery-codes` (`GET`, `POST`)
+    - `/account/data` (`GET`, `POST`)
+    - `/account/delete` (`GET`, `POST`)
+    - `/account/sessions` (`GET`), `/account/sessions/end` (`POST`),
+      `/account/sessions/remembered-browsers/forget` (`POST`),
+      `/account/sessions/remembered-browsers/forget-all` (`POST`) — `sessionId` and `managementId`
+      are read strictly via `r.PostFormValue`, never from the URL path or query string.
+    - `/account/applications` (`GET`), `/account/applications/disconnect` (`POST`)
+    - `/account/profile` (`GET`, `POST`), `/account/picture` (`GET`, `POST`, plus
+      `/account/picture/delete` `POST`), `/account/phone` (`GET`, `POST`),
+      `/account/address` (`GET`, `POST`), `/account/legal-documents` (`GET`).
+- **CSRF policy (`csrfPolicy()` in `server.go`):** ONLY the 13 exact `/account/launch/{card}`
+  paths (generated from `accountcardhandlers.LaunchExactPaths()`) are added to `ExactPaths` — no
+  `/account/launch/` prefix exemption and no conditional exemption. Every `/account/{card}` view,
+  mutation, `/account/cancel`, and `/account/done` keeps unconditional CSRF protection even when
+  `id_token_hint` is supplied in the body.
+- **Access & freshness matrix (enforced by `wrapCardRoute` and checked by router-walk test):**
+  - `AccessPublic`: `GET /account/deleted` (always reachable, even with Hub off and no session).
+  - `AccessReturnFlow`: `POST /account/cancel`, `POST /account/done`.
+  - `AccessLiveSession`: `GET /account`, `GET /account/recovery-codes`, `sessions`, `applications`,
+    `profile`, `picture`, `phone`, `address`, `legal-documents`.
+  - `AccessNoRememberedBrowser`: `GET/POST /account/email/verify`,
+    `POST /account/email/verify/send`, `POST /account/email/pending/cancel` (no 5-minute window,
+    steps up if `remembered_browser` is in `amr`).
+  - `AccessFresh` (5-minute window, non-remembered, `level2_optional`, checked on both `GET` and
+    `POST`): `password`, `email` (and `username`/`remove`), `otp`, `POST /account/recovery-codes`,
+    `data`.
+  - `AccessDeleteFlow`: `GET/POST /account/delete` (gated by `settings.AccountDeletionEnabled`;
+    direct Hub `GET /account/delete` mints a Hub marker `StoredLaunch` with empty `ClientID` and
+    `ReturnTo` and redirects `302` to `/account/delete?flow=<id>`; sole-administrator check runs
+    via `accountops.CheckSoleAdministrator` before step-up on `GET` and before consuming the
+    single-use 5-minute flow-scoped deletion proof on `POST`; `accountops.DeleteAccount` runs with
+    `CeremonyVerified: true` and keeps all in-lock account/session/admin checks).
+  - An explicit `flow` query parameter whose `StoredLaunch` is absent or expired renders a
+    localized `400` expired-launch refusal and never silently falls back to the Hub. Loop-stopped
+    refusals show the client `Cancel` form only when `ClientID != ""` (Hub markers show the Hub
+    link instead).
+- **OTP enrollment seed & PRG recovery-code survival:** `GET /account/otp` calls
+  `accountops.GetOTPEnrollment`, which is idempotent for 15 minutes (reusing the pending secret
+  while valid rather than rotating on reload). After first-time OTP enable or recovery-code
+  regeneration, the 10 one-time codes are flashed in `sessionkeys.AccountRecoveryCodesFlash` and
+  served once on the follow-up `GET` on the live session even if the 5-minute freshness window
+  elapsed while the user was saving/copying codes.
+- **Shared rate-limiter buckets:** Browser card mutations share the exact per-subject limiter
+  instances with the Account API (`account_credential_change`, `account_email_change`,
+  `email_verification_send`, `email_verification`, `account_export`) via fail-closed `500`
+  browser wrappers keyed from `reqctx.AccountCardSubjectFrom`, returning browser `429` responses.
+  Browser cards never attach `account_password` (no password field on cards).

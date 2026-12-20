@@ -48,6 +48,7 @@ func saveGeneralSettings(t *testing.T, adminToken string, mutate func(*api.Updat
 	require.NoError(t, json.NewDecoder(getResp.Body).Decode(&current))
 
 	accountDeletion := current.AccountDeletionEnabled
+	accountHub := current.AccountHubEnabled
 	putReq := api.UpdateSettingsGeneralRequest{
 		AppName:                 current.AppName,
 		Issuer:                  current.Issuer,
@@ -59,6 +60,7 @@ func saveGeneralSettings(t *testing.T, adminToken string, mutate func(*api.Updat
 		ImplicitFlowEnabled:                       current.ImplicitFlowEnabled,
 		ResourceOwnerPasswordCredentialsEnabled:   current.ResourceOwnerPasswordCredentialsEnabled,
 		AccountDeletionEnabled:                    &accountDeletion,
+		AccountHubEnabled:                         &accountHub,
 	}
 	mutate(&putReq)
 	putResp := makeAPIRequest(t, http.MethodPut, endpoint, adminToken, putReq)

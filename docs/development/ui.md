@@ -243,7 +243,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `footer-link` fieldset, whose per-language labels sit in `footer-languages` (`footer-language-row`s). An uploaded image is an `image-upload`
   with an `image-preview` (`-square` for a logo), cropped in the `crop_dialog` partial: a
   `crop-area` the cropper draws in, and `crop-controls` whose `crop-slider`s do what dragging does,
-  so a crop needs neither a pointer nor a drag.
+  so a crop needs neither a pointer nor a drag. The auth server's `account-picture` card vendors
+  the same pinned `cropperjs` bundle under `src/authserver/web/static/vendor/cropperjs/` (checked
+  against `versions.yaml` by `vendored_test.go` and excluded from `html_sink_lint_test.go` via
+  `withoutVendored`) and drives it progressively from `static/account-picture.js` (reading all
+  localized strings from `data-*` attributes and submitting the cropped image through the native
+  multipart form so JS-off upload stays intact) (#1276).
   A `check-row` wraps its checkbox in a native `<label class="check-row" for="…">` matching the
   input's `id`, preserving the full row as a click target, hover and dimming, and sets
   `aria-labelledby` on the input to the unique `id` of its visible label element alone (usually

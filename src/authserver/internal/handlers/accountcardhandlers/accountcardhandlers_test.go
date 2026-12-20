@@ -1,0 +1,783 @@
+package accountcardhandlers
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
+	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/authflow"
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/identity"
+	"github.com/leodip/goiabada/core/routing"
+	"github.com/leodip/goiabada/core/sessionstore"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+type memSessionStore struct {
+	mu     sync.Mutex
+	values map[string]any
+}
+
+func newMemSessionStore() *memSessionStore {
+	return &memSessionStore{values: make(map[string]any)}
+}
+
+func (s *memSessionStore) Get(_ *http.Request, _ string) (*sessionstore.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := make(map[string]any, len(s.values))
+	for k, v := range s.values {
+		cp[k] = v
+	}
+	return &sessionstore.Session{Values: cp}, nil
+}
+
+func (s *memSessionStore) ChangeAndSave(_ *http.Request, _ http.ResponseWriter, _ *sessionstore.Session,
+	change func(values map[string]any) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return change(s.values)
+}
+
+type stubCeremonyStore struct {
+	added []*ceremony.AuthContext
+}
+
+func (s *stubCeremonyStore) AddAuthContext(_ http.ResponseWriter, _ *http.Request, ac *ceremony.AuthContext) error {
+	s.added = append(s.added, ac)
+	return nil
+}
+
+type stubSessionValidator struct {
+	valid bool
+}
+
+func (v stubSessionValidator) HasValidUserSession(_ *record.UserSession, _ int, _ int, _ *int64) bool {
+	return v.valid
+}
+
+type stubAuditLogger struct {
+	events []string
+}
+
+func (l *stubAuditLogger) Log(_ context.Context, event string, _ map[string]interface{}) {
+	l.events = append(l.events, event)
+}
+
+type recordedRender struct {
+	template string
+	data     map[string]interface{}
+}
+
+type stubRenderer struct {
+	last recordedRender
+}
+
+func (r *stubRenderer) RenderTemplate(w http.ResponseWriter, _ *http.Request, _, templateName string, data map[string]interface{}) error {
+	r.last = recordedRender{template: templateName, data: data}
+	if status, ok := data["_httpStatus"].(int); ok && status != 0 {
+		w.WriteHeader(status)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	return nil
+}
+
+func (r *stubRenderer) InternalServerError(w http.ResponseWriter, _ *http.Request, _ error) {
+	r.last = recordedRender{}
+	w.WriteHeader(http.StatusInternalServerError)
+}
+
+func (r *stubRenderer) NotFound(w http.ResponseWriter, _ *http.Request) {
+	r.last = recordedRender{}
+	w.WriteHeader(http.StatusNotFound)
+}
+
+type testHarness struct {
+	db            *datamocks.Database
+	renderer      *stubRenderer
+	ceremonyStore *stubCeremonyStore
+	launchStore   *accountlaunch.Store
+	deps          *Deps
+	router        *routing.Router
+	now           time.Time
+}
+
+func newTestHarness(t *testing.T) *testHarness {
+	t.Helper()
+	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	db := datamocks.NewDatabase(t)
+	ss := newMemSessionStore()
+	cs := &stubCeremonyStore{}
+	rend := &stubRenderer{}
+	audit := &stubAuditLogger{}
+	ls := accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName)
+
+	h := &testHarness{
+		db:            db,
+		renderer:      rend,
+		ceremonyStore: cs,
+		launchStore:   ls,
+		now:           now,
+	}
+	deps := &Deps{
+		Database:         db,
+		Renderer:         rend,
+		SessionStore:     ss,
+		CeremonyStore:    cs,
+		LaunchStore:      ls,
+		AccountCeremony:  authflow.NewAccountCeremony(db, stubSessionValidator{valid: true}),
+		SessionValidator: stubSessionValidator{valid: true},
+		AuditLogger:      audit,
+		ProfileValidator: accountvalidation.NewProfileValidator(db),
+		BaseURL:          "https://auth.example.com",
+		Now:              func() time.Time { return h.now },
+	}
+	h.deps = deps
+	r := routing.New()
+	Register(r, nil, deps)
+	h.router = r
+	return h
+}
+
+func defaultSettings() *record.Settings {
+	return &record.Settings{
+		ID:                              1,
+		AppName:                         "Acme",
+		Issuer:                          "https://auth.example.com",
+		AccountHubEnabled:               true,
+		AccountDeletionEnabled:          true,
+		SMTPEnabled:                     true,
+		SignInIdentifier:                identity.Email,
+		EmailCollection:                 identity.Required,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
+		UserSessionIdleTimeoutInSeconds: 7200,
+		UserSessionMaxLifetimeInSeconds: 86400,
+	}
+}
+
+func freshSession(now time.Time, user *record.User) *record.UserSession {
+	return &record.UserSession{
+		ID:                10,
+		SessionIdentifier: "sess-abc",
+		UserID:            user.ID,
+		User:              *user,
+		Started:           now.Add(-2 * time.Minute),
+		LastAccessed:      now.Add(-10 * time.Second),
+		AuthTime:          now.Add(-1 * time.Minute),
+		Level1AuthTime:    now.Add(-1 * time.Minute),
+		AuthMethods:       "pwd",
+		ACRLevel:          record.ACRLevel2Optional,
+	}
+}
+
+func (h *testHarness) stubLiveSession(us *record.UserSession) {
+	u := us.User
+	h.db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, us.SessionIdentifier).Return(us, nil).Maybe()
+	h.db.On("UserSessionLoadUser", mock.Anything, mock.Anything, us).Return(nil).Maybe()
+	h.db.On("GetUserBySubject", mock.Anything, mock.Anything, u.Subject).Return(&u, nil).Maybe()
+}
+
+func withRequestContext(req *http.Request, settings *record.Settings, sessionID string) *http.Request {
+	ctx := reqctx.WithSettings(req.Context(), settings)
+	if sessionID != "" {
+		ctx = reqctx.WithSessionIdentifier(ctx, sessionID)
+	}
+	return req.WithContext(ctx)
+}
+
+func TestAccessControl_HubDisabledAndDeletedPublic(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	settings.AccountHubEnabled = false
+
+	user := &record.User{ID: 1, Subject: "sub-1", Enabled: true, Email: "ada@example.com"}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+
+	// Direct Hub and direct card visits return 404 when AccountHubEnabled is false.
+	for _, path := range []string{"/account", "/account/profile", "/account/delete"} {
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, path, nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusNotFound, rr.Code, "expected 404 on %s with Hub off", path)
+	}
+
+	// Static /account/deleted stays public 200 even with Hub off and no session.
+	reqDel := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/deleted", nil), settings, "")
+	rrDel := httptest.NewRecorder()
+	h.router.ServeHTTP(rrDel, reqDel)
+	assert.Equal(t, http.StatusOK, rrDel.Code)
+	assert.Equal(t, "/account_deleted.html", h.renderer.last.template)
+
+	// Client-launched card still works when Hub is off!
+	flowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+	saveReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), saveReq, accountlaunch.StoredLaunch{
+		FlowID:          flowID,
+		ClientID:        "portal",
+		ReturnTo:        "https://portal.example/cb",
+		ExpectedSubject: user.Subject,
+	}))
+	h.db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "portal").Return(&record.Client{ID: 7, ClientIdentifier: "portal"}, nil).Maybe()
+	h.db.On("ClientHasLogo", mock.Anything, mock.Anything, int64(7)).Return(false, nil).Maybe()
+
+	reqCard := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow="+flowID, nil), settings, us.SessionIdentifier)
+	rrCard := httptest.NewRecorder()
+	h.router.ServeHTTP(rrCard, reqCard)
+	assert.Equal(t, http.StatusOK, rrCard.Code)
+	assert.Equal(t, "/account_profile.html", h.renderer.last.template)
+}
+
+func TestAccessControl_ExpiredFlowNeverFallsBackToHub(t *testing.T) {
+	h := newTestHarness(t)
+	user := &record.User{ID: 1, Subject: "sub-1", Enabled: true, Email: "ada@example.com"}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+
+	t.Run("Hub enabled shows Hub-aware expired text and Hub link", func(t *testing.T) {
+		settings := defaultSettings()
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow=unknown-expired-flow", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+		assert.Equal(t, "/account", h.renderer.last.data["hubURL"])
+		assert.Contains(t, h.renderer.last.data["error"], "open your account page")
+	})
+
+	t.Run("Hub disabled shows application-only expired text and no Hub link", func(t *testing.T) {
+		settings := defaultSettings()
+		settings.AccountHubEnabled = false
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow=unknown-expired-flow", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+		assert.Nil(t, h.renderer.last.data["hubURL"])
+		assert.NotContains(t, h.renderer.last.data["error"], "open your account page")
+		assert.Contains(t, h.renderer.last.data["error"], "Start again from your application.")
+	})
+}
+
+func TestAccessControl_FreshnessAndNoRememberedBrowser(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	user := &record.User{ID: 1, Subject: "sub-1", Enabled: true, Email: "ada@example.com", EmailVerified: false}
+
+	// Session authenticated 10 minutes ago (>5m), NOT remembered browser.
+	staleNormal := freshSession(h.now, user)
+	staleNormal.AuthTime = h.now.Add(-10 * time.Minute)
+	staleNormal.Level1AuthTime = h.now.Add(-10 * time.Minute)
+	staleNormal.AuthMethods = "pwd"
+	h.stubLiveSession(staleNormal)
+
+	// AccessNoRememberedBrowser (/account/email/verify) allows >5m non-remembered session!
+	reqVerify := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email/verify", nil), settings, staleNormal.SessionIdentifier)
+	rrVerify := httptest.NewRecorder()
+	h.router.ServeHTTP(rrVerify, reqVerify)
+	assert.Equal(t, http.StatusOK, rrVerify.Code)
+	assert.Equal(t, "/account_email_verification.html", h.renderer.last.template)
+
+	// AccessFresh (/account/password) triggers step-up on GET when >5m!
+	reqPwd := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/password", nil), settings, staleNormal.SessionIdentifier)
+	rrPwd := httptest.NewRecorder()
+	h.router.ServeHTTP(rrPwd, reqPwd)
+	assert.Equal(t, http.StatusFound, rrPwd.Code)
+	assert.Contains(t, rrPwd.Header().Get("Location"), "?ceremony=")
+
+	// AccessFresh triggers step-up on POST too when >5m!
+	reqPwdPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader("newPassword=abc&confirmPassword=abc")), settings, staleNormal.SessionIdentifier)
+	reqPwdPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rrPwdPost := httptest.NewRecorder()
+	h.router.ServeHTTP(rrPwdPost, reqPwdPost)
+	assert.Equal(t, http.StatusFound, rrPwdPost.Code)
+	assert.Contains(t, rrPwdPost.Header().Get("Location"), "?ceremony=")
+
+	// RememberedBrowser session is rejected by AccessNoRememberedBrowser -> step-up!
+	remSession := freshSession(h.now, user)
+	remSession.SessionIdentifier = "sess-remembered"
+	remSession.AuthMethods = "pwd remembered_browser"
+	h.stubLiveSession(remSession)
+
+	reqRem := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email/verify", nil), settings, remSession.SessionIdentifier)
+	rrRem := httptest.NewRecorder()
+	h.router.ServeHTTP(rrRem, reqRem)
+	assert.Equal(t, http.StatusFound, rrRem.Code)
+	assert.Contains(t, rrRem.Header().Get("Location"), "?ceremony=")
+}
+
+func TestDeleteFlow_HubMarkerSoleAdminOrderProofAndLoopStopCancel(t *testing.T) {
+	t.Run("direct Hub GET /account/delete mints Hub marker and redirects to ?flow=<id>", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 1, Subject: "sub-1", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusFound, rr.Code)
+
+		loc, err := url.Parse(rr.Header().Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, "/account/delete", loc.Path)
+		flowID := loc.Query().Get("flow")
+		require.NotEmpty(t, flowID)
+
+		// Stored marker has empty ClientID and ReturnTo and is recognized by GetLaunch.
+		stored, err := h.launchStore.GetLaunch(httptest.NewRequest(http.MethodGet, "/", nil), flowID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.Empty(t, stored.ClientID)
+		assert.Empty(t, stored.ReturnTo)
+
+		// If this Hub delete marker hits loop-stopped (signed_in_again=1 without proof),
+		// it renders Hub link and NO client Cancel action (#1276).
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("AcquireManagePermissionRow", mock.Anything, mock.Anything).Return(int64(100), nil)
+		h.db.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, mock.Anything, user.ID, int64(100)).Return(nil, nil)
+		h.db.On("GetUserRolesByUserID", mock.Anything, mock.Anything, user.ID).Return([]record.UserRole{}, nil)
+		h.db.On("GetUserGroupsByUserID", mock.Anything, mock.Anything, user.ID).Return([]record.UserGroup{}, nil)
+		reqLoop := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete?flow="+flowID+"&signed_in_again=1", nil), settings, us.SessionIdentifier)
+		rrLoop := httptest.NewRecorder()
+		h.router.ServeHTTP(rrLoop, reqLoop)
+		assert.Equal(t, http.StatusForbidden, rrLoop.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+		assert.Equal(t, "/account", h.renderer.last.data["hubURL"])
+		assert.Nil(t, h.renderer.last.data["cancelAction"], "Hub delete marker must not offer client Cancel")
+	})
+
+	t.Run("P6 sole administrator checked BEFORE step-up on GET and BEFORE consuming proof on POST", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		admin := &record.User{ID: 9, Subject: "sub-admin", Enabled: true, Email: "admin@example.com"}
+		// Stale session with NO deletion proof — step-up would normally fire if sole-admin were checked after.
+		us := freshSession(h.now, admin)
+		us.AuthTime = h.now.Add(-20 * time.Minute)
+		h.stubLiveSession(us)
+
+		// Make user the sole administrator holding authserver:manage.
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("AcquireManagePermissionRow", mock.Anything, mock.Anything).Return(int64(100), nil)
+		h.db.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, mock.Anything, admin.ID, int64(100)).Return(&record.UserPermission{UserID: admin.ID, PermissionID: 100}, nil)
+		h.db.On("CountEnabledUsersHoldingPermission", mock.Anything, mock.Anything, int64(100)).Return(1, nil)
+
+		flowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{FlowID: flowID}))
+		// Also seed a valid deletion proof to verify POST refuses BEFORE consuming it!
+		require.NoError(t, h.launchStore.RecordDeletionProof(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.DeletionProof{
+			FlowID:              flowID,
+			UserID:              admin.ID,
+			SessionIdentifier:   us.SessionIdentifier,
+			AuthStateGeneration: admin.AuthStateGeneration,
+			VerifiedAt:          h.now,
+			ExpiresAt:           h.now.Add(5 * time.Minute),
+		}))
+
+		// GET renders sole-admin refusal directly instead of redirecting to step-up.
+		reqGet := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		rrGet := httptest.NewRecorder()
+		h.router.ServeHTTP(rrGet, reqGet)
+		assert.Equal(t, http.StatusOK, rrGet.Code)
+		assert.Equal(t, "/account_delete.html", h.renderer.last.template)
+		assert.Equal(t, true, h.renderer.last.data["soleAdmin"])
+
+		// POST refuses sole-admin WITHOUT consuming the deletion proof.
+		reqPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		rrPost := httptest.NewRecorder()
+		h.router.ServeHTTP(rrPost, reqPost)
+		assert.Equal(t, http.StatusBadRequest, rrPost.Code)
+		stillValid, err := h.launchStore.HasValidDeletionProof(httptest.NewRequest(http.MethodGet, "/", nil), flowID, admin.ID, us.SessionIdentifier, admin.AuthStateGeneration, h.now)
+		require.NoError(t, err)
+		assert.True(t, stillValid, "sole-admin refusal on POST must not consume the deletion proof")
+	})
+
+	t.Run("fresh 10s-old session without flow-scoped proof still requires step-up", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 2, Subject: "sub-2", Enabled: true, Email: "bob@example.com"}
+		us := freshSession(h.now, user)
+		us.AuthTime = h.now.Add(-10 * time.Second)
+		h.stubLiveSession(us)
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("AcquireManagePermissionRow", mock.Anything, mock.Anything).Return(int64(100), nil)
+		h.db.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, mock.Anything, user.ID, int64(100)).Return(nil, nil)
+		h.db.On("GetUserRolesByUserID", mock.Anything, mock.Anything, user.ID).Return([]record.UserRole{}, nil)
+		h.db.On("GetUserGroupsByUserID", mock.Anything, mock.Anything, user.ID).Return([]record.UserGroup{}, nil)
+
+		flowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{FlowID: flowID}))
+
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Contains(t, rr.Header().Get("Location"), "?ceremony=")
+		require.Len(t, h.ceremonyStore.added, 1)
+		assert.Equal(t, flowID, h.ceremonyStore.added[0].Request().AccountFlowID)
+	})
+}
+
+func TestReturnHandlers_CancelAndDoneForClientAndHubMarker(t *testing.T) {
+	t.Run("client-launched cancel and done redirect via BuildReturnURL and delete launch", func(t *testing.T) {
+		for _, tc := range []struct {
+			path       string
+			wantStatus string
+		}{
+			{"/account/cancel", "cancelled"},
+			{"/account/done", "done"},
+		} {
+			h := newTestHarness(t)
+			settings := defaultSettings()
+			flowID, err := accountlaunch.NewFlowID()
+			require.NoError(t, err)
+			require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+				FlowID:       flowID,
+				ClientID:     "portal",
+				ReturnTo:     "https://portal.example/account",
+				State:        "xyz123",
+				StatePresent: true,
+			}))
+
+			req := withRequestContext(httptest.NewRequest(http.MethodPost, tc.path+"?flow="+flowID, nil), settings, "")
+			rr := httptest.NewRecorder()
+			h.router.ServeHTTP(rr, req)
+			require.Equal(t, http.StatusSeeOther, rr.Code)
+			loc, err := url.Parse(rr.Header().Get("Location"))
+			require.NoError(t, err)
+			assert.Equal(t, "https", loc.Scheme)
+			assert.Equal(t, "portal.example", loc.Host)
+			assert.Equal(t, "/account", loc.Path)
+			assert.Equal(t, tc.wantStatus, loc.Query().Get("status"))
+			assert.Equal(t, "xyz123", loc.Query().Get("state"))
+
+			// Launch was deleted.
+			gone, err := h.launchStore.GetLaunch(httptest.NewRequest(http.MethodGet, "/", nil), flowID)
+			require.NoError(t, err)
+			assert.Nil(t, gone)
+		}
+	})
+
+	t.Run("Hub marker cancel redirects to /account and deletes marker (never calls BuildReturnURL)", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		flowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+			FlowID: flowID,
+		}))
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/cancel?flow="+flowID, nil), settings, "")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, "/account", rr.Header().Get("Location"))
+
+		gone, err := h.launchStore.GetLaunch(httptest.NewRequest(http.MethodGet, "/", nil), flowID)
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+	})
+
+	t.Run("client-launched loop-stop offers Cancel form", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 1, Subject: "sub-other", Enabled: true, Email: "other@example.com"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+		h.db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "portal").Return(&record.Client{ID: 7, ClientIdentifier: "portal"}, nil).Maybe()
+		h.db.On("ClientHasLogo", mock.Anything, mock.Anything, int64(7)).Return(false, nil).Maybe()
+
+		flowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+			FlowID:          flowID,
+			ClientID:        "portal",
+			ReturnTo:        "https://portal.example/cb",
+			ExpectedSubject: "sub-expected",
+		}))
+
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/password?flow="+flowID+"&signed_in_again=1", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusForbidden, rr.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+		assert.Equal(t, "/account/cancel?flow="+flowID, h.renderer.last.data["cancelAction"])
+	})
+}
+
+func TestPRGRecoveryCodesSurviveFiveMinuteFreshnessBoundary(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	user := &record.User{ID: 5, Subject: "sub-5", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+
+	// Flash newly minted codes right after enabling OTP, then advance clock 7 minutes (>5m fresh window).
+	require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user.ID, "", CardOTP, []string{"CODE-1111", "CODE-2222"}))
+	h.now = h.now.Add(7 * time.Minute)
+
+	// GET /account/otp MUST display the flashed one-time codes on the live session instead of triggering step-up!
+	req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+	rr := httptest.NewRecorder()
+	h.router.ServeHTTP(rr, req)
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "/account_otp.html", h.renderer.last.template)
+	assert.Equal(t, []string{"CODE-1111", "CODE-2222"}, h.renderer.last.data["newRecoveryCodes"])
+
+	// Subsequent GET after flash is cleared enforces the 5m freshness window again.
+	req2 := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+	rr2 := httptest.NewRecorder()
+	h.router.ServeHTTP(rr2, req2)
+	assert.Equal(t, http.StatusFound, rr2.Code)
+	assert.Contains(t, rr2.Header().Get("Location"), "?ceremony=")
+}
+
+func TestUsernameOnlyMode_HubLabelAndEmailCardReachable(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	settings.SignInIdentifier = identity.Username
+	settings.EmailCollection = identity.None
+
+	user := &record.User{ID: 3, Subject: "sub-3", Enabled: true, Username: "ada"}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+	h.db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Maybe()
+
+	// Hub renders "Sign-in username" for /account/email and hides email verification banner.
+	reqHub := withRequestContext(httptest.NewRequest(http.MethodGet, "/account", nil), settings, us.SessionIdentifier)
+	rrHub := httptest.NewRecorder()
+	h.router.ServeHTTP(rrHub, reqHub)
+	require.Equal(t, http.StatusOK, rrHub.Code)
+	assert.Equal(t, "/account_hub.html", h.renderer.last.template)
+	assert.Equal(t, false, h.renderer.last.data["emailNeedsVerification"])
+	links, ok := h.renderer.last.data["securityLinks"].([]hubCardLink)
+	require.True(t, ok)
+	foundUsernameLink := false
+	for _, l := range links {
+		if l.Href == "/account/email" {
+			foundUsernameLink = true
+			assert.Equal(t, "Sign-in username", l.Title)
+		}
+	}
+	assert.True(t, foundUsernameLink, "expected /account/email link in Hub when EmailCollection is none")
+
+	// GET /account/email stays reachable and enables only the username form.
+	reqEmail := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), settings, us.SessionIdentifier)
+	rrEmail := httptest.NewRecorder()
+	h.router.ServeHTTP(rrEmail, reqEmail)
+	require.Equal(t, http.StatusOK, rrEmail.Code)
+	assert.Equal(t, "/account_email.html", h.renderer.last.template)
+	assert.Equal(t, false, h.renderer.last.data["showEmail"])
+	assert.Equal(t, true, h.renderer.last.data["showUsername"])
+}
+
+func TestSessionsActions_IgnoreQueryStringIDsAndReadPostFormOnly(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	user := &record.User{ID: 4, Subject: "sub-4", Enabled: true, Email: "ada@example.com"}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+	h.db.On("GetUserSessionsByUserID", mock.Anything, mock.Anything, user.ID).Return([]record.UserSession{*us}, nil).Maybe()
+	h.db.On("UserSessionsLoadClients", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+
+	// P8: sessionId in query string only MUST be ignored -> error_invalid_session (never calls EndSession).
+	reqEnd := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/sessions/end?sessionId=99", nil), settings, us.SessionIdentifier)
+	rrEnd := httptest.NewRecorder()
+	h.router.ServeHTTP(rrEnd, reqEnd)
+	assert.Equal(t, http.StatusBadRequest, rrEnd.Code)
+	assert.Equal(t, "/account_sessions.html", h.renderer.last.template)
+	assert.NotEmpty(t, h.renderer.last.data["error"])
+
+	// P8: managementId in query string only MUST be ignored -> error_invalid_browser.
+	reqForget := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/sessions/remembered-browsers/forget?managementId=0123456789abcdef0123456789abcdef", nil), settings, us.SessionIdentifier)
+	rrForget := httptest.NewRecorder()
+	h.router.ServeHTTP(rrForget, reqForget)
+	assert.Equal(t, http.StatusBadRequest, rrForget.Code)
+	assert.Equal(t, "/account_sessions.html", h.renderer.last.template)
+	assert.NotEmpty(t, h.renderer.last.data["error"])
+}
+
+func TestAccessControl_HubAlways404WhenDisabledAndFlowBoundToCard(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	settings.AccountHubEnabled = false
+
+	user := &record.User{ID: 11, Subject: "sub-11", Enabled: true, Email: "ada@example.com"}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+	h.db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "portal").Return(&record.Client{ID: 7, ClientIdentifier: "portal"}, nil).Maybe()
+	h.db.On("ClientHasLogo", mock.Anything, mock.Anything, int64(7)).Return(false, nil).Maybe()
+
+	// Save a client launch explicitly bound to CardPassword.
+	pwdFlowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+	require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+		FlowID:          pwdFlowID,
+		Card:            CardPassword,
+		ClientID:        "portal",
+		ReturnTo:        "https://portal.example/cb",
+		ExpectedSubject: user.Subject,
+	}))
+
+	// C5: GET /account?flow=<client-flow> MUST still return 404 when AccountHubEnabled is false!
+	reqHub := withRequestContext(httptest.NewRequest(http.MethodGet, "/account?flow="+pwdFlowID, nil), settings, us.SessionIdentifier)
+	rrHub := httptest.NewRecorder()
+	h.router.ServeHTTP(rrHub, reqHub)
+	assert.Equal(t, http.StatusNotFound, rrHub.Code)
+
+	// C5: Reusing a password flow on /account/profile MUST be refused (400 expired-launch)!
+	reqCrossCard := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/profile?flow="+pwdFlowID, nil), settings, us.SessionIdentifier)
+	rrCrossCard := httptest.NewRecorder()
+	h.router.ServeHTTP(rrCrossCard, reqCrossCard)
+	assert.Equal(t, http.StatusBadRequest, rrCrossCard.Code)
+	assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+
+	// Sub-route of a launched card (/account/email/verify for CardEmail) IS allowed.
+	emailFlowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+	require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+		FlowID:          emailFlowID,
+		Card:            CardEmail,
+		ClientID:        "portal",
+		ReturnTo:        "https://portal.example/cb",
+		ExpectedSubject: user.Subject,
+	}))
+	reqSub := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email/verify?flow="+emailFlowID, nil), settings, us.SessionIdentifier)
+	rrSub := httptest.NewRecorder()
+	h.router.ServeHTTP(rrSub, reqSub)
+	assert.Equal(t, http.StatusOK, rrSub.Code)
+	assert.Equal(t, "/account_email_verification.html", h.renderer.last.template)
+}
+
+func TestEmailHandlers_StaleSessionNoStepUpAndConfirmRequiredAndUnchanged(t *testing.T) {
+	t.Run("pending cancel on >5m session redirects to /account/email/verify without step-up", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{
+			ID:                            12,
+			Subject:                       "sub-12",
+			Enabled:                       true,
+			Email:                         "ada@example.com",
+			PendingEmail:                  sql.NullString{String: "new@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: h.now.Add(-2 * time.Minute), Valid: true},
+		}
+		stale := freshSession(h.now, user)
+		stale.AuthTime = h.now.Add(-10 * time.Minute)
+		stale.Level1AuthTime = h.now.Add(-10 * time.Minute)
+		h.stubLiveSession(stale)
+		h.db.On("TryCancelPendingEmailChange", mock.Anything, mock.Anything, user.ID, user.Email, "new@example.com", mock.Anything, mock.Anything).Return(true, h.now, nil)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email/pending/cancel", nil), settings, stale.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, "/account/email/verify", rr.Header().Get("Location"))
+	})
+
+	t.Run("missing confirmEmail refused and current email unchanged even with pending change", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{
+			ID:                            13,
+			Subject:                       "sub-13",
+			Enabled:                       true,
+			Email:                         "ada@example.com",
+			PendingEmail:                  sql.NullString{String: "other@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: h.now.Add(-2 * time.Minute), Valid: true},
+		}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		// Missing confirmEmail is refused.
+		reqMissing := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email", strings.NewReader("email=new@example.com")), settings, us.SessionIdentifier)
+		reqMissing.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrMissing := httptest.NewRecorder()
+		h.router.ServeHTTP(rrMissing, reqMissing)
+		assert.Equal(t, http.StatusBadRequest, rrMissing.Code)
+		assert.Equal(t, "confirmEmail", h.renderer.last.data["errorField"])
+
+		// Resubmitting current email while a change is pending redirects to /account/email (NOT /account/email/verify).
+		reqSame := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email", strings.NewReader("email=ada@example.com&confirmEmail=ada@example.com")), settings, us.SessionIdentifier)
+		reqSame.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrSame := httptest.NewRecorder()
+		h.router.ServeHTTP(rrSame, reqSame)
+		assert.Equal(t, http.StatusSeeOther, rrSame.Code)
+		assert.Equal(t, "/account/email", rrSame.Header().Get("Location"))
+	})
+}
+
+func TestProfilePost_GenderAndSharedTimezoneCountryPreserved(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	user := &record.User{
+		ID:                  14,
+		Subject:             "sub-14",
+		Enabled:             true,
+		Email:               "ada@example.com",
+		Gender:              "female",
+		ZoneInfoCountryName: "Germany",
+		ZoneInfo:            "Europe/Berlin",
+	}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+	datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+	h.db.On("GetUserByIDForUpdate", mock.Anything, mock.Anything, user.ID).Return(user, nil)
+	h.db.On("GetSettingsByIDForShare", mock.Anything, mock.Anything, int64(1)).Return(settings, nil)
+	h.db.On("SetUserProfile", mock.Anything, mock.Anything, mock.MatchedBy(func(u *record.User) bool {
+		return u.Gender == "female" && u.ZoneInfoCountryName == "Germany" && u.ZoneInfo == "Europe/Berlin"
+	}), true).Return(nil)
+
+	form := url.Values{
+		"givenName": {"Ada"},
+		"gender":    {"0"},
+		"zoneInfo":  {"Germany___Europe/Berlin"},
+	}
+	req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/profile", strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	h.router.ServeHTTP(rr, req)
+	assert.Equal(t, http.StatusSeeOther, rr.Code)
+	assert.Equal(t, "/account/profile", rr.Header().Get("Location"))
+}
+
+func TestRecoveryCodesFlash_ExpiredEntryPurgedFromSession(t *testing.T) {
+	h := newTestHarness(t)
+	settings := defaultSettings()
+	user := &record.User{ID: 15, Subject: "sub-15", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+	us := freshSession(h.now, user)
+	h.stubLiveSession(us)
+
+	require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user.ID, "", CardOTP, []string{"EXPIRED-1"}))
+	// Advance past 15-minute expiration.
+	h.now = h.now.Add(16 * time.Minute)
+
+	req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+	rr := httptest.NewRecorder()
+	h.router.ServeHTTP(rr, req)
+	// Session is now >5m stale so step-up fires, AND the expired flash entry was purged!
+	assert.Equal(t, http.StatusFound, rr.Code)
+	sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+	require.NoError(t, err)
+	assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "expired recovery codes flash must be purged from session storage")
+}

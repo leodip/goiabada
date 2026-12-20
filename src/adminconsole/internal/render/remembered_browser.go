@@ -2,10 +2,9 @@ package render
 
 import (
 	"context"
-	"strings"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
-	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/displayfmt"
 )
 
 // IsCanonicalRememberedBrowserManagementID reports whether id is exactly 32 lowercase ASCII hex
@@ -15,32 +14,17 @@ func IsCanonicalRememberedBrowserManagementID(id string) bool {
 	return apiclient.IsCanonicalRememberedBrowserManagementID(id)
 }
 
-// RememberedBrowserName formats a remembered browser's approximate browser name for display,
-// falling back to a localized unknown-browser label only when empty, whitespace-only, or exact
-// "Unknown" (#1170 decision 7). Returns a plain string so html/template escapes it everywhere.
+// RememberedBrowserName formats a remembered browser's approximate browser name for display.
 func RememberedBrowserName(ctx context.Context, name string) string {
-	if strings.TrimSpace(name) == "" || name == "Unknown" {
-		return i18n.T(ctx, "common.remembered_browser.unknown_browser")
-	}
-	return name
+	return displayfmt.RememberedBrowserName(ctx, name)
 }
 
-// RememberedBrowserOS formats a remembered browser's approximate operating system name for
-// display, falling back to a localized unknown-OS label only when empty, whitespace-only, or exact
-// "Unknown" (#1170 decision 7). Returns a plain string so html/template escapes it everywhere.
+// RememberedBrowserOS formats a remembered browser's approximate operating system name for display.
 func RememberedBrowserOS(ctx context.Context, os string) string {
-	if strings.TrimSpace(os) == "" || os == "Unknown" {
-		return i18n.T(ctx, "common.remembered_browser.unknown_os")
-	}
-	return os
+	return displayfmt.RememberedBrowserOS(ctx, os)
 }
 
-// RememberedBrowserLabel formats a remembered browser's browser and OS together for confirmation
-// dialogs and accessible action names (#1170 decision 7). i18n.T automatically isolates each
-// interpolated part on right-to-left pages while leaving left-to-right text untouched.
+// RememberedBrowserLabel formats a remembered browser's browser and OS together.
 func RememberedBrowserLabel(ctx context.Context, name, os string) string {
-	return i18n.T(ctx, "common.remembered_browser.label", map[string]any{
-		"browser": RememberedBrowserName(ctx, name),
-		"os":      RememberedBrowserOS(ctx, os),
-	})
+	return displayfmt.RememberedBrowserLabel(ctx, name, os)
 }

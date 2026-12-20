@@ -1,0 +1,307 @@
+// account-picture.js progressively enhances the auth server's Profile picture card (#1276).
+// Without JavaScript, the multipart <form> submits the chosen file directly to POST /account/picture.
+// With JavaScript, choosing an image opens #cropDialog using vendored Cropper.js 2.x, lets the user
+// frame a 1:1 square via pointer or keyboard sliders, draws the cropped square clamped to 10-512px,
+// places the JPEG File into #pictureInput via DataTransfer, and submits the native form so PRG and
+// server-side validation stay identical. All user-visible strings come from data-* attributes.
+(function () {
+  const form = document.getElementById("pictureUploadForm");
+  const fileInput = document.getElementById("pictureInput");
+  const statusEl = document.getElementById("pictureClientStatus");
+  const cropDialog = document.getElementById("cropDialog");
+  const cropArea = document.getElementById("cropArea");
+  const cancelBtn = document.getElementById("cancelCropBtn");
+  const confirmBtn = document.getElementById("confirmCropBtn");
+  const zoomSlider = document.getElementById("cropZoom");
+  const xSlider = document.getElementById("cropX");
+  const ySlider = document.getElementById("cropY");
+  if (!form || !fileInput || !cropDialog || !cropArea || !cancelBtn || !confirmBtn || typeof Cropper === "undefined") {
+    return;
+  }
+
+  const allowedTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+  const maxSize = Number(form.dataset.maxSize) || (3 * 1024 * 1024);
+  const outputMin = 10;
+  const outputMax = 512;
+  const minShare = 0.1;
+
+  let cropper = null;
+  let source = null;
+  let natural = null;
+  let crop = null;
+  let drawn = null;
+  let submitting = false;
+  let choice = 0;
+
+  function showError(msg) {
+    if (!statusEl) {
+      return;
+    }
+    statusEl.textContent = msg || "";
+    statusEl.hidden = !msg;
+  }
+
+  function clamp(v, lo, hi) {
+    return Math.min(Math.max(v, lo), hi);
+  }
+
+  function setSlidersEnabled(on) {
+    if (zoomSlider) { zoomSlider.disabled = !on; }
+    if (xSlider) { xSlider.disabled = !on; }
+    if (ySlider) { ySlider.disabled = !on; }
+    confirmBtn.disabled = !on;
+  }
+
+  function syncSliders() {
+    if (!crop || !natural || !zoomSlider || !xSlider || !ySlider) {
+      return;
+    }
+    const maxSide = Math.min(natural.width, natural.height);
+    const minSide = Math.max(1, Math.min(maxSide, Math.round(maxSide * minShare)));
+    const span = Math.max(1, maxSide - minSide);
+    zoomSlider.value = String(Math.round(((maxSide - crop.size) / span) * 100));
+    const maxX = Math.max(0, natural.width - crop.size);
+    const maxY = Math.max(0, natural.height - crop.size);
+    xSlider.value = maxX > 0 ? String(Math.round((crop.x / maxX) * 100)) : "50";
+    ySlider.value = maxY > 0 ? String(Math.round((crop.y / maxY) * 100)) : "50";
+  }
+
+  function drawSelection() {
+    if (!cropper || !drawn || !crop || !natural) {
+      return;
+    }
+    const sel = cropper.getCropperSelection();
+    if (!sel) {
+      return;
+    }
+    const sx = drawn.width / natural.width;
+    const sy = drawn.height / natural.height;
+    sel.$change(
+      drawn.x + crop.x * sx,
+      drawn.y + crop.y * sy,
+      crop.size * sx,
+      crop.size * sy
+    );
+  }
+
+  function readSelection() {
+    if (!cropper || !drawn || !natural) {
+      return;
+    }
+    const sel = cropper.getCropperSelection();
+    if (!sel || drawn.width <= 0 || drawn.height <= 0) {
+      return;
+    }
+    const sx = natural.width / drawn.width;
+    const sy = natural.height / drawn.height;
+    const maxSide = Math.min(natural.width, natural.height);
+    const minSide = Math.max(1, Math.min(maxSide, Math.round(maxSide * minShare)));
+    const side = clamp(Math.min(sel.width * sx, sel.height * sy), minSide, maxSide);
+    const x = clamp((sel.x - drawn.x) * sx, 0, natural.width - side);
+    const y = clamp((sel.y - drawn.y) * sy, 0, natural.height - side);
+    crop = { x: x, y: y, size: side };
+    syncSliders();
+  }
+
+  function teardown() {
+    if (cropper) {
+      cropper.destroy();
+      cropper = null;
+    }
+    while (cropArea.firstChild) {
+      cropArea.removeChild(cropArea.firstChild);
+    }
+    source = null;
+    natural = null;
+    crop = null;
+    drawn = null;
+    setSlidersEnabled(false);
+  }
+
+  function openCrop(img) {
+    teardown();
+    source = img;
+    natural = { width: img.naturalWidth, height: img.naturalHeight };
+    const side = Math.min(natural.width, natural.height);
+    crop = {
+      x: (natural.width - side) / 2,
+      y: (natural.height - side) / 2,
+      size: side
+    };
+    cropArea.appendChild(img);
+    if (!cropDialog.open) {
+      cropDialog.showModal();
+    }
+
+    cropper = new Cropper(img, { container: cropArea });
+    const canvas = cropper.getCropperCanvas();
+    const cImage = cropper.getCropperImage();
+    const sel = cropper.getCropperSelection();
+    if (!canvas || !cImage || !sel) {
+      teardown();
+      cropDialog.close();
+      showError(form.dataset.errUnreadable);
+      return;
+    }
+    sel.aspectRatio = 1;
+    sel.movable = true;
+    sel.resizable = true;
+    sel.outlined = true;
+
+    cImage.$ready(function () {
+      const cRect = canvas.getBoundingClientRect();
+      const iRect = cImage.getBoundingClientRect();
+      drawn = {
+        x: iRect.left - cRect.left,
+        y: iRect.top - cRect.top,
+        width: iRect.width,
+        height: iRect.height
+      };
+      drawSelection();
+      syncSliders();
+      setSlidersEnabled(true);
+    });
+
+    sel.addEventListener("change", function () {
+      readSelection();
+    });
+  }
+
+  if (zoomSlider) {
+    zoomSlider.addEventListener("input", function () {
+      if (!crop || !natural) { return; }
+      const maxSide = Math.min(natural.width, natural.height);
+      const minSide = Math.max(1, Math.min(maxSide, Math.round(maxSide * minShare)));
+      const newSize = maxSide - ((Number(zoomSlider.value) / 100) * (maxSide - minSide));
+      const cx = crop.x + crop.size / 2;
+      const cy = crop.y + crop.size / 2;
+      crop.size = clamp(newSize, minSide, maxSide);
+      crop.x = clamp(cx - crop.size / 2, 0, natural.width - crop.size);
+      crop.y = clamp(cy - crop.size / 2, 0, natural.height - crop.size);
+      drawSelection();
+      syncSliders();
+    });
+  }
+
+  if (xSlider) {
+    xSlider.addEventListener("input", function () {
+      if (!crop || !natural) { return; }
+      const maxX = Math.max(0, natural.width - crop.size);
+      crop.x = (Number(xSlider.value) / 100) * maxX;
+      drawSelection();
+    });
+  }
+
+  if (ySlider) {
+    ySlider.addEventListener("input", function () {
+      if (!crop || !natural) { return; }
+      const maxY = Math.max(0, natural.height - crop.size);
+      crop.y = (Number(ySlider.value) / 100) * maxY;
+      drawSelection();
+    });
+  }
+
+  cancelBtn.addEventListener("click", function () {
+    if (submitting) { return; }
+    fileInput.value = "";
+    cropDialog.close();
+  });
+
+  cropDialog.addEventListener("close", function () {
+    if (!submitting) {
+      teardown();
+    }
+  });
+
+  confirmBtn.addEventListener("click", function () {
+    if (submitting || !source || !crop) {
+      return;
+    }
+    submitting = true;
+    setSlidersEnabled(false);
+    cancelBtn.disabled = true;
+
+    const side = clamp(Math.round(crop.size), outputMin, outputMax);
+    const outCanvas = document.createElement("canvas");
+    outCanvas.width = side;
+    outCanvas.height = side;
+    const ctx = outCanvas.getContext("2d");
+    if (!ctx) {
+      submitting = false;
+      cancelBtn.disabled = false;
+      cropDialog.close();
+      showError(form.dataset.errUnreadable);
+      return;
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, side, side);
+    ctx.drawImage(source, crop.x, crop.y, crop.size, crop.size, 0, 0, side, side);
+    outCanvas.toBlob(function (blob) {
+      if (!blob) {
+        submitting = false;
+        cancelBtn.disabled = false;
+        cropDialog.close();
+        showError(form.dataset.errUnreadable);
+        return;
+      }
+      try {
+        const dt = new DataTransfer();
+        dt.items.add(new File([blob], "picture.jpg", { type: "image/jpeg" }));
+        fileInput.files = dt.files;
+        cropDialog.close();
+        form.submit();
+      } catch (_err) {
+        submitting = false;
+        cancelBtn.disabled = false;
+        cropDialog.close();
+        showError(form.dataset.errUnreadable);
+      }
+    }, "image/jpeg", 0.9);
+  });
+
+  fileInput.addEventListener("change", function () {
+    showError("");
+    const file = fileInput.files && fileInput.files[0];
+    if (!file || submitting) {
+      return;
+    }
+    if (!allowedTypes.includes(file.type)) {
+      fileInput.value = "";
+      showError(form.dataset.errInvalidFormat);
+      return;
+    }
+    if (file.size > maxSize) {
+      fileInput.value = "";
+      showError(form.dataset.errTooLarge);
+      return;
+    }
+    choice++;
+    const mine = choice;
+    const reader = new FileReader();
+    reader.addEventListener("error", function () {
+      if (mine === choice) {
+        fileInput.value = "";
+        showError(form.dataset.errUnreadable);
+      }
+    });
+    reader.addEventListener("load", function () {
+      if (mine !== choice) {
+        return;
+      }
+      const img = document.createElement("img");
+      img.alt = form.dataset.cropAlt || "";
+      img.src = reader.result;
+      img.decode().then(function () {
+        if (mine === choice) {
+          openCrop(img);
+        }
+      }, function () {
+        if (mine === choice) {
+          fileInput.value = "";
+          showError(form.dataset.errUnreadable);
+        }
+      });
+    });
+    reader.readAsDataURL(file);
+  });
+})();

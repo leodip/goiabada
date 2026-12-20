@@ -39,6 +39,7 @@ const (
 	validatedClientIDKey
 	actingUserOTPKey
 	resetAllowanceKey
+	accountCardSubjectKey
 )
 
 // ErrNoSettings is what a reader answers its request with when the settings middleware did
@@ -320,4 +321,18 @@ func WithResetAllowance(ctx context.Context, allow func(string) bool) context.Co
 func AllowReset(ctx context.Context, subject string) bool {
 	allow, _ := ctx.Value(resetAllowanceKey).(func(string) bool)
 	return allow != nil && subject != "" && allow(subject)
+}
+
+// WithAccountCardSubject records the signed-in user's subject established by the authserver
+// account-card access guard so browser-surface account-card rate limiters key the exact same
+// per-subject buckets as the Account API (#1276).
+func WithAccountCardSubject(ctx context.Context, subject string) context.Context {
+	return context.WithValue(ctx, accountCardSubjectKey, subject)
+}
+
+// AccountCardSubjectFrom answers the signed-in user's subject written by the account-card access
+// guard, or false when absent or blank.
+func AccountCardSubjectFrom(ctx context.Context) (string, bool) {
+	sub, ok := ctx.Value(accountCardSubjectKey).(string)
+	return sub, ok && sub != ""
 }

@@ -347,6 +347,63 @@ func TestRender_AdminSettingsGeneralMarksARefusedAccountDeletion(t *testing.T) {
 	assert.Regexp(t, `<span class="choice-label" id="accountDeletionLabel">[^<]*</span>\s*<span class="field-error" id="accountDeletionEnabled-error">Choose whether to let users delete their own account\.</span>\s*<span class="field-hint" id="accountDeletionHint">`, out)
 }
 
+var (
+	accountHubBoxRe     = regexp.MustCompile(`<input type="checkbox" id="accountHubEnabled"[^>]*>`)
+	accountHubWarningRe = regexp.MustCompile(`<div class="notice notice-caution" id="accountHubWarning"[^>]*>`)
+)
+
+// Account hub is a section of its own, right after Account deletion and before OAuth2 flows, with
+// its checkbox, its warning help text, and a caution notice that starts shown when off (#1276).
+func TestRender_AdminSettingsGeneralShowsAccountHubAfterAccountDeletion(t *testing.T) {
+	for _, stored := range []bool{true, false} {
+		out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+			"settings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "low", AccountHubEnabled: stored},
+		}, "en", true)
+		text := html.UnescapeString(out)
+
+		deletion := strings.Index(out, `<h2 class="panel-title">Account deletion</h2>`)
+		section := strings.Index(out, `<h2 class="panel-title">Account Hub</h2>`)
+		flows := strings.Index(out, `<h2 class="panel-title">OAuth2 flows</h2>`)
+		require.NotEqual(t, -1, deletion)
+		require.NotEqual(t, -1, section)
+		require.NotEqual(t, -1, flows)
+		assert.Less(t, deletion, section)
+		assert.Less(t, section, flows)
+
+		box := accountHubBoxRe.FindString(out)
+		require.NotEmpty(t, box)
+		assert.Contains(t, box, `name="accountHubEnabled"`)
+		assert.Contains(t, box, `aria-labelledby="accountHubLabel"`)
+		assert.Contains(t, box, `aria-describedby="accountHubHint"`)
+		assert.Equal(t, stored, strings.Contains(box, " checked"), "stored %v", stored)
+		assert.Contains(t, text, `<span class="choice-label" id="accountHubLabel">Enable Account Hub</span>`)
+		assert.Contains(t, text, `off-the-shelf OpenID Connect clients`)
+		assert.Contains(t, text, `lost recovery codes`)
+
+		warning := accountHubWarningRe.FindString(out)
+		require.NotEmpty(t, warning)
+		assert.Equal(t, stored, strings.Contains(warning, " hidden"), "stored %v", stored)
+	}
+}
+
+// A refusal of accountHubEnabled marks its checkbox invalid and focuses it (#1276).
+func TestRender_AdminSettingsGeneralMarksARefusedAccountHub(t *testing.T) {
+	out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+		"settings":   adminsettingshandlers.SettingsGeneral{PasswordPolicy: "low"},
+		"error":      "Choose whether to enable the Account Hub.",
+		"errorField": "accountHubEnabled",
+	}, "en", true)
+
+	assert.NotContains(t, out, `id="general-error"`)
+	assert.NotContains(t, out, `notice-danger`)
+	box := accountHubBoxRe.FindString(out)
+	require.NotEmpty(t, box)
+	assert.Contains(t, box, `aria-labelledby="accountHubLabel"`)
+	assert.Contains(t, box, `aria-describedby="accountHubEnabled-error accountHubHint"`)
+	assert.Contains(t, box, ` aria-invalid="true" autofocus`)
+	assert.Regexp(t, `<span class="choice-label" id="accountHubLabel">[^<]*</span>\s*<span class="field-error" id="accountHubEnabled-error">Choose whether to enable the Account Hub\.</span>\s*<span class="field-hint" id="accountHubHint">`, out)
+}
+
 // The section in Brazilian Portuguese, from that catalog, with no raw key leaking.
 func TestRender_AdminSettingsGeneralAccountDeletionInPtBR(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{

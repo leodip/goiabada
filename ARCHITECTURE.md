@@ -96,6 +96,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/clientsecret` | kernel | — |
 | `core/cmd` | kernel | — |
 | `core/countries` | kernel | — |
+| `core/displayfmt` | kernel | — |
 | `core/dnslabel` | kernel | — |
 | `core/docsreader` | kernel | — |
 | `core/durationbounds` | kernel | — |

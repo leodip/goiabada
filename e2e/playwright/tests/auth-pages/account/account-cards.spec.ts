@@ -1,0 +1,210 @@
+// Auth server single-card account screens, optional Account Hub, progressive picture cropper,
+// and client-launched account-card round trips (#1276).
+import type { Page } from "@playwright/test";
+import { addAccountReturnUri } from "../../../lib/admin-console";
+import { declineKeepSignedInIfShown, signInThroughClient, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
+import { env } from "../../../lib/environment";
+import { expect, test } from "../../../lib/fixtures";
+import { solidPng } from "../../../lib/images";
+import { codeToken } from "../../../lib/oauth";
+import { emptyBrowser } from "../../../lib/rfc6749";
+import { browserSignInClient } from "../../../lib/test-clients";
+import { freshTotp } from "../../../lib/totp";
+
+async function signInAtAuthServerAccount(page: Page, email: string, password: string, path = "/account") {
+  await page.goto(`${env.authUrl}${path}`);
+  await submitPassword(page, email, password);
+  await declineKeepSignedInIfShown(page);
+  await page.waitForURL((url) => url.origin === new URL(env.authUrl).origin && url.pathname === path);
+}
+
+test("Account Hub opens single-card screens, saves profile, phone and address, and lists sessions and data", async ({ browser, users }) => {
+  const user = await users.create();
+  const context = await emptyBrowser(browser);
+  try {
+    const tab = await context.newPage();
+    await signInAtAuthServerAccount(tab, user.email, user.password, "/account");
+    await expect(tab.locator('body[data-page="account-hub"]')).toBeVisible();
+    await expect(tab.getByRole("link", { name: "Sign out" })).toHaveAttribute("href", "/auth/logout");
+
+    // Profile card saves without asking for a password confirmation.
+    await tab.goto(`${env.authUrl}/account/profile`);
+    await expect(tab.locator('body[data-page="account-profile"]')).toBeVisible();
+    await expect(tab.locator('input[type="password"]')).toHaveCount(0);
+    await tab.locator('input[name="givenName"]').fill("Grace");
+    await tab.locator('input[name="familyName"]').fill("Hopper");
+    await tab.locator('button[type="submit"]').click();
+    await expect(tab.locator('[role="status"]')).toBeVisible();
+    await expect(tab.locator('input[name="givenName"]')).toHaveValue("Grace");
+
+    // Phone and Address cards load and save.
+    await tab.goto(`${env.authUrl}/account/phone`);
+    await expect(tab.locator('body[data-page="account-phone"]')).toBeVisible();
+    await tab.goto(`${env.authUrl}/account/address`);
+    await expect(tab.locator('body[data-page="account-address"]')).toBeVisible();
+    await tab.locator('input[name="addressLocality"]').fill("Arlington");
+    await tab.locator('button[type="submit"]').click();
+    await expect(tab.locator('[role="status"]')).toBeVisible();
+
+    // Sessions, connected apps, legal documents, and data export cards render cleanly.
+    for (const [path, dataPage] of [
+      ["/account/sessions", "account-sessions"],
+      ["/account/applications", "account-applications"],
+      ["/account/legal-documents", "account-legal-documents"],
+      ["/account/data", "account-data"],
+    ] as const) {
+      await tab.goto(`${env.authUrl}${path}`);
+      await expect(tab.locator(`body[data-page="${dataPage}"]`)).toBeVisible();
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("Profile picture card crops progressively with cropperjs and removes picture", async ({ browser, users }) => {
+  const user = await users.create();
+  const context = await emptyBrowser(browser);
+  try {
+    const tab = await context.newPage();
+    await signInAtAuthServerAccount(tab, user.email, user.password, "/account/picture");
+    await expect(tab.locator('body[data-page="account-picture"]')).toBeVisible();
+
+    // Selecting an image opens the progressive crop dialog from vendored cropperjs.
+    await tab.locator("#pictureInput").setInputFiles({
+      name: "avatar.png",
+      mimeType: "image/png",
+      buffer: solidPng(640, 640, [32, 110, 210]),
+    });
+    const cropDialog = tab.locator("#cropDialog");
+    await expect(cropDialog).toBeVisible();
+    await cropDialog.locator("#confirmCropBtn").click();
+    await expect(tab.locator('[role="status"]')).toBeVisible();
+    await expect(tab.locator(".image-preview img")).toBeVisible();
+
+    // Removing the picture works cleanly via POST /account/picture/delete.
+    await tab.locator('form[action="/account/picture/delete"] button[type="submit"]').click();
+    await expect(tab.locator('[role="status"]')).toBeVisible();
+    await expect(tab.locator(".image-preview img")).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Change password card toggles password visibility, requires no current password, and updates password", async ({ browser, users }) => {
+  const user = await users.create();
+  const newPassword = `${user.password}!New1`;
+  const context = await emptyBrowser(browser);
+  try {
+    const tab = await context.newPage();
+    await signInAtAuthServerAccount(tab, user.email, user.password, "/account/password");
+    await expect(tab.locator('body[data-page="account-password"]')).toBeVisible();
+    await expect(tab.locator('input[name="currentPassword"]')).toHaveCount(0);
+
+    // Password visibility toggle button switches input type between password and text.
+    const newInput = tab.locator("#newPassword");
+    await expect(newInput).toHaveAttribute("type", "password");
+    await tab.locator('[data-password-toggle][aria-controls="newPassword"]').click();
+    await expect(newInput).toHaveAttribute("type", "text");
+    await tab.locator('[data-password-toggle][aria-controls="newPassword"]').click();
+    await expect(newInput).toHaveAttribute("type", "password");
+
+    await newInput.fill(newPassword);
+    await tab.locator("#confirmPassword").fill(newPassword);
+    await tab.locator('button[type="submit"]').click();
+    await expect(tab.locator('[role="status"]')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("Two-factor OTP enrollment flashes ten recovery codes with copy button and Recovery Codes card manages them", async ({ browser, users }) => {
+  const user = await users.create();
+  const context = await emptyBrowser(browser);
+  try {
+    const tab = await context.newPage();
+    await signInAtAuthServerAccount(tab, user.email, user.password, "/account/otp");
+    await expect(tab.locator('body[data-page="account-authenticator"]')).toBeVisible();
+
+    const secret = (await tab.locator("#account-otp-secret").innerText()).replace(/\s+/g, "");
+    await tab.locator("#otpCode").fill(await freshTotp(secret));
+    await tab.locator('button[type="submit"]').click();
+
+    // First-time enable flashes the 10 one-time recovery codes with copy control.
+    await expect(tab.locator("#new-recovery-codes")).toBeVisible();
+    await expect(tab.locator('[data-copy-target="new-recovery-codes"]')).toBeVisible();
+
+    await tab.goto(`${env.authUrl}/account/recovery-codes`);
+    await expect(tab.locator('body[data-page="account-recovery-codes"]')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("Client-launched card returns coarse status and state on done and cancel, and Hub Delete Account reaches /account/deleted", async ({
+  page,
+  browser,
+  request,
+  clients,
+  users,
+}) => {
+  const user = await users.create();
+  const returnUri = `${env.webtest1Url}/account-return`;
+  const { client, secret } = await browserSignInClient(page, clients, { consentRequired: false });
+  await addAccountReturnUri(page, client.id, returnUri);
+
+  const signedIn = await signInThroughClient(browser, {
+    clientId: client.identifier,
+    scope: "openid email",
+    email: user.email,
+    password: user.password,
+  });
+  try {
+    const tokens = await codeToken(request, client.identifier, secret, signedIn.code, signedIn.codeVerifier, testRedirectUri);
+    expect(tokens.status).toBe(200);
+    const idToken = String(tokens.body.id_token);
+
+    // Client-launched cancel returns status=cancelled & state only.
+    const tab = await signedIn.context.newPage();
+    await tab.goto(
+      `${env.authUrl}/account/launch/profile?${new URLSearchParams({
+        client_id: client.identifier,
+        id_token_hint: idToken,
+        return_to: returnUri,
+        state: "cancel-42",
+      })}`,
+    );
+    await expect(tab.locator('body[data-page="account-profile"]')).toBeVisible();
+    await tab.locator('form[action^="/account/cancel"] button[type="submit"]').click();
+    await tab.waitForURL((url) => url.href.startsWith(returnUri));
+    const cancelUrl = new URL(tab.url());
+    expect(cancelUrl.searchParams.get("status")).toBe("cancelled");
+    expect(cancelUrl.searchParams.get("state")).toBe("cancel-42");
+
+    // Client-launched save returns status=done & state only.
+    await tab.goto(
+      `${env.authUrl}/account/launch/profile?${new URLSearchParams({
+        client_id: client.identifier,
+        id_token_hint: idToken,
+        return_to: returnUri,
+        state: "done-99",
+      })}`,
+    );
+    await tab.locator('input[name="givenName"]').fill("Ada");
+    await tab.locator('form[action^="/account/profile"] button[type="submit"]').click();
+    await tab.waitForURL((url) => url.href.startsWith(returnUri));
+    const doneUrl = new URL(tab.url());
+    expect(doneUrl.searchParams.get("status")).toBe("done");
+    expect(doneUrl.searchParams.get("state")).toBe("done-99");
+
+    // Hub Delete Account demands flow-scoped re-auth and lands on public /account/deleted.
+    await tab.goto(`${env.authUrl}/account/delete`);
+    await submitPassword(tab, user.email, user.password);
+    await declineKeepSignedInIfShown(tab);
+    await expect(tab.locator('body[data-page="account-delete"]')).toBeVisible();
+    await tab.locator('form[action^="/account/delete"] button[type="submit"]').click();
+    await tab.waitForURL((url) => url.pathname === "/account/deleted");
+    await expect(tab.locator('body[data-page="account-deleted"]')).toBeVisible();
+  } finally {
+    await signedIn.context.close();
+  }
+});

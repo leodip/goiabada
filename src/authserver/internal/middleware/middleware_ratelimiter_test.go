@@ -3213,8 +3213,8 @@ func TestRateLimiter_EveryTierLogsUnderAConventionalKey(t *testing.T) {
 	// empty set exactly as it passes over a conformant one. It counts instances rather than
 	// distinct names, so a second tier carrying a name an earlier one already used is a
 	// new tier here.
-	if len(tiers) != 23 {
-		t.Fatalf("walked %d tiers, expected the 23 the constructor builds: %v", len(tiers), tiers)
+	if len(tiers) != 24 {
+		t.Fatalf("walked %d tiers, expected the 24 the constructor builds: %v", len(tiers), tiers)
 	}
 	for _, found := range tiers {
 		if found.keyField == "" {

@@ -158,6 +158,25 @@
   </div>
 
   <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.general.section_account_hub" }}</h2>
+    <div class="check-list">
+      <label class="check-row" for="accountHubEnabled">
+        <input type="checkbox" id="accountHubEnabled" name="accountHubEnabled" aria-labelledby="accountHubLabel" aria-describedby="{{ if .error }}{{ if eq .errorField "accountHubEnabled" }}accountHubEnabled-error {{ end }}{{ end }}accountHubHint"{{ if .settings.AccountHubEnabled }} checked{{ end }}
+          {{- if .error }}{{ if eq .errorField "accountHubEnabled" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        <span class="grid min-w-0 flex-1 gap-0.5">
+          <span class="choice-label" id="accountHubLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.account_hub_enabled" }}</span>
+          {{ if .error }}{{ if eq .errorField "accountHubEnabled" }}<span class="field-error" id="accountHubEnabled-error">{{ .error }}</span>{{ end }}{{ end }}
+          <span class="field-hint" id="accountHubHint">{{ T $.ctx "adminconsole.admin_settings.general.account_hub_enabled_tooltip" }}</span>
+        </span>
+      </label>
+    </div>
+    <div class="notice notice-caution" id="accountHubWarning"{{ if .settings.AccountHubEnabled }} hidden{{ end }}>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.general.account_hub_disabled_warning" }}</p>
+    </div>
+  </div>
+
+  <div class="panel-body stacked">
     <div>
       <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.general.section_flows" }}</h2>
       <p class="field-hint mt-1">{{ T $.ctx "adminconsole.admin_settings.general.flows_lead" }}</p>
@@ -258,6 +277,20 @@
       <dt>{{ T $.ctx "adminconsole.admin_settings.general.field.account_deletion_enabled" }}</dt>
       <dd>{{ if .settings.AccountDeletionEnabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
     </dl>
+  </div>
+
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.general.section_account_hub" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.general.field.account_hub_enabled" }}</dt>
+      <dd>{{ if .settings.AccountHubEnabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+    </dl>
+    {{ if not .settings.AccountHubEnabled }}
+    <div class="notice notice-caution" id="accountHubWarning">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.general.account_hub_disabled_warning" }}</p>
+    </div>
+    {{ end }}
   </div>
 
   <div class="panel-body stacked">

@@ -225,6 +225,7 @@ linters:
           files:
             - "**/src/authserver/internal/handlers/apihandlers/*.go"
             - "**/src/authserver/internal/handlers/accounthandlers/*.go"
+            - "**/src/authserver/internal/handlers/accountcardhandlers/*.go"
           deny:
             - pkg: github.com/leodip/goiabada/authserver/internal/handlers$
               desc: "declare a narrow port in this package's interfaces.go instead of importing the parent handlers package (docs/development/packages.md)"

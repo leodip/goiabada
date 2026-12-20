@@ -74,7 +74,13 @@ func TestTemplateFuncMap_IsThisApplicationsSeven(t *testing.T) {
 	}
 	sort.Strings(keys)
 
-	want := []string{"Dir", "Isolate", "Lang", "SentenceSeparator", "T", "args", "versionComment"}
+	want := []string{
+		"DateTime", "Dir", "Isolate", "Lang", "LocaleLabel", "LongDate",
+		"RefCountry", "RefPhoneCountry", "RefTimezone",
+		"RememberedBrowserLabel",
+		"ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount",
+		"args", "versionComment",
+	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("templateFuncMap = %v, want %v", keys, want)
 	}

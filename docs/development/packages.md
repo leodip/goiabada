@@ -370,6 +370,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   handler tests build every operation from (#580)
 - `internal/handlers/accounthandlers/` - Pages reached without a session: self-registration and its
   activation link, forgot password and its reset link (#435)
+- `internal/handlers/accountcardhandlers/` - Authenticated self-service single-card account
+  screens, client launch/return handlers (`/account/launch/{card}`, `/account/cancel`,
+  `/account/done`), the optional Account Hub (`GET /account`), and the static `/account/deleted`
+  confirmation, backed by `internal/accountops`, `internal/accountlaunch`, and
+  `internal/authflow.AccountCeremony` (#1276)
 - `internal/handlers/apihandlers/` - Admin and Account API HTTP adapters. Self-service
   `/api/v1/account/*` handlers (except the OAuth-specific `POST /api/v1/account/logout-request`)
   are thin HTTP adapters delegating domain logic to `internal/accountops`, keeping API-edge

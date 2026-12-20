@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
 	"github.com/leodip/goiabada/authserver/internal/emaillinks"
 	"github.com/leodip/goiabada/authserver/internal/handlers"
+	"github.com/leodip/goiabada/authserver/internal/handlers/accountcardhandlers"
 	"github.com/leodip/goiabada/authserver/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/authserver/internal/handlers/apihandlers"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
@@ -217,6 +218,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	// committed, each delivery an after-response job (#784).
 	logoutTokens := backchannel.NewSender(s.database, s.dataCipher, s.jobs, auditLogger, s.backchannelMetrics)
 	ceremonyStore := ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName)
+	accountLaunchStore := accountlaunch.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName)
 	legalDocuments := legaldocuments.NewReader(s.database)
 
 	// Two bearer guard sets, one per surface, because the two surfaces promise different refusal
@@ -268,6 +270,35 @@ func (s *Server) initRoutes(branches appBranches) {
 	// The email check runs ahead of the limiter, so a request refused for email being off spends
 	// no budget and is never answered 429 (#542).
 	pages.With(linkedSignInPageClient, accounthandlers.ForgotPasswordRequiresEmail(httpHelper)).Get(emaillinks.ForgotPasswordPath, accounthandlers.HandleForgotPasswordGet(httpHelper, adminConsoleBaseURL))
+
+	// Authenticated self-service single-card account screens, client launch/return handlers,
+	// optional Account Hub (GET /account), and static /account/deleted confirmation (#1276).
+	accountcardhandlers.Register(pages, middleware.AccountCardPageClient(accountLaunchStore), &accountcardhandlers.Deps{
+		Database:                   s.database,
+		Renderer:                   httpHelper,
+		SessionStore:               s.sessionStore,
+		CeremonyStore:              ceremonyStore,
+		LaunchStore:                accountLaunchStore,
+		AccountCeremony:            authflow.NewAccountCeremony(s.database, userSessionManager),
+		SessionValidator:           userSessionManager,
+		RateLimiters:               rateLimiter,
+		TokenParser:                tokenParser,
+		DataCipher:                 s.dataCipher,
+		AuditLogger:                auditLogger,
+		AccountNotifier:            notifier,
+		EmailRenderer:              httpHelper,
+		EmailSender:                emailSender,
+		LogoutTokens:               logoutTokens,
+		OTPSecretGenerator:         otpSecretGenerator,
+		PasswordValidator:          passwordValidator,
+		EmailValidator:             emailValidator,
+		ProfileValidator:           profileValidator,
+		PhoneValidator:             phoneValidator,
+		AddressValidator:           addressValidator,
+		BaseURL:                    baseURL,
+		AdminConsoleBaseURL:        adminConsoleBaseURL,
+		ProfilePictureMaxSizeBytes: maxUploadBytes,
+	})
 	// The Turnstile challenge after the email check and ahead of the limiter, while it is on: a
 	// submission without a verified token is refused before any tier counts it (#642 decision 5).
 	pages.With(linkedSignInPageClient, accounthandlers.ForgotPasswordRequiresEmail(httpHelper), accounthandlers.RequireForgotPasswordChallenge(httpHelper, s.challengeVerifier, adminConsoleBaseURL), rateLimiter.LimitForgotPwd).Post(emaillinks.ForgotPasswordPath, accounthandlers.HandleForgotPasswordPost(httpHelper, s.database, emailSender, auditLogger, s.jobs, s.dataCipher, baseURL, adminConsoleBaseURL))
@@ -349,7 +380,6 @@ func (s *Server) initRoutes(branches appBranches) {
 		level2 := handlers.HandleAuthLevel2(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger, rememberBrowserPolicy))
 		steps.Get("/level2", level2)
 		steps.Post("/level2", level2)
-		accountLaunchStore := accountlaunch.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName)
 		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy), accountLaunchStore))
 		steps.Get("/issue", handlers.HandleIssueGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewIssuance(s.database, codeIssuer, tokenIssuer, userSessionManager, permissionChecker, auditLogger, tokenMetrics, rememberBrowserPolicy)))
 		passwordPrompt := authflow.NewPasswordPrompt(s.database)

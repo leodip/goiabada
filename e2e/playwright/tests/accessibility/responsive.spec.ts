@@ -207,6 +207,9 @@ for (const viewport of viewports) {
         { url: `${env.adminUrl}/admin/settings/keys` },
         { url: `${env.adminUrl}/admin/settings/audit-log-viewer` },
         { url: `${env.adminUrl}/account/profile`, form: "main form.panel" },
+        { url: `${env.authUrl}/account` },
+        { url: `${env.authUrl}/account/profile`, form: "main form" },
+        { url: `${env.authUrl}/account/deleted` },
       ];
       for (const { url, form, forms } of pages) {
         await test.step(url, async () => {

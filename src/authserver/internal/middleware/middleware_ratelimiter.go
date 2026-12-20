@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/apiresponse"
@@ -476,6 +477,9 @@ type RateLimiter struct {
 	// logout is the per-address tier on POST /auth/logout, which parks a request row on every
 	// hinted POST whose hint passes validation (#948 decision 5).
 	logout *requestTier
+	// accountLaunch is the per-address admission tier on POST and GET /account/launch/{card},
+	// bounding parked_requests and browser-session writes per client block (#1276).
+	accountLaunch *requestTier
 
 	// refusals counts every refusal by the tier that refused it, on the metrics listener (#400
 	// decision 5). Every refusal, where the audit event is one per key per window: a rate is what an
@@ -711,6 +715,10 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// cross-site POST without a hint is refused 403 by the CSRF origin check ahead of the
 		// route and is not counted; GET /auth/logout is not limited.
 		logout: request("logout", countedByIP, "ip", 120, time.Minute),
+		// per-IP: POST and GET /account/launch/{card}, every request counted, matching logout's
+		// budget so account-card launch writes are bounded per client block while the rate limiter
+		// switch is on (#1276).
+		accountLaunch: request("account_launch", countedByIP, "ip", 120, time.Minute),
 	}
 	m.refusals = reg.Counter("goiabada_rate_limit_refusals_total",
 		"Requests the rate limiter refused, by the limiter that refused them.",
@@ -1155,6 +1163,85 @@ func (m *RateLimiter) LimitAccountPassword(next http.Handler) http.Handler {
 	return m.limitFailuresPerSubject(next, m.accountPassword, rejectAPI)
 }
 
+// LimitAccountCardCredentialChange shares the exact account_credential_change bucket with the
+// Account API for authserver browser account-card POSTs, answering HTML 429 and failing closed
+// with 500 when the account-card access guard did not set a subject (#1276).
+func (m *RateLimiter) LimitAccountCardCredentialChange(next http.Handler) http.Handler {
+	return m.limitAccountCardRequests(next, m.accountCredentialChange)
+}
+
+// LimitAccountCardEmailChange shares the exact account_email_change bucket with the Account API
+// for authserver browser account-card POSTs (#1276).
+func (m *RateLimiter) LimitAccountCardEmailChange(next http.Handler) http.Handler {
+	return m.limitAccountCardRequests(next, m.accountEmailChange)
+}
+
+// LimitAccountCardEmailVerificationSend shares the exact email_verification_send bucket with the
+// Account API for authserver browser account-card POSTs (#1276).
+func (m *RateLimiter) LimitAccountCardEmailVerificationSend(next http.Handler) http.Handler {
+	return m.limitAccountCardRequests(next, m.emailVerificationSend)
+}
+
+// LimitAccountCardExport shares the exact account_export bucket with the Account API for
+// authserver browser account-card POSTs (#1276).
+func (m *RateLimiter) LimitAccountCardExport(next http.Handler) http.Handler {
+	return m.limitAccountCardRequests(next, m.accountExport)
+}
+
+// LimitAccountCardEmailVerification shares the exact email_verification failure bucket with the
+// Account API for authserver browser account-card POSTs, attaching a CredentialReservation so
+// wrong codes spend the shared budget and answering HTML 429 when tripped (#1276).
+func (m *RateLimiter) LimitAccountCardEmailVerification(next http.Handler) http.Handler {
+	return m.limitAccountCardFailures(next, m.emailVerification)
+}
+
+func (m *RateLimiter) limitAccountCardRequests(next http.Handler, t *requestTier) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		subject, ok := reqctx.AccountCardSubjectFrom(r.Context())
+		if !ok || strings.TrimSpace(subject) == "" {
+			m.fault(w, r, rejectBrowser, errs.Errorf("account card rate limiter %s reached without account card subject", t.name))
+			return
+		}
+		if !m.applies(&t.tier) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if m.tripped(w, r, t, subject, rejectBrowser, map[string]interface{}{"logged_in_user": subject}) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (m *RateLimiter) limitAccountCardFailures(next http.Handler, t *failureTier) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		subject, ok := reqctx.AccountCardSubjectFrom(r.Context())
+		if !ok || strings.TrimSpace(subject) == "" {
+			m.fault(w, r, rejectBrowser, errs.Errorf("account card rate limiter %s reached without account card subject", t.name))
+			return
+		}
+		if !m.applies(&t.tier) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		held, err := t.limiter.Reserve(r.Context(), subject)
+		if err != nil {
+			m.fault(w, r, rejectBrowser, err)
+			return
+		}
+		if held == nil {
+			m.refuse(w, r, &t.tier, subject, rejectBrowser, map[string]interface{}{"logged_in_user": subject})
+			return
+		}
+		reservation := &reqctx.CredentialReservation{}
+		r = withCredentialReservation(r, reservation)
+		defer func() {
+			releaseCredentialReservation(r.Context(), held, reservation.Failed())
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
 // tokenSubjectRateLimitKey buckets by the account a bearer token names. It reads the subject
 // through reqctx.ValidatedSubject, the one reading the session check and the account handlers
 // use too, so the limiter and the handler cannot disagree about whose budget is being spent.
@@ -1332,6 +1419,12 @@ func (m *RateLimiter) LimitAuthorize(next http.Handler) http.Handler {
 // limited.
 func (m *RateLimiter) LimitLogout(next http.Handler) http.Handler {
 	return m.limitRequests(next, m.logout, rejectBrowser)
+}
+
+// LimitAccountLaunch rate limits POST and GET /account/launch/{card} per client block while the
+// rate limiter switch is on, bounding parked_requests and browser-session writes (#1276).
+func (m *RateLimiter) LimitAccountLaunch(next http.Handler) http.Handler {
+	return m.limitRequests(next, m.accountLaunch, rejectBrowser)
 }
 
 // bucket is the bucket r spends on t: its key, derived from what t counts by and from nothing
