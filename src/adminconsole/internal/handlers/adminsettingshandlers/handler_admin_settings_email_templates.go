@@ -479,7 +479,7 @@ func leaveEmailTemplateFlash(httpHelper HTTPHelper, httpSession sessionstore.Sto
 }
 
 // emailTemplateAccessToken answers the bearer the request carries, answering the request when it
-// carries none, which is a wiring defect: every one of these routes is mounted under RequiresScope.
+// carries none, which is a wiring defect: every one of these routes is mounted under RequiresAbilities.
 func emailTemplateAccessToken(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request) (string, bool) {
 	jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 	if !ok {

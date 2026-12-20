@@ -118,7 +118,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 	root.With(baseAuth...).MethodNotAllowed(selectPostOnlyGet, methodNotAllowed)
 	root.With(baseAuth...).Get("/", handlers.HandleIndexGet(authHelper, httpHelper, s.sessionStore, pageAccess, apiClient, s.cfg.AuthServer.BaseURL))
 	// /unauthorized is reached by authenticated-but-forbidden users via the
-	// redirect in middleware_jwt's RequiresScope path. Wrapping it through
+	// redirect in middleware_jwt's RequiresAbilities and RequiresAccess path. Wrapping it through
 	// baseAuth lets the page language apply so the page renders in the
 	// user's chosen language. baseAuth tolerates missing-permission
 	// cases — the whole point of this page is that the user is

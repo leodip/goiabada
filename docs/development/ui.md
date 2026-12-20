@@ -1035,7 +1035,7 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
     which shows the fresh stored settings);
   - on a script request (`HandleAPIErrorJSON`), the console answers `403` JSON with
     `insufficient_scope`, `manage_scope_required` or `self_change_requires_account` and the localized sentence.
-- **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresScope` answer
+- **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresAccess` answer
   an authenticated page script (`X-Requested-With: XMLHttpRequest`) with the `403`
   `insufficient_scope` JSON refusal (`render.ForbiddenError`), while a script whose session holds
   no tokens still gets `session_ended`. An authenticated page navigation redirects to

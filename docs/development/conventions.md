@@ -95,8 +95,8 @@ admin console a handler answers either a page or JSON, never both:
 `JSONNotFound`/`JSONBadRequestBody`/`JSONError`/`HandleAPIErrorJSON` answer the same statuses as
 JSON. Mixing them makes the browser's `response.json()` throw on that branch alone, so every branch
 of an AJAX handler answers with JSON. A console script sends every
-request with `utils.js`'s `scriptRequestHeaders`, whose `X-Requested-With` lets `RequiresScope`
-and `RequiresAbilities` answer an authenticated refusal with `render.ForbiddenError` and a request
+request with `utils.js`'s `scriptRequestHeaders`, whose `X-Requested-With` lets `RequiresAbilities`
+and `RequiresAccess` answer an authenticated refusal with `render.ForbiddenError` and a request
 whose session has no tokens with `render.SessionEndedError` instead of a redirect `fetch` cannot
 follow, and follows that `session_ended` code with `goToSessionEnded`.
 The one exception is the brand editor's live check of a custom palette in `pages/brand-palette.js`,

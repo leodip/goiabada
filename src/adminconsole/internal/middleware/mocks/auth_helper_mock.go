@@ -103,63 +103,6 @@ func (_c *AuthHelper_IsAuthenticated_Call) RunAndReturn(run func(jwtInfo oauthcl
 	return _c
 }
 
-// IsAuthorizedToAccessResource provides a mock function for the type AuthHelper
-func (_mock *AuthHelper) IsAuthorizedToAccessResource(jwtInfo oauthclient.JWTInfo, scopesAnyOf []string) bool {
-	ret := _mock.Called(jwtInfo, scopesAnyOf)
-
-	if len(ret) == 0 {
-		panic("no return value specified for IsAuthorizedToAccessResource")
-	}
-
-	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(oauthclient.JWTInfo, []string) bool); ok {
-		r0 = returnFunc(jwtInfo, scopesAnyOf)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	return r0
-}
-
-// AuthHelper_IsAuthorizedToAccessResource_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsAuthorizedToAccessResource'
-type AuthHelper_IsAuthorizedToAccessResource_Call struct {
-	*mock.Call
-}
-
-// IsAuthorizedToAccessResource is a helper method to define mock.On call
-//   - jwtInfo oauthclient.JWTInfo
-//   - scopesAnyOf []string
-func (_e *AuthHelper_Expecter) IsAuthorizedToAccessResource(jwtInfo any, scopesAnyOf any) *AuthHelper_IsAuthorizedToAccessResource_Call {
-	return &AuthHelper_IsAuthorizedToAccessResource_Call{Call: _e.mock.On("IsAuthorizedToAccessResource", jwtInfo, scopesAnyOf)}
-}
-
-func (_c *AuthHelper_IsAuthorizedToAccessResource_Call) Run(run func(jwtInfo oauthclient.JWTInfo, scopesAnyOf []string)) *AuthHelper_IsAuthorizedToAccessResource_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 oauthclient.JWTInfo
-		if args[0] != nil {
-			arg0 = args[0].(oauthclient.JWTInfo)
-		}
-		var arg1 []string
-		if args[1] != nil {
-			arg1 = args[1].([]string)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *AuthHelper_IsAuthorizedToAccessResource_Call) Return(b bool) *AuthHelper_IsAuthorizedToAccessResource_Call {
-	_c.Call.Return(b)
-	return _c
-}
-
-func (_c *AuthHelper_IsAuthorizedToAccessResource_Call) RunAndReturn(run func(jwtInfo oauthclient.JWTInfo, scopesAnyOf []string) bool) *AuthHelper_IsAuthorizedToAccessResource_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // RedirToAuthorize provides a mock function for the type AuthHelper
 func (_mock *AuthHelper) RedirToAuthorize(w http.ResponseWriter, r *http.Request, clientIdentifier string, scope string, redirectBack string) error {
 	ret := _mock.Called(w, r, clientIdentifier, scope, redirectBack)

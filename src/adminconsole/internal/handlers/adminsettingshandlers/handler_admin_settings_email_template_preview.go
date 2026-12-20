@@ -84,7 +84,7 @@ type emailTemplatePreviewAnswer struct {
 }
 
 // emailTemplateJSONAccessToken answers the bearer the request carries, answering the request as
-// JSON when it carries none, which is a wiring defect: these routes are mounted under RequiresScope.
+// JSON when it carries none, which is a wiring defect: these routes are mounted under RequiresAbilities.
 func emailTemplateJSONAccessToken(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request) (string, bool) {
 	jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 	if !ok {

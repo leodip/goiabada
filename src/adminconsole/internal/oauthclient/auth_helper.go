@@ -185,19 +185,6 @@ func nonceHash(nonce string) string {
 	return hashutil.HashString(nonce)
 }
 
-// IsAuthorizedToAccessResource reports whether the grant the token response records includes any
-// of scopesAnyOf. It reads the response's scope through JWTInfo.HasScope, never the access token,
-// which the console carries without decoding (#427). A visitor with no token response has an empty
-// grant and is authorized for nothing.
-func (s *AuthHelper) IsAuthorizedToAccessResource(jwtInfo JWTInfo, scopesAnyOf []string) bool {
-	for _, scope := range scopesAnyOf {
-		if jwtInfo.HasScope(scope) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *AuthHelper) IsAuthenticated(jwtInfo JWTInfo) bool {
 	return jwtInfo.IDToken != nil
 }
