@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -147,6 +147,8 @@ func TestUserDeletion_TellsTheAppOfStateCommittedWhileItWaitedForTheUsersRow(t *
 				hash, err := passwordhash.Hash(password)
 				require.NoError(t, err)
 				require.NoError(t, database.SetUserPasswordHash(ctx, nil, user.ID, hash))
+				user, err = database.GetUserByID(ctx, nil, user.ID)
+				require.NoError(t, err)
 
 				// The existing rules owe this app a token: it has a back-channel logout URI and
 				// doesn't require a session identifier.
@@ -188,8 +190,6 @@ func TestUserDeletion_TellsTheAppOfStateCommittedWhileItWaitedForTheUsersRow(t *
 					return database.AcquireUserRow(ctx, holder, user.ID)
 				}}
 				id := strconv.FormatInt(user.ID, 10)
-				body, err := json.Marshal(map[string]string{"password": password})
-				require.NoError(t, err)
 				party := goBlocked(t, deletion, holder, func(reached func()) *httptest.ResponseRecorder {
 					db.reached = reached
 					if deletion == "the administrator's deletion" {
@@ -197,8 +197,23 @@ func TestUserDeletion_TellsTheAppOfStateCommittedWhileItWaitedForTheUsersRow(t *
 							http.MethodDelete, "/api/v1/admin/users/"+id, map[string]string{"id": id}, nil,
 							"deletion-wait-test", manageScope)
 					}
-					return serveUserWrite(ctx, apihandlers.HandleAccountDeletionPost(db, &countingAuditLogger{}, uncountedFailures{}, dataCipher, noNotices{}, sender),
-						http.MethodPost, "/api/v1/account/deletion", nil, body, user.Subject, "authserver:manage-account")
+					rr := httptest.NewRecorder()
+					delErr := accountops.DeleteAccount(ctx, db, &countingAuditLogger{}, noAccountOpsNotices{}, sender, accountops.DeleteAccountInput{
+						Subject: user.Subject,
+						Settings: &record.Settings{
+							ID:                              1,
+							AccountDeletionEnabled:          true,
+							UserSessionIdleTimeoutInSeconds: 3600,
+							UserSessionMaxLifetimeInSeconds: 86400,
+						},
+						User: user,
+					})
+					if delErr != nil {
+						http.Error(rr, delErr.Error(), http.StatusInternalServerError)
+						return rr
+					}
+					rr.WriteHeader(http.StatusOK)
+					return rr
 				})
 				party.requireBlocked(t)
 				party.requireStillWaiting(t)

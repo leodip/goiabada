@@ -98,6 +98,10 @@ type Database interface {
 	// SetClientAdministrativeScopesAllowed writes whether a client may request the administrative
 	// authserver scopes. It is that column's one writer: UpdateClient never writes it (#499).
 	SetClientAdministrativeScopesAllowed(ctx context.Context, tx *sql.Tx, clientID int64, allowed bool) error
+	// SetClientTrustedFirstParty writes whether a client is opted in as a Trusted First-Party
+	// client for Tier-2 Account API routes and (when confidential) the AlwaysOwed consent
+	// exemption. UpdateClient never writes it (#1278).
+	SetClientTrustedFirstParty(ctx context.Context, tx *sql.Tx, clientID int64, trusted bool) error
 	// SetClientRememberConsent writes a client's Remember consent, and nothing else but updated_at.
 	// UpdateClient never writes the column: only this, CreateClient and SetClientPublic's transition
 	// do (#711 decision 5).

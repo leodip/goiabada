@@ -8,29 +8,26 @@ type GetAccountProfileResponse struct {
 }
 
 // UpdateAccountPasswordRequest is used by the account (self-service) API to
-// change the currently authenticated user's password. The auth server validates
-// the current password and the new password against the configured policy.
+// change the currently authenticated user's password. Confirmation comes from
+// RFC 9470 fresh sign-in rather than a confirmation password (#1278); requests
+// carrying password or currentPassword are refused with 400 PASSWORD_FIELD_NOT_ACCEPTED.
 type UpdateAccountPasswordRequest struct {
-	CurrentPassword string `json:"currentPassword"`
-	NewPassword     string `json:"newPassword"`
+	NewPassword string `json:"newPassword"`
 }
 
 // UpdateAccountOTPRequest is used by the account (self-service) API to
-// enable or disable OTP for the currently authenticated user. The server
-// validates the current password and, when enabling, validates the OTP code
-// against the enrollment it issued at GET /api/v1/account/otp/enrollment.
+// enable or disable OTP for the currently authenticated user. Confirmation
+// comes from RFC 9470 fresh sign-in rather than a confirmation password (#1278);
+// when enabling, the server validates the OTP code against the enrollment it
+// issued at GET /api/v1/account/otp/enrollment.
 //
-// There is deliberately no SecretKey field. The server records the enrollment
-// it issued and enrolls that seed and no other, so a caller cannot choose which
-// authenticator is installed on its own account. A request that still carries
-// secretKey is refused with 400 SECRET_KEY_NOT_ACCEPTED rather than having the
-// field ignored, which is a breaking change and was chosen as one: nothing sets
-// DisallowUnknownFields, so removing the field alone would have changed which
-// secret was enrolled without telling anybody (#247).
+// There is deliberately no SecretKey, Password, or CurrentPassword field. A
+// request carrying secretKey is refused with 400 SECRET_KEY_NOT_ACCEPTED (#247),
+// and one carrying password or currentPassword is refused with 400
+// PASSWORD_FIELD_NOT_ACCEPTED (#1278).
 type UpdateAccountOTPRequest struct {
-	Enabled  bool   `json:"enabled"`
-	Password string `json:"password"`
-	OTPCode  string `json:"otpCode,omitempty"`
+	Enabled bool   `json:"enabled"`
+	OTPCode string `json:"otpCode,omitempty"`
 }
 
 // UpdateAccountOTPResponse is the account API's answer to PUT /api/v1/account/otp: the user and,
@@ -49,24 +46,10 @@ type AccountRecoveryCodesResponse struct {
 	LockedOut bool `json:"lockedOut"`
 }
 
-// ChangeAccountRecoveryCodesRequest confirms a POST or DELETE to /api/v1/account/recovery-codes.
-type ChangeAccountRecoveryCodesRequest struct {
-	Password string `json:"password"`
-}
-
 // CreateAccountRecoveryCodesResponse carries the new set of recovery codes. The set is in this
 // response only, so a caller shows it now or never (#257).
 type CreateAccountRecoveryCodesResponse struct {
 	RecoveryCodes []string `json:"recoveryCodes"`
-}
-
-// DeleteAccountRequest asks POST /api/v1/account/deletion to delete the caller's own account. The
-// password is the user's own. While two-factor authentication is on, it carries an authenticator
-// code or a recovery code in its place, never both (#783 decisions 2 and 3).
-type DeleteAccountRequest struct {
-	Password     string `json:"password"`
-	OTPCode      string `json:"otpCode,omitempty"`
-	RecoveryCode string `json:"recoveryCode,omitempty"`
 }
 
 // AccountOTPEnrollmentResponse contains the enrollment QR code image (base64)
@@ -77,12 +60,12 @@ type AccountOTPEnrollmentResponse struct {
 }
 
 // UpdateAccountEmailRequest is used by the account (self-service) API to
-// update the currently authenticated user's email address.
-// Confirmation is handled by the client UI, so it is not sent. The current
-// password is: the change is refused without it (#404).
+// update the currently authenticated user's email address. Confirmation comes
+// from RFC 9470 fresh sign-in rather than a confirmation password (#1278);
+// requests carrying password or currentPassword are refused with 400
+// PASSWORD_FIELD_NOT_ACCEPTED.
 type UpdateAccountEmailRequest struct {
-	Email           string `json:"email"`
-	CurrentPassword string `json:"currentPassword"`
+	Email string `json:"email"`
 }
 
 // VerifyAccountEmailRequest is used by the account (self-service) API to
@@ -146,10 +129,8 @@ type AccountLogoutRedirectResponse struct {
 }
 
 // ChangeUsernameRequest requires an explicit new value, including for removal.
+// Confirmation comes from RFC 9470 fresh sign-in rather than a confirmation
+// password (#1278).
 type ChangeUsernameRequest struct {
-	Username        *string `json:"username"`
-	CurrentPassword string  `json:"currentPassword"`
-}
-type RemoveEmailRequest struct {
-	CurrentPassword string `json:"currentPassword"`
+	Username *string `json:"username"`
 }

@@ -15,7 +15,7 @@ var clientColumns = columnList{
 		"website_url, privacy_policy_url, terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, show_display_name, show_description, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, show_display_name, show_description, " +
 		"show_website_url, is_public, authorization_code_enabled, client_credentials_enabled, " +
 		"pkce_required, implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -26,7 +26,7 @@ var clientColumns = columnList{
 		"website_url, privacy_policy_url, terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, show_display_name, show_description, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, show_display_name, show_description, " +
 		"show_website_url, is_public, authorization_code_enabled, client_credentials_enabled, " +
 		"pkce_required, implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -37,7 +37,7 @@ var clientColumns = columnList{
 		"website_url, privacy_policy_url, terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, show_display_name, show_description, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, show_display_name, show_description, " +
 		"show_website_url, is_public, authorization_code_enabled, client_credentials_enabled, " +
 		"pkce_required, implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -48,7 +48,7 @@ var clientColumns = columnList{
 		"website_url, privacy_policy_url, terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, show_display_name, show_description, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, show_display_name, show_description, " +
 		"show_website_url, is_public, authorization_code_enabled, client_credentials_enabled, " +
 		"pkce_required, implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -64,7 +64,7 @@ var qualifiedClientColumns = columnList{
 		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
 		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
 		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
-		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.administrative_scopes_allowed, clients.trusted_first_party, clients.show_logo, clients.show_display_name, clients.show_description, " +
 		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
 		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
@@ -75,7 +75,7 @@ var qualifiedClientColumns = columnList{
 		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
 		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
 		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
-		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.administrative_scopes_allowed, clients.trusted_first_party, clients.show_logo, clients.show_display_name, clients.show_description, " +
 		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
 		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
@@ -86,7 +86,7 @@ var qualifiedClientColumns = columnList{
 		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
 		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
 		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
-		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.administrative_scopes_allowed, clients.trusted_first_party, clients.show_logo, clients.show_display_name, clients.show_description, " +
 		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
 		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
@@ -97,7 +97,7 @@ var qualifiedClientColumns = columnList{
 		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
 		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
 		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
-		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.administrative_scopes_allowed, clients.trusted_first_party, clients.show_logo, clients.show_display_name, clients.show_description, " +
 		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
 		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
@@ -127,6 +127,7 @@ func scanClient(row rowScanner, client *record.Client) error {
 		&client.DPoPBoundAccessTokens,
 		&client.CreatedViaDCR,
 		&client.AdministrativeScopesAllowed,
+		&client.TrustedFirstParty,
 		&client.ShowLogo,
 		&client.ShowDisplayName,
 		&client.ShowDescription,
@@ -156,7 +157,7 @@ var insertClient = statement{
 		"terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, " +
 		"show_display_name, show_description, show_website_url, is_public, " +
 		"authorization_code_enabled, client_credentials_enabled, pkce_required, " +
 		"implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
@@ -164,13 +165,13 @@ var insertClient = statement{
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
 		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser, disabled_sign_in_methods) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO clients (created_at, updated_at, client_identifier, " +
 		"client_secret_encrypted, description, website_url, privacy_policy_url, " +
 		"terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, " +
 		"show_display_name, show_description, show_website_url, is_public, " +
 		"authorization_code_enabled, client_credentials_enabled, pkce_required, " +
 		"implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
@@ -178,13 +179,13 @@ var insertClient = statement{
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
 		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser, disabled_sign_in_methods) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO clients (created_at, updated_at, client_identifier, " +
 		"client_secret_encrypted, description, website_url, privacy_policy_url, " +
 		"terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, " +
 		"show_display_name, show_description, show_website_url, is_public, " +
 		"authorization_code_enabled, client_credentials_enabled, pkce_required, " +
 		"implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
@@ -193,13 +194,13 @@ var insertClient = statement{
 		"include_open_id_connect_claims_in_access_token, " +
 		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser, disabled_sign_in_methods) " +
 		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, " +
-		"$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37) RETURNING id",
+		"$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38) RETURNING id",
 	mssql: "INSERT INTO clients (created_at, updated_at, client_identifier, " +
 		"client_secret_encrypted, description, website_url, privacy_policy_url, " +
 		"terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
 		"backchannel_logout_session_required, dpop_bound_access_tokens, created_via_dcr, " +
-		"administrative_scopes_allowed, show_logo, " +
+		"administrative_scopes_allowed, trusted_first_party, show_logo, " +
 		"show_display_name, show_description, show_website_url, is_public, " +
 		"authorization_code_enabled, client_credentials_enabled, pkce_required, " +
 		"implicit_grant_enabled, resource_owner_password_credentials_enabled, " +
@@ -209,7 +210,7 @@ var insertClient = statement{
 		"include_open_id_connect_claims_in_id_token, " +
 		"default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser, disabled_sign_in_methods) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, " +
 		"@p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17, @p18, @p19, @p20, " +
-		"@p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, @p32, @p33, @p34, @p35, @p36, @p37)",
+		"@p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, @p32, @p33, @p34, @p35, @p36, @p37, @p38)",
 }
 
 // updateClient writes the whole row but created_at, client_identifier,
@@ -310,6 +311,13 @@ var setClientAdministrativeScopesAllowed = statement{
 	mysql:    "UPDATE clients SET administrative_scopes_allowed = ?, updated_at = ? WHERE id = ?",
 	postgres: "UPDATE clients SET administrative_scopes_allowed = $1, updated_at = $2 WHERE id = $3",
 	mssql:    "UPDATE clients SET administrative_scopes_allowed = @p1, updated_at = @p2 WHERE id = @p3",
+}
+
+var setClientTrustedFirstParty = statement{
+	sqlite:   "UPDATE clients SET trusted_first_party = ?, updated_at = ? WHERE id = ?",
+	mysql:    "UPDATE clients SET trusted_first_party = ?, updated_at = ? WHERE id = ?",
+	postgres: "UPDATE clients SET trusted_first_party = $1, updated_at = $2 WHERE id = $3",
+	mssql:    "UPDATE clients SET trusted_first_party = @p1, updated_at = @p2 WHERE id = @p3",
 }
 
 // acquireClientRow writes updated_at alone; see AcquireClientRow.
@@ -422,7 +430,7 @@ func (d *Database) CreateClient(ctx context.Context, tx *sql.Tx, client *record.
 		client.DisplayName, client.Enabled, client.ConsentRequired, client.RememberConsent,
 		client.BackchannelLogoutURI, client.BackchannelLogoutSessionRequired, client.DPoPBoundAccessTokens,
 		client.CreatedViaDCR,
-		client.AdministrativeScopesAllowed, client.ShowLogo, client.ShowDisplayName, client.ShowDescription, client.ShowWebsiteURL, client.IsPublic, client.AuthorizationCodeEnabled,
+		client.AdministrativeScopesAllowed, client.TrustedFirstParty, client.ShowLogo, client.ShowDisplayName, client.ShowDescription, client.ShowWebsiteURL, client.IsPublic, client.AuthorizationCodeEnabled,
 		client.ClientCredentialsEnabled, client.PKCERequired, client.ImplicitGrantEnabled,
 		client.ResourceOwnerPasswordCredentialsEnabled, client.TokenExpirationInSeconds,
 		client.RefreshTokenOfflineIdleTimeoutInSeconds, client.RefreshTokenOfflineMaxLifetimeInSeconds,
@@ -526,6 +534,23 @@ func (d *Database) SetClientAdministrativeScopesAllowed(ctx context.Context, tx 
 	if _, err := d.ExecSQL(ctx, tx, setClientAdministrativeScopesAllowed.text(d.Dialect),
 		allowed, time.Now().UTC(), clientID); err != nil {
 		return errs.Wrap(err, "unable to set the client's administrative scopes allowance")
+	}
+	return nil
+}
+
+// SetClientTrustedFirstParty writes a client's Trusted First-Party switch, and nothing else but
+// updated_at (#1278). It is the column's one writer after creation: UpdateClient leaves it out
+// (dont-update), so a whole-row save made from a copy read earlier cannot overwrite a switch
+// toggled since.
+func (d *Database) SetClientTrustedFirstParty(ctx context.Context, tx *sql.Tx, clientID int64, trusted bool) error {
+
+	if clientID == 0 {
+		return errs.New("can't set the trusted first-party switch of a client with an id of 0")
+	}
+
+	if _, err := d.ExecSQL(ctx, tx, setClientTrustedFirstParty.text(d.Dialect),
+		trusted, time.Now().UTC(), clientID); err != nil {
+		return errs.Wrap(err, "unable to set the client's trusted first-party switch")
 	}
 	return nil
 }
