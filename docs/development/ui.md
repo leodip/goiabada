@@ -794,9 +794,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   outcome's tone, the title and the icon centered, the message start-aligned, an address it names in
   an `auth-address`, and at most one action, a `button-block`. A list whose rows a person ends or
   revokes (`admin_users_sessions.html`): each row's button asks in a `confirm` dialog with the
-  row's own sentence in `data-confirm`, and on success gives way to a `tag` saying so, which takes
-  its focus unless the person moved it elsewhere meanwhile, while the page's live region says it
-  too; a row added the same way from a search (`admin_groups_members_add.html`) acts at once, with
+  row's own sentence in `data-confirm`; ending the current session returns `IsCurrentSession` and
+  submits sign-out, while ending any other session replaces the button with a `tag` saying so and
+  moves focus to that tag while the page's live region announces it too; a row added the same way
+  from a search (`admin_groups_members_add.html`) acts at once, with
   no dialog, since one Remove undoes it. `admin_users_sessions.html`
   (not `admin_clients_usersessions.html`) also draws `partials/remembered_browsers_section.html`
   beside `#live-sessions`, linked near the top to `#remembered-browsers` and back to `#live-sessions`

@@ -1,4 +1,4 @@
-// user-sessions.js is the behaviour of a list of sessions, the account's own and a client's: each
+// user-sessions.js is the behaviour of a list of sessions, a user's and a client's: each
 // End session button asks in its dialog, data-dialog, with its own sentence, data-confirm, and then
 // ends that session through the route the page's status region names, data-end-url. The button
 // gives way to a tag saying the session ended, which takes the focus the button had, and the page's
