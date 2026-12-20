@@ -1,0 +1,3 @@
+-- Migration 000121 down: intentional no-op.
+-- Reversing the updated stock authserver:support-users description could overwrite an independent
+-- operator edit whose wording equals the new stock text (#1272).
