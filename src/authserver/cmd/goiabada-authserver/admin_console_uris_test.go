@@ -21,12 +21,14 @@ import (
 // decisions 9 and 13).
 
 type adminConsoleClientStub struct {
-	client            *record.Client
-	redirectURIs      []record.RedirectURI
-	postLogoutURIs    []record.PostLogoutRedirectURI
-	getClientErr      error
-	loadRedirectErr   error
-	loadPostLogoutErr error
+	client               *record.Client
+	redirectURIs         []record.RedirectURI
+	postLogoutURIs       []record.PostLogoutRedirectURI
+	accountReturnURIs    []record.AccountReturnURI
+	getClientErr         error
+	loadRedirectErr      error
+	loadPostLogoutErr    error
+	loadAccountReturnErr error
 
 	gotIdentifier string
 	gotTx         []*sql.Tx
@@ -59,55 +61,79 @@ func (s *adminConsoleClientStub) ClientLoadPostLogoutRedirectURIs(_ context.Cont
 	return nil
 }
 
+func (s *adminConsoleClientStub) ClientLoadAccountReturnURIs(_ context.Context, tx *sql.Tx, client *record.Client) error {
+	s.gotTx = append(s.gotTx, tx)
+	if s.loadAccountReturnErr != nil {
+		return s.loadAccountReturnErr
+	}
+	client.AccountReturnURIs = append([]record.AccountReturnURI(nil), s.accountReturnURIs...)
+	return nil
+}
+
 func TestLogUnregisteredAdminConsoleURIs_MissingAddressesAreReportedOnce(t *testing.T) {
 	cases := []struct {
-		name           string
-		baseURL        string
-		redirectURIs   []string
-		postLogoutURIs []string
-		wantLists      []string
+		name              string
+		baseURL           string
+		redirectURIs      []string
+		postLogoutURIs    []string
+		accountReturnURIs []string
+		wantLists         []string
 	}{
 		{
-			name:           "both lists missing",
-			baseURL:        "https://admin.example.com",
-			redirectURIs:   []string{"https://old.example.com/auth/callback"},
-			postLogoutURIs: []string{"https://old.example.com"},
-			wantLists:      []string{"redirect URIs", "sign-out redirect URIs"},
+			name:              "all three lists missing",
+			baseURL:           "https://admin.example.com",
+			redirectURIs:      []string{"https://old.example.com/auth/callback"},
+			postLogoutURIs:    []string{"https://old.example.com"},
+			accountReturnURIs: []string{"https://old.example.com"},
+			wantLists:         []string{"redirect URIs", "sign-out redirect URIs", "account return URIs"},
 		},
 		{
-			name:           "only redirect URI missing",
-			baseURL:        "https://admin.example.com",
-			redirectURIs:   []string{"https://old.example.com/auth/callback"},
-			postLogoutURIs: []string{"https://admin.example.com"},
-			wantLists:      []string{"redirect URIs"},
+			name:              "only redirect URI missing",
+			baseURL:           "https://admin.example.com",
+			redirectURIs:      []string{"https://old.example.com/auth/callback"},
+			postLogoutURIs:    []string{"https://admin.example.com"},
+			accountReturnURIs: []string{"https://admin.example.com"},
+			wantLists:         []string{"redirect URIs"},
 		},
 		{
-			name:           "only sign-out redirect URI missing",
-			baseURL:        "https://admin.example.com",
-			redirectURIs:   []string{"https://admin.example.com/auth/callback"},
-			postLogoutURIs: []string{"https://old.example.com"},
-			wantLists:      []string{"sign-out redirect URIs"},
+			name:              "only sign-out redirect URI missing",
+			baseURL:           "https://admin.example.com",
+			redirectURIs:      []string{"https://admin.example.com/auth/callback"},
+			postLogoutURIs:    []string{"https://old.example.com"},
+			accountReturnURIs: []string{"https://admin.example.com"},
+			wantLists:         []string{"sign-out redirect URIs"},
 		},
 		{
-			name:           "loopback port difference counts as missing",
-			baseURL:        "http://localhost:9091",
-			redirectURIs:   []string{"http://localhost:9092/auth/callback"},
-			postLogoutURIs: []string{"http://localhost:9092"},
-			wantLists:      []string{"redirect URIs", "sign-out redirect URIs"},
+			name:              "only account return URI missing",
+			baseURL:           "https://admin.example.com",
+			redirectURIs:      []string{"https://admin.example.com/auth/callback"},
+			postLogoutURIs:    []string{"https://admin.example.com"},
+			accountReturnURIs: []string{"https://old.example.com"},
+			wantLists:         []string{"account return URIs"},
 		},
 		{
-			name:           "trailing slash difference counts as missing",
-			baseURL:        "https://admin.example.com/",
-			redirectURIs:   []string{"https://admin.example.com/auth/callback"},
-			postLogoutURIs: []string{"https://admin.example.com"},
-			wantLists:      []string{"redirect URIs", "sign-out redirect URIs"},
+			name:              "loopback port difference counts as missing",
+			baseURL:           "http://localhost:9091",
+			redirectURIs:      []string{"http://localhost:9092/auth/callback"},
+			postLogoutURIs:    []string{"http://localhost:9092"},
+			accountReturnURIs: []string{"http://localhost:9092"},
+			wantLists:         []string{"redirect URIs", "sign-out redirect URIs", "account return URIs"},
 		},
 		{
-			name:           "case difference counts as missing",
-			baseURL:        "https://admin.example.com",
-			redirectURIs:   []string{"https://ADMIN.example.com/auth/callback"},
-			postLogoutURIs: []string{"https://ADMIN.example.com"},
-			wantLists:      []string{"redirect URIs", "sign-out redirect URIs"},
+			name:              "trailing slash difference counts as missing",
+			baseURL:           "https://admin.example.com/",
+			redirectURIs:      []string{"https://admin.example.com/auth/callback"},
+			postLogoutURIs:    []string{"https://admin.example.com"},
+			accountReturnURIs: []string{"https://admin.example.com"},
+			wantLists:         []string{"redirect URIs", "sign-out redirect URIs", "account return URIs"},
+		},
+		{
+			name:              "case difference counts as missing",
+			baseURL:           "https://admin.example.com",
+			redirectURIs:      []string{"https://ADMIN.example.com/auth/callback"},
+			postLogoutURIs:    []string{"https://ADMIN.example.com"},
+			accountReturnURIs: []string{"https://ADMIN.example.com"},
+			wantLists:         []string{"redirect URIs", "sign-out redirect URIs", "account return URIs"},
 		},
 	}
 
@@ -122,6 +148,9 @@ func TestLogUnregisteredAdminConsoleURIs_MissingAddressesAreReportedOnce(t *test
 			}
 			for _, u := range tc.postLogoutURIs {
 				stub.postLogoutURIs = append(stub.postLogoutURIs, record.PostLogoutRedirectURI{ClientID: 1, URI: u})
+			}
+			for _, u := range tc.accountReturnURIs {
+				stub.accountReturnURIs = append(stub.accountReturnURIs, record.AccountReturnURI{ClientID: 1, URI: u})
 			}
 
 			logUnregisteredAdminConsoleURIs(context.Background(), stub, tc.baseURL)
@@ -149,6 +178,10 @@ func TestLogUnregisteredAdminConsoleURIs_BothRegisteredWritesNothing(t *testing.
 			{ClientID: 1, URI: "https://admin.example.com/auth/callback"},
 		},
 		postLogoutURIs: []record.PostLogoutRedirectURI{
+			{ClientID: 1, URI: "https://old.example.com"},
+			{ClientID: 1, URI: "https://admin.example.com"},
+		},
+		accountReturnURIs: []record.AccountReturnURI{
 			{ClientID: 1, URI: "https://old.example.com"},
 			{ClientID: 1, URI: "https://admin.example.com"},
 		},
@@ -202,6 +235,13 @@ func TestLogUnregisteredAdminConsoleURIs_AFailedReadIsReported(t *testing.T) {
 			stub: &adminConsoleClientStub{
 				client:            &record.Client{ID: 1, ClientIdentifier: "admin-console-client"},
 				loadPostLogoutErr: errs.New("database unreachable"),
+			},
+		},
+		{
+			name: "reading account return URIs fails",
+			stub: &adminConsoleClientStub{
+				client:               &record.Client{ID: 1, ClientIdentifier: "admin-console-client"},
+				loadAccountReturnErr: errs.New("database unreachable"),
 			},
 		},
 	}
@@ -266,7 +306,7 @@ func TestLogUnregisteredAdminConsoleURIs_RedactsConsoleURLContainingAt(t *testin
 			assert.Equal(t, slog.LevelWarn, records[0].Level)
 			assert.Equal(t, "admin-console-client", records[0].Attrs["client_identifier"])
 			assert.Equal(t, "[redacted]", records[0].Attrs["admin_console_base_url"])
-			assert.Equal(t, []string{"redirect URIs", "sign-out redirect URIs"}, records[0].Attrs["missing_lists"])
+			assert.Equal(t, []string{"redirect URIs", "sign-out redirect URIs", "account return URIs"}, records[0].Attrs["missing_lists"])
 			remedy, _ := records[0].Attrs["remedy"].(string)
 			assert.Contains(t, remedy, "goiabada-authserver recover --register-admin-console-uris")
 
@@ -276,4 +316,59 @@ func TestLogUnregisteredAdminConsoleURIs_RedactsConsoleURLContainingAt(t *testin
 			assert.NotContains(t, text, "@")
 		})
 	}
+}
+
+type accountReturnURISeedStub struct {
+	runErr error
+}
+
+func (s *accountReturnURISeedStub) RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	if s.runErr != nil {
+		return s.runErr
+	}
+	return fn(nil)
+}
+
+func (s *accountReturnURISeedStub) AcquireManagePermissionRow(context.Context, *sql.Tx) (int64, error) {
+	return 1, nil
+}
+
+func (s *accountReturnURISeedStub) GetClientByClientIdentifier(context.Context, *sql.Tx, string) (*record.Client, error) {
+	return nil, nil
+}
+
+func (s *accountReturnURISeedStub) ClientLoadAccountReturnURIs(context.Context, *sql.Tx, *record.Client) error {
+	return nil
+}
+
+func (s *accountReturnURISeedStub) CreateAccountReturnURI(context.Context, *sql.Tx, *record.AccountReturnURI) error {
+	return nil
+}
+
+func TestSeedAdminConsoleAccountReturnURIAtStartup(t *testing.T) {
+	t.Run("database error logs warning and lets startup continue", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		stub := &accountReturnURISeedStub{runErr: errs.New("database unreachable")}
+
+		stopped := seedAdminConsoleAccountReturnURIAtStartup(context.Background(), stub, nil, "https://admin.example.com")
+
+		assert.False(t, stopped)
+		records := logs.Records()
+		require.Len(t, records, 1)
+		assert.Equal(t, slog.LevelWarn, records[0].Level)
+		assert.Equal(t, "admin-console-client", records[0].Attrs["client_identifier"])
+		assert.Contains(t, logs.Text(), "database unreachable")
+	})
+
+	t.Run("canceled startup context stops cleanly without warning", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		stub := &accountReturnURISeedStub{runErr: context.Canceled}
+
+		stopped := seedAdminConsoleAccountReturnURIAtStartup(ctx, stub, nil, "https://admin.example.com")
+
+		assert.True(t, stopped)
+		assert.Empty(t, logs.Records())
+	})
 }

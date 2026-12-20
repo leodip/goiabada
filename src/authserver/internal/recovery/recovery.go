@@ -44,6 +44,10 @@ import (
 // acted by naming the command itself.
 const Actor = "goiabada-authserver recover"
 
+// StartupActor is what startup maintenance writes under the `command` key in audit events
+// (such as seeding admin-console-client's Account return URI on upgrade, #1277).
+const StartupActor = "goiabada-authserver startup"
+
 // Database is what Run reads and writes: the revocation sweep's and the OTP removal's ports, and
 // the reads and writes of the user, the manage permission, the settings and the admin console
 // client beside them.
@@ -53,8 +57,10 @@ type Database interface {
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsID int64) error
 	AcquireUserRow(ctx context.Context, tx *sql.Tx, userID int64) error
+	ClientLoadAccountReturnURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	CreateAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI) error
 	CreatePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURI *record.PostLogoutRedirectURI) error
 	CreateRedirectURI(ctx context.Context, tx *sql.Tx, redirectURI *record.RedirectURI) error
 	CreateUserPermission(ctx context.Context, tx *sql.Tx, userPermission *record.UserPermission) error
@@ -108,12 +114,16 @@ type AdminConsoleURIsOutcome struct {
 	BaseURL                    string
 	RedirectURI                string
 	PostLogoutRedirectURI      string
+	AccountReturnURI           string
 	RedirectURIAdded           bool
 	PostLogoutRedirectURIAdded bool
+	AccountReturnURIAdded      bool
 	OtherRedirectURICount      int
 	OtherPostLogoutURICount    int
+	OtherAccountReturnURICount int
 	TotalRedirectURICount      int
 	TotalPostLogoutURICount    int
+	TotalAccountReturnURICount int
 }
 
 // Outcome is what a committed recovery did: each action's result as the committing attempt
@@ -293,7 +303,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 		if acquireErr := database.AcquireUserRow(ctx, tx, user.ID); acquireErr != nil {
 			return acquireErr
 		}
-		if req.GrantManage {
+		if req.GrantManage || req.RegisterAdminConsoleURIs {
 			if _, acquireErr := database.AcquireManagePermissionRow(ctx, tx); acquireErr != nil {
 				return acquireErr
 			}
@@ -494,6 +504,15 @@ func runWithoutUser(ctx context.Context, database Database, auditLogger AuditLog
 		turnstile = turnstileChange{}
 		signInMethods = signinmethods.PolicyChange{}
 		consoleURIs = adminConsoleURIsChange{}
+		// Take the administrators' lock first whenever --register-admin-console-uris is asked,
+		// before applySettingsRecovery locks settings row 1 or reads anything, matching the
+		// Admin API's lock order (AcquireManagePermissionRow before AcquireSettingsRow) and
+		// leaving MySQL's snapshot unfixed across the wait (#1277).
+		if req.RegisterAdminConsoleURIs {
+			if _, acquireErr := database.AcquireManagePermissionRow(ctx, tx); acquireErr != nil {
+				return acquireErr
+			}
+		}
 		if req.DisableTurnstile || req.ResetSignInMethods {
 			var settingsErr error
 			turnstile, signInMethods, settingsErr = applySettingsRecovery(ctx, database, tx, req.DisableTurnstile, req.ResetSignInMethods)

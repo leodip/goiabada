@@ -554,7 +554,7 @@ func TestMain_AdminConsoleURIsStartWarning(t *testing.T) {
 	warnings := adminClientWarnings(t, stderr)
 	require.Len(t, warnings, 1, "stderr: %s", stderr)
 	assert.Equal(t, "https://admin-new.example.com", warnings[0]["admin_console_base_url"])
-	assert.Equal(t, []any{"redirect URIs", "sign-out redirect URIs"}, warnings[0]["missing_lists"])
+	assert.Equal(t, []any{"redirect URIs", "sign-out redirect URIs", "account return URIs"}, warnings[0]["missing_lists"])
 	remedy, _ := warnings[0]["remedy"].(string)
 	assert.Contains(t, remedy, "goiabada-authserver recover --register-admin-console-uris")
 	assert.Contains(t, remedy, "configuration")
@@ -567,10 +567,13 @@ func TestMain_AdminConsoleURIsStartWarning(t *testing.T) {
 	require.NotNil(t, client)
 	require.NoError(t, db.ClientLoadRedirectURIs(ctx, nil, client))
 	require.NoError(t, db.ClientLoadPostLogoutRedirectURIs(ctx, nil, client))
+	require.NoError(t, db.ClientLoadAccountReturnURIs(ctx, nil, client))
 	require.Len(t, client.RedirectURIs, 1, "start wrote nothing to redirect URIs")
 	assert.Equal(t, "https://admin-old.example.com/auth/callback", client.RedirectURIs[0].URI)
 	require.Len(t, client.PostLogoutRedirectURIs, 1, "start wrote nothing to sign-out redirect URIs")
 	assert.Equal(t, "https://admin-old.example.com", client.PostLogoutRedirectURIs[0].URI)
+	require.Len(t, client.AccountReturnURIs, 1, "start wrote nothing to account return URIs")
+	assert.Equal(t, "https://admin-old.example.com", client.AccountReturnURIs[0].URI)
 	require.NoError(t, db.DB.Close())
 
 	// Running recover --register-admin-console-uris with the same configuration silences the warning.

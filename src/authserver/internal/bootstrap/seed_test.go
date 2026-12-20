@@ -32,15 +32,15 @@ import (
 // so it hangs this tier rather than passing it. The same proof on the three server engines is the
 // data tier's (tests/data/database_seeder_test.go).
 
-// seededTables are the tables the seed's 40 writes land in.
+// seededTables are the tables the seed's 41 writes land in.
 var seededTables = []string{
-	"clients", "redirect_uris", "post_logout_redirect_uris", "users", "resources", "permissions",
+	"clients", "redirect_uris", "post_logout_redirect_uris", "client_account_return_uris", "users", "resources", "permissions",
 	"clients_permissions", "users_permissions", "roles", "roles_permissions", "users_roles",
 	"key_pairs", "brands", "settings",
 }
 
-// seedWrites is how many writes a seed makes, each through one of the port's fourteen creates.
-const seedWrites = 40
+// seedWrites is how many writes a seed makes, each through one of the port's fifteen creates.
+const seedWrites = 41
 
 type seedDB struct {
 	*sqlitedb.Database
@@ -180,6 +180,10 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"https://admin.example.com"}, storedURIs(signOutURIs, func(u record.PostLogoutRedirectURI) string { return u.URI }),
 		"the console's one sign-out redirect URI is its bare base URL")
+	accountReturnURIs, err := db.GetAccountReturnURIsByClientID(ctx, nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://admin.example.com"}, storedURIs(accountReturnURIs, func(u record.AccountReturnURI) string { return u.URI }),
+		"the console's one account return URI is its bare base URL")
 
 	userPerms, err := db.GetUserPermissionsByUserID(ctx, nil, user.ID)
 	require.NoError(t, err)
@@ -216,10 +220,11 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 
 	counts := db.counts(t)
 	assert.Equal(t, map[string]int{
-		"clients": 1, "redirect_uris": 1, "post_logout_redirect_uris": 1, "users": 1, "resources": 1, "permissions": 18,
+		"clients": 1, "redirect_uris": 1, "post_logout_redirect_uris": 1, "client_account_return_uris": 1,
+		"users": 1, "resources": 1, "permissions": 18,
 		"clients_permissions": 1, "users_permissions": 1, "roles": 5, "roles_permissions": 5, "users_roles": 1,
 		"key_pairs": 2, "brands": 1, "settings": 1,
-	}, counts, "forty rows, one per write")
+	}, counts, "forty-one rows, one per write")
 	return secret
 }
 
@@ -884,6 +889,10 @@ func (f *faultDB) CreatePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, p
 	return f.write(func() error { return f.runDatabase.CreatePostLogoutRedirectURI(ctx, tx, postLogoutRedirectURI) })
 }
 
+func (f *faultDB) CreateAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI) error {
+	return f.write(func() error { return f.runDatabase.CreateAccountReturnURI(ctx, tx, accountReturnURI) })
+}
+
 func (f *faultDB) CreateUser(ctx context.Context, tx *sql.Tx, user *record.User) error {
 	return f.write(func() error { return f.runDatabase.CreateUser(ctx, tx, user) })
 }
@@ -928,7 +937,7 @@ func (f *faultDB) CreateInitialSettings(ctx context.Context, tx *sql.Tx, setting
 	return f.write(func() error { return f.runDatabase.CreateInitialSettings(ctx, tx, settings) })
 }
 
-// Every write goes through the port's fourteen creates, and there are forty of them: the count the
+// Every write goes through the port's fifteen creates, and there are forty-one of them: the count the
 // failure table below is written against.
 func TestRun_MakesFortyWrites(t *testing.T) {
 	t.Parallel()

@@ -443,6 +443,13 @@ func (d *recoveryWriteRefuser) CreateRedirectURI(ctx context.Context, tx *sql.Tx
 	return d.Database.CreateRedirectURI(ctx, tx, redirectURI)
 }
 
+func (d *recoveryWriteRefuser) CreateAccountReturnURI(ctx context.Context, tx *sql.Tx, accountReturnURI *record.AccountReturnURI) error {
+	if d.refuse("CreateAccountReturnURI", tx) {
+		return d.failure
+	}
+	return d.Database.CreateAccountReturnURI(ctx, tx, accountReturnURI)
+}
+
 func (d *recoveryWriteRefuser) CreatePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURI *record.PostLogoutRedirectURI) error {
 	if d.refuse("CreatePostLogoutRedirectURI", tx) {
 		return d.failure
@@ -1060,7 +1067,7 @@ func TestRecovery_ResetSignInMethodsCombinesAtomically(t *testing.T) {
 		f := seedRecoveryFixture(t)
 		turnTurnstileOnInRowOne(t)
 		setSignInMethodsInRowOne(t, `["pwd","bogus"]`, `["otp"]`)
-		console := seedAdminConsoleClient(t, nil, nil)
+		console := seedAdminConsoleClient(t, nil, nil, nil)
 		recorder := &recoveryAuditRecorder{}
 
 		outcome, err := recovery.Run(ctx, database, recorder, recovery.Request{
@@ -1075,11 +1082,13 @@ func TestRecovery_ResetSignInMethodsCombinesAtomically(t *testing.T) {
 		assert.True(t, outcome.SignInMethodsReset)
 		assert.True(t, outcome.AdminConsoleURIs.RedirectURIAdded)
 		assert.True(t, outcome.AdminConsoleURIs.PostLogoutRedirectURIAdded)
+		assert.True(t, outcome.AdminConsoleURIs.AccountReturnURIAdded)
 		assertTurnstile(t, false, "the challenge is off")
 		assertSignInMethodsInRowOne(t, `["pwd"]`, `["otp"]`, "sign-in methods restored")
-		redirects, postLogouts := storedAdminConsoleURIs(t, console.ID)
+		redirects, postLogouts, accountReturns := storedAdminConsoleURIs(t, console.ID)
 		assert.Equal(t, []string{"https://admin.example.com/auth/callback"}, redirects)
 		assert.Equal(t, []string{"https://admin.example.com"}, postLogouts)
+		assert.Equal(t, []string{"https://admin.example.com"}, accountReturns)
 
 		after, err := database.GetUserByID(ctx, nil, f.user.ID)
 		require.NoError(t, err)
@@ -1089,6 +1098,7 @@ func TestRecovery_ResetSignInMethodsCombinesAtomically(t *testing.T) {
 			audit.EventUpdatedSignInMethodsSettings,
 			audit.EventUpdatedRedirectURIs,
 			audit.EventUpdatedPostLogoutRedirectURIs,
+			audit.EventUpdatedAccountReturnURIs,
 		}, recorder.events)
 	})
 
@@ -1160,7 +1170,7 @@ func TestRecovery_ResetSignInMethodsRollsBackAtomically(t *testing.T) {
 	t.Run("with admin console URIs failing at CreateRedirectURI", func(t *testing.T) {
 		turnTurnstileOnInRowOne(t)
 		setSignInMethodsInRowOne(t, `corrupt-l1`, `["otp"]`)
-		console := seedAdminConsoleClient(t, nil, nil)
+		console := seedAdminConsoleClient(t, nil, nil, nil)
 		db := &recoveryWriteRefuser{Database: database, failAt: "CreateRedirectURI",
 			failure: errs.New("the engine refused the redirect URI write")}
 		recorder := &recoveryAuditRecorder{}
@@ -1177,8 +1187,9 @@ func TestRecovery_ResetSignInMethodsRollsBackAtomically(t *testing.T) {
 		assert.Empty(t, recorder.events, "nothing is recorded for a rollback")
 		assertTurnstile(t, true, "the challenge is still on")
 		assertSignInMethodsInRowOne(t, `corrupt-l1`, `["otp"]`, "sign-in methods rolled back")
-		redirects, postLogouts := storedAdminConsoleURIs(t, console.ID)
+		redirects, postLogouts, accountReturns := storedAdminConsoleURIs(t, console.ID)
 		assert.Empty(t, redirects)
 		assert.Empty(t, postLogouts)
+		assert.Empty(t, accountReturns)
 	})
 }

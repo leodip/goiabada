@@ -60,8 +60,8 @@ Three actions name no user, and need no --email:
   --disable-turnstile            turn the Turnstile challenge off, keeping its site key and secret key
   --reset-sign-in-methods        restore the default sign-in methods for both levels (pwd, otp)
                                  and clear the admin console client’s exclusions
-  --register-admin-console-uris  add the configured admin console's redirect URI and sign-out redirect
-                                 URI to admin-console-client when missing
+  --register-admin-console-uris  add the configured admin console's redirect URI, sign-out redirect
+                                 URI and account return URI to admin-console-client when missing
 
 Given alone or together, they touch no user and end no sessions. Given with a user identifier and a user
 action, everything asked for is done in one transaction, or nothing is.
@@ -244,7 +244,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	fs.BoolVar(&inv.removeOTP, "remove-otp", false, "remove the user's OTP authenticator")
 	fs.BoolVar(&inv.disableTurnstile, "disable-turnstile", false, "turn the Turnstile challenge off")
 	fs.BoolVar(&inv.resetSignInMethods, "reset-sign-in-methods", false, "restore the default sign-in methods for both levels")
-	fs.BoolVar(&inv.registerAdminConsoleURIs, "register-admin-console-uris", false, "add the configured admin console's redirect URI and sign-out redirect URI to admin-console-client")
+	fs.BoolVar(&inv.registerAdminConsoleURIs, "register-admin-console-uris", false, "add the configured admin console's redirect URI, sign-out redirect URI and account return URI to admin-console-client")
 
 	positionals, help, err := walkFlagTokens(fs, "recover",
 		"only the --db-* flags and --email, --username, --password, --password-stdin, --grant-manage, "+
@@ -520,11 +520,11 @@ func countedOtherAddresses(n int) string {
 
 // printAdminConsoleURIsOutcome prints what --register-admin-console-uris did: the console URL it
 // read, each address added and the list it went on, how many other addresses each list still
-// holds, and whether either list now holds more than the 60 addresses a save accepts (#738
-// decisions 1 and 5).
+// holds, and whether any list now holds more than the 60 addresses a save accepts (#738
+// decisions 1 and 5, #1277).
 func printAdminConsoleURIsOutcome(stdout io.Writer, u recovery.AdminConsoleURIsOutcome) {
-	if !u.RedirectURIAdded && !u.PostLogoutRedirectURIAdded {
-		outf(stdout, "%s already has both addresses for %s, so neither redirect URI list was changed\n",
+	if !u.RedirectURIAdded && !u.PostLogoutRedirectURIAdded && !u.AccountReturnURIAdded {
+		outf(stdout, "%s already has all three addresses for %s, so no URI list was changed\n",
 			builtin.AdminConsoleClientIdentifier, u.BaseURL)
 	} else {
 		outf(stdout, "registered admin console addresses for %s on %s\n",
@@ -544,6 +544,13 @@ func printAdminConsoleURIsOutcome(stdout io.Writer, u recovery.AdminConsoleURIsO
 		outf(stdout, "  sign-out redirect URIs: %s was already registered (%s kept)\n",
 			u.PostLogoutRedirectURI, countedOtherAddresses(u.OtherPostLogoutURICount))
 	}
+	if u.AccountReturnURIAdded {
+		outf(stdout, "  account return URIs: added %s (%s kept)\n",
+			u.AccountReturnURI, countedOtherAddresses(u.OtherAccountReturnURICount))
+	} else {
+		outf(stdout, "  account return URIs: %s was already registered (%s kept)\n",
+			u.AccountReturnURI, countedOtherAddresses(u.OtherAccountReturnURICount))
+	}
 	if u.TotalRedirectURICount > record.RedirectURIsMaxPerClient {
 		outf(stdout, "  note: redirect URIs now holds %d addresses, more than the %d a save accepts; the next save of it in the admin console must remove entries\n",
 			u.TotalRedirectURICount, record.RedirectURIsMaxPerClient)
@@ -551,6 +558,10 @@ func printAdminConsoleURIsOutcome(stdout io.Writer, u recovery.AdminConsoleURIsO
 	if u.TotalPostLogoutURICount > record.RedirectURIsMaxPerClient {
 		outf(stdout, "  note: sign-out redirect URIs now holds %d addresses, more than the %d a save accepts; the next save of it in the admin console must remove entries\n",
 			u.TotalPostLogoutURICount, record.RedirectURIsMaxPerClient)
+	}
+	if u.TotalAccountReturnURICount > record.RedirectURIsMaxPerClient {
+		outf(stdout, "  note: account return URIs now holds %d addresses, more than the %d a save accepts; the next save of it in the admin console must remove entries\n",
+			u.TotalAccountReturnURICount, record.RedirectURIsMaxPerClient)
 	}
 }
 
