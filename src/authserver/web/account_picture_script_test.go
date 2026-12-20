@@ -55,6 +55,7 @@ function makeEnv(scriptSource, opts) {
   const submits = [];
   const drawCalls = [];
   let cropperConstructed = 0;
+  let lastCropperOptions = null;
   let destroyCount = 0;
   let pendingBlobCb = null;
   let lastSelection = null;
@@ -214,8 +215,9 @@ function makeEnv(scriptSource, opts) {
   // Also model CropperSelection.$change's real event order: it starts with Cropper's default
   // template box and emits "change" with event.detail BEFORE updating sel.x/y/width/height.
   const cropperNamespace = {
-    Cropper: function () {
+    Cropper: function (_img, cropperOpts) {
       cropperConstructed++;
+      lastCropperOptions = cropperOpts || null;
       const fitScale = Math.min(200 / imgWidth, 200 / imgHeight);
       const drawnW = imgWidth * fitScale;
       const drawnH = imgHeight * fitScale;
@@ -254,6 +256,7 @@ function makeEnv(scriptSource, opts) {
           sel.width = w;
           sel.height = h;
         }
+        return ev;
       };
       lastSelection = sel;
       this.getCropperCanvas = function () { return canvas; };
@@ -298,6 +301,7 @@ function makeEnv(scriptSource, opts) {
     FileReader: FakeFileReader,
     DataTransfer: FakeDataTransfer,
     File: FakeFile,
+    queueMicrotask: queueMicrotask,
     console: console
   };
   vm.createContext(context);
@@ -323,7 +327,7 @@ function makeEnv(scriptSource, opts) {
     clickConfirm: function () { confirmBtn.dispatch("click"); },
     setXSlider: function (v) { xSlider.value = String(v); xSlider.dispatch("input"); },
     setZoomSlider: function (v) { zoomSlider.value = String(v); zoomSlider.dispatch("input"); },
-    dragSelection: function (x, y, w, h) { if (lastSelection) { lastSelection.$change(x, y, w, h); } },
+    dragSelection: function (x, y, w, h) { return lastSelection ? lastSelection.$change(x, y, w, h) : null; },
     resolveBlob: function (blob) {
       const cb = pendingBlobCb;
       pendingBlobCb = null;
@@ -340,6 +344,8 @@ function makeEnv(scriptSource, opts) {
         xValue: xSlider.value,
         yValue: ySlider.value,
         cropperConstructed: cropperConstructed,
+        cropperTemplate: lastCropperOptions && typeof lastCropperOptions.template === "string" ? lastCropperOptions.template : "",
+        selection: lastSelection ? { x: lastSelection.x, y: lastSelection.y, width: lastSelection.width, height: lastSelection.height } : null,
         destroyCount: destroyCount,
         cropAreaChildren: cropArea.children.length,
         submits: submits.slice(),
@@ -425,6 +431,23 @@ process.stdin.on("end", async function () {
     out.after_drag_confirm = env.snapshot();
   }
 
+  // 7. Out-of-bounds drag is prevented and snapped back to the image edge; out-of-bounds resize is rejected.
+  {
+    const env = makeEnv(req.script, { naturalWidth: 900, naturalHeight: 300 });
+    env.pickFile("strip.png");
+    await flushMicrotasks();
+    // Move the 300x300 box (drawn 66.667x66.667) off the left edge (x = -50).
+    const moveEv = env.dragSelection(-50, 200 / 3, 200 / 3, 200 / 3);
+    out.oob_move_prevented = Boolean(moveEv && moveEv.defaultPrevented);
+    await flushMicrotasks();
+    out.oob_after_move = env.snapshot();
+    // Resize past the image's bottom edge (drawn height is 66.667; ask for 120x120).
+    const resizeEv = env.dragSelection(0, 200 / 3, 120, 120);
+    out.oob_resize_prevented = Boolean(resizeEv && resizeEv.defaultPrevented);
+    await flushMicrotasks();
+    out.oob_after_resize = env.snapshot();
+  }
+
   process.stdout.write(JSON.stringify(out));
 });
 `
@@ -468,6 +491,12 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		DW float64 `json:"dw"`
 		DH float64 `json:"dh"`
 	}
+	type selectionBox struct {
+		X      float64 `json:"x"`
+		Y      float64 `json:"y"`
+		Width  float64 `json:"width"`
+		Height float64 `json:"height"`
+	}
 	type snap struct {
 		DialogOpen         bool              `json:"dialogOpen"`
 		FileValue          string            `json:"fileValue"`
@@ -478,6 +507,8 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		XValue             string            `json:"xValue"`
 		YValue             string            `json:"yValue"`
 		CropperConstructed int               `json:"cropperConstructed"`
+		CropperTemplate    string            `json:"cropperTemplate"`
+		Selection          *selectionBox     `json:"selection"`
 		DestroyCount       int               `json:"destroyCount"`
 		CropAreaChildren   int               `json:"cropAreaChildren"`
 		Submits            [][]submittedFile `json:"submits"`
@@ -501,6 +532,10 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		AfterZoomSlider       snap `json:"after_zoom_slider"`
 		AfterDrag             snap `json:"after_drag"`
 		AfterDragConfirm      snap `json:"after_drag_confirm"`
+		OOBMovePrevented      bool `json:"oob_move_prevented"`
+		OOBAfterMove          snap `json:"oob_after_move"`
+		OOBResizePrevented    bool `json:"oob_resize_prevented"`
+		OOBAfterResize        snap `json:"oob_after_resize"`
 	}
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got), "raw: %s", stdout.String())
 
@@ -579,5 +614,24 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.InDelta(t, 0, dc.SY, 1)
 		assert.InDelta(t, 300, dc.SW, 1)
 		assert.InDelta(t, 300, dc.SH, 1)
+	})
+
+	t.Run("crop template locks image transforms and keeps selection inside image", func(t *testing.T) {
+		tmpl := got.EscapeOpened.CropperTemplate
+		assert.Contains(t, tmpl, `<cropper-image initial-fit="contain"></cropper-image>`)
+		assert.NotContains(t, tmpl, "scalable")
+		assert.NotContains(t, tmpl, "rotatable")
+		assert.NotContains(t, tmpl, "translatable")
+		assert.NotContains(t, tmpl, "skewable")
+		assert.NotContains(t, tmpl, `action="select"`)
+
+		assert.True(t, got.OOBMovePrevented)
+		require.NotNil(t, got.OOBAfterMove.Selection)
+		assert.InDelta(t, 0, got.OOBAfterMove.Selection.X, 0.5)
+		assert.Equal(t, "0", got.OOBAfterMove.XValue)
+
+		assert.True(t, got.OOBResizePrevented)
+		require.NotNil(t, got.OOBAfterResize.Selection)
+		assert.InDelta(t, 200.0/3.0, got.OOBAfterResize.Selection.Width, 0.5)
 	})
 }

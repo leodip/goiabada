@@ -121,7 +121,8 @@
     );
   }
 
-  function readSelection(box) {
+  function readSelection(event) {
+    const box = event && event.detail;
     if (!cropper || !drawn || !natural || !box || drawn.width <= 0 || drawn.height <= 0) {
       return;
     }
@@ -132,11 +133,48 @@
     const sy = natural.height / drawn.height;
     const maxSide = Math.min(natural.width, natural.height);
     const minSide = Math.max(1, Math.min(maxSide, Math.round(maxSide * minShare)));
-    const side = clamp(Math.min(box.width * sx, box.height * sy), minSide, maxSide);
-    const x = clamp((box.x - drawn.x) * sx, 0, natural.width - side);
-    const y = clamp((box.y - drawn.y) * sy, 0, natural.height - side);
+    const rawSide = Math.min(box.width * sx, box.height * sy);
+    const rawX = (box.x - drawn.x) * sx;
+    const rawY = (box.y - drawn.y) * sy;
+    const side = clamp(rawSide, minSide, maxSide);
+    const x = clamp(rawX, 0, natural.width - side);
+    const y = clamp(rawY, 0, natural.height - side);
+    const epsilon = 1e-3;
+    if (Math.abs(side - rawSide) > epsilon || Math.abs(x - rawX) > epsilon || Math.abs(y - rawY) > epsilon) {
+      event.preventDefault();
+      const moved = crop && Math.abs(rawSide - crop.size) < 1e-2;
+      if (moved) {
+        crop = { x: x, y: y, size: side };
+        queueMicrotask(function () {
+          if (cropper && drawn && !submitting) {
+            drawSelection();
+            syncSliders();
+          }
+        });
+      }
+      return;
+    }
     crop = { x: x, y: y, size: side };
     syncSliders();
+  }
+
+  // The cropper's elements: the image neither moves nor scales so wheel/pinch gestures cannot
+  // desync the preview from the exported crop, and the selection stays square with pointer handles
+  // hidden from assistive technology (matching adminconsole's image-upload.js).
+  function cropTemplate() {
+    const handles = ["n", "e", "s", "w", "ne", "nw", "se", "sw"].map(function (side) {
+      return '<cropper-handle action="' + side + '-resize"></cropper-handle>';
+    }).join("");
+    return '<cropper-canvas background>'
+      + '<cropper-image initial-fit="contain"></cropper-image>'
+      + '<cropper-shade hidden aria-hidden="true"></cropper-shade>'
+      + '<cropper-selection movable resizable precise aria-hidden="true" aspect-ratio="1">'
+      + '<cropper-grid bordered covered></cropper-grid>'
+      + '<cropper-crosshair centered></cropper-crosshair>'
+      + '<cropper-handle action="move" theme-color="rgba(255, 255, 255, 0.35)"></cropper-handle>'
+      + handles
+      + '</cropper-selection>'
+      + '</cropper-canvas>';
   }
 
   function teardown() {
@@ -170,7 +208,7 @@
     }
 
     // The bundle's global, Cropper, is its module: the class is its Cropper.
-    const opened = new Cropper.Cropper(img, { container: cropArea });
+    const opened = new Cropper.Cropper(img, { container: cropArea, template: cropTemplate() });
     cropper = opened;
     const canvas = opened.getCropperCanvas();
     const cImage = opened.getCropperImage();
@@ -184,7 +222,6 @@
     sel.aspectRatio = 1;
     sel.movable = true;
     sel.resizable = true;
-    sel.outlined = true;
     sel.precise = true;
 
     cImage.$ready(function () {
@@ -204,9 +241,7 @@
       setSlidersEnabled(true);
     });
 
-    sel.addEventListener("change", function (event) {
-      readSelection(event.detail);
-    });
+    sel.addEventListener("change", readSelection);
   }
 
   if (zoomSlider) {
