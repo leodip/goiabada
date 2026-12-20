@@ -209,7 +209,7 @@ func TestMigration000106_AddsPermissionsAndStandardRolesAndSkipsTakenRoles(t *te
 	migrateToHead000063(t, h)
 
 	// All 18 built-in permissions exist with the exact shared descriptions at head (after
-	// 000106, 000109 and 000112).
+	// 000106, 000109, 000112 and 000121).
 	perms, err := h.DB.GetPermissionsByResourceID(ctx, nil, authServerID)
 	require.NoError(t, err)
 	descriptions := make(map[string]string, len(perms))
@@ -386,7 +386,7 @@ func TestMigration000106_RenamesCollidingPermissionsAndClearsArtifacts(t *testin
 	assert.Equal(t, []string{"authserver:read-users-custom"}, clientScopes)
 
 	// 3. New built-in permissions exist with the exact shared descriptions at head (after
-	// 000106, 000109 and 000112).
+	// 000106, 000109, 000112 and 000121).
 	authPerms, err := h.DB.GetPermissionsByResourceID(ctx, nil, authServerID)
 	require.NoError(t, err)
 	authPermDesc := make(map[string]string, len(authPerms))

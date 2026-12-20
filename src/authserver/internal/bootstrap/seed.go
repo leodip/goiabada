@@ -351,13 +351,13 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		{builtin.BrowserSessionsPermissionIdentifier, "Read and write admin console browser sessions"},
 		// Narrower administrative permissions (#1126 decisions 2 and 6), each description at most
 		// 100 characters so saving the authserver resource's permissions back unchanged passes;
-		// migration 000112 writes the same read-users and support-users wording on upgraded
-		// installations (#1170 decision 14).
+		// migrations 000112 (#1170 decision 14) and 000121 (#1272) write the same read-users and
+		// support-users wording on upgraded installations.
 		{builtin.ReadUsersPermissionIdentifier, "Read users, groups, memberships, attributes, sessions, remembered browsers and consents"},
 		{builtin.ReadClientsPermissionIdentifier, "Read clients, without their secrets"},
 		{builtin.ReadSettingsPermissionIdentifier, "Read settings, brands, legal documents, resources and permissions, and signing keys' public parts"},
 		{builtin.ReadAuditLogPermissionIdentifier, "Read the audit log"},
-		{builtin.SupportUsersPermissionIdentifier, "Find, enable or disable users, set passwords, remove two-factor, end sessions and forget browsers"},
+		{builtin.SupportUsersPermissionIdentifier, "Find, enable, disable users, set passwords, remove two-factor, recovery codes, sessions and browsers"},
 		{builtin.GrantPermissionsPermissionIdentifier, "Give and take away non-administrative permissions and roles of users and groups, and users in groups"},
 		{builtin.ManageBrandingPermissionIdentifier, "Manage brands, their themes and assets, except the fields only authserver:manage changes"},
 		{builtin.ManageLegalDocumentsPermissionIdentifier, "Manage legal documents"},
