@@ -25,12 +25,13 @@ import (
 func TestGenerateAccessToken(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
 		TokenExpirationInSeconds:                600,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
+		AccountHubEnabled:                       true,
 	}
 
 	sub := fake.UUID()
@@ -102,7 +103,7 @@ func TestGenerateAccessToken(t *testing.T) {
 	assert.Equal(t, user.GivenName, claims["given_name"])
 	assert.Equal(t, user.FamilyName, claims["family_name"])
 	assert.Equal(t, user.Username, claims["preferred_username"])
-	assert.Equal(t, "http://localhost:9091/account/profile", claims["profile"])
+	assert.Equal(t, "http://localhost:8081/account/profile", claims["profile"])
 	assert.Equal(t, user.Email, claims["email"])
 	assert.Equal(t, user.EmailVerified, claims["email_verified"])
 	assert.Equal(t, "openid profile email", claims["scope"])
@@ -113,7 +114,7 @@ func TestGenerateAccessToken(t *testing.T) {
 func TestGenerateAccessToken_CustomScope(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -187,12 +188,13 @@ func TestGenerateAccessToken_CustomScope(t *testing.T) {
 func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
 		TokenExpirationInSeconds:                600,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
+		AccountHubEnabled:                       true,
 	}
 
 	sub := fake.UUID()
@@ -274,7 +276,7 @@ func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 	assert.Equal(t, user.GivenName, claims["given_name"])
 	assert.Equal(t, user.FamilyName, claims["family_name"])
 	assert.Equal(t, user.Username, claims["preferred_username"])
-	assert.Equal(t, "http://localhost:9091/account/profile", claims["profile"])
+	assert.Equal(t, "http://localhost:8081/account/profile", claims["profile"])
 	assert.Equal(t, user.Email, claims["email"])
 	assert.Equal(t, user.EmailVerified, claims["email_verified"])
 
@@ -297,12 +299,13 @@ func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 
 func TestGenerateAccessToken_InvalidScope(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                              "https://test-issuer.com",
 		TokenExpirationInSeconds:            600,
 		IncludeOpenIDConnectClaimsInIDToken: true,
+		AccountHubEnabled:                   true,
 	}
 
 	now := time.Now().UTC()
@@ -345,12 +348,13 @@ func TestGenerateAccessToken_InvalidScope(t *testing.T) {
 func TestGenerateIDToken_FullScope(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                              "https://test-issuer.com",
 		TokenExpirationInSeconds:            600,
 		IncludeOpenIDConnectClaimsInIDToken: true,
+		AccountHubEnabled:                   true,
 	}
 
 	sub := fake.UUID()
@@ -447,7 +451,7 @@ func TestGenerateIDToken_FullScope(t *testing.T) {
 	assert.Equal(t, user.FamilyName, claims["family_name"])
 	assert.Equal(t, user.Nickname, claims["nickname"])
 	assert.Equal(t, user.Username, claims["preferred_username"])
-	assert.Equal(t, "http://localhost:9091/account/profile", claims["profile"])
+	assert.Equal(t, "http://localhost:8081/account/profile", claims["profile"])
 	assert.Equal(t, user.Website, claims["website"])
 	assert.Equal(t, user.Gender, claims["gender"])
 	assert.Equal(t, "1990-01-01", claims["birthdate"])
@@ -479,7 +483,7 @@ func TestGenerateIDToken_FullScope(t *testing.T) {
 func TestGenerateIDToken_MinimalScope(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                   "https://test-issuer.com",
@@ -551,12 +555,13 @@ func TestGenerateIDToken_MinimalScope(t *testing.T) {
 func TestGenerateIDToken_ClientOverride(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                              "https://test-issuer.com",
 		TokenExpirationInSeconds:            600,
 		IncludeOpenIDConnectClaimsInIDToken: true,
+		AccountHubEnabled:                   true,
 	}
 
 	sub := fake.UUID()
@@ -626,7 +631,7 @@ func TestGenerateIDToken_ClientOverride(t *testing.T) {
 	assert.Equal(t, user.GivenName, claims["given_name"])
 	assert.Equal(t, user.FamilyName, claims["family_name"])
 	assert.Equal(t, user.Username, claims["preferred_username"])
-	assert.Equal(t, "http://localhost:9091/account/profile", claims["profile"])
+	assert.Equal(t, "http://localhost:8081/account/profile", claims["profile"])
 	assert.Equal(t, user.Email, claims["email"])
 	assert.Equal(t, user.EmailVerified, claims["email_verified"])
 
@@ -791,7 +796,7 @@ func TestAuthMethodsToArray(t *testing.T) {
 // This test explicitly checks the type, not just the values.
 func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -1023,7 +1028,7 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 // non-nil []interface{}{}, so assert.Nil would pass for either and pin nothing.
 func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -1264,7 +1269,7 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 // TestCreateTokenInputFromCode verifies the factory function for auth code flow
 func TestCreateTokenInputFromCode(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	now := time.Now().UTC()
 	userSubject := fake.UUID()
@@ -1301,7 +1306,7 @@ func TestCreateTokenInputFromCode(t *testing.T) {
 // TestCreateTokenInputFromImplicit verifies the factory function for implicit flow
 func TestCreateTokenInputFromImplicit(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	now := time.Now().UTC()
 	userSubject := fake.UUID()
@@ -1341,7 +1346,7 @@ func TestCreateTokenInputFromImplicit(t *testing.T) {
 // TestCreateTokenInputFromROPC verifies the factory function for ROPC flow
 func TestCreateTokenInputFromROPC(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	now := time.Now().UTC()
 	userSubject := fake.UUID()
@@ -1388,7 +1393,7 @@ func TestCreateTokenInputFromROPC(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	customIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil).WithRegistry(customReg)
+	customIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil).WithRegistry(customReg)
 	customInput := customIssuer.createTokenInputFromROPC(ropcInput)
 	assert.Equal(t, []string{"pwd", "kba"}, customInput.AuthMethods, "ROPC must project pwd through the registry")
 }
@@ -1396,7 +1401,7 @@ func TestCreateTokenInputFromROPC(t *testing.T) {
 // TestGenerateAccessTokenCore_InvalidScope tests error handling for invalid scopes
 func TestGenerateAccessTokenCore_InvalidScope(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	privKey, err := jwt.ParseRSAPrivateKeyFromPEM(privateKeyBytes)
@@ -1457,7 +1462,7 @@ func TestGenerateAccessTokenCore_InvalidScope(t *testing.T) {
 // TestGenerateAccessTokenCore_MultipleAudiences tests handling of multiple resource audiences
 func TestGenerateAccessTokenCore_MultipleAudiences(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)
@@ -1499,7 +1504,7 @@ func TestGenerateAccessTokenCore_MultipleAudiences(t *testing.T) {
 // TestGenerateAccessTokenCore_OptionalClaims tests optional claims (nonce, sid)
 func TestGenerateAccessTokenCore_OptionalClaims(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)
@@ -1567,7 +1572,7 @@ func TestGenerateAccessTokenCore_OptionalClaims(t *testing.T) {
 // TestGenerateIDTokenCore_WithAtHash tests at_hash claim for implicit flow
 func TestGenerateIDTokenCore_WithAtHash(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)
@@ -1637,7 +1642,7 @@ func TestGenerateIDTokenCore_WithAtHash(t *testing.T) {
 // TestGenerateIDTokenCore_GroupsAndAttributes tests groups/attributes with IncludeInIDToken
 func TestGenerateIDTokenCore_GroupsAndAttributes(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)
@@ -1701,7 +1706,7 @@ func TestGenerateIDTokenCore_GroupsAndAttributes(t *testing.T) {
 // TestGenerateAccessTokenCore_ClientOverrideExpiration tests client-specific token expiration
 func TestGenerateAccessTokenCore_ClientOverrideExpiration(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)
@@ -1768,7 +1773,7 @@ func TestGenerateAccessTokenCore_ClientOverrideExpiration(t *testing.T) {
 // TestGenerateAccessTokenCore_OIDCClaimsInAccessToken tests includeOpenIDConnectClaimsInAccessToken setting
 func TestGenerateAccessTokenCore_OIDCClaimsInAccessToken(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)
@@ -1926,21 +1931,21 @@ func TestClaimMapper_CarriesTheCallersContext(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		mockDB.On("UserHasProfilePicture", callersContext, mock.Anything, int64(42)).Return(true, nil).Once()
 
-		issuer := NewTokenIssuer(mockDB, "https://auth.example.com", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "https://auth.example.com", testDataCipher, nil)
 		claims := jwt.MapClaims{}
-		issuer.claimMapper(userclaims.InclusionIDToken).AddOpenIDConnectClaims(ctx, nil, claims, user, []string{"openid", "profile"})
+		issuer.claimMapper(&record.Settings{AccountHubEnabled: true}, userclaims.InclusionIDToken).AddOpenIDConnectClaims(ctx, nil, claims, user, []string{"openid", "profile"})
 
 		assert.Equal(t, "https://auth.example.com/userinfo/picture/sub-42", claims["picture"])
-		assert.Equal(t, "http://localhost:9091/account/profile", claims["profile"])
+		assert.Equal(t, "https://auth.example.com/account/profile", claims["profile"])
 		mockDB.AssertExpectations(t)
 	})
 
 	t.Run("without the profile scope the port is not reached", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 
-		issuer := NewTokenIssuer(mockDB, "https://auth.example.com", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "https://auth.example.com", testDataCipher, nil)
 		claims := jwt.MapClaims{}
-		issuer.claimMapper(userclaims.InclusionIDToken).AddOpenIDConnectClaims(ctx, nil, claims, user, []string{"openid", "email"})
+		issuer.claimMapper(&record.Settings{AccountHubEnabled: true}, userclaims.InclusionIDToken).AddOpenIDConnectClaims(ctx, nil, claims, user, []string{"openid", "email"})
 
 		assert.NotContains(t, claims, "picture")
 		mockDB.AssertNotCalled(t, "UserHasProfilePicture", mock.Anything, mock.Anything, mock.Anything)
@@ -1964,12 +1969,12 @@ func TestClaimMapper_CarriesTheCallersContext(t *testing.T) {
 //
 // The profile-picture port is registered only for a scope that carries "profile", so a lookup
 // from any other arm fails the case as an unexpected call.
-func issueCharacterizationTokens(t *testing.T, scope string, baseURL string, adminConsoleBaseURL string,
+func issueCharacterizationTokens(t *testing.T, scope string, baseURL string, accountHubEnabled bool,
 	user *record.User, hasProfilePicture bool) (jwt.MapClaims, jwt.MapClaims) {
 	t.Helper()
 
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, baseURL, adminConsoleBaseURL, testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, baseURL, testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -1978,6 +1983,7 @@ func issueCharacterizationTokens(t *testing.T, scope string, baseURL string, adm
 		UserSessionMaxLifetimeInSeconds:         2400,
 		IncludeOpenIDConnectClaimsInIDToken:     true,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
+		AccountHubEnabled:                       accountHubEnabled,
 	}
 	ctx := context.Background()
 
@@ -2095,7 +2101,7 @@ func TestClaims_UpdatedAtRidesWithTheProfileScope(t *testing.T) {
 			}
 
 			idClaims, accessClaims := issueCharacterizationTokens(t, test.scope,
-				"http://localhost:8081", "http://localhost:9091", user, false)
+				"http://localhost:8081", true, user, false)
 
 			if test.idTokenHasUpdatedAt {
 				assert.InDelta(t, float64(updatedAt.Unix()), idClaims["updated_at"], 0)
@@ -2148,7 +2154,7 @@ func TestClaimCharacterization_GroupsAndAttributesFollowThePerTokenTypeFlag(t *t
 	}
 
 	idClaims, accessClaims := issueCharacterizationTokens(t, "openid groups attributes",
-		"http://localhost:8081", "http://localhost:9091", user, false)
+		"http://localhost:8081", true, user, false)
 
 	idGroups, ok := idClaims["groups"].([]interface{})
 	require.True(t, ok)
@@ -2183,13 +2189,26 @@ func TestClaimCharacterization_ProfileAndPictureComeFromTheInjectedBaseURLs(t *t
 		UpdatedAt:  sql.NullTime{Time: time.Now().UTC(), Valid: true},
 	}
 
-	idClaims, accessClaims := issueCharacterizationTokens(t, "openid profile",
-		"https://injected.example", "https://console.injected.example", user, true)
+	t.Run("AccountHubEnabled true emits authserver profile URL", func(t *testing.T) {
+		idClaims, accessClaims := issueCharacterizationTokens(t, "openid profile",
+			"https://injected.example", true, user, true)
 
-	for _, claims := range []jwt.MapClaims{idClaims, accessClaims} {
-		assert.Equal(t, "https://console.injected.example/account/profile", claims["profile"])
-		assert.Equal(t, "https://injected.example/userinfo/picture/"+sub, claims["picture"])
-	}
+		for _, claims := range []jwt.MapClaims{idClaims, accessClaims} {
+			assert.Equal(t, "https://injected.example/account/profile", claims["profile"])
+			assert.Equal(t, "https://injected.example/userinfo/picture/"+sub, claims["picture"])
+		}
+	})
+
+	t.Run("AccountHubEnabled false omits profile claim completely", func(t *testing.T) {
+		idClaims, accessClaims := issueCharacterizationTokens(t, "openid profile",
+			"https://injected.example", false, user, true)
+
+		for _, claims := range []jwt.MapClaims{idClaims, accessClaims} {
+			_, present := claims["profile"]
+			assert.False(t, present, "profile claim key must be omitted when AccountHubEnabled is false")
+			assert.Equal(t, "https://injected.example/userinfo/picture/"+sub, claims["picture"])
+		}
+	})
 }
 
 // scopeIsTheGrantIssue is what one flow of TestGenerateTokenResponse_ScopeIsTheGrant issued.
@@ -2208,7 +2227,7 @@ func issueForScopeIsTheGrant(t *testing.T, flow string, grant string, storedRefr
 	t.Helper()
 
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",

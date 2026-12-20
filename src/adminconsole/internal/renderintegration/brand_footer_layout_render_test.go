@@ -80,18 +80,6 @@ func TestRender_TheConsolesCardPagesDrawTheFooterUnderTheCard(t *testing.T) {
 	}
 }
 
-// An Account page draws the footer at the foot of its content, straight after main. It is never on a
-// panel, as an Account page draws no background image (#814 decision 7).
-func TestRender_TheConsolesAccountPagesDrawTheFooterAfterTheContent(t *testing.T) {
-	brand := footerBrand(footerLinks, "help@acme.example", "https://acme.example/support", "+442079460958")
-	brand.HasBackground = true
-
-	out := renderConsolePage(t, accountConsolePage, brand)
-
-	assert.Equal(t, []string{`<footer class="brand-footer app-footer">` + threeLinksMarkup + fullContactMarkup + `</footer>`}, footersOf(out))
-	assert.Regexp(t, mainThenFooter, out, "the footer sits straight after main, outside it")
-}
-
 // An admin page draws no footer, whatever its brand holds.
 func TestRender_TheConsolesAdminPagesDrawNoFooter(t *testing.T) {
 	brand := footerBrand(footerLinks, "help@acme.example", "https://acme.example/support", "+442079460958")
@@ -142,7 +130,6 @@ func TestRender_TheConsolesFooterDrawsWhatTheBrandSets(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, []string{`<footer class="brand-footer">` + tc.want + `</footer>`}, footersOf(renderConsolePage(t, homeConsolePage, tc.brand)))
-			assert.Equal(t, []string{`<footer class="brand-footer app-footer">` + tc.want + `</footer>`}, footersOf(renderConsolePage(t, accountConsolePage, tc.brand)))
 		})
 	}
 }
@@ -155,7 +142,7 @@ func TestRender_TheConsoleDrawsNoFooterForABrandWithNoLinksAndNoContact(t *testi
 		"an empty brand over a background":  func() *api.PublicBrandResponse { b := footerBrand(nil, "", "", ""); b.HasBackground = true; return b }(),
 		"no brand, as from an older server": nil,
 	} {
-		for _, p := range []consolePage{homeConsolePage, errorConsolePage, accountConsolePage} {
+		for _, p := range []consolePage{homeConsolePage, errorConsolePage} {
 			out := renderConsolePage(t, p, brand)
 
 			assert.Empty(t, footersOf(out), "%s on %s", name, p.name)
@@ -176,7 +163,7 @@ func TestRender_TheConsolesFooterIsInThePagesLanguage(t *testing.T) {
 		{"es", "Privacy", "(se abre en una pestaña nueva)", "¿Necesitas ayuda?", "Página de soporte"},
 		{"en", "Privacy", "(opens in a new tab)", "Need help?", "Support page"},
 	} {
-		for _, p := range []consolePage{homeConsolePage, accountConsolePage} {
+		for _, p := range []consolePage{homeConsolePage} {
 			t.Run(p.name+" "+tc.lang, func(t *testing.T) {
 				brand := footerBrand(footerLinks, "", "https://acme.example/support", "")
 				settings := &api.PublicSettingsResponse{AppName: "Acme Portal", SMTPEnabled: true, Brand: brand}

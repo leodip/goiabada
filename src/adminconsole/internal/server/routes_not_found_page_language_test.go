@@ -38,7 +38,7 @@ func TestRoutes_TheNotFoundPageFollowsTheSignedInUsersPageLanguage(t *testing.T)
 			session.Values[sessionkeys.PageLanguage] = tc.pageLanguage
 			require.NoError(t, s.sessionStore.Save(seed, httptest.NewRecorder(), session))
 
-			for _, target := range []string{"/admin/no/such/page", "/account/no/such/page", "/auth/no/such/page",
+			for _, target := range []string{"/admin/no/such/page", "/auth/no/such/page",
 				"/no/such/page", "/static/"} {
 				t.Run(target, func(t *testing.T) {
 					req := httptest.NewRequest(http.MethodGet, target+"?ui_locales=es", nil)
@@ -93,7 +93,7 @@ func TestRoutes_TheMethodNotAllowedPageFollowsTheSignedInUsersPageLanguage(t *te
 
 			for _, target := range []string{
 				"/admin/settings/new-user-defaults",
-				"/account/email-cancel-pending",
+				"/auth/account/profile",
 				"/auth/sign-in-again",
 				"/probe/root-action",
 			} {

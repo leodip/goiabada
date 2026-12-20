@@ -1,11 +1,11 @@
 package emailtemplate
 
 // VerificationCode is the email that sends an account the code that verifies its address, boxed,
-// how long it lasts, and the link to the page it is entered on.
+// and how long it lasts (#1277: code-only, no link).
 var VerificationCode = &Email{
 	ID: "verification_code",
 	Placeholders: []Placeholder{
-		{Name: AppName}, {Name: Name}, {Name: Code, Required: true}, {Name: Link}, {Name: Expiry},
+		{Name: AppName}, {Name: Name}, {Name: Code, Required: true}, {Name: Expiry},
 	},
 	BuiltIn: map[string]Text{
 		"en": {
@@ -17,8 +17,6 @@ This is your email verification code:
 {{code}}
 
 The code expires in {{expiry}}.
-
-You can enter your code here: {{link}}
 
 Best regards,
 {{app_name}}`,
@@ -33,8 +31,6 @@ Best regards,
 
 تنتهي صلاحية الرمز خلال {{expiry}}.
 
-يمكنك إدخال الرمز هنا: {{link}}
-
 مع أطيب التحيات،
 {{app_name}}`,
 		},
@@ -47,8 +43,6 @@ mit diesem Code können Sie Ihre E-Mail-Adresse bestätigen:
 {{code}}
 
 Der Code läuft nach {{expiry}} ab.
-
-Geben Sie den Code hier ein: {{link}}
 
 Mit freundlichen Grüßen
 {{app_name}}`,
@@ -63,8 +57,6 @@ Este es tu código de verificación del correo electrónico:
 
 El código caduca en {{expiry}}.
 
-Puedes escribir el código aquí: {{link}}
-
 Un saludo,
 {{app_name}}`,
 		},
@@ -74,7 +66,6 @@ Un saludo,
 				"Voici votre code de vérification de l’adresse e-mail :\n\n" +
 				"{{code}}\n\n" +
 				"Le code expire dans {{expiry}}.\n\n" +
-				"Vous pouvez saisir ce code ici : {{link}}\n\n" +
 				"Cordialement,\n" +
 				"{{app_name}}",
 		},
@@ -87,8 +78,6 @@ Un saludo,
 {{code}}
 
 यह कोड {{expiry}} में समाप्त हो जाएगा।
-
-अपना कोड यहां दर्ज करें: {{link}}
 
 धन्यवाद,
 {{app_name}}`,
@@ -103,8 +92,6 @@ Ini kode verifikasi email Anda:
 
 Kode ini kedaluwarsa dalam {{expiry}}.
 
-Anda dapat memasukkan kode Anda di sini: {{link}}
-
 Salam,
 {{app_name}}`,
 		},
@@ -117,8 +104,6 @@ Ecco il tuo codice di verifica dell'indirizzo email:
 {{code}}
 
 Il codice scade tra {{expiry}}.
-
-Puoi inserire il codice qui: {{link}}
 
 Un saluto,
 {{app_name}}`,
@@ -133,8 +118,6 @@ Un saluto,
 
 このコードの有効期限は {{expiry}}です。
 
-コードはこちらで入力できます：{{link}}
-
 {{app_name}}`,
 		},
 		"ko": {
@@ -146,8 +129,6 @@ Un saluto,
 {{code}}
 
 이 코드는 {{expiry}} 후에 만료됩니다.
-
-여기에서 코드를 입력할 수 있습니다: {{link}}
 
 감사합니다.
 {{app_name}}`,
@@ -162,8 +143,6 @@ Oto Twój kod weryfikacyjny adresu e-mail:
 
 Kod wygaśnie za {{expiry}}.
 
-Kod możesz wpisać tutaj: {{link}}
-
 Pozdrawiamy
 {{app_name}}`,
 		},
@@ -176,8 +155,6 @@ Este é o seu código de verificação de e-mail:
 {{code}}
 
 O código expira em {{expiry}}.
-
-Você pode inserir o código aqui: {{link}}
 
 Atenciosamente,
 {{app_name}}`,
@@ -192,8 +169,6 @@ Atenciosamente,
 
 Срок действия кода истечет через {{expiry}}.
 
-Ввести код можно здесь: {{link}}
-
 С уважением,
 {{app_name}}`,
 		},
@@ -203,7 +178,6 @@ Atenciosamente,
 				"Huu ni msimbo wako wa uthibitishaji wa barua pepe:\n\n" +
 				"{{code}}\n\n" +
 				"Muda wa kutumia msimbo huu utaisha ndani ya {{expiry}}.\n\n" +
-				"Unaweza kuingiza msimbo wako hapa: {{link}}\n\n" +
 				"Kwa heshima,\n{{app_name}}",
 		},
 		"zh-Hans": {
@@ -215,8 +189,6 @@ Atenciosamente,
 {{code}}
 
 该验证码将在{{expiry}}后过期。
-
-您可以在此输入验证码：{{link}}
 
 {{app_name}}`,
 		},

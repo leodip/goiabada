@@ -49,3 +49,29 @@ func (e *Email) TextToSend(lang string, edit *record.EmailTemplate) (Text, Probl
 	}
 	return text, nil
 }
+
+// TextToSendForValues resolves the text an email in lang is sent with for values (#1277). When e
+// defines BuiltInNoLink and values.Link is empty, it overlays only Subject and Body from edit onto
+// e.BuiltInNoLink[lang] — dropping any stored ButtonLabel so an edit made while the Hub was on does
+// not trip RuleNoButton — and checks the result against e without {{link}} or {{button}}, falling
+// back to e.BuiltInNoLink[lang] with problems if invalid. Otherwise it delegates to TextToSend.
+func (e *Email) TextToSendForValues(lang string, edit *record.EmailTemplate, values Values) (Text, Problems) {
+	if e.BuiltInNoLink == nil || values.Link != "" {
+		return e.TextToSend(lang, edit)
+	}
+	builtIn := e.BuiltInNoLink[lang]
+	if edit == nil {
+		return builtIn, nil
+	}
+	text := builtIn
+	if edit.Subject.Valid {
+		text.Subject = edit.Subject.String
+	}
+	if edit.Body.Valid {
+		text.Body = edit.Body.String
+	}
+	if problems := e.withoutLink().Check(text); len(problems) > 0 {
+		return builtIn, problems
+	}
+	return text, nil
+}

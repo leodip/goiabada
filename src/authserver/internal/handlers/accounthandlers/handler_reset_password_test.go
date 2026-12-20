@@ -777,7 +777,7 @@ func TestHandleResetPasswordPost_PasswordFieldRejections(t *testing.T) {
 				build = postResetRequest
 			}
 
-			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 			handler.ServeHTTP(httptest.NewRecorder(),
 				withMarker(t, store, build(tc.password, tc.passwordConfirmation, continuationID),
 					emaillinks.LinkMarkerFlowResetPassword, 1, codeHash))
@@ -929,7 +929,7 @@ func TestHandleResetPasswordPost_MarkerRejectionsDoNotChangeThePassword(t *testi
 			expectAuditFailedCode(auditLogger, tc.wantReason, tc.wantUserID)
 			expectRenderedCodeInvalid(pageRenderer, http.StatusBadRequest)
 
-			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 			handler.ServeHTTP(httptest.NewRecorder(), req)
 
 			pageRenderer.AssertExpectations(t)
@@ -983,7 +983,7 @@ func TestHandleResetPasswordPost_HappyPath(t *testing.T) {
 		}),
 	).Return(nil).Once()
 
-	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 	rr := httptest.NewRecorder()
 	req := postWithMarker(t, store, newPassword, newPassword,
 		emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
@@ -1049,7 +1049,7 @@ func TestHandleResetPasswordPost_TheAdministratorsLinkVerifiesTheAddress(t *test
 			return ok && done
 		})).Return(nil).Once()
 
-	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 	rr := httptest.NewRecorder()
 	req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 	handler.ServeHTTP(rr, req)
@@ -1082,7 +1082,7 @@ func TestHandleResetPasswordPost_AnAddressVerifiedMeanwhileIsNotAuditedTwice(t *
 	pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/reset_password.html",
 		mock.Anything).Return(nil).Once()
 
-	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 	rr := httptest.NewRecorder()
 	req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 	handler.ServeHTTP(rr, req)
@@ -1185,7 +1185,7 @@ func TestResetPassword_ADisabledAccountIsRefusedAtEveryStep(t *testing.T) {
 			expectAuditFailedCode(auditLogger, auditReasonAccountDisabled, 42)
 			expectRenderedCodeInvalid(pageRenderer, http.StatusBadRequest)
 
-			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 			handler.ServeHTTP(httptest.NewRecorder(),
 				postWithMarker(t, store, submission.password, submission.passwordConfirmation,
 					emaillinks.LinkMarkerFlowResetPassword, 42, codeHash))
@@ -1226,7 +1226,7 @@ func TestHandleResetPasswordPost_ClaimLost(t *testing.T) {
 	expectAuditFailedCode(auditLogger, auditReasonClaimLost, 1)
 	expectRenderedCodeInvalid(pageRenderer, http.StatusBadRequest)
 
-	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 	handler.ServeHTTP(httptest.NewRecorder(),
 		postWithMarker(t, store, newPassword, newPassword,
 			emaillinks.LinkMarkerFlowResetPassword, 1, codeHash))
@@ -1265,7 +1265,7 @@ func TestHandleResetPasswordPost_ClaimFails(t *testing.T) {
 		Return(false, errors.New("update failed")).Once()
 	pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Return().Once()
 
-	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 	handler.ServeHTTP(httptest.NewRecorder(),
 		postWithMarker(t, store, "Str0ngP4ss!", "Str0ngP4ss!",
 			emaillinks.LinkMarkerFlowResetPassword, 1, codeHash))
@@ -1393,7 +1393,7 @@ func TestHandleResetPasswordPost_TransactionFailureHandling(t *testing.T) {
 			pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).
 				Return().Once()
 
-			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 			handler.ServeHTTP(httptest.NewRecorder(),
 				postWithMarker(t, store, newPassword, newPassword,
 					emaillinks.LinkMarkerFlowResetPassword, 1, codeHash))
@@ -1587,7 +1587,7 @@ func TestResetPassword_LinkFailuresAreIndistinguishable(t *testing.T) {
 				store := newMarkerTestStore()
 				expectAuditFailedCode(auditLogger, string(emaillinks.LinkMarkerMissing), 0)
 				bind := captureResetRender(t, pageRenderer)
-				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 				req := postResetRequest(newPassword, newPassword, "")
 				return bind, func() { handler.ServeHTTP(httptest.NewRecorder(), req) }
 			},
@@ -1606,7 +1606,7 @@ func TestResetPassword_LinkFailuresAreIndistinguishable(t *testing.T) {
 					Return(nil, nil).Once()
 				expectAuditFailedCode(auditLogger, auditReasonCodeNoLongerOutstanding, 0)
 				bind := captureResetRender(t, pageRenderer)
-				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 				req := postWithMarker(t, store, newPassword, newPassword,
 					emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 				return bind, func() { handler.ServeHTTP(httptest.NewRecorder(), req) }
@@ -1627,7 +1627,7 @@ func TestResetPassword_LinkFailuresAreIndistinguishable(t *testing.T) {
 					Return(&record.User{ID: 1, Enabled: true}, nil).Once()
 				expectAuditFailedCode(auditLogger, auditReasonContinuationMismatch, 1)
 				bind := captureResetRender(t, pageRenderer)
-				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 				req := withMarker(t, store,
 					postResetRequest(newPassword, newPassword, "a-continuation-that-is-gone"),
 					emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
@@ -1653,7 +1653,7 @@ func TestResetPassword_LinkFailuresAreIndistinguishable(t *testing.T) {
 					Return(false, nil).Once()
 				expectAuditFailedCode(auditLogger, auditReasonClaimLost, 1)
 				bind := captureResetRender(t, pageRenderer)
-				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 				req := postWithMarker(t, store, newPassword, newPassword,
 					emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 				return bind, func() { handler.ServeHTTP(httptest.NewRecorder(), req) }
@@ -1709,7 +1709,7 @@ func TestResetPassword_LinkFailuresAreIndistinguishable(t *testing.T) {
 					Return(&record.User{ID: 1, Enabled: false}, nil).Once()
 				expectAuditFailedCode(auditLogger, auditReasonAccountDisabled, 1)
 				bind := captureResetRender(t, pageRenderer)
-				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+				handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 				req := postWithMarker(t, store, newPassword, newPassword,
 					emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 				return bind, func() { handler.ServeHTTP(httptest.NewRecorder(), req) }
@@ -1912,7 +1912,7 @@ func TestRenderResetPasswordCodeInvalid_NamesTheSignInTheURLNames(t *testing.T) 
 			req.URL.RawQuery = tc.query
 
 			HandleResetPasswordPost(pageRenderer, newMarkerTestStore(), heldCeremonies{}, datamocks.NewDatabase(t),
-				accounthandlersmocks.NewPasswordValidator(t), auditLogger, testBaseURL, testAdminConsoleBaseURL,
+				accounthandlersmocks.NewPasswordValidator(t), auditLogger, testBaseURL,
 				heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{}).ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Equal(t, true, (*bind)["codeInvalidOrExpired"])
@@ -2041,7 +2041,7 @@ func TestHandleResetPasswordPost_RememberedBrowserPurgeAndAudit(t *testing.T) {
 
 		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/reset_password.html", mock.Anything).Return(nil).Once()
 
-		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 		rr := httptest.NewRecorder()
 		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 		handler.ServeHTTP(rr, req)
@@ -2078,7 +2078,7 @@ func TestHandleResetPasswordPost_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
 		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/reset_password.html", mock.Anything).Return(nil).Once()
 
-		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 		rr := httptest.NewRecorder()
 		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 		handler.ServeHTTP(rr, req)
@@ -2108,7 +2108,7 @@ func TestHandleResetPasswordPost_RememberedBrowserPurgeAndAudit(t *testing.T) {
 			return errors.Is(err, purgeErr)
 		})).Return().Once()
 
-		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 		rr := httptest.NewRecorder()
 		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 		handler.ServeHTTP(rr, req)
@@ -2134,7 +2134,7 @@ func TestHandleResetPasswordPost_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventFailedResetPasswordCode, mock.Anything).Return().Once()
 		expectRenderedCodeInvalid(pageRenderer, http.StatusBadRequest)
 
-		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 		rr := httptest.NewRecorder()
 		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
 		handler.ServeHTTP(rr, req)

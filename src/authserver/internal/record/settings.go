@@ -2,6 +2,7 @@ package record
 
 import (
 	"database/sql"
+	"strings"
 
 	"github.com/leodip/goiabada/core/identity"
 )
@@ -243,4 +244,15 @@ func (c IdentifierCounts) Missing(p identity.Policy) int64 {
 
 func (s *Settings) SignupCompatible(p identity.Policy) bool {
 	return !s.SelfRegistrationEnabled || !s.SelfRegistrationRequiresEmailVerification || p.Collection == identity.Required
+}
+
+// AccountURL returns the auth server's own Account page URL at path (for example "/account" or
+// "/account/profile") when the Account Hub is enabled, or "" when s is nil or the Hub is off
+// (#1277). Every authserver link, redirect, welcome email, and OIDC profile claim asks this
+// helper so none can point to a disabled Hub or a retired console account page.
+func (s *Settings) AccountURL(baseURL, path string) string {
+	if s == nil || !s.AccountHubEnabled {
+		return ""
+	}
+	return strings.TrimRight(baseURL, "/") + path
 }

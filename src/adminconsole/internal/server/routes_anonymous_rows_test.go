@@ -72,7 +72,6 @@ func TestInitRoutes_AnAnonymousRequestWritesNoBrowserSessionRow(t *testing.T) {
 	}{
 		{"an /admin page", "/admin/clients", nil, authServer.URL + "/auth/authorize?", true},
 		{"an /admin path no route answers", "/admin/no-such-page", nil, authServer.URL + "/auth/authorize?", true},
-		{"an /account page", "/account/profile", nil, authServer.URL + "/auth/authorize?", true},
 		{"an /admin page with a session cookie that names nothing", "/admin/clients",
 			[]*http.Cookie{staleSession}, authServer.URL + "/auth/authorize?", true},
 		{"a cookieless session-ended", "/auth/session-ended", nil, "/", false},

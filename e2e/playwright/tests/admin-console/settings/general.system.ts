@@ -42,7 +42,7 @@ test("the app name is saved and names the console's and the sign-in pages", asyn
 
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const signIn = await context.newPage();
-    await signIn.goto(`${env.adminUrl}/account/profile`);
+    await signIn.goto(`${env.adminUrl}/admin/clients`);
     await expect(signIn.locator('input[name="password"]')).toBeVisible();
     await expect(signIn).toHaveTitle(`Sign in – ${name}`);
     await expect(signIn.locator("p.auth-brand")).toHaveText(name);
@@ -165,7 +165,7 @@ test("self-registration opens the register page; without email verification it c
     await register.getByRole("button", { name: "Create account", exact: true }).click();
     await expect(register.getByRole("heading", { name: "Account created" })).toBeVisible();
     await expect(register.locator("code.auth-address")).toHaveText(email);
-    await expect(register.getByRole("link", { name: "Sign in to your account" })).toHaveAttribute("href", `${env.adminUrl}/account/profile`);
+    await expect(register.getByRole("link", { name: "Sign in to your account" })).toHaveAttribute("href", `${env.authUrl}/account`);
     await context.close();
 
     const users = `${env.adminUrl}/admin/users?query=${email.split("@")[0]}`;
@@ -230,7 +230,7 @@ test("self-registration with email verification: the mailed link activates the a
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const register = await context.newPage();
     // The sign-in page now offers it. The password is chosen later, on the page the mailed link opens.
-    await register.goto(`${env.adminUrl}/account/profile`);
+    await register.goto(`${env.authUrl}/account`);
     await register.getByRole("link", { name: "Create an account" }).click();
     await expect(register.getByText("We'll email you a link to choose your password.")).toBeVisible();
     await expect(register.locator("#password")).toHaveCount(0);
@@ -241,7 +241,7 @@ test("self-registration with email verification: the mailed link activates the a
 
     const mail = await waitForMail(request, email);
     const link = linksIn(mail).find((l) => l.startsWith(env.authUrl))!;
-    // The link names the sign-in My Account started, which this browser still holds.
+    // The link names the sign-in Account Hub started, which this browser still holds.
     expect(new URL(link).searchParams.get("ceremony")).toBeTruthy();
     await register.goto(link);
     await expect(register.getByRole("heading", { name: "Choose your password" })).toBeVisible();
@@ -250,11 +250,11 @@ test("self-registration with email verification: the mailed link activates the a
     await register.locator("#passwordConfirmation").fill("a-registered-password");
     await register.getByRole("button", { name: "Create account", exact: true }).click();
     // Activated, and signed straight into the sign-in that led to registration: through the
-    // stay-signed-in question into My Account, as the new user, with no password typed again.
+    // stay-signed-in question into the Account Hub, as the new user, with no password typed again.
     await expect(register).toHaveURL(/\/auth\/keep-signed-in/);
     await declineKeepSignedInIfShown(register);
-    await expect(register).toHaveURL(`${env.adminUrl}/account/profile`);
-    await expect(register.locator(".user-menu-email").first()).toHaveText(email);
+    await expect(register).toHaveURL(`${env.authUrl}/account`);
+    await expect(register.locator(".auth-lead")).toContainText(email);
 
     // A link works once: followed again, it says so and offers to register again.
     await register.goto(link);
@@ -285,27 +285,30 @@ test("account deletion is on, as seeded, and is saved off and on again, the acco
     await expect(page.getByRole("heading", { name: "Account deletion", level: 2 })).toBeVisible();
     expect(await published()).toBe(true);
 
-    const accountMenu = page.getByRole("navigation", { name: "Account", exact: true });
-    const deleteAccount = accountMenu.getByRole("link", { name: "Delete account", exact: true });
+    const userMenuButton = page.locator("[data-user-menu-button]");
+    const userMenuPanel = page.locator("#user-menu-panel");
+    const deleteAccountMenuItem = userMenuPanel.getByRole("button", { name: "Delete account", exact: true });
 
     await fillSettingsForm(page, { accountDeletionEnabled: false });
     await saveSettings(page);
     await expect(box).not.toBeChecked();
     expect(await published()).toBe(false);
-    // Off, the account menu has no Delete account, and the page isn't there (decision 6).
-    await page.goto(`${env.adminUrl}/account/profile`);
-    await expect(accountMenu.getByRole("link", { name: "Profile", exact: true })).toBeVisible();
-    await expect(deleteAccount).toHaveCount(0);
-    expect((await page.goto(`${env.adminUrl}/account/delete`))?.status()).toBe(404);
+    // Off, the console user menu hides Delete account, and the authserver page returns 404 (decision 6).
+    await userMenuButton.click();
+    await expect(userMenuPanel.getByRole("button", { name: "Profile", exact: true })).toBeVisible();
+    await expect(deleteAccountMenuItem).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    expect((await page.goto(`${env.authUrl}/account/delete`))?.status()).toBe(404);
 
     await page.goto(`${env.adminUrl}${general}`);
     await fillSettingsForm(page, { accountDeletionEnabled: true });
     await saveSettings(page);
     await expect(box).toBeChecked();
     expect(await published()).toBe(true);
-    await page.goto(`${env.adminUrl}/account/profile`);
-    await expect(deleteAccount).toBeVisible();
-    expect((await page.goto(`${env.adminUrl}/account/delete`))?.status()).toBe(200);
+    await userMenuButton.click();
+    await expect(deleteAccountMenuItem).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect((await page.goto(`${env.authUrl}/account/delete`))?.status()).toBe(200);
   });
 });
 

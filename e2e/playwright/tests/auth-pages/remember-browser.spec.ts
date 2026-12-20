@@ -49,6 +49,12 @@ async function submitFormPostContinue(page: Page, targetOrigin: string, targetPa
   await page.waitForURL((url) => url.origin === targetOrigin && url.pathname === targetPath);
 }
 
+async function signOutAtAuthServerNoJs(page: Page) {
+  await page.goto(`${env.authUrl}/auth/logout`);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+}
+
 async function signOutOfConsoleNoJs(page: Page) {
   await page.goto(`${env.adminUrl}/auth/logout`);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
@@ -108,9 +114,9 @@ test("ordinary user opts in without scripts, restarts persistent profile, skips 
   const browserType = browser.browserType();
 
   try {
-    // First launch (scripts off): opt in with a real TOTP code, finish manual form_post Continue, and sign out.
+    // First launch (scripts off): opt in with a real TOTP code, answer Stay signed in, and sign out.
     await withPersistentNoJsProfile(browserType, profileDir, async (context, tab) => {
-      await tab.goto(`${env.adminUrl}/account/profile`);
+      await tab.goto(`${env.authUrl}/account/profile`);
       await submitPassword(tab, user.email, user.password);
       await expect(tab).toHaveURL(/\/auth\/otp/);
 
@@ -126,19 +132,19 @@ test("ordinary user opts in without scripts, restarts persistent profile, skips 
       await expect(tab).toHaveURL(/\/auth\/keep-signed-in/);
       await tab.locator('button[name="answer"][value="no"]').click();
 
-      await submitFormPostContinue(tab, env.adminUrl, "/account/profile");
+      await tab.waitForURL((url) => url.origin === env.authUrl && url.pathname === "/account/profile");
       await expectRememberedCookie(context);
 
-      await signOutOfConsoleNoJs(tab);
+      await signOutAtAuthServerNoJs(tab);
       await expectRememberedCookie(context);
     });
 
     // Second launch from the same on-disk profile after closing the browser (scripts off):
-    // password is still required, OTP is skipped, Stay signed in still appears, and manual Continue succeeds.
+    // password is still required, OTP is skipped, and Stay signed in still appears.
     await withPersistentNoJsProfile(browserType, profileDir, async (context, tab) => {
       await expectRememberedCookie(context);
 
-      await tab.goto(`${env.adminUrl}/account/profile`);
+      await tab.goto(`${env.authUrl}/account/profile`);
       await expect(tab).toHaveURL(/\/auth\/pwd/);
       await submitPassword(tab, user.email, user.password);
 
@@ -146,7 +152,7 @@ test("ordinary user opts in without scripts, restarts persistent profile, skips 
       await expect(tab).toHaveURL(/\/auth\/keep-signed-in/);
       await tab.locator('button[name="answer"][value="no"]').click();
 
-      await submitFormPostContinue(tab, env.adminUrl, "/account/profile");
+      await tab.waitForURL((url) => url.origin === env.authUrl && url.pathname === "/account/profile");
       await expect(tab.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
     });
   } finally {
@@ -251,7 +257,7 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
     {
       user: regularUser,
       secret: regularTotp.secret,
-      path: "/account/profile",
+      url: `${env.authUrl}/account/profile`,
       isAdmin: false,
       locale: "en-US",
       signInButton: "Sign in",
@@ -265,7 +271,7 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
     {
       user: adminUser,
       secret: adminTotp.secret,
-      path: "/admin/settings/remember-browser",
+      url: `${env.adminUrl}/admin/settings/remember-browser`,
       isAdmin: true,
       locale: "pt-BR",
       signInButton: "Entrar",
@@ -283,7 +289,7 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
     });
     try {
       const tab = await ctx.newPage();
-      await tab.goto(`${env.adminUrl}${actor.path}`);
+      await tab.goto(actor.url);
       await tab.locator('input[name="email"]').fill(actor.user.email);
       await tab.locator('input[name="password"]').fill(actor.user.password);
       await tab.getByRole("button", { name: actor.signInButton }).click();
@@ -318,10 +324,10 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
       await tab.getByRole("button", { name: actor.verifyButton }).click();
 
       if (!actor.isAdmin) {
-        await tab.waitForURL((url) => url.origin === env.adminUrl || url.pathname === "/auth/keep-signed-in");
+        await tab.waitForURL((url) => url.href === actor.url || url.pathname === "/auth/keep-signed-in");
         await declineKeepSignedInIfShown(tab);
       }
-      await tab.waitForURL(`${env.adminUrl}${actor.path}`);
+      await tab.waitForURL(actor.url);
       expect((await ctx.cookies(env.authUrl)).find((c) => c.name === rememberedCookieName)).toBeUndefined();
     } finally {
       await ctx.close();

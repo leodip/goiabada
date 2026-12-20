@@ -21,16 +21,16 @@ import (
 func TestInitRoutes_TheJWKSFetchAndTheAdminAPIVerifyAgainstTheInternalRoots(t *testing.T) {
 	var mu sync.Mutex
 	var asked []string
-	s, cookies := newSignedInConsoleOverTLS(t, "openid authserver:manage-account", func(w http.ResponseWriter, r *http.Request) {
+	s, cookies := newSignedInConsoleOverTLS(t, "openid authserver:manage", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		asked = append(asked, r.URL.Path)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("{}"))
+		_, _ = w.Write([]byte(`{"clients":[]}`))
 	})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/account/sessions", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/clients", nil)
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
 	}
@@ -41,7 +41,7 @@ func TestInitRoutes_TheJWKSFetchAndTheAdminAPIVerifyAgainstTheInternalRoots(t *t
 		"the JWKS fetch verified the auth server's certificate against the internal roots")
 	mu.Lock()
 	defer mu.Unlock()
-	require.Contains(t, asked, "/api/v1/account/sessions",
+	require.Contains(t, asked, "/api/v1/admin/clients",
 		"the admin API client reached the auth server under the internal roots; the page answered %d", rec.Code)
 	assert.Equal(t, http.StatusOK, rec.Code, "the page renders from the admin API's answer")
 }

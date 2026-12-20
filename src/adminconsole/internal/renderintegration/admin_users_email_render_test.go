@@ -19,8 +19,10 @@ func TestRender_AdminUsersEmail_SelfService(t *testing.T) {
 		assert.Contains(t, out, `<bdi dir="ltr">me@example.com</bdi></dd>`)
 		assert.Contains(t, out, `<dd>Yes</dd>`)
 		assert.Contains(t, out, "Use Account to change your own email address")
-		assert.Contains(t, out, `href="/account/email"`)
-		assert.Equal(t, smtp, strings.Contains(out, `href="/account/email-verification"`))
+		assert.Contains(t, out, `<form method="post" action="/auth/account/email">`)
+		assert.Contains(t, out, `name="return_to" value="/admin/users/42/email"`)
+		assert.NotContains(t, out, `href="/account/email"`)
+		assert.NotContains(t, out, `href="/account/email-verification"`)
 		assert.NotContains(t, out, `name="emailVerified"`)
 		assert.NotContains(t, out, `id="btnSave"`)
 	}

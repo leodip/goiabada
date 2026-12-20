@@ -113,31 +113,15 @@ func TestHindi_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 			`"><bdi dir="ltr">`+last.Format("02/01/2006 3:04 pm")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
-	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "hi", true)
+	out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+		"user":     &api.UserResponse{ID: 7, Email: "alice@example.com"},
+		"sessions": sessions,
+		"page":     "1",
+		"query":    "",
+	}, "hi", true)
 
 	for _, cell := range cells {
 		assert.Contains(t, out, cell)
-	}
-}
-
-// The account's recovery codes page in Hindi says how many recovery codes are unused, at 1, 2 and 10,
-// and that none are in a sentence of its own.
-func TestHindi_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
-	for _, tc := range []struct {
-		remaining int
-		want      string
-	}{
-		{1, "आपके 10 रिकवरी कोड में से 1 का उपयोग नहीं हुआ है।"},
-		{2, "आपके 10 रिकवरी कोड में से 2 का उपयोग नहीं हुआ है।"},
-		{10, "आपके 10 रिकवरी कोड में से 10 का उपयोग नहीं हुआ है।"},
-		{0, "आपके पास कोई बिना उपयोग किया रिकवरी कोड नहीं बचा है।"},
-	} {
-		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
-				"status": recoverySet(tc.remaining),
-			}, "hi", true)
-			assert.Contains(t, out, tc.want)
-		})
 	}
 }
 
@@ -262,14 +246,11 @@ func TestHindi_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 	}
 }
 
-// The home page's cards are titled in Hindi, administration as एडमिनिस्ट्रेशन and the account as
-// आपका खाता.
+// The home page's card is titled in Hindi, administration as एडमिनिस्ट्रेशन.
 func TestHindi_TheHomePageCards(t *testing.T) {
 	out := renderPage(t, "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 		"AuthServerBaseURL": "https://auth.example",
-		"AccountLink":       "/account/profile",
 		"AdminLink":         "/admin/clients",
 	}, nil, "hi", true)
 	assert.Contains(t, out, `<span class="link-row-title">एडमिनिस्ट्रेशन</span>`)
-	assert.Contains(t, out, `<span class="link-row-title">आपका खाता</span>`)
 }

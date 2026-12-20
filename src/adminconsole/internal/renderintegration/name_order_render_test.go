@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
-	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -69,16 +68,6 @@ type nameForm struct {
 func nameForms() []nameForm {
 	renderer := sharedRenderer
 	return []nameForm{
-		{
-			name:   "Account > Profile",
-			target: "/account/profile",
-			get: func(t *testing.T, a *nameFormAPI) http.HandlerFunc {
-				return accounthandlers.HandleProfileGet(renderer, newRenderSessionStore(t), a)
-			},
-			post: func(t *testing.T, a *nameFormAPI) http.HandlerFunc {
-				return accounthandlers.HandleProfilePost(renderer, newRenderSessionStore(t), a, "https://console.example")
-			},
-		},
 		{
 			name:    "Users > Profile",
 			target:  "/admin/users/9/profile",
@@ -200,7 +189,7 @@ func TestRender_NameForms_DrawEachNameTheSameInBothOrders(t *testing.T) {
 
 // A profile drawn in Japanese puts each stored name in its own field, whichever is drawn first.
 func TestRender_NameForms_AJapaneseProfileKeepsEachNameInItsField(t *testing.T) {
-	for _, form := range nameForms()[:2] {
+	for _, form := range nameForms()[:1] {
 		t.Run(form.name, func(t *testing.T) {
 			out := serveNameForm(t, form.get(t, &nameFormAPI{}), http.MethodGet, form.target, "ja-JP", form.options...)
 

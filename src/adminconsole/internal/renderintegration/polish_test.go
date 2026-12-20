@@ -85,33 +85,15 @@ func TestPolish_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 			`"><bdi dir="ltr">`+last.Format("02.01.2006 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
-	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "pl", true)
+	out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+		"user":     &api.UserResponse{ID: 7, Email: "alice@example.com"},
+		"sessions": sessions,
+		"page":     "1",
+		"query":    "",
+	}, "pl", true)
 
 	for _, cell := range cells {
 		assert.Contains(t, out, cell)
-	}
-}
-
-// The account's recovery codes page in Polish says how many recovery codes are unused in the form the
-// count takes, and that none are in a sentence of its own.
-func TestPolish_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
-	for _, tc := range []struct {
-		remaining int
-		want      string
-	}{
-		{1, "1 z 10 twoich kodów odzyskiwania pozostaje nieużyty."},
-		{2, "2 z 10 twoich kodów odzyskiwania pozostają nieużyte."},
-		{4, "4 z 10 twoich kodów odzyskiwania pozostają nieużyte."},
-		{5, "5 z 10 twoich kodów odzyskiwania pozostaje nieużytych."},
-		{10, "10 z 10 twoich kodów odzyskiwania pozostaje nieużytych."},
-		{0, "Nie masz żadnych nieużytych kodów odzyskiwania."},
-	} {
-		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
-				"status": recoverySet(tc.remaining),
-			}, "pl", true)
-			assert.Contains(t, out, tc.want)
-		})
 	}
 }
 

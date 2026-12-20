@@ -199,7 +199,6 @@ test("the console's header and cards with its brand's logo", async ({ page, requ
       });
       await checkStates(page, [
         withLogo("an admin page's header with the brand's logo", brandingUrl, sidebarLogo),
-        withLogo("an Account page's header with the brand's logo", `${env.adminUrl}/account/profile`, sidebarLogo),
         withLogo("the console's home card with the brand's logo", `${env.adminUrl}/`, cardLogo),
       ]);
 
@@ -208,7 +207,6 @@ test("the console's header and cards with its brand's logo", async ({ page, requ
       await saveBrand(page, brand.id, {});
       await checkStates(page, [
         withLogo("an admin page's header with the logo in the name's place", brandingUrl, sidebarLogo),
-        withLogo("an Account page's header with the logo in the name's place", `${env.adminUrl}/account/profile`, sidebarLogo),
         withLogo("the console's home card with the logo in the name's place", `${env.adminUrl}/`, cardLogo),
       ]);
 
@@ -225,7 +223,7 @@ test("the console's header and cards with its brand's logo", async ({ page, requ
           [1440, "a.sidebar-brand"],
         ] as const) {
           await page.setViewportSize({ width, height: 900 });
-          await page.goto(`${env.adminUrl}/account/profile`);
+          await page.goto(brandingUrl);
           await expect(page.locator(`${link} img`)).toBeVisible();
           const box = await page.locator(link).boundingBox();
           expect(box, `${link} at ${width}px`).not.toBeNull();
@@ -242,9 +240,8 @@ test("the console's header and cards with its brand's logo", async ({ page, requ
 });
 
 // The console's own client given a brand with footer links and a support contact (#814 decision 7):
-// an Account page, the footer after its content, and home, the footer under its card. The client is
-// put back on the default brand.
-test("the console's Account page and home with its brand's footer", async ({ page }) => {
+// home, the footer under its card. The client is put back on the default brand.
+test("the console's home with its brand's footer", async ({ page }) => {
   const consoleClient = await clientIdFromList(page, "admin-console-client");
   await withBrand(page, { appearance: "auto", theme: "blueberry" }, async (brand) => {
     await page.goto(brandUrl(brand.id, "edit"));
@@ -270,7 +267,6 @@ test("the console's Account page and home with its brand's footer", async ({ pag
         },
       });
       await checkStates(page, [
-        withFooter("an Account page with its brand's footer", `${env.adminUrl}/account/profile`),
         withFooter("the console's home with its brand's footer", `${env.adminUrl}/`),
       ]);
     } finally {
@@ -323,7 +319,7 @@ test("self-registration's pages", async ({ page, browser, request }) => {
         {
           name: "sign-in, offering to create an account",
           reach: async () => {
-            await own.goto(`${env.adminUrl}/account/profile`);
+            await own.goto(`${env.adminUrl}/admin/clients`);
             await expect(own.getByRole("link", { name: "Create an account" })).toBeVisible();
           },
         },
@@ -356,7 +352,7 @@ test("self-registration's pages", async ({ page, browser, request }) => {
         ),
       ]);
 
-      await own.goto(`${env.adminUrl}/account/profile`);
+      await own.goto(`${env.adminUrl}/admin/clients`);
       await own.getByRole("link", { name: "Create an account" }).click();
       await own.locator("#email").fill(fromSignIn);
       await createAccount.click();

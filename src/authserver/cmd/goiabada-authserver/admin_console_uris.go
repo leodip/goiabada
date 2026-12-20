@@ -21,12 +21,32 @@ func redactURLWithAt(raw string) string {
 	return raw
 }
 
+// seedAdminConsoleAccountReturnURIAtStartup runs recovery.EnsureAdminConsoleAccountReturnURI at
+// server startup. When a shutdown signal cancels startupCtx while it runs, it returns true so
+// main can stop cleanly; any other database error is logged as a warning and startup continues
+// (#1277).
+func seedAdminConsoleAccountReturnURIAtStartup(ctx context.Context, database recovery.AccountReturnURISeedDatabase,
+	auditLogger recovery.AuditLogger, adminConsoleBaseURL string) (stopped bool) {
+	_, err := recovery.EnsureAdminConsoleAccountReturnURI(ctx, database, auditLogger, adminConsoleBaseURL)
+	if err == nil {
+		return false
+	}
+	if stoppedDuringStartup(ctx, err) {
+		return true
+	}
+	slog.WarnContext(ctx, "unable to seed the admin console client's account return URI",
+		"client_identifier", builtin.AdminConsoleClientIdentifier,
+		"error", err)
+	return false
+}
+
 // adminConsoleClientReader is what the start reads admin-console-client and its registered
 // addresses from. data.Database satisfies it.
 type adminConsoleClientReader interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
+	ClientLoadAccountReturnURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 }
 
 // logUnregisteredAdminConsoleURIs writes one Warn record at start when admin-console-client lacks
@@ -65,6 +85,12 @@ func logUnregisteredAdminConsoleURIs(ctx context.Context, reader adminConsoleCli
 			"error", loadErr)
 		return
 	}
+	if loadErr := reader.ClientLoadAccountReturnURIs(ctx, nil, client); loadErr != nil {
+		slog.WarnContext(ctx, "unable to read the admin console client's account return URIs, so its registered addresses are not checked",
+			"client_identifier", builtin.AdminConsoleClientIdentifier,
+			"error", loadErr)
+		return
+	}
 
 	status := recovery.CheckAdminConsoleClientURIs(client, adminConsoleBaseURL)
 	var missingLists []string
@@ -73,6 +99,9 @@ func logUnregisteredAdminConsoleURIs(ctx context.Context, reader adminConsoleCli
 	}
 	if status.PostLogoutRedirectURIMissing {
 		missingLists = append(missingLists, "sign-out redirect URIs")
+	}
+	if status.AccountReturnURIMissing {
+		missingLists = append(missingLists, "account return URIs")
 	}
 	if len(missingLists) == 0 {
 		return

@@ -202,7 +202,7 @@ func TestHandleActivatePost_OnSQLite(t *testing.T) {
 			"/account_register_activation_result.html", mock.Anything).Return(nil).Once()
 
 		store := newMarkerTestStore()
-		HandleActivatePost(pageRenderer, store, heldCeremonies{}, db, usercreation.New(db), passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL).
+		HandleActivatePost(pageRenderer, store, heldCeremonies{}, db, usercreation.New(db), passwordValidator, auditLogger, testBaseURL).
 			ServeHTTP(httptest.NewRecorder(), postActivationWithMarker(t, store, chosenPassword, chosenPassword, row.ID, codeHash))
 
 		user, err := db.GetUserByEmail(ctx, nil, activateTestEmail)
@@ -265,7 +265,7 @@ func TestHandleActivatePost_OnSQLite(t *testing.T) {
 
 		store := newMarkerTestStore()
 		HandleActivatePost(pageRenderer, store, heldCeremonies{}, &consumptionFailingDB{Database: db}, usercreation.New(db), passwordValidator,
-			auditLogger, testBaseURL, testAdminConsoleBaseURL).
+			auditLogger, testBaseURL).
 			ServeHTTP(httptest.NewRecorder(), postActivationWithMarker(t, store, chosenPassword, chosenPassword, row.ID, codeHash))
 
 		user, err := db.GetUserByEmail(ctx, nil, activateTestEmail)

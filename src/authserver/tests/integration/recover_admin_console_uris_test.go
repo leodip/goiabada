@@ -35,6 +35,7 @@ func TestAuthorize_AdminConsoleRedirectURIRegisteredByRecovery(t *testing.T) {
 
 	require.NoError(t, database.ClientLoadRedirectURIs(ctx, nil, console))
 	require.NoError(t, database.ClientLoadPostLogoutRedirectURIs(ctx, nil, console))
+	require.NoError(t, database.ClientLoadAccountReturnURIs(ctx, nil, console))
 
 	origRedirectIDs := make(map[int64]struct{}, len(console.RedirectURIs))
 	for _, ru := range console.RedirectURIs {
@@ -43,6 +44,10 @@ func TestAuthorize_AdminConsoleRedirectURIRegisteredByRecovery(t *testing.T) {
 	origPostLogoutIDs := make(map[int64]struct{}, len(console.PostLogoutRedirectURIs))
 	for _, pl := range console.PostLogoutRedirectURIs {
 		origPostLogoutIDs[pl.ID] = struct{}{}
+	}
+	origAccountReturnIDs := make(map[int64]struct{}, len(console.AccountReturnURIs))
+	for _, ar := range console.AccountReturnURIs {
+		origAccountReturnIDs[ar.ID] = struct{}{}
 	}
 
 	t.Cleanup(func() {
@@ -60,6 +65,12 @@ func TestAuthorize_AdminConsoleRedirectURIRegisteredByRecovery(t *testing.T) {
 		for _, pl := range c.PostLogoutRedirectURIs {
 			if _, existed := origPostLogoutIDs[pl.ID]; !existed {
 				require.NoError(t, database.DeletePostLogoutRedirectURI(cleanupCtx, nil, pl.ID))
+			}
+		}
+		require.NoError(t, database.ClientLoadAccountReturnURIs(cleanupCtx, nil, c))
+		for _, ar := range c.AccountReturnURIs {
+			if _, existed := origAccountReturnIDs[ar.ID]; !existed {
+				require.NoError(t, database.DeleteAccountReturnURI(cleanupCtx, nil, ar.ID))
 			}
 		}
 	})
@@ -97,6 +108,7 @@ func TestAuthorize_AdminConsoleRedirectURIRegisteredByRecovery(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, outcome.AdminConsoleURIs.RedirectURIAdded)
 	assert.True(t, outcome.AdminConsoleURIs.PostLogoutRedirectURIAdded)
+	assert.True(t, outcome.AdminConsoleURIs.AccountReturnURIAdded)
 
 	// After recovery: the same sign-in request proceeds to the sign-in page.
 	afterClient := createHTTPClient(t)

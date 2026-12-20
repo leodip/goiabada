@@ -4,7 +4,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { deleteUser, expectFieldRefusal } from "../../lib/admin-console";
 import { declineKeepSignedInIfShown, openSignIn, redirectParams, testRedirectUri } from "../../lib/browser-sign-in";
-import { signInToConsole } from "../../lib/console-user";
+import { signInToAccountHub } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { linksIn, mailTo, waitForMail } from "../../lib/mailpit";
@@ -43,7 +43,7 @@ async function setPasswordOnForm(page: Page, address: string, password: string) 
   await page.getByRole("button", { name: "Set password", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Password set" })).toBeVisible();
   await expect(page.locator("code.auth-address")).toHaveText(address);
-  await expect(page.getByRole("link", { name: "Sign in to your account" })).toHaveAttribute("href", `${env.adminUrl}/account/profile`);
+  await expect(page.getByRole("link", { name: "Sign in to your account" })).toHaveAttribute("href", `${env.authUrl}/account`);
 }
 
 test("a test email from Settings - Email arrives framed, naming the app", async ({ page, request }) => {
@@ -276,25 +276,25 @@ test("the user verifies their email with the mailed code, and the administrator 
   users,
 }) => {
   const user = await users.create();
-  const own = await signInToConsole(browser, user, "/account/email-verification");
-  await expect(own.page.getByText("Not verified", { exact: true })).toBeVisible();
-  // The code is sent from the page, which says so in place.
+  const own = await signInToAccountHub(browser, user, "/account/email/verify");
+  await expect(own.page.getByText(`Enter the verification code sent to ${user.email}, or request a new code below.`, { exact: true })).toBeVisible();
   await own.page.getByRole("button", { name: "Send code", exact: true }).click();
-  await expect(own.page.locator("#verification-status")).toHaveText(`We sent a code to ${user.email}. Check your inbox and spam folder.`);
+  await expect(own.page.getByRole("status")).toHaveText("A verification code was sent to your email address.");
 
   const mail = await waitForMail(request, user.email);
   // The code is boxed in a paragraph of its own under the sentence that introduces it, and named in
-  // the subject, which is also the title.
+  // the subject, which is also the title. Verification emails are code-only with no link (#1277).
   const code = mail.html.match(/verification code:<\/p>\s*<p style="[^"]*font-size: 28px;[^"]*">([^<\s]+)<\/p>/)?.[1];
   expect(code, mail.html).toBeTruthy();
   expect(mail.subject).toBe(`Email verification - code ${code}`);
   expect(mail.html).toContain(`<title>Email verification - code ${code}</title>`);
+  expect(linksIn(mail)).toEqual([]);
   // The email says how long the code lasts.
-  expect(mail.text.replace(/\r\n/g, "\n")).toContain(`${code}\n\nThe code expires in 5 minutes.\n\nYou can enter your code here: ${env.adminUrl}/account/email-verification`);
+  expect(mail.text.replace(/\r\n/g, "\n")).toContain(`${code}\n\nThe code expires in 5 minutes.`);
   await own.page.locator("#verificationCode").fill(code!);
   await own.page.getByRole("button", { name: "Verify", exact: true }).click();
-  await expect(own.page.getByText("Email address verified.", { exact: true })).toBeVisible();
-  await expect(own.page.getByText("Verified", { exact: true })).toBeVisible();
+  await expect(own.page.getByRole("status")).toHaveText("Email address verified.");
+  await expect(own.page.getByText(`${user.email} is verified.`, { exact: true })).toBeVisible();
   await own.context.close();
 
   await page.goto(`${env.adminUrl}/admin/users/${user.id}/email`);
@@ -303,13 +303,13 @@ test("the user verifies their email with the mailed code, and the administrator 
 
 test("a wrong verification code is refused at its field", async ({ browser, request, users }) => {
   const user = await users.create();
-  const own = await signInToConsole(browser, user, "/account/email-verification");
+  const own = await signInToAccountHub(browser, user, "/account/email/verify");
   await own.page.getByRole("button", { name: "Send code", exact: true }).click();
-  await expect(own.page.locator("#verification-status")).toContainText("We sent a code to");
+  await expect(own.page.getByRole("status")).toHaveText("A verification code was sent to your email address.");
   await waitForMail(request, user.email);
   await own.page.locator("#verificationCode").fill("WRONG1");
   await own.page.getByRole("button", { name: "Verify", exact: true }).click();
-  await expectFieldRefusal(own.page, "verificationCode", "That code isn't right, or it has expired. Send a new one if you need to.");
+  await expectFieldRefusal(own.page, "verificationCode", "The verification code is invalid or has expired.");
   await expect(own.page.getByText("Email address verified.")).toHaveCount(0);
   await own.context.close();
 });
@@ -322,30 +322,27 @@ test("confirming a pending email change with the mailed code changes the address
 }) => {
   const user = await users.create({ emailVerified: true });
   const newEmail = `${uniqueIdentifier("u")}@example.com`;
-  const own = await signInToConsole(browser, user, "/account/email");
+  const own = await signInToAccountHub(browser, user, "/account/email");
   await own.page.locator("#email").fill(newEmail);
-  await own.page.locator("#emailConfirmation").fill(newEmail);
-  await own.page.locator("#currentPassword").fill(user.password);
+  await own.page.locator("#confirmEmail").fill(newEmail);
   await own.page.getByRole("button", { name: "Change email", exact: true }).click();
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
-  await expect(own.page.locator("main").getByText(user.email, { exact: true })).toBeVisible();
-  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
-  await expect(own.page.getByText("Pending", { exact: true })).toBeVisible();
+  await expect(own.page).toHaveURL(`${env.authUrl}/account/email/verify`);
+  await expect(own.page.getByText(`Enter the verification code sent to ${newEmail}, or request a new code below.`, { exact: true })).toBeVisible();
 
   // The verification code goes to the pending address, greeting that address itself; the previous
   // address receives nothing until the change is confirmed.
   const mail = await waitForMail(request, newEmail);
   const code = mail.html.match(/verification code:<\/p>\s*<p style="[^"]*font-size: 28px;[^"]*">([^<\s]+)<\/p>/)?.[1];
   expect(code, mail.html).toBeTruthy();
+  expect(linksIn(mail)).toEqual([]);
   expect(mail.text).toContain(newEmail);
   expect(mail.text).not.toContain(user.email);
   expect(await mailTo(request, user.email)).toHaveLength(0);
 
   await own.page.locator("#verificationCode").fill(code!);
   await own.page.getByRole("button", { name: "Verify", exact: true }).click();
-  await expect(own.page.getByText("Email changed.", { exact: true })).toBeVisible();
-  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
-  await expect(own.page.getByText("Verified", { exact: true })).toBeVisible();
+  await expect(own.page.getByRole("status")).toHaveText("Email address verified.");
+  await expect(own.page.getByText(`${newEmail} is verified.`, { exact: true })).toBeVisible();
   await expect(own.page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
   await own.context.close();
 
@@ -363,22 +360,21 @@ test("confirming a pending email change with the mailed code changes the address
 test("cancelling a pending email change keeps the current address", async ({ page, browser, users }) => {
   const user = await users.create({ emailVerified: true });
   const newEmail = `${uniqueIdentifier("u")}@example.com`;
-  const own = await signInToConsole(browser, user, "/account/email");
+  const own = await signInToAccountHub(browser, user, "/account/email");
   await own.page.locator("#email").fill(newEmail);
-  await own.page.locator("#emailConfirmation").fill(newEmail);
-  await own.page.locator("#currentPassword").fill(user.password);
+  await own.page.locator("#confirmEmail").fill(newEmail);
   await own.page.getByRole("button", { name: "Change email", exact: true }).click();
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
-  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toBeVisible();
+  await expect(own.page).toHaveURL(`${env.authUrl}/account/email/verify`);
+  await expect(own.page.locator("main").getByText(newEmail)).toBeVisible();
 
   await own.page.getByRole("button", { name: "Cancel change", exact: true }).click();
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
-  await expect(own.page.getByText("Email change cancelled.", { exact: true })).toBeVisible();
-  await expect(own.page.locator("main").getByText(newEmail, { exact: true })).toHaveCount(0);
+  await expect(own.page).toHaveURL(`${env.authUrl}/account/email/verify`);
+  await expect(own.page.getByRole("status")).toHaveText("Email change cancelled.");
+  await expect(own.page.locator("main").getByText(newEmail)).toHaveCount(0);
   await expect(own.page.getByRole("button", { name: "Cancel change", exact: true })).toHaveCount(0);
   await expect(own.page.locator("#verificationCode")).toHaveCount(0);
 
-  await own.page.goto(`${env.adminUrl}/account/email`);
+  await own.page.goto(`${env.authUrl}/account/email`);
   await expect(own.page.locator(".notice-note")).toHaveCount(0);
   await own.context.close();
 
@@ -394,149 +390,15 @@ test("a long pending email address wraps cleanly on the verification page at pho
   const user = await users.create({ emailVerified: true });
   // 46-character prefix + 18-character uniqueIdentifier("r") = 64-octet local part (RFC 5321 max).
   const longPending = `alexandria.montgomery.quality.assurance.north.${uniqueIdentifier("r")}@example.com`;
-  const own = await signInToConsole(browser, user, "/account/email");
+  const own = await signInToAccountHub(browser, user, "/account/email");
   await own.page.locator("#email").fill(longPending);
-  await own.page.locator("#emailConfirmation").fill(longPending);
-  await own.page.locator("#currentPassword").fill(user.password);
+  await own.page.locator("#confirmEmail").fill(longPending);
   await own.page.getByRole("button", { name: "Change email", exact: true }).click();
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+  await expect(own.page).toHaveURL(`${env.authUrl}/account/email/verify`);
   await own.page.setViewportSize({ width: 375, height: 812 });
-  await expect(own.page.locator("main").getByText(longPending, { exact: true })).toBeVisible();
+  await expect(own.page.locator("main").getByText(longPending)).toBeVisible();
   const overflow = await own.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  await own.context.close();
-});
-
-test("resending from a refused verification form after another tab replaces the pending address loads the new form with GET", async ({
-  browser,
-  users,
-}) => {
-  const user = await users.create({ emailVerified: true });
-  const firstPending = `${uniqueIdentifier("u")}@example.com`;
-  const replacementPending = `${uniqueIdentifier("u")}@example.com`;
-
-  const own = await signInToConsole(browser, user, "/account/email");
-  await own.page.locator("#email").fill(firstPending);
-  await own.page.locator("#emailConfirmation").fill(firstPending);
-  await own.page.locator("#currentPassword").fill(user.password);
-  await own.page.getByRole("button", { name: "Change email", exact: true }).click();
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
-  await expect(own.page.locator("main").getByText(firstPending, { exact: true })).toBeVisible();
-
-  // Submit a wrong code so this tab displays the form rendered directly from its POST response.
-  await own.page.locator("#verificationCode").fill("WRONG1");
-  await own.page.getByRole("button", { name: "Verify", exact: true }).click();
-  await expectFieldRefusal(own.page, "verificationCode", "That code isn't right, or it has expired. Send a new one if you need to.");
-  await expect(own.page.locator("#verificationCode")).toHaveValue("WRONG1");
-  await own.page.waitForLoadState();
-
-  // Replace the pending address in a second tab.
-  const secondTab = await own.context.newPage();
-  await secondTab.goto(`${env.adminUrl}/account/email`);
-  await secondTab.locator("#email").fill(replacementPending);
-  await secondTab.locator("#emailConfirmation").fill(replacementPending);
-  await secondTab.locator("#currentPassword").fill(user.password);
-  await secondTab.getByRole("button", { name: "Change email", exact: true }).click();
-  await expect(secondTab).toHaveURL(`${env.adminUrl}/account/email-verification`);
-  await expect(secondTab.locator("main").getByText(replacementPending, { exact: true })).toBeVisible();
-  await secondTab.close();
-
-  // Asking for the replacement restarted the 5-minute resend cooldown; answer the resend endpoint
-  // with the successful response the server returns once the cooldown has elapsed.
-  const sendMethods: string[] = [];
-  await own.page.route("**/account/email-send-verification*", async (route) => {
-    sendMethods.push(route.request().method());
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        EmailVerificationSent: true,
-        EmailDestination: replacementPending,
-      }),
-    });
-  });
-
-  const verificationMethods: string[] = [];
-  own.page.on("request", (req) => {
-    if (new URL(req.url()).pathname === "/account/email-verification") {
-      verificationMethods.push(req.method());
-    }
-  });
-
-  await own.page.getByRole("button", { name: "Send code", exact: true }).click();
-  await expect(own.page.locator("main").getByText(replacementPending, { exact: true })).toBeVisible();
-  await expect(own.page.locator("#verification-status")).toHaveText(
-    `We sent a code to ${replacementPending}. Check your inbox and spam folder.`,
-  );
-  await expect(own.page.locator("main").getByText(firstPending, { exact: true })).toHaveCount(0);
-  await expect(own.page.locator("#verificationCode")).toHaveValue("");
-  await expect(own.page.locator("#verificationCode")).not.toHaveAttribute("aria-invalid", "true");
-  await expect(own.page.locator("#verificationCode-error")).toHaveCount(0);
-  await expect(own.page.locator("#verification-error")).toHaveCount(0);
-
-  expect(sendMethods).toEqual(["POST"]);
-  expect(verificationMethods).toEqual(["GET"]);
-  await own.context.close();
-});
-
-test("Send code answering 403 step_up_required asks before navigating once to redirectUrl without replaying", async ({
-  browser,
-  request,
-  users,
-}) => {
-  const user = await users.create();
-  const own = await signInToConsole(browser, user, "/account/email-verification");
-  await expect(own.page.getByRole("button", { name: "Send code", exact: true })).toBeVisible();
-
-  const stepUpAuthorizeUrl = `${env.authUrl}/auth/authorize?prompt=login&acr_values=urn%3Agoiabada%3Alevel2_optional`;
-  const sendMethods: string[] = [];
-  await own.page.route("**/account/email-send-verification*", async (route) => {
-    sendMethods.push(route.request().method());
-    await route.fulfill({
-      status: 403,
-      contentType: "application/json",
-      body: JSON.stringify({
-        error: "step_up_required",
-        error_description: "Sign in again to continue.",
-        redirectUrl: stepUpAuthorizeUrl,
-      }),
-    });
-  });
-
-  const authorizeNavigations: Array<{ url: string; method: string; isNavigation: boolean }> = [];
-  await own.page.route(`${env.authUrl}/auth/authorize*`, async (route) => {
-    authorizeNavigations.push({
-      url: route.request().url(),
-      method: route.request().method(),
-      isNavigation: route.request().isNavigationRequest(),
-    });
-    await route.fulfill({
-      status: 302,
-      headers: {
-        location: `${env.adminUrl}/account/email-verification?signed_in_again=1`,
-      },
-    });
-  });
-
-  await own.page.getByRole("button", { name: "Send code", exact: true }).click();
-  const dialog = own.page.getByRole("dialog");
-  await expect(dialog).toContainText("Sign in again to continue.");
-  expect(authorizeNavigations).toEqual([]);
-  await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification?signed_in_again=1`);
-  await expect(
-    own.page.getByText(
-      "You've signed in again. If you had unsaved changes, re-enter them and save.",
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect(own.page.locator("#verification-status")).toHaveText("");
-
-  expect(authorizeNavigations).toEqual([
-    { url: stepUpAuthorizeUrl, method: "GET", isNavigation: true },
-  ]);
-  expect(sendMethods).toEqual(["POST"]);
-  expect(await mailTo(request, user.email)).toHaveLength(0);
   await own.context.close();
 });
 
@@ -544,7 +406,7 @@ test("the sign-in page's register link appears only while self-registration is o
   // Off, as in the baseline.
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const signIn = await context.newPage();
-  await signIn.goto(`${env.adminUrl}/account/profile`);
+  await signIn.goto(`${env.authUrl}/account`);
   await expect(signIn.locator('input[name="password"]')).toBeVisible();
   await expect(signIn.getByRole("link", { name: "Create an account" })).toHaveCount(0);
   await context.close();

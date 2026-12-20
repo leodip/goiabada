@@ -139,7 +139,7 @@ func TestHandleAccountEmailVerificationSendPost_AuditsTheAddressDigest(t *testin
 	rr := httptest.NewRecorder()
 
 	HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
-		testDataCipher, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+		testDataCipher).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, map[string]interface{}{
@@ -177,7 +177,7 @@ func TestHandleAccountEmailVerificationSendPost_PendingChangeAuditsPendingAddres
 	rr := httptest.NewRecorder()
 
 	HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
-		testDataCipher, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+		testDataCipher).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, map[string]interface{}{
@@ -240,7 +240,7 @@ func TestHandleAccountEmailPut_AuditsThePendingAddressDigest(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	HandleAccountEmailPut(pageRenderer, database, accountvalidation.NewEmailValidator(database),
-		emailSender, auditLogger, unlimitedCredentials{}, testDataCipher, testAdminConsoleBaseURL).
+		emailSender, auditLogger, unlimitedCredentials{}, testDataCipher).
 		ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
 			Email: "  Pending@Example.COM ", CurrentPassword: accountEmailTestPassword,
 		}))

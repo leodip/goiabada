@@ -25,7 +25,7 @@ func (c *AuthServerClient) GetUserSessionsByUserID(ctx context.Context, accessTo
 }
 
 // DeleteUserSessionByID returns only an error and still decodes: a 200 carrying `success:false` is
-// refused. The same is true of DeleteAccountSession below, and of no other method in this package.
+// refused.
 func (c *AuthServerClient) DeleteUserSessionByID(ctx context.Context, accessToken string, sessionID int64) error {
 	response, err := execute[api.SuccessResponse](ctx, c, accessToken, apiRequest{
 		method:        "DELETE",
@@ -71,33 +71,4 @@ func (c *AuthServerClient) GetClientSessionsByClientID(ctx context.Context, acce
 		successStatus: http.StatusOK,
 		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
-}
-
-func (c *AuthServerClient) GetAccountSessions(ctx context.Context, accessToken string) ([]api.UserSessionDetailResponse, error) {
-	response, err := execute[api.GetUserSessionsResponse](ctx, c, accessToken, apiRequest{
-		method:        "GET",
-		url:           c.baseURL + "/api/v1/account/sessions",
-		contentType:   contentTypeJSON,
-		successStatus: http.StatusOK,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return response.Sessions, nil
-}
-
-func (c *AuthServerClient) DeleteAccountSession(ctx context.Context, accessToken string, sessionID int64) error {
-	response, err := execute[api.SuccessResponse](ctx, c, accessToken, apiRequest{
-		method:        "DELETE",
-		url:           c.baseURL + "/api/v1/account/sessions/" + strconv.FormatInt(sessionID, 10),
-		contentType:   contentTypeJSON,
-		successStatus: http.StatusOK,
-	})
-	if err != nil {
-		return err
-	}
-	if !response.Success {
-		return errs.Errorf("API returned success=false")
-	}
-	return nil
 }

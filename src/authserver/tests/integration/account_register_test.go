@@ -178,7 +178,7 @@ func TestSelfRegister_Post_SMTPDisabled_RendersSuccessPage(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	body := bodyString(t, resp)
 	assert.Contains(t, body, "Your account is ready.")
-	assert.Contains(t, body, appConfig.AdminConsole.BaseURL+"/account/profile")
+	assert.Contains(t, body, appConfig.AuthServer.BaseURL+"/account")
 	// Regression guard: the old broken behavior was a 302 to /auth/pwd.
 	assert.NotEqual(t, http.StatusFound, resp.StatusCode)
 	assert.NotContains(t, body, "/auth/pwd")
@@ -431,7 +431,7 @@ func TestSelfRegister_Post_SMTPEnabled_RequiresVerification_FullFlow(t *testing.
 	assert.Equal(t, http.StatusOK, activateResp.StatusCode)
 	activationBody := bodyString(t, activateResp)
 	assert.Contains(t, activationBody, activationSucceededText)
-	assert.Contains(t, activationBody, appConfig.AdminConsole.BaseURL+"/account/profile")
+	assert.Contains(t, activationBody, appConfig.AuthServer.BaseURL+"/account")
 
 	user, err = database.GetUserByEmail(context.Background(), nil, email)
 	require.NoError(t, err)

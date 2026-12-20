@@ -59,7 +59,7 @@ func signInLinkOf(t *testing.T, resp *http.Response) signInLink {
 
 // consoleAccountPage is where a page naming no sign-in sends a person to sign in.
 func consoleAccountPage() string {
-	return appConfig.AdminConsole.BaseURL + "/account/profile"
+	return appConfig.AuthServer.BaseURL + "/account"
 }
 
 // peekBody reads resp's body and puts it back, so the page can still be parsed after.

@@ -13,7 +13,6 @@ import (
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
-	"github.com/leodip/goiabada/core/phonecountries"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
@@ -59,13 +58,7 @@ func TestRender_NotFoundPage(t *testing.T) {
 // failed to resolve a message (the {{param}}-placeholder bug where T executed
 // the string as a template and leaked the key).
 func TestRender_JSBootstrapNoKeyLeak(t *testing.T) {
-	bind := map[string]interface{}{
-		"selectedPhoneCountryUniqueId": "",
-		"phoneNumber":                  "",
-		"phoneCountries":               []phonecountries.PhoneCountry{},
-		"savedSuccessfully":            false,
-	}
-	out := renderMenuPage(t, "/account_phone.html", bind)
+	out := renderMenuPage(t, "/admin_users_phone.html", phoneBind())
 
 	m := jsI18nBlockRe.FindStringSubmatch(out)
 	require.Len(t, m, 2, "the #js-i18n data block is not in the page")

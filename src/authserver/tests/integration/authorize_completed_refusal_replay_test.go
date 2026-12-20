@@ -129,7 +129,7 @@ func TestAuthCompleted_DisabledUserRefusal_CannotBeReplayed(t *testing.T) {
 	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
 
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
-	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", resp.Header.Get("Location"),
+	assert.Equal(t, appConfig.AuthServer.BaseURL+"/account", resp.Header.Get("Location"),
 		"replaying the refused ceremony must not reach the auth context again")
 }
 
@@ -232,6 +232,6 @@ func TestAuthCompleted_NoAuthorizedScopesRefusal_CannotBeReplayed(t *testing.T) 
 	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
 
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
-	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", resp.Header.Get("Location"),
+	assert.Equal(t, appConfig.AuthServer.BaseURL+"/account", resp.Header.Get("Location"),
 		"replaying the refused ceremony must not reach the auth context again")
 }

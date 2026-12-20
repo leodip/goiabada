@@ -51,11 +51,10 @@ func (d *Deps) handleEmailPost() cardHandlerFunc {
 			d.AuditLogger,
 			d.DataCipher,
 			accountops.RequestEmailChangeInput{
-				Subject:             cc.user.Subject,
-				Email:               newEmail,
-				Settings:            cc.settings,
-				AdminConsoleBaseURL: d.AdminConsoleBaseURL,
-				User:                cc.user,
+				Subject:  cc.user.Subject,
+				Email:    newEmail,
+				Settings: cc.settings,
+				User:     cc.user,
 			},
 		)
 		if err != nil {
@@ -150,11 +149,16 @@ func (d *Deps) handleEmailPendingCancelPost() cardHandlerFunc {
 
 		// C6: pending/cancel is AccessNoRememberedBrowser; redirect to /account/email/verify
 		// (also AccessNoRememberedBrowser) so sessions >5m old never hit an unexpected step-up.
+		// When SMTP is off, /account/email/verify returns 404, so return to /account/email instead.
 		if err := d.setCardFlash(w, r, CardEmail, cc.flowID, i18n.T(ctx, "account.email.pending_cancelled")); err != nil {
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, cardURL("/account/email/verify", cc.flowID), http.StatusSeeOther)
+		target := "/account/email/verify"
+		if !cc.settings.SMTPEnabled {
+			target = "/account/email"
+		}
+		http.Redirect(w, r, cardURL(target, cc.flowID), http.StatusSeeOther)
 	}
 }
 
@@ -184,9 +188,8 @@ func (d *Deps) handleEmailVerifySendPost() cardHandlerFunc {
 			d.AuditLogger,
 			d.DataCipher,
 			accountops.SendEmailVerificationInput{
-				Subject:             cc.user.Subject,
-				Settings:            cc.settings,
-				AdminConsoleBaseURL: d.AdminConsoleBaseURL,
+				Subject:  cc.user.Subject,
+				Settings: cc.settings,
 			},
 		)
 		if err != nil {

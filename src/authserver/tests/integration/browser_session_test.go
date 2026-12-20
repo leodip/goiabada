@@ -197,7 +197,7 @@ func TestBrowserSession_IdentifierRotatesWhenThePasswordIsVerified(t *testing.T)
 	resp = loadPage(t, replay, verifiedLocation)
 	defer func() { _ = resp.Body.Close() }()
 
-	assertRedirect(t, resp, "/account/profile")
+	assertRedirect(t, resp, "/account")
 }
 
 // TestBrowserSession_IdentifierRotatesAtStepUp covers the second privilege transition.

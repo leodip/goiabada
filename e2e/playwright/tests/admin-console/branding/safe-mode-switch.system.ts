@@ -2,7 +2,7 @@
 // auth server restarted (e2e/infra/safe-mode.sh), draws every brand's pages without its custom CSS and
 // with Blueberry's colors in place of its custom palette, the brand as stored left unchanged: a
 // client's sign-in, with no parameter asking for it, and the emails it sends. The console's admin pages
-// say the switch is on and how to leave it, and its Account pages draw the brand safe too. Unset and
+// say the switch is on and how to leave it, and its card pages draw the brand safe too. Unset and
 // restarted, the pages are drawn in the brand as saved again.
 //
 // The switch changes every page of the instance, so this runs alone, and always switches it off again,
@@ -104,15 +104,15 @@ test("GOIABADA_AUTHSERVER_BRAND_SAFE_MODE draws every page and email without the
       expect(mail.html).not.toContain(warmBasicPalette.light.brand);
 
       // The console's admin pages say the switch is on, not a console session's safe mode, and its
-      // Account pages, given the brand through the console's own client, draw it safe. Changing the
+      // card pages (home), given the brand through the console's own client, draw it safe. Changing the
       // console client's brand also invalidates the console's public-settings cache at once.
       await setClientBrand(page, consoleClient, brand);
       await page.goto(`${env.adminUrl}/admin/settings/branding`);
       await expect(safeModeNotice(page)).toHaveText(safeModeSwitchNotice);
       await expect(safeModeNotice(page)).not.toHaveText(safeModeSessionNotice);
-      await page.goto(`${env.adminUrl}/account/profile`);
+      await page.goto(`${env.adminUrl}/`);
       await expect(safeModeNotice(page), "the notice is on admin pages alone").toHaveCount(0);
-      expect(await page.locator(".page-title").first().evaluate((title) => getComputedStyle(title).outlineColor)).not.toBe(outlined);
+      expect(await page.locator(".auth-card").first().evaluate((card) => getComputedStyle(card).outlineColor)).not.toBe(outlined);
       expect(await pageToken(page, "canvas")).toBe(blueberryLightMail.canvas);
 
       // Nothing stored changed: the brand still holds its palette and its CSS.

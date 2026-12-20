@@ -282,14 +282,14 @@ func TestRequireAuthState(t *testing.T) {
 // drive the error arm through each route, and this owns what each arm answers (#436 seam 3). What the
 // loader does with an id that is absent or does not match is TestLoadAuthContext_CeremonyID's.
 func TestLoadAuthContext(t *testing.T) {
-	t.Run("a missing context redirects to the account page with a warn line", func(t *testing.T) {
+	t.Run("a missing context redirects to the account hub with a warn line when enabled", func(t *testing.T) {
 		logged := logtest.CaptureSlog(t)
 
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		rr := httptest.NewRecorder()
-		req := renderableRequest("/auth/level1")
+		req := withSettings(renderableRequest("/auth/level1"), &record.Settings{AccountHubEnabled: true})
 
 		ceremonyStore.On("GetAuthContext", req).Return(nil, ceremony.ErrNoAuthContext).Once()
 
@@ -298,13 +298,13 @@ func TestLoadAuthContext(t *testing.T) {
 		assert.False(t, ok)
 		assert.Nil(t, authContext)
 		assert.Equal(t, http.StatusFound, rr.Code)
-		assert.Equal(t, testAdminConsoleBaseURL+"/account/profile", rr.Header().Get("Location"))
+		assert.Equal(t, testBaseURL+"/account", rr.Header().Get("Location"))
 
 		records := logged.Records()
 		require.Len(t, records, 1)
 		assert.Equal(t, slog.LevelWarn, records[0].Level)
 		assert.Equal(t, "auth context is missing, redirecting", records[0].Message)
-		assert.Equal(t, testAdminConsoleBaseURL+"/account/profile", records[0].Attrs["redirect"])
+		assert.Equal(t, testBaseURL+"/account", records[0].Attrs["redirect"])
 	})
 
 	t.Run("a wrapped missing context is still a missing context", func(t *testing.T) {
@@ -312,7 +312,7 @@ func TestLoadAuthContext(t *testing.T) {
 		ceremonyStore := handlersmocks.NewCeremonyStore(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		rr := httptest.NewRecorder()
-		req := renderableRequest("/auth/level1")
+		req := withSettings(renderableRequest("/auth/level1"), &record.Settings{AccountHubEnabled: true})
 
 		ceremonyStore.On("GetAuthContext", req).
 			Return(nil, errs.Wrap(ceremony.ErrNoAuthContext, "reading the session")).Once()
@@ -524,7 +524,7 @@ func TestLoadAuthContext_CeremonyID(t *testing.T) {
 				ceremonyStore := handlersmocks.NewCeremonyStore(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				rr := httptest.NewRecorder()
-				req := stepRequestFor(method, "/auth/pwd", testCeremonyID, testCeremonyID)
+				req := withSettings(stepRequestFor(method, "/auth/pwd", testCeremonyID, testCeremonyID), &record.Settings{AccountHubEnabled: true})
 
 				ceremonyStore.On("GetAuthContext", req).Return(nil, ceremony.ErrNoAuthContext).Once()
 
@@ -532,7 +532,7 @@ func TestLoadAuthContext_CeremonyID(t *testing.T) {
 
 				assert.False(t, ok)
 				assert.Equal(t, status, rr.Code)
-				assert.Equal(t, testAdminConsoleBaseURL+"/account/profile", rr.Header().Get("Location"))
+				assert.Equal(t, testBaseURL+"/account", rr.Header().Get("Location"))
 			})
 		}
 	})

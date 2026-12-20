@@ -290,6 +290,9 @@ func HandleAuthCallbackPost(
 			delete(sess.Values, key)
 		}
 		delete(sess.Values, sessionkeys.SessionEndedReturnTo)
+		delete(sess.Values, sessionkeys.AccountLaunchState)
+		delete(sess.Values, sessionkeys.AccountLaunchCard)
+		delete(sess.Values, sessionkeys.AccountLaunchReturnTo)
 		sess.Values[sessionkeys.PageLanguage] = signedInPageLanguage(r.Context(), accountProfiles, stored.AccessToken)
 		// The session is in safe mode when this sign-in asked for it, and only then: a value an
 		// earlier sign-in left in a session that outlived its tokens is not carried into this one
@@ -392,15 +395,6 @@ func resolvePostSignInRedirect(baseURL, redirectBack string, stepUp bool, jwtInf
 		return base + render.UnauthorizedURL(render.SafeReturnPath(targetRequestURI))
 	case strings.HasPrefix(targetPath, "/admin/"):
 		if pageAccess != nil && pageAccess.CanOpenPath(targetPath, held) {
-			return safeDest
-		}
-		return fallback()
-	case targetPath == "/account" || strings.HasPrefix(targetPath, "/account/"):
-		if targetPath == "/account/deleted" {
-			return safeDest
-		}
-		accountScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
-		if jwtInfo.HasScope(accountScope) {
 			return safeDest
 		}
 		return fallback()

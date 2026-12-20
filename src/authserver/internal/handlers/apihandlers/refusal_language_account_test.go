@@ -90,7 +90,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 				return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), database, accountvalidation.NewEmailValidator(database),
-					accounthandlersmocks.NewEmailSender(t), auditLogger, unlimitedCredentials{}, testDataCipher, testAdminConsoleBaseURL)
+					accounthandlersmocks.NewEmailSender(t), auditLogger, unlimitedCredentials{}, testDataCipher)
 			})
 	}
 	passwordChange := func(current, next string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
@@ -107,7 +107,7 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		return serveAccount(http.MethodPost, "/api/v1/account/email/verification/send", nil, settings, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				return HandleAccountEmailVerificationSendPost(handlersmocks.NewPageRenderer(t), database, accounthandlersmocks.NewEmailSender(t),
-					handlersmocks.NewAuditLogger(t), testDataCipher, testAdminConsoleBaseURL)
+					handlersmocks.NewAuditLogger(t), testDataCipher)
 			})
 	}
 	verify := func(settings *record.Settings, code string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {

@@ -59,10 +59,9 @@ func CheckAccountEmailAvailable(settings *record.Settings) error {
 // RequestEmailChangeInput holds the plain values for requesting a self-service
 // email change.
 type RequestEmailChangeInput struct {
-	Subject             string
-	Email               string
-	Settings            *record.Settings
-	AdminConsoleBaseURL string
+	Subject  string
+	Email    string
+	Settings *record.Settings
 	// User is the required edge-read user snapshot (verified at the API edge or
 	// loaded from the caller's session). Its email, verification, password hash,
 	// and pending fields are compared unconditionally under lock.
@@ -141,7 +140,6 @@ func RequestEmailChange(
 
 	values := emailtemplate.Values{
 		Name:   email,
-		Link:   in.AdminConsoleBaseURL + "/account/email-verification",
 		Code:   verificationCode,
 		Expiry: EmailVerificationCodeLifetime,
 	}

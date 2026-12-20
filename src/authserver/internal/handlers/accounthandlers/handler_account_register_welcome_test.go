@@ -84,7 +84,7 @@ func newWelcomeRegistration(t *testing.T, signIns signInCeremonies, rr *httptest
 
 	w.handler = HandleRegisterPost(w.pageRenderer, signIns, legalDocumentsInEffect{}, database, userCreator,
 		emailValidator, passwordValidator, w.emailSender, auditLogger, w.jobs,
-		testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		testDataCipher, testBaseURL)
 	return w
 }
 
@@ -100,6 +100,7 @@ func welcomeRequest(query string, smtpEnabled bool) *http.Request {
 		SMTPPort:                2525,
 		SignInMethodsLevel1:     `["pwd"]`,
 		SignInMethodsLevel2:     `["otp"]`,
+		AccountHubEnabled:       true,
 	}))
 }
 
@@ -198,10 +199,36 @@ func TestHandleRegisterPost_TheWelcomeEmailJob(t *testing.T) {
 		w.handler.ServeHTTP(rr, welcomeRequest("", true))
 
 		w.pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.Welcome,
-			emailtemplate.Values{Link: testAdminConsoleBaseURL + "/account/profile"}).
+			emailtemplate.Values{Link: testBaseURL + "/account"}).
 			Return(emailtemplate.Message{Subject: "Welcome!", HTML: "welcome"}, nil).Once()
 		w.emailSender.On("SendEmail", mock.Anything, emaildelivery.SMTPConfig{Host: "smtp.example.com", Port: 2525},
 			&emaildelivery.SendEmailInput{To: newAccountEmail, Subject: "Welcome!", HTMLBody: "welcome"}).
+			Return(emaildelivery.SendResult{}, nil).Once()
+		w.jobs.runAll(t, afterresponse.ClassRegistration)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Empty(t, capture.Records(), capture.Text())
+	})
+
+	t.Run("sends linkless welcome email when AccountHubEnabled is false", func(t *testing.T) {
+		capture := logtest.CaptureSlog(t)
+		rr := httptest.NewRecorder()
+		w := newWelcomeRegistration(t, heldCeremonies{}, rr)
+		w.expectAccountCreatedPage()
+
+		req := welcomeRequest("", true)
+		s, _ := reqctx.SettingsFrom(req.Context())
+		cp := *s
+		cp.AccountHubEnabled = false
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &cp))
+
+		w.handler.ServeHTTP(rr, req)
+
+		w.pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.Welcome,
+			emailtemplate.Values{Link: ""}).
+			Return(emailtemplate.Message{Subject: "Welcome!", HTML: "welcome linkless"}, nil).Once()
+		w.emailSender.On("SendEmail", mock.Anything, emaildelivery.SMTPConfig{Host: "smtp.example.com", Port: 2525},
+			&emaildelivery.SendEmailInput{To: newAccountEmail, Subject: "Welcome!", HTMLBody: "welcome linkless"}).
 			Return(emaildelivery.SendResult{}, nil).Once()
 		w.jobs.runAll(t, afterresponse.ClassRegistration)
 

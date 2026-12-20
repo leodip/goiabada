@@ -82,10 +82,12 @@
 </form>
 
 {{/* Sign in leads to the password step of the sign-in the page's URL names, and on a page naming
-     none to the console's account page, which starts its own: a bare /auth/pwd is refused as no
-     longer active in a browser holding any other sign-in. */}}
+     none to the auth server's Account Hub when enabled: a bare /auth/pwd is refused as no longer
+     active in a browser holding any other sign-in. */}}
+{{ if or .ceremonyId .accountHubUrl }}
 <p class="auth-footer">
   {{ T $.ctx "account.register.have_account_prompt" }}
-  <a class="text-link" href="{{ if .ceremonyId }}/auth/pwd?ceremony={{ .ceremonyId }}{{ else }}{{ .adminConsoleBaseUrl }}/account/profile{{ end }}">{{ T $.ctx "account.register.login_link" }}</a>
+  <a class="text-link" href="{{ if .ceremonyId }}/auth/pwd?ceremony={{ .ceremonyId }}{{ else }}{{ .accountHubUrl }}{{ end }}">{{ T $.ctx "account.register.login_link" }}</a>
 </p>
+{{ end }}
 {{end}}

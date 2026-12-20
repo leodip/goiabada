@@ -14,7 +14,6 @@ import {
   addRedirectUri,
   clientIdFromList,
   clientUrl,
-  confirmDialog,
   expectFieldRefusal,
   expectGroupRefusal,
   expectPasswordRules,
@@ -67,7 +66,6 @@ import { declineKeepSignedInIfShown, openSignIn, signInThroughClient, signOutAtA
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, type TestClient, type TestLegalDocument, test } from "../../lib/fixtures";
-import { solidPng } from "../../lib/images";
 import { linksIn, waitForMail } from "../../lib/mailpit";
 import { browserSignInClient } from "../../lib/test-clients";
 import { freshTotp } from "../../lib/totp";
@@ -422,13 +420,13 @@ test("the pages reached with no session: errors, not found, and the console sign
       // need no session at the console or the auth server.
       name: "the console's home, the session ended",
       reach: async () => {
-        await own.goto(`${env.adminUrl}/account/profile`);
+        await own.goto(`${env.adminUrl}/admin/clients`);
         await submitPassword(own, user.email, user.password);
         await own.waitForURL((url) => url.origin === env.adminUrl || url.pathname === "/auth/keep-signed-in");
         await declineKeepSignedInIfShown(own);
         await own.waitForURL((url) => url.origin === env.adminUrl);
         await signOutAtAuthServer(own);
-        await own.goto(`${env.adminUrl}/account/profile`);
+        await own.goto(`${env.adminUrl}/admin/clients`);
         await expect(own).toHaveURL(`${env.adminUrl}/`);
         await expect(own.locator(".notice-caution[role=status]")).toBeVisible();
       },
@@ -470,7 +468,7 @@ test("the pages reached with no session: errors, not found, and the console sign
     at(own, "a POST-only console address", `${env.adminUrl}/auth/sign-in-again`, 405),
     titled(own, "a sign-in request no longer active", "This request is no longer active", async () => {
       // The console sends the browser to sign in, which starts a request; this page names another.
-      await own.goto(`${env.adminUrl}/account/profile`);
+      await own.goto(`${env.adminUrl}/admin/clients`);
       await expect(own).toHaveURL(/\/auth\/pwd/);
       await own.goto(`${env.authUrl}/auth/pwd?ceremony=not-the-one-in-progress`);
     }),
@@ -512,7 +510,7 @@ test("the console's home, page not found and menus", async ({ page }) => {
   ]);
 });
 
-// An admin page and an Account page while the console session is in safe mode (#816 decision 2): the
+// An admin page and console home while the console session is in safe mode (#816 decision 2): the
 // admin page draws a notice saying so. Signed in in a browser of its own, since safe mode lasts for its
 // console session, and signed out after.
 test("the console in safe mode, with its notice", async ({ browser }) => {
@@ -526,7 +524,7 @@ test("the console in safe mode, with its notice", async ({ browser }) => {
           await expect(safeModeNotice(safe)).toHaveText(safeModeSessionNotice);
         },
       },
-      at(safe, "an Account page in safe mode", `${env.adminUrl}/account/profile`),
+      at(safe, "the console's home in safe mode", `${env.adminUrl}/`),
     ]);
   } finally {
     await signOutOfConsole(safe);
@@ -534,193 +532,12 @@ test("the console in safe mode, with its notice", async ({ browser }) => {
   }
 });
 
-test("a user's account pages", async ({ page, browser, clients, users, legalDocuments }) => {
-  const { client } = await browserSignInClient(page, clients, { consentRequired: true });
-  const { client: termsClient } = await browserSignInClient(page, clients);
-  const terms = await termsToAccept(legalDocuments, termsClient);
+test("console access denied and sign-out states", async ({ browser, users }) => {
   const user = await users.create();
-  const { context, page: own } = await signInToConsole(browser, user);
-  const account = (path: string) => `${env.adminUrl}/account/${path}`;
-  const submit = () => own.locator('main form[method="post"] button[type="submit"]').click();
-  const picture = { name: "picture.png", mimeType: "image/png", buffer: solidPng(320, 320, [36, 86, 196]) };
+  const { context, page: own } = await signInToConsole(browser, user, "/admin/clients");
 
   await checkStates(own, [
-    at(own, "home, signed in as a user", `${env.adminUrl}/`),
     titled(own, "an administrator's page, to a user", "Access denied", () => own.goto(`${env.adminUrl}/admin/clients`)),
-    at(own, "profile", account("profile")),
-    {
-      name: "profile, the time zone list open",
-      reach: async () => {
-        await own.goto(account("profile"));
-        await own.locator("#zoneInfo").pressSequentially("paris");
-        await expect(own.locator("#zoneInfo-options")).toBeVisible();
-      },
-      leave: () => own.keyboard.press("Escape"),
-    },
-    refused(own, "profile, the website refused", "website", async () => {
-      await own.goto(account("profile"));
-      await own.locator("#website").fill("not a website");
-      await submit();
-    }),
-    saved(own, "profile saved", async () => {
-      await own.goto(account("profile"));
-      await own.locator("#nickname").fill("Checked");
-      await submit();
-    }),
-    at(own, "email", account("email")),
-    refused(own, "email, the addresses not matching", "emailConfirmation", async () => {
-      await own.goto(account("email"));
-      await own.locator("#email").fill(`${uniqueIdentifier("u")}@example.com`);
-      await own.locator("#emailConfirmation").fill(`${uniqueIdentifier("u")}@example.com`);
-      await own.locator("#currentPassword").fill(user.password);
-      await submit();
-    }),
-    at(own, "email verification", account("email-verification")),
-    says(own, "email verification, the code sent", "verification-status", () => own.locator("button[data-send-verification]").click()),
-    refused(own, "email verification, the code refused", "verificationCode", async () => {
-      await own.locator("#verificationCode").fill("WRONG123");
-      await submit();
-    }),
-    at(own, "address", account("address")),
-    at(own, "phone", account("phone")),
-    refused(own, "phone, the number refused", "phoneNumber", async () => {
-      await own.goto(account("phone"));
-      await own.locator("#phoneNumber").fill("12");
-      await submit();
-    }),
-    at(own, "picture", account("picture")),
-    {
-      name: "picture, a file that is no image refused",
-      reach: async () => {
-        await own.locator("#imageUploadInput").setInputFiles({ name: "picture.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
-        await expect(own.locator("#imageUploadStatus .notice-danger")).toBeVisible();
-      },
-    },
-    {
-      name: "picture, the crop dialog",
-      reach: async () => {
-        await own.locator("#imageUploadInput").setInputFiles(picture);
-        await expect(own.locator("#cropDialog")).toBeVisible();
-        await expect(own.locator("#confirmCropBtn")).toBeEnabled();
-      },
-    },
-    {
-      name: "picture saved",
-      reach: async () => {
-        await own.locator("#confirmCropBtn").click();
-        await expect(own.locator("#imagePreview img")).toBeVisible();
-        await expect(own.locator("#imageUploadStatus .notice")).toBeVisible();
-      },
-    },
-    asks(own, "picture, deleting it asking first", () => own.locator("#deleteImageBtn").click()),
-    withPasswordRules(own, "newPassword", at(own, "change password", account("change-password"))),
-    withPasswordRules(
-      own,
-      "newPassword",
-      refused(own, "change password, the new password refused", "newPassword", async () => {
-        await own.goto(account("change-password"));
-        await own.locator("#currentPassword").fill(user.password);
-        await own.locator("#newPassword").fill("abc");
-        await own.locator("#newPasswordConfirmation").fill("abc");
-        await submit();
-      }),
-    ),
-    {
-      // The console holds the user's grant, so it is listed, tagged and with nothing to press.
-      name: "applications, the console's own alone",
-      reach: async () => {
-        await own.goto(account("applications"));
-        await expect(own.locator("table tbody tr")).toHaveCount(1);
-        await expect(own.getByText("This application", { exact: true })).toBeVisible();
-        await expect(own.locator("button[data-action-url]")).toHaveCount(0);
-      },
-    },
-    {
-      // Signed in already, the user goes straight to the client's consent screen.
-      name: "applications, one with a consent",
-      reach: async () => {
-        await own.goto(authorizeUrl(client.identifier));
-        await own.getByRole("button", { name: "Allow", exact: true }).click();
-        await own.waitForURL((url) => url.href.startsWith(testRedirectUri));
-        await own.goto(account("applications"));
-        await expect(own.locator("button[data-action-url]")).toBeVisible();
-      },
-    },
-    asks(own, "applications, disconnecting one asking first", () => own.locator("button[data-action-url]").click()),
-    at(own, "legal documents, none yet", account("legal-documents")),
-    {
-      // Signed in already, the user goes straight to the client's acceptance step.
-      name: "legal documents, one in effect and one retired",
-      reach: async () => {
-        await own.goto(authorizeUrl(termsClient.identifier));
-        await acceptEverything(own);
-        await retireLegalDocument(page, terms.retired.id);
-        await own.goto(account("legal-documents"));
-        await expect(own.locator("#acceptancesTable tbody tr")).toHaveCount(2);
-        // The retired document is no longer linked.
-        await expect(own.locator("#acceptancesTable tbody a")).toHaveCount(1);
-      },
-    },
-    at(own, "sessions", account("sessions")),
-    asks(own, "sessions, ending this device's asking first", () => own.locator('button[data-dialog="endCurrentSession"]').click()),
-    at(own, "two-factor authentication, setting it up", account("otp")),
-    refused(own, "two-factor authentication, the code refused", "otp", async () => {
-      await own.locator("#password").fill(user.password);
-      await own.locator("#otp").fill("000000");
-      await own.locator('button[name="otpAction"]').click();
-    }),
-    {
-      name: "first enrollment, with the account's recovery codes",
-      reach: async () => {
-        // The key the page shows is the pending enrolment's, which the refusals above kept.
-        const secret = (await own.locator("#otp-secret").innerText()).trim();
-        await own.locator("#password").fill(user.password);
-        await own.locator("#otp").fill(await freshTotp(secret));
-        await own.locator('button[name="otpAction"]').click();
-        await expect(own.locator("#recovery-codes")).toBeVisible();
-        await expect(own.locator('button[name="otpAction"][value="disable"]')).toBeVisible();
-        await expect(own.locator(".panel-body > .notice-positive")).toBeVisible();
-      },
-    },
-    at(own, "two-factor authentication on", account("otp")),
-    at(own, "recovery codes, the unused count", account("recovery-codes")),
-    asks(own, "deleting recovery codes asks first", async () => {
-      await own.locator("#delete-codes-password").fill(user.password);
-      await own.locator('button[name="action"][value="delete"]').click();
-    }),
-    asks(own, "a new set of recovery codes asking first", async () => {
-      await own.locator("#recovery-codes-password").fill(user.password);
-      await own.locator('button[name="action"][value="generate"]').click();
-    }),
-    refused(own, "a new set of recovery codes refused", "recovery-codes-password", async () => {
-      await own.locator("#recovery-codes-password").fill("not-the-password");
-      await own.locator('button[name="action"][value="generate"]').click();
-      await confirmDialog(own);
-    }),
-    // Your data, and the notice it shows on the way back from signing in again (#782). The download
-    // itself saves a file and leaves the page as it was.
-    at(own, "your data", account("data")),
-    at(own, "your data, back from signing in again", `${account("data")}?signed_in_again=1`),
-    // Delete account, with two-factor authentication on by now; the deletion itself is never
-    // confirmed, so the user stays for the states after it (#783).
-    at(own, "delete account, two-factor authentication on", account("delete")),
-    asks(own, "delete account, asking first", async () => {
-      await own.locator("#password").fill(user.password);
-      await submit();
-    }),
-    {
-      name: "delete account, a recovery code instead",
-      reach: async () => {
-        await own.getByRole("button", { name: "Use a recovery code instead" }).click();
-        await expect(own.locator("#recoveryCode")).toBeVisible();
-      },
-    },
-    refused(own, "delete account, the password refused", "password", async () => {
-      await own.locator("#password").fill("not-the-password");
-      await submit();
-      await confirmDialog(own);
-    }),
-    titled(own, "the page after deleting an account", "Your account is deleted", () => own.goto(account("deleted"))),
     titled(own, "the sign-out question", "Sign out", () => own.goto(`${env.adminUrl}/auth/logout`)),
     {
       // As a browser without JavaScript shows it: its script never loads, so the page stays.
@@ -748,6 +565,7 @@ test("the auth server's account hub and single-card pages", async ({ browser, us
     at(own, "authserver account hub", `${env.authUrl}/account`),
     at(own, "authserver account password", `${env.authUrl}/account/password`),
     at(own, "authserver account email", `${env.authUrl}/account/email`),
+    at(own, "authserver account email verification", `${env.authUrl}/account/email/verify`),
     at(own, "authserver account two-factor", `${env.authUrl}/account/otp`),
     at(own, "authserver account recovery codes", `${env.authUrl}/account/recovery-codes`),
     at(own, "authserver account data", `${env.authUrl}/account/data`),
@@ -758,6 +576,7 @@ test("the auth server's account hub and single-card pages", async ({ browser, us
     at(own, "authserver account phone", `${env.authUrl}/account/phone`),
     at(own, "authserver account address", `${env.authUrl}/account/address`),
     at(own, "authserver account legal documents", `${env.authUrl}/account/legal-documents`),
+    at(own, "authserver account delete", `${env.authUrl}/account/delete`),
     at(own, "authserver account deleted", `${env.authUrl}/account/deleted`),
   ]);
   await context.close();

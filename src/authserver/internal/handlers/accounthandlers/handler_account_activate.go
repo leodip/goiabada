@@ -421,7 +421,6 @@ func HandleActivatePost(
 	passwordValidator PasswordValidator,
 	auditLogger AuditLogger,
 	baseURL string,
-	adminConsoleBaseURL string,
 ) http.HandlerFunc {
 
 	proof := authflow.NewPasswordProof(auditLogger)
@@ -608,8 +607,8 @@ func HandleActivatePost(
 		}
 
 		bind := map[string]interface{}{
-			"email":               settings.Identity().Label(createdUser.Email, createdUser.Username, createdUser.Subject),
-			"adminConsoleBaseUrl": adminConsoleBaseURL,
+			"email":         settings.Identity().Label(createdUser.Email, createdUser.Username, createdUser.Subject),
+			"accountHubUrl": settings.AccountURL(baseURL, "/account"),
 			// The registration came from an app's sign-in this browser does not hold: opened in
 			// another browser, or after that sign-in ended. The person goes back to the app.
 			"returnToApp": ceremonyID != "",

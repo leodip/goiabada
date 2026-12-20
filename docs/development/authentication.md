@@ -2655,20 +2655,10 @@ have plain names, which section 2.2.2 allows.
     under the user lock. A concurrent password change returns `AUTHENTICATION_FAILED`
     without charging a failed guess. GET returns eligibility, total, unused count and
     lockout status even on a remembered grant (#1171 decision 3, #1262).
-  - In the admin console, `HandleChangePasswordPost` (`/account/change-password`), `HandleOTPGet`
-    (on `GetAccountOTPEnrollment`), `HandleOTPPost` (on enable, disable and blank-code enrollment redraws),
-    `HandleRecoveryCodesPost` (`/account/recovery-codes`), `HandleEmailPost` (`/account/email`),
-    `HandleEmailPendingCancelPost` (`/account/email-cancel-pending`, returning to the originating
-    `/account/email-verification` while SMTP is on or `/account/email` otherwise),
-    `HandleEmailVerificationPost` (`/account/email-verification`), and `HandleDeleteAccountPost`
-    (`/account/delete`) check `render.IsStepUpRequired` before the API error classifier and hand
-    off to `render.HandleStepUpRedirect`, discarding submitted inputs and returning to the canonical
-    GET page with `?signed_in_again=1` so the user reviews the page and submits again with existing
-    confirmations intact (#1171 decisions 5 and 9). Scripted requests such as
-    `HandleEmailSendVerificationPost` (`/account/email-send-verification`) hand off to
-    `render.HandleStepUpJSON`, which sets the same sealed handshake cookie and answers 403 JSON
-    with `error="step_up_required"`, localized `error_description` (the reason for verification)
-    and `redirectUrl` for full-page navigation (#1171 decision 6).
+  - In the admin console, retired `/account/*` pages were removed in #1277; guarded admin routes
+    and scripted admin actions still check `render.IsStepUpRequired` before the API error classifier
+    and hand off to `render.HandleStepUpRedirect` or `render.HandleStepUpJSON` (#1171 decisions 5, 6
+    and 9).
   - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
     tier (5 an hour per token user, every request counted), so a request either guard refuses
@@ -2830,3 +2820,32 @@ password confirmation on the card itself.
   `email_verification_send`, `email_verification`, `account_export`) via fail-closed `500`
   browser wrappers keyed from `reqctx.AccountCardSubjectFrom`, returning browser `429` responses.
   Browser cards never attach `account_password` (no password field on cards).
+- **Retirement of console My Account, Hub-gated links/claims, and code-only verification (#1277):**
+  - `(*record.Settings).AccountURL(baseURL, path)` returns `""` when `AccountHubEnabled` is false
+    and `<trimmed baseURL><path>` when true. Auth server links on register/activate/forgot/reset
+    pages, `CeremonyBoundary.loadAuthContext`, OIDC `profile` claim emission (evaluated on live
+    settings for both ID token and `/userinfo`, omitting `profile` when Hub is off), and the
+    `Welcome` email (`BuiltInNoLink` when Hub is off; custom edits still naming `{{link}}` or
+    `{{button}}` fall back to `BuiltInNoLink` with a `Warn` log while the editor continues to offer
+    both placeholders) all derive from this helper. Sign-in recovery-code and OTP-enrollment hints
+    choose their `*_hub` wording when `AccountHubEnabled` is true and Hub-off wording otherwise.
+  - `emailtemplate.VerificationCode` is code-only (`{{app_name}}`, `{{name}}`, `{{code}}`,
+    `{{expiry}}`; `{{link}}` removed). Custom saved edits still referencing `{{link}}` fail
+    validation on render and fall back to the built-in code-only text with a `Warn` log.
+  - The admin console retires `/account/*` and launches the 13 auth-server cards from its user menu
+    and `$self` user tabs via `POST /auth/account/{card}` (mounted in its own `adminGroupAuth`
+    subrouter so unauthenticated requests redirect rather than leaking `405 Allow: POST`). It stores
+    `AccountLaunchState`, `AccountLaunchCard`, and `AccountLaunchReturnTo` in the console session
+    and form-posts `client_id`, `id_token_hint`, `return_to` (`<adminConsoleBaseURL>`), `state`,
+    and `ui_locales` to `<authServerBaseURL>/account/launch/{card}`. `HandleIndexGet` matches
+    `status` + constant-time `state` before `canOpenAdmin`: `status=deleted` clears the console
+    session and redirects to `<authServerBaseURL>/account/deleted` even if token refresh already
+    cleared console tokens; `status=done` on `profile` refreshes `PageLanguage` via
+    `GetAccountProfile` before redirecting back to `return_to`. Signed-in non-admins hitting `/`
+    are redirected to `<authServerBaseURL>/account` when Hub is enabled or `/unauthorized`
+    otherwise.
+  - Fresh installs (`bootstrap/seed.go`), authserver startup
+    (`recovery.EnsureAdminConsoleAccountReturnURI`, warn-and-continue on DB errors), and
+    `recover --register-admin-console-uris` keep `<adminConsoleBaseURL>` (bare base URL, no trailing
+    slash) registered as an Account return URI on `admin-console-client`, and the startup
+    unregistered-URI warning checks Account return URIs alongside redirect and post-logout URIs.

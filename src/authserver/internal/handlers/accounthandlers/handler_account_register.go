@@ -189,7 +189,7 @@ func HandleRegisterGet(
 	pageRenderer PageRenderer,
 	ceremonies registrationCeremonies,
 	legalDocuments registrationLegalDocuments,
-	adminConsoleBaseURL string,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -200,7 +200,7 @@ func HandleRegisterGet(
 			return
 		}
 
-		renderRegisterForm(w, r, pageRenderer, ceremonies, legalDocuments, adminConsoleBaseURL, settings, "", "", "")
+		renderRegisterForm(w, r, pageRenderer, ceremonies, legalDocuments, baseURL, settings, "", "", "")
 	}
 }
 
@@ -209,18 +209,18 @@ func HandleRegisterGet(
 // action="", so the URL the visitor arrived at, ceremony parameter included, is the one a
 // submission has, and a redrawn form carries the id on. Every render of the form, its first and
 // each beside a refusal, carries a fresh Turnstile widget while the challenge is on (#642 decision
-// 2); the pages answering a registration, which have no form, carry none. adminConsoleBaseURL is for
-// the form's Sign in link when its URL names no sign-in (registrationCeremonyID).
+// 2); the pages answering a registration, which have no form, carry none. baseURL is for the
+// form's Sign in link to the Account Hub when its URL names no sign-in (registrationCeremonyID).
 func renderRegisterForm(w http.ResponseWriter, r *http.Request, pageRenderer PageRenderer,
 	ceremonies registrationCeremonies, legalDocuments registrationLegalDocuments,
-	adminConsoleBaseURL string, settings *record.Settings, email, refusal, field string) {
+	baseURL string, settings *record.Settings, email, refusal, field string) {
 
 	bind := map[string]interface{}{
 		"email":                     email,
 		"error":                     refusal,
 		"errorField":                field,
 		"ceremonyId":                registrationCeremonyID(r),
-		"adminConsoleBaseUrl":       adminConsoleBaseURL,
+		"accountHubUrl":             settings.AccountURL(baseURL, "/account"),
 		"requiresEmailVerification": registrationRequiresEmailVerification(settings),
 		"passwordRules":             passwordRulesHint(r),
 	}
@@ -364,7 +364,6 @@ func HandleRegisterPost(
 	afterResponse AfterResponse,
 	dataCipher *encryption.DataCipher,
 	baseURL string,
-	adminConsoleBaseURL string,
 ) http.HandlerFunc {
 
 	proof := authflow.NewPasswordProof(auditLogger)
@@ -404,7 +403,7 @@ func HandleRegisterPost(
 
 		// renderError redraws the form with message, marking the field it names invalid.
 		renderError := func(field, message string) {
-			renderRegisterForm(w, r, pageRenderer, ceremonies, legalDocuments, adminConsoleBaseURL, settings, email, message, field)
+			renderRegisterForm(w, r, pageRenderer, ceremonies, legalDocuments, baseURL, settings, email, message, field)
 		}
 
 		// refuseAddress redraws the form for an address the format or length check refused.
@@ -585,7 +584,7 @@ func HandleRegisterPost(
 		// record and the person is answered as when it goes out (#817 decision 13).
 		if settings.SMTPEnabled && user.Email != "" {
 			defer afterResponse.Go(r.Context(), afterresponse.ClassRegistration, func(ctx context.Context) {
-				sendWelcomeEmail(ctx, r, emailSender, pageRenderer, adminConsoleBaseURL, settings, user)
+				sendWelcomeEmail(ctx, r, emailSender, pageRenderer, baseURL, settings, user)
 			})
 		}
 
@@ -596,8 +595,8 @@ func HandleRegisterPost(
 		}
 
 		bind := map[string]interface{}{
-			"email":               p.Label(email, username, user.Subject),
-			"adminConsoleBaseUrl": adminConsoleBaseURL,
+			"email":         p.Label(email, username, user.Subject),
+			"accountHubUrl": settings.AccountURL(baseURL, "/account"),
 		}
 		err = pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/account_register_success.html", bind)
 		if err != nil {
@@ -618,11 +617,11 @@ func sendWelcomeEmail(
 	r *http.Request,
 	emailSender EmailSender,
 	pageRenderer PageRenderer,
-	adminConsoleBaseURL string,
+	baseURL string,
 	settings *record.Settings,
 	user *record.User,
 ) {
-	values := emailtemplate.Values{Link: adminConsoleBaseURL + "/account/profile"}
+	values := emailtemplate.Values{Link: settings.AccountURL(baseURL, "/account")}
 	// Recipient is the freshly-created user; no stored Locale yet, so the welcome email takes the
 	// language the registration page was matched to, then English, the fallback the stored-locale
 	// senders carry. The page's matcher and not the first Accept-Language tag alone, so the mail

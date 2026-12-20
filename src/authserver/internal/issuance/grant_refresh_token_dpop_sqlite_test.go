@@ -86,7 +86,7 @@ func newBindingFixture(t *testing.T, shape familyShape, public bool) *bindingFix
 	return &bindingFixture{
 		t:      t,
 		db:     db,
-		issuer: NewTokenIssuer(db, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil),
+		issuer: NewTokenIssuer(db, "http://localhost:8081", testDataCipher, nil),
 		settings: &record.Settings{
 			Issuer:                                  "https://binding.example.com",
 			TokenExpirationInSeconds:                300,

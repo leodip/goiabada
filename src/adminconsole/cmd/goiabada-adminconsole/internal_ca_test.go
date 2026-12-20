@@ -312,10 +312,8 @@ func TestMain_HandsTheInternalRootsToTheServer(t *testing.T) {
 		case "/certs":
 			assert.NoError(t, json.NewEncoder(w).Encode(oauth.JWKS{
 				Keys: []oauth.JWK{oauthclienttest.JWKFromPublicKey("key-1", &signing.PublicKey)}}))
-		case "/api/v1/account/sessions":
-			_, _ = w.Write([]byte(`{}`))
-		case "/api/v1/account/remembered-browsers":
-			_, _ = w.Write([]byte(`{"rememberedBrowsers":[]}`))
+		case "/api/v1/admin/clients":
+			_, _ = w.Write([]byte(`{"clients":[]}`))
 		default:
 			serveSessionEndpoint(t, sessions, w, r)
 		}
@@ -340,7 +338,7 @@ func TestMain_HandsTheInternalRootsToTheServer(t *testing.T) {
 		AccessToken: "an-access-token",
 		IDToken:     oauthclienttest.SignRS256(t, signing, "key-1", claims),
 		TokenType:   "Bearer",
-		Scope:       "openid authserver:manage-account",
+		Scope:       "openid authserver:manage",
 	})
 	session.Values[sessionkeys.JWTExpiresAt] = time.Now().Add(time.Hour).Unix()
 	saved := httptest.NewRecorder()
@@ -366,7 +364,7 @@ func TestMain_HandsTheInternalRootsToTheServer(t *testing.T) {
 	status, _, body := getWhenUp(t, up, consoleURL+"/health")
 	require.Equal(t, http.StatusOK, status, "the console answers: %s", body)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, consoleURL+"/account/sessions", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, consoleURL+"/admin/clients", nil)
 	require.NoError(t, err)
 	for _, cookie := range saved.Result().Cookies() {
 		req.AddCookie(cookie)
@@ -383,7 +381,7 @@ func TestMain_HandsTheInternalRootsToTheServer(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Positivef(t, arrived["/certs"], "the JWKS fetch never reached the peer; arrived: %v\n%s", arrived, dumpRecords(records))
-	assert.Positivef(t, arrived["/api/v1/account/sessions"],
+	assert.Positivef(t, arrived["/api/v1/admin/clients"],
 		"the admin API client never reached the peer, so main did not hand NewServer the internal roots; arrived: %v\n%s",
 		arrived, dumpRecords(records))
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "the signed-in page renders from the admin API's answer")

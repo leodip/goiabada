@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
@@ -66,7 +65,10 @@ func drawConsoleValues(t *testing.T, language func(context.Context) context.Cont
 	t.Helper()
 	ctx := reqctx.WithSettings(language(context.Background()), settings)
 	if claims != nil {
-		ctx = reqctx.WithJWTInfo(ctx, oauthclient.JWTInfo{IDToken: &oauth.JWTToken{Claims: claims}})
+		ctx = reqctx.WithJWTInfo(ctx, oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: "tok", Scope: "openid authserver:manage"},
+			IDToken:       &oauth.JWTToken{Claims: claims},
+		})
 	}
 	req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
 	w := httptest.NewRecorder()
@@ -106,14 +108,6 @@ func assertConsoleValueMarks(t *testing.T, out string, marks valueMarks) {
 	}
 }
 
-// fieldTagOf is the pattern of the opening tag of the input whose id is id.
-func fieldTagOf(id string) string {
-	return `<input [^>]*\bid="` + id + `"[^>]*>`
-}
-
-// hiddenIdentifierTag is the pattern of the hidden sign-in field kept for password managers.
-const hiddenIdentifierTag = `<input type="text"[^>]*autocomplete="username"[^>]*\bhidden>`
-
 var signedInAna = jwt.MapClaims{
 	"sub": "a5f0c6b4-0000-4000-8000-000000000001", "email": "ana@example.com",
 	"given_name": "Ana", "family_name": "Lima",
@@ -121,16 +115,14 @@ var signedInAna = jwt.MapClaims{
 
 // Each page's values, as the page shows or takes them, in every built-in language and right to left.
 func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *testing.T) {
-	started := time.Date(2026, 10, 21, 14, 5, 0, 0, time.UTC)
-	termsURL := "https://auth.example.test/legal/terms/versions/2"
 	for _, tc := range []struct {
 		name, path, layout, page string
 		bind                     map[string]interface{}
 		claims                   jwt.MapClaims
 		marks                    valueMarks
 	}{
-		{"the menu layout's header, user menu and sidebar", "/account/phone", "/layouts/menu_layout.html", "/account_phone.html",
-			map[string]interface{}{"selectedPhoneCountryUniqueId": "", "phoneNumber": "", "phoneCountries": []phonecountries.PhoneCountry{}},
+		{"the menu layout's header, user menu and sidebar", "/admin/users/7/phone", "/layouts/menu_layout.html", "/admin_users_phone.html",
+			phoneBind(),
 			signedInAna,
 			valueMarks{
 				shown: []string{
@@ -144,134 +136,21 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 					`<p class="sidebar-foot">[^<]+ <bdi dir="ltr">[^<]+</bdi></p>`,
 				},
 			}},
-		{"the card layout", "/account/logout", "/layouts/no_menu_layout.html", "/account_logout_confirm.html",
+		{"the card layout", "/auth/logout", "/layouts/no_menu_layout.html", "/account_logout_confirm.html",
 			map[string]interface{}{}, nil,
 			valueMarks{shown: []string{`<p class="auth-brand"><bdi>Acme Portal</bdi></p>`}}},
 		{"the home page, signed in", "/", "/layouts/no_menu_layout.html", "/index.html",
-			map[string]interface{}{"AuthServerBaseURL": "https://id.example.test", "AccountLink": "/account/profile",
+			map[string]interface{}{"AuthServerBaseURL": "https://id.example.test",
 				"AdminLink": "/admin/clients", "IsAuthenticated": true, "LoggedInUser": "ana@example.com", "LogoutLink": "/auth/logout"},
 			nil,
 			valueMarks{shown: []string{`<span><bdi dir="ltr">ana@example.com</bdi></span>`}}},
-		{"the error page", "/account/profile", "/layouts/no_menu_layout.html", "/error.html",
+		{"the error page", "/admin/clients", "/layouts/no_menu_layout.html", "/error.html",
 			map[string]interface{}{"requestId": "4f1c-77aa-9e02"}, nil,
 			valueMarks{shown: []string{`<code class="break-all font-mono text-ink" dir="ltr">4f1c-77aa-9e02</code>`}}},
 		{"the sign-in error page, a server fault", "/auth/callback", "/layouts/no_menu_layout.html", "/sign_in_error.html",
 			map[string]interface{}{"titleKey": "adminconsole.sign_in_error.session.title", "messageKey": "adminconsole.sign_in_error.session.body",
 				"serverFault": true, "requestId": "4f1c-77aa-9e02"}, nil,
 			valueMarks{shown: []string{`<code class="break-all font-mono text-ink" dir="ltr">4f1c-77aa-9e02</code>`}}},
-		{"the profile page", "/account/profile", "/layouts/menu_layout.html", "/account_profile.html",
-			map[string]interface{}{"user": &api.UserResponse{Username: "ana_lima", Website: "https://ana.example/"},
-				"timezones": nil, "locales": nil, "pageLanguages": render.PageLanguageOptions()},
-			nil,
-			valueMarks{fields: []string{fieldTagOf("username"), fieldTagOf("website"), fieldTagOf("dateOfBirth")}}},
-		{"the email page", "/account/email", "/layouts/menu_layout.html", "/account_email.html",
-			map[string]interface{}{"accountEmail": "ana@example.com", "email": "ana@example.com", "emailConfirmation": "", "pendingEmail": "next@example.com"}, nil,
-			valueMarks{fields: []string{hiddenIdentifierTag, fieldTagOf("email"), fieldTagOf("emailConfirmation")}}},
-		{"the email verification page", "/account/email-verification", "/layouts/menu_layout.html", "/account_email_verification.html",
-			map[string]interface{}{"email": "ana@example.com", "emailVerified": false, "smtpEnabled": true}, nil,
-			valueMarks{
-				fields: []string{fieldTagOf("verificationCode")},
-				shown:  []string{`<span class="break-all font-medium"><bdi dir="ltr">ana@example.com</bdi></span>`},
-			}},
-		{"the email verification page, pending change", "/account/email-verification", "/layouts/menu_layout.html", "/account_email_verification.html",
-			map[string]interface{}{"email": "ana@example.com", "emailVerified": true, "pendingEmail": "next@example.com", "smtpEnabled": true}, nil,
-			valueMarks{
-				fields: []string{fieldTagOf("verificationCode")},
-				shown: []string{
-					`<span class="break-all font-medium"><bdi dir="ltr">ana@example.com</bdi></span>`,
-					`<span class="break-all font-medium"><bdi dir="ltr">next@example.com</bdi></span>`,
-				},
-			}},
-		{"the phone page", "/account/phone", "/layouts/menu_layout.html", "/account_phone.html",
-			map[string]interface{}{"selectedPhoneCountryUniqueId": "", "phoneNumber": "912 345 678", "phoneCountries": []phonecountries.PhoneCountry{}},
-			nil,
-			valueMarks{fields: []string{fieldTagOf("phoneNumber")}}},
-		{"the change password page", "/account/change-password", "/layouts/menu_layout.html", "/account_change_password.html",
-			map[string]interface{}{}, signedInAna,
-			valueMarks{fields: []string{hiddenIdentifierTag}}},
-		{"the delete page", "/account/delete", "/layouts/menu_layout.html", "/account_delete.html",
-			map[string]interface{}{"otpEnabled": true, "recoveryAvailable": true}, signedInAna,
-			valueMarks{fields: []string{hiddenIdentifierTag, fieldTagOf("otp"), fieldTagOf("recoveryCode")}}},
-		{"the authenticator page, enrolling", "/account/otp", "/layouts/menu_layout.html", "/account_otp.html",
-			map[string]interface{}{"otpEnabled": false, "base64Image": "aW1hZ2U=", "secretKey": "JBSWY3DPEHPK3PXP"}, signedInAna,
-			valueMarks{
-				fields: []string{hiddenIdentifierTag, fieldTagOf("otp")},
-				shown:  []string{`<code class="secret-key" id="otp-secret" dir="ltr">JBSWY3DPEHPK3PXP</code>`},
-			}},
-		{"the authenticator page, its new recovery codes", "/account/otp", "/layouts/menu_layout.html", "/account_otp.html",
-			map[string]interface{}{"otpEnabled": true, "recoveryCodes": []string{"ABCD-EFGH-1234", "WXYZ-5678-QRST"}}, signedInAna,
-			valueMarks{
-				fields:    []string{hiddenIdentifierTag},
-				shownLike: []string{`<ol class="secret-key max-w-lg" id="recovery-codes" dir="ltr" aria-label="[^"]+">`},
-			}},
-		{"the recovery codes page", "/account/recovery-codes", "/layouts/menu_layout.html", "/account_recovery_codes.html",
-			map[string]interface{}{"status": api.AccountRecoveryCodesResponse{Eligible: true, Total: 1, Remaining: 1}, "recoveryCodes": []string{"ABCD-EFGH-1234"}}, signedInAna,
-			valueMarks{
-				fields:    []string{hiddenIdentifierTag},
-				shownLike: []string{`<ol class="secret-key max-w-lg" id="recovery-codes" dir="ltr" aria-label="[^"]+">`},
-			}},
-		{"the applications page", "/account/applications", "/layouts/menu_layout.html", "/account_applications.html",
-			map[string]interface{}{"clients": []render.ConnectedClientInfo{
-				{ClientID: 1, Client: "shop-app", ClientName: "Shop App", ClientDescription: "Orders and invoices (beta)",
-					HasConsent: true, ConsentScope: "openid backend-svc:read-product", GrantedAt: &started},
-			}},
-			nil,
-			valueMarks{
-				shown: []string{
-					`<span class="font-semibold"><bdi>Shop App</bdi></span>`,
-					`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">Orders and invoices (beta)</bdi></div>`,
-					`<span class="code-hint" dir="ltr">openid</span>`,
-					`<span class="code-hint" dir="ltr">backend-svc:read-product</span>`,
-				},
-				shownLike: []string{
-					// openid's description is the page's language's sentence.
-					`<li class="grid gap-0.5"><span><bdi>[^<]+</bdi></span><span class="code-hint" dir="ltr">openid</span></li>`,
-					`data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi></td>`,
-				},
-			}},
-		{"the legal documents page", "/account/legal-documents", "/layouts/menu_layout.html", "/account_legal_documents.html",
-			map[string]interface{}{"acceptances": []api.LegalDocumentAcceptanceResponse{
-				{ID: 4, AcceptedAt: &started, LegalDocumentID: 8, ShortName: "house", Version: 1, Title: "House rules (v1)", Retired: true},
-				{ID: 3, AcceptedAt: &started, LegalDocumentID: 7, ShortName: "terms", Version: 2, Title: "Terms of Service (2025)", URL: &termsURL},
-			}},
-			nil,
-			valueMarks{
-				shown: []string{
-					`<a class="text-link" href="` + termsURL + `"><bdi>Terms of Service (2025)</bdi></a>`,
-					`<span class="font-semibold"><bdi>House rules (v1)</bdi></span>`,
-				},
-				shownLike: []string{`<td class="sm:whitespace-nowrap" data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi></td>`},
-			}},
-		{"the sessions page", "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html",
-			map[string]interface{}{
-				"sessions": []render.SessionInfo{{
-					UserSessionID: 1, Started: &started, LastAccessed: &started, IPAddress: "203.0.113.7",
-					DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0",
-					ClientNames: []render.ClientName{{Name: "Shop App"}},
-				}},
-				"rememberedBrowsers": []render.RememberedBrowserInfo{{
-					ManagementID: "0123456789abcdef0123456789abcdef",
-					BrowserName:  "Chrome 131",
-					BrowserOS:    "macOS",
-					CreatedAt:    started,
-					LastUsedAt:   &started,
-					ExpiresAt:    started.Add(24 * time.Hour),
-				}},
-			},
-			nil,
-			valueMarks{
-				shown: []string{
-					`<li><bdi>Shop App</bdi></li>`,
-					`<bdi>Chrome 131</bdi>`,
-					`<span class="cell-secondary"><bdi>macOS</bdi></span>`,
-				},
-				shownLike: []string{
-					`<bdi(?: dir="rtl")?>[^<]*Chrome 120[^<]*Linux[^<]*</bdi>`,
-					`<td class="cell-mono" data-label="[^"]+"><bdi dir="ltr">203.0.113.7</bdi></td>`,
-					`<td data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi><span class="cell-secondary cell-since">`,
-					`<td class="sm:whitespace-nowrap" data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi></td>`,
-				},
-			}},
 	} {
 		for language, attach := range consoleValueLanguages() {
 			t.Run(tc.name+" "+language, func(t *testing.T) {
@@ -300,7 +179,7 @@ func TestRender_SettingsUnavailableShowsTheRequestIdLeftToRight(t *testing.T) {
 // to right, on a card page and on an Account page.
 func TestRender_TheConsolesFooterValuesAreMarkedByTheirDirection(t *testing.T) {
 	brand := footerBrand(footerLinks[1:2], "help@acme.example", "", "+442079460958")
-	for _, p := range []consolePage{homeConsolePage, accountConsolePage} {
+	for _, p := range []consolePage{homeConsolePage} {
 		for language, attach := range consoleValueLanguages() {
 			t.Run(p.name+" "+language, func(t *testing.T) {
 				out := drawConsoleValues(t, attach, p.path, p.layout, p.page, p.bind(), nil, acmeSettings(brand))
@@ -394,15 +273,12 @@ func consoleCardAndAccountPages(t *testing.T) []string {
 var titleBinds = map[string]map[string]interface{}{
 	"/verify.html":        {"verificationReason": "adminconsole.step_up.fresh"},
 	"/sign_in_error.html": {"titleKey": "adminconsole.sign_in_error.session.title", "messageKey": "adminconsole.sign_in_error.session.body"},
-	"/account_profile.html": {"user": &api.UserResponse{}, "locales": []locales.Locale{},
-		"pageLanguages": render.PageLanguageOptions()},
-	"/account_address.html": {"address": map[string]interface{}{"AddressCountry": ""}},
 }
 
 func layoutOf(page string) string {
 	switch page {
 	case "/index.html", "/error.html", "/not_found.html", "/method_not_allowed.html", "/unauthorized.html", "/sign_in_error.html", "/verify.html",
-		"/account_deleted.html", "/account_logout_confirm.html", "/account_logout_form_post.html":
+		"/account_logout_confirm.html", "/account_logout_form_post.html", "/account_launch_form_post.html":
 		return "/layouts/no_menu_layout.html"
 	}
 	return "/layouts/menu_layout.html"
@@ -443,7 +319,7 @@ func TestRender_EveryConsolePagesTitleIsolatesTheAppsName(t *testing.T) {
 func TestRender_TheConsolesLogoAltIsolatesTheAppsName(t *testing.T) {
 	brand := kitBrand("light")
 	brand.HideAppName = true
-	for _, p := range []consolePage{homeConsolePage, accountConsolePage} {
+	for _, p := range []consolePage{homeConsolePage, adminConsolePage} {
 		t.Run(p.name, func(t *testing.T) {
 			settings := acmeSettings(brand)
 			settings.AppName = "Acme Portal!"
@@ -462,16 +338,18 @@ func TestRender_TheConsolesLogoAltIsolatesTheAppsName(t *testing.T) {
 func TestRender_TheProfileAndPhoneOptionsIsolateTheirIdentifiers(t *testing.T) {
 	brazil := phonecountries.PhoneCountry{UniqueID: "BRA_0", Alpha2: "BR", CallingCode: "+55", Name: "Brazil", Emoji: "🇧🇷"}
 	phone := func(t *testing.T, language func(context.Context) context.Context) string {
-		return drawConsoleValues(t, language, "/account/phone", "/layouts/menu_layout.html", "/account_phone.html",
-			map[string]interface{}{"selectedPhoneCountryUniqueId": "", "phoneNumber": "", "phoneCountries": []phonecountries.PhoneCountry{brazil}},
-			nil, acmeSettings(nil))
+		return drawConsoleValues(t, language, "/admin/users/7/phone", "/layouts/menu_layout.html", "/admin_users_phone.html",
+			map[string]interface{}{"user": &api.UserResponse{ID: 7}, "callerCan": api.UserCallerCanResponse{Change: true},
+				"selectedPhoneCountryUniqueId": "", "phoneNumber": "", "phoneCountries": []phonecountries.PhoneCountry{brazil}, "page": "1", "query": ""},
+			signedInAna, acmeSettings(nil))
 	}
 	profile := func(t *testing.T, language func(context.Context) context.Context) string {
-		return drawConsoleValues(t, language, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html",
-			map[string]interface{}{"user": &api.UserResponse{}, "locales": []locales.Locale{{ID: "pt-BR", Name: "Portuguese (Brazil)"}},
+		return drawConsoleValues(t, language, "/admin/users/7/profile", "/layouts/menu_layout.html", "/admin_users_profile.html",
+			map[string]interface{}{"user": &api.UserResponse{ID: 7}, "callerCan": api.UserCallerCanResponse{Change: true},
+				"locales":       []locales.Locale{{ID: "pt-BR", Name: "Portuguese (Brazil)"}},
 				"timezones":     []timezones.Zone{{CountryCode: "BR", Name: "America/Sao_Paulo", CountryName: "Brazil"}},
-				"pageLanguages": render.PageLanguageOptions()},
-			nil, acmeSettings(nil))
+				"pageLanguages": render.PageLanguageOptions(), "page": "1", "query": ""},
+			signedInAna, acmeSettings(nil))
 	}
 
 	rtl := phone(t, inLanguage("ar"))
@@ -493,15 +371,20 @@ func TestRender_TheProfileAndPhoneOptionsIsolateTheirIdentifiers(t *testing.T) {
 // and its device cell isolates raw browser and OS names around the localized Arabic category.
 func TestRender_TheSessionsTooltipIsolatesTheUserAgent(t *testing.T) {
 	bind := func() map[string]interface{} {
-		return map[string]interface{}{"sessions": []render.SessionInfo{{
-			UserSessionID: 1, DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux (x64)",
-			UserAgent: "Mozilla/5.0 (X11)",
-		}}}
+		return map[string]interface{}{
+			"user": &api.UserResponse{ID: 7, Email: "alice@example.com"},
+			"sessions": []render.SessionInfo{{
+				UserSessionID: 1, DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux (x64)",
+				UserAgent: "Mozilla/5.0 (X11)",
+			}},
+			"page":  "1",
+			"query": "",
+		}
 	}
-	rtl := drawConsoleValues(t, inLanguage("ar"), "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html", bind(), nil, acmeSettings(nil))
+	rtl := drawConsoleValues(t, inLanguage("ar"), "/admin/users/7/sessions", "/layouts/menu_layout.html", "/admin_users_sessions.html", bind(), nil, acmeSettings(nil))
 	assert.Contains(t, rtl, `title="`+consoleLRI+`Mozilla/5.0 (X11)`+consolePDI+`"`)
 	assert.Contains(t, rtl, `<bdi dir="rtl">`+consoleLRI+`Chrome 120`+consolePDI+` سطح المكتب `+consoleLRI+`Linux (x64)`+consolePDI+`</bdi>`)
-	ltr := drawConsoleValues(t, inLanguage("en"), "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html", bind(), nil, acmeSettings(nil))
+	ltr := drawConsoleValues(t, inLanguage("en"), "/admin/users/7/sessions", "/layouts/menu_layout.html", "/admin_users_sessions.html", bind(), nil, acmeSettings(nil))
 	assert.Contains(t, ltr, `title="Mozilla/5.0 (X11)"`)
 	assert.Contains(t, ltr, `<bdi>Chrome 120 Desktop Linux (x64)</bdi>`)
 	assert.NotContains(t, ltr, consoleLRI)

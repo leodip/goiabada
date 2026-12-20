@@ -32,12 +32,14 @@ import (
 
 	"log/slog"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/bootstrap"
 	"github.com/leodip/goiabada/authserver/internal/config"
 	"github.com/leodip/goiabada/authserver/internal/data/datafactory"
 	"github.com/leodip/goiabada/authserver/internal/dpop"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/handlers"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/server"
 	"github.com/leodip/goiabada/authserver/internal/sessionbackend"
@@ -326,6 +328,19 @@ func run() int {
 		return 0
 	case bootstrap.Refused:
 		return 1
+	}
+
+	// Seed admin-console-client's Account return URI on upgraded deployments when the client has
+	// zero Account return URIs, before checking whether all configured console URIs are registered
+	// (#1277). A DB error logs a warning and lets startup continue unless a shutdown signal stopped
+	// it.
+	if stopped := seedAdminConsoleAccountReturnURIAtStartup(
+		startupCtx,
+		database,
+		audit.NewLogger(database, middleware.NewAuditSwitches(database), middleware.ActingUser{}),
+		cfg.AdminConsole.BaseURL,
+	); stopped {
+		return stopCleanly()
 	}
 
 	// The stored issuer is checked once, here, against the rule a save applies to a changed one.

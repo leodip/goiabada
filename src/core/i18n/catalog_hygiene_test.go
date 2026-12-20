@@ -1647,9 +1647,6 @@ func TestCatalog_FrenchEndsAColonTerminatedEntryWithANoBreakSpace(t *testing.T) 
 	keys := []string{
 		"account.register.legal_documents",
 		"reset_password.return_to_app_body",
-		"adminconsole.account.delete.deleted_label",
-		"adminconsole.account.delete.kept_label",
-		"adminconsole.account.data.included_label",
 	}
 	m := loadCatalogFlat(t, "active.fr.toml")
 	for _, key := range keys {
@@ -1677,17 +1674,14 @@ func TestCatalog_MergedParagraphsKeepTheirLanguagesSentenceJoin(t *testing.T) {
 	exact := map[string]map[string]string{
 		"active.en.toml": {
 			"password_rules.nist_guidance":                          "A few unrelated words make a long password that's easy to remember. Common passwords, and the account's email address or the app's name, are refused.",
-			"adminconsole.account.sessions.intro":                   "Each device you sign in on has a session, which lets you use several applications without signing in to each. If you don't recognise a device, end its session.",
 			"adminconsole.admin_users.details.setup_email_not_sent": "The setup email couldn't be sent, so the user can't sign in yet. Set a password for them on the Authentication tab.",
 		},
 		"active.ja.toml": {
 			"password_rules.nist_guidance":                          "関連のない単語をいくつか組み合わせると、覚えやすく長いパスワードになります。よく使われるパスワード、アカウントのメールアドレス、アプリケーション名は使用できません。",
-			"adminconsole.account.sessions.intro":                   "ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。心当たりのないデバイスがある場合は、そのセッションを終了してください。",
 			"adminconsole.admin_users.details.setup_email_not_sent": "設定用のメールを送信できなかったため、ユーザーはまだログインできません。「認証」タブでユーザーのパスワードを設定してください。",
 		},
 		"active.zh-Hans.toml": {
 			"password_rules.nist_guidance":                          "把几个互不相关的词组合起来，就能得到一个又长又好记的密码。不能使用常见密码、账户的电子邮件地址或应用的名称。",
-			"adminconsole.account.sessions.intro":                   "您登录的每台设备都有一个会话，它让您无需逐一登录即可使用多个应用。如果您不认识某台设备，请结束它的会话。",
 			"adminconsole.admin_users.details.setup_email_not_sent": "无法发送设置电子邮件，因此该用户暂时无法登录。请在“认证”标签页中为其设置密码。",
 		},
 	}

@@ -49,7 +49,7 @@ func TestHandleRegisterGet_EchoesOnlyAWellFormedCeremony(t *testing.T) {
 	for _, tc := range registrationEchoCases {
 		t.Run(tc.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
-			handler := HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testAdminConsoleBaseURL)
+			handler := HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testBaseURL)
 
 			req := httptest.NewRequest(http.MethodGet, "/account/register"+tc.query, nil)
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SelfRegistrationEnabled: true}))
@@ -77,7 +77,7 @@ func TestHandleRegisterPost_TheRedrawnFormKeepsOnlyAWellFormedCeremony(t *testin
 			handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, datamocks.NewDatabase(t),
 				accounthandlersmocks.NewUserCreator(t), accounthandlersmocks.NewEmailValidator(t),
 				accounthandlersmocks.NewPasswordValidator(t), accounthandlersmocks.NewEmailSender(t),
-				handlersmocks.NewAuditLogger(t), &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+				handlersmocks.NewAuditLogger(t), &heldJobs{}, testDataCipher, testBaseURL)
 
 			req := httptest.NewRequest(http.MethodPost, "/account/register"+tc.query, strings.NewReader(""))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

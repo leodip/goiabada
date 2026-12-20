@@ -244,9 +244,10 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	policy := IdentifierPolicy(r.Context())
 	data["identity"] = policy
 	data["smtpEnabled"] = settings.SMTPEnabled
-	// The account menu lists Delete account only while users may delete their own account (#783
-	// decision 6).
+	// The user menu lists Delete account only while users may delete their own account (#783
+	// decision 6), and unauthorized.html uses accountHubEnabled to decide whether Home is useful.
 	data["accountDeletionEnabled"] = settings.AccountDeletionEnabled
+	data["accountHubEnabled"] = settings.AccountHubEnabled
 	data["goiabadaVersion"] = buildinfo.Version + " (" + buildinfo.BuildDate + ")"
 	// Inject the request context so templates can call {{ T $.ctx "..." }}
 	// and every other locale-reading template function. This is this

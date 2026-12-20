@@ -122,7 +122,6 @@ type Deps struct {
 	PhoneValidator             accountops.PhoneValidator
 	AddressValidator           accountops.AddressValidator
 	BaseURL                    string
-	AdminConsoleBaseURL        string
 	ProfilePictureMaxSizeBytes int64
 	Now                        func() time.Time
 }

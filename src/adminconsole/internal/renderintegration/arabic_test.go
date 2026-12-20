@@ -149,33 +149,16 @@ func TestArabic_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 			`"><bdi dir="ltr">`+last.Format("02/01/2006 15:04")+`</bdi><span class="cell-secondary cell-since">`+arabicNoBreak(tc.last)+`</span></td>`)
 	}
 
-	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "ar", true)
+	out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+		"user":     &api.UserResponse{ID: 7, Email: "alice@example.com"},
+		"sessions": sessions,
+		"page":     "1",
+		"query":    "",
+	}, "ar", true)
 
 	assert.Contains(t, out, `<html lang="ar" dir="rtl"`)
 	for _, cell := range cells {
 		assert.Contains(t, out, cell)
-	}
-}
-
-// The account's recovery codes page in Arabic says how many recovery codes are unused, 1 and 2 in words
-// and every other count with its digit, and that none are in a sentence of its own.
-func TestArabic_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
-	for _, tc := range []struct {
-		remaining int
-		want      string
-	}{
-		{1, "رمز واحد من رموز الاسترداد العشرة غير مستخدم."},
-		{2, "رمزان من رموز الاسترداد العشرة غير مستخدمين."},
-		{3, "3 من رموز الاسترداد العشرة غير مستخدمة."},
-		{10, "10 من رموز الاسترداد العشرة غير مستخدمة."},
-		{0, "ليس لديك أي رمز استرداد غير مستخدم."},
-	} {
-		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
-				"status": recoverySet(tc.remaining),
-			}, "ar", true)
-			assert.Contains(t, out, tc.want)
-		})
 	}
 }
 
@@ -307,16 +290,14 @@ func TestArabic_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 	}
 }
 
-// The home page's cards are titled in Arabic, administration as الإدارة and the account as حسابك.
+// The home page's card is titled in Arabic, administration as الإدارة.
 func TestArabic_TheHomePageCards(t *testing.T) {
 	out := renderPage(t, "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 		"AuthServerBaseURL": "https://auth.example",
-		"AccountLink":       "/account/profile",
 		"AdminLink":         "/admin/clients",
 	}, nil, "ar", true)
 	assert.Contains(t, out, `<html lang="ar" dir="rtl"`)
 	assert.Contains(t, out, `<span class="link-row-title">الإدارة</span>`)
-	assert.Contains(t, out, `<span class="link-row-title">حسابك</span>`)
 }
 
 // A value a console sentence names is isolated by its own letters on an Arabic page: a name in

@@ -14,7 +14,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/logging/logtest"
 )
 
 // The behaviour a real database shows, every action on every engine and the reads made under the
@@ -552,5 +554,95 @@ func TestRun_UsernameValidationAndConcurrentIdentifierChange(t *testing.T) {
 		assert.Empty(t, recorder.events)
 		database.AssertNotCalled(t, "TryRemoveUserOTP", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		database.AssertNotCalled(t, "IncrementUserAuthStateGeneration", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+func TestCheckAdminConsoleURI_AccountReturnListLengthMessage(t *testing.T) {
+	tooLong := "https://admin.example.com/" + strings.Repeat("a", record.RedirectURIMaxBytes)
+	err := CheckAdminConsoleURI(tooLong, urlmatch.RedirectURIListAccountReturn)
+	var refusal *RefusedError
+	require.ErrorAs(t, err, &refusal)
+	assert.Contains(t, refusal.Reason, "account return URI")
+}
+
+func TestRun_RegisterAdminConsoleURIs_LockOrderBeforeSettings(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	datamocks.ExpectRunInTransaction(database, recoveryTx)
+	database.On("AcquireManagePermissionRow", mock.Anything, recoveryTx).Return(int64(11), nil).Once()
+	database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
+	database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
+		Return(&record.Settings{ID: 1, TurnstileEnabled: false}, nil).Once()
+	client := &record.Client{ID: 4, ClientIdentifier: builtin.AdminConsoleClientIdentifier}
+	database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, builtin.AdminConsoleClientIdentifier).
+		Return(client, nil).Once()
+	database.On("ClientLoadRedirectURIs", mock.Anything, recoveryTx, client).Return(nil).Once()
+	database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, recoveryTx, client).Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", mock.Anything, recoveryTx, client).Return(nil).Once()
+	database.On("CreateRedirectURI", mock.Anything, recoveryTx, mock.Anything).Return(nil).Once()
+	database.On("CreatePostLogoutRedirectURI", mock.Anything, recoveryTx, mock.Anything).Return(nil).Once()
+	database.On("CreateAccountReturnURI", mock.Anything, recoveryTx, mock.Anything).Return(nil).Once()
+	recorder := &auditRecorder{}
+
+	outcome, err := Run(context.Background(), database, recorder, Request{
+		DisableTurnstile:         true,
+		RegisterAdminConsoleURIs: true,
+		AdminConsoleBaseURL:      "https://admin.example.com",
+	})
+
+	require.NoError(t, err)
+	assert.True(t, outcome.AdminConsoleURIs.AccountReturnURIAdded)
+	var acquired []string
+	for _, call := range database.Calls {
+		if strings.HasPrefix(call.Method, "Acquire") {
+			acquired = append(acquired, call.Method)
+		}
+	}
+	assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireSettingsRow"}, acquired)
+}
+
+func TestEnsureAdminConsoleAccountReturnURI(t *testing.T) {
+	t.Run("invalid URL logs warning with @ redacted and writes nothing", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		database := datamocks.NewDatabase(t)
+		recorder := &auditRecorder{}
+
+		const secret = "startup-secret-pw"
+		seeded, err := EnsureAdminConsoleAccountReturnURI(context.Background(), database, recorder,
+			"https://admin:"+secret+"@admin.example.com")
+
+		require.NoError(t, err)
+		assert.False(t, seeded)
+		assert.Empty(t, recorder.events)
+		database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		assert.NotContains(t, logs.Text(), secret)
+		require.Len(t, logs.Records(), 1)
+		assert.Equal(t, "[redacted]", logs.Records()[0].Attrs["admin_console_base_url"])
+	})
+
+	t.Run("deadlock rerun resets seeded when another replica already seeded", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		recorder := &auditRecorder{}
+		stub := datamocks.ExpectRunInTransactionRerun(database, recoveryTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, recoveryTx).Return(int64(11), nil).Twice()
+		emptyClient := &record.Client{ID: 4, ClientIdentifier: builtin.AdminConsoleClientIdentifier}
+		populatedClient := &record.Client{ID: 4, ClientIdentifier: builtin.AdminConsoleClientIdentifier}
+		database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, builtin.AdminConsoleClientIdentifier).
+			Return(emptyClient, nil).Once()
+		database.On("ClientLoadAccountReturnURIs", mock.Anything, recoveryTx, emptyClient).Return(nil).Once()
+		database.On("CreateAccountReturnURI", mock.Anything, recoveryTx, mock.Anything).Return(nil).Once()
+		database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, builtin.AdminConsoleClientIdentifier).
+			Return(populatedClient, nil).Once()
+		database.On("ClientLoadAccountReturnURIs", mock.Anything, recoveryTx, populatedClient).
+			Run(func(args mock.Arguments) {
+				c := args.Get(2).(*record.Client)
+				c.AccountReturnURIs = []record.AccountReturnURI{{ID: 9, ClientID: 4, URI: "https://admin.example.com"}}
+			}).Return(nil).Once()
+
+		seeded, err := EnsureAdminConsoleAccountReturnURI(context.Background(), database, recorder, "https://admin.example.com")
+
+		require.NoError(t, err)
+		require.NoError(t, stub.BodyErr)
+		assert.False(t, seeded)
+		assert.Empty(t, recorder.events)
 	})
 }

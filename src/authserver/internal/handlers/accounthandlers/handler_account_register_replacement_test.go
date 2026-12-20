@@ -221,8 +221,7 @@ func TestHandleRegisterPost_WithoutVerificationADeadPendingRegistrationIsAbsent(
 		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator,
-			accounthandlersmocks.NewEmailSender(t), auditLogger, &heldJobs{}, testDataCipher, testBaseURL,
-			testAdminConsoleBaseURL)
+			accounthandlersmocks.NewEmailSender(t), auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 		return handler, pageRenderer, database, userCreator, emailValidator, passwordValidator, auditLogger
 	}
 	newRequest := func() *http.Request {

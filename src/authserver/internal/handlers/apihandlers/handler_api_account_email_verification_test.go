@@ -221,16 +221,15 @@ func TestHandleAccountEmailVerificationPost_CodeComparison(t *testing.T) {
 	})
 }
 
-// The emailed verification link points at the admin console base URL the handler was handed,
-// not at the configured one (#434).
-func TestHandleAccountEmailVerificationSendPost_LinksToTheAdminConsoleItWasHanded(t *testing.T) {
+// The emailed verification message is code-only with no link (#1277).
+func TestHandleAccountEmailVerificationSendPost_SendsCodeOnlyWithoutLink(t *testing.T) {
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	database := datamocks.NewDatabase(t)
 	emailSender := accounthandlersmocks.NewEmailSender(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	handler := HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
-		testDataCipher, testAdminConsoleBaseURL)
+		testDataCipher)
 
 	user := &record.User{ID: 7, Subject: verificationSubject, Email: "someone@example.com"}
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil)
@@ -252,7 +251,7 @@ func TestHandleAccountEmailVerificationSendPost_LinksToTheAdminConsoleItWasHande
 	handler.ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.Equal(t, "https://admin.test/account/email-verification", emailed.Link)
+	assert.Empty(t, emailed.Link)
 	// The user has no name, so the email greets them by their address, and it says the code lasts
 	// five minutes (#818 decisions 4 and 15).
 	assert.Equal(t, "someone@example.com", emailed.Name)
@@ -281,7 +280,7 @@ func TestHandleAccountEmailVerificationSendPost_IsWrittenInTheRecipientsLanguage
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			handler := HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
-				testDataCipher, testAdminConsoleBaseURL)
+				testDataCipher)
 
 			user := &record.User{ID: 7, Subject: verificationSubject, Email: "someone@example.com",
 				PageLanguage: tc.pageLanguage, Locale: tc.locale}
@@ -352,7 +351,7 @@ func TestHandleAccountEmailVerificationSendPost_TheCooldownIsTheAccounts(t *test
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true, SMTPHost: "smtp.example.com"}))
 		rr := httptest.NewRecorder()
 		HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
-			testDataCipher, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+			testDataCipher).ServeHTTP(rr, req)
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		var resp api.AccountEmailVerificationSendResponse
@@ -417,7 +416,7 @@ func sendVerification(t *testing.T, database *datamocks.Database, pageRenderer *
 	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true, SMTPHost: "smtp.example.com"}))
 	rr := httptest.NewRecorder()
 	HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
-		testDataCipher, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+		testDataCipher).ServeHTTP(rr, req)
 	return rr
 }
 
@@ -853,7 +852,7 @@ func TestHandleAccountEmailVerificationSendPost_SendFailureNamesUserIDOnly(t *te
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	handler := HandleAccountEmailVerificationSendPost(pageRenderer, database, emailSender, auditLogger,
-		testDataCipher, testAdminConsoleBaseURL)
+		testDataCipher)
 
 	user := &record.User{ID: 7, Subject: verificationSubject, Email: address}
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), verificationSubject).Return(user, nil)
@@ -1136,7 +1135,7 @@ func TestHandleAccountEmailVerificationSendPost_PendingEmailChange(t *testing.T)
 			}))
 			rr := httptest.NewRecorder()
 			HandleAccountEmailVerificationSendPost(testEmailRenderer(), database, emailSender, auditLogger,
-				testDataCipher, testAdminConsoleBaseURL).ServeHTTP(rr, req)
+				testDataCipher).ServeHTTP(rr, req)
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			var resp api.AccountEmailVerificationSendResponse
@@ -1687,7 +1686,7 @@ func TestHandleAccountEmailVerification_NoEmailAddressReturnsEmailNotSet(t *test
 		req = setTokenContextWithClaims(req, map[string]any{"sub": verificationSubject})
 
 		rr := httptest.NewRecorder()
-		HandleAccountEmailVerificationSendPost(handlersmocks.NewPageRenderer(t), database, accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), testDataCipher, "https://console.example").ServeHTTP(rr, req)
+		HandleAccountEmailVerificationSendPost(handlersmocks.NewPageRenderer(t), database, accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), testDataCipher).ServeHTTP(rr, req)
 
 		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 		var resp api.ErrorResponse

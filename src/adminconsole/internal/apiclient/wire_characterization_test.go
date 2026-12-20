@@ -294,6 +294,10 @@ func TestAuthServerClient_EveryAdminMethodNamesItsAbilityAndEveryAccountMethodNa
 				assert.Equal(t, recorded, MethodAbilities(tc.name),
 					"MethodAbilities(%q) must agree with the apiRequest abilities", tc.name)
 			case strings.HasPrefix(tc.path, "/api/v1/account/"):
+				// After retiring My Account from adminconsole (#1277), only profile read (for
+				// pageLanguage sync) and logout-request remain in the console's API client.
+				assert.Contains(t, []string{"/api/v1/account/profile", "/api/v1/account/logout-request"}, tc.path,
+					"retired Account API method %s (%s) must not remain in adminconsole/apiclient", tc.name, tc.path)
 				assert.Empty(t, recorded, "Account API method %s must declare no Admin API ability", tc.name)
 				assert.Nil(t, MethodAbilities(tc.name), "Account API method %s must not appear in MethodAbilities", tc.name)
 			default:

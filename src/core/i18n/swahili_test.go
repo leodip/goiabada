@@ -139,8 +139,8 @@ func TestSwahili_TerminologyAndDistinctConcepts(t *testing.T) {
 
 	// Distinct names for the three kinds of code across pages.
 	oneTime := T(ctx, "auth.otp.code_label")
-	emailVerification := T(ctx, "adminconsole.account.email_verification.field.code")
-	recovery := T(ctx, "adminconsole.account.delete.field.recovery_code")
+	emailVerification := T(ctx, "account.email_verification.field_code")
+	recovery := T(ctx, "auth.otp_recovery.code_label")
 	assert.Equal(t, "Msimbo wa mara moja", oneTime)
 	assert.Equal(t, "Msimbo wa uthibitishaji wa barua pepe", emailVerification)
 	assert.Equal(t, "Msimbo wa kurejesha akaunti", recovery)
@@ -153,10 +153,6 @@ func TestSwahili_TerminologyAndDistinctConcepts(t *testing.T) {
 	for _, tc := range []struct{ key, want string }{
 		{"auth.otp.code_label", "Msimbo wa mara moja"},
 		{"auth.otp_enrollment.intro", "msimbo wa mara moja"},
-		{"adminconsole.account.sessions.remembered_browsers.lead", "msimbo wa mara moja"},
-		{"adminconsole.account.sessions.remembered_browsers.forget_confirm", "msimbo wa mara moja"},
-		{"adminconsole.account.sessions.remembered_browsers.forget_all_confirm", "msimbo wa mara moja"},
-		{"adminconsole.account.delete.field.otp", "Msimbo wa mara moja"},
 		{"adminconsole.admin_clients.settings.acr_level2_optional", "msimbo wa mara moja"},
 		{"adminconsole.admin_clients.settings.acr_level2_mandatory", "msimbo wa mara moja"},
 		{"adminconsole.admin_clients.settings.remember_browser_blocker.acr_level1", "msimbo wa mara moja"},

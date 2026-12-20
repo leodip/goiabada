@@ -21,9 +21,9 @@ import (
 
 // StepUpACRValues is the ACR level every console step-up requests: password plus authenticator code
 // for users with two-factor authentication. Sent as acr_values (with prompt=login except on a
-// recent remembered-browser skip outside /account/data, so SSO can request only the missing code),
-// it raises the console client's configured level without ever lowering a higher one (#782
-// decision 1, #1171 decision 5, #1233).
+// recent remembered-browser skip, so SSO can request only the missing code), it raises the console
+// client's configured level without ever lowering a higher one (#782 decision 1, #1171 decision 5,
+// #1233).
 const StepUpACRValues = "urn:goiabada:level2_optional"
 
 // SignedInAgainParam is the query parameter carried on canonical GET returns after step-up, set to
@@ -120,7 +120,7 @@ func PrepareStepUp(r *http.Request, preparer StepUpPreparer, baseURL, returnPath
 	prompt := "login"
 	// Explicit level 2 prevents another remembered skip. With a recent password
 	// the issuer can adopt the live SSO session and request only the missing code.
-	if jwtInfo.IDToken.HasAuthMethod("remembered_browser") && jwtInfo.IDToken.WithinAdminVerificationWindow(time.Now()) && returnPath != "/account/data" {
+	if jwtInfo.IDToken.HasAuthMethod("remembered_browser") && jwtInfo.IDToken.WithinAdminVerificationWindow(time.Now()) {
 		prompt = ""
 	}
 	return preparer.PrepareSignIn(
@@ -385,12 +385,6 @@ func verificationHint(r *http.Request, policy string, token *oauth.JWTToken, hel
 		return false
 	}
 	skipped := token.HasAuthMethod("remembered_browser")
-	switch path {
-	case "/account/otp", "/account/recovery-codes", "/account/change-password", "/account/delete", "/account/email", "/account/email-verification":
-		return skipped
-	case "/account/profile":
-		return skipped && IdentifierPolicy(r.Context()).Mode != identity.Email
-	}
 	if !strings.HasPrefix(path, "/admin/") || policy != "selective" || (!skipped && token.WithinAdminVerificationWindow(time.Now())) {
 		return false
 	}

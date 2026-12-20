@@ -34,7 +34,7 @@ function statusOf(page: Page, fieldId: string): Locator {
 async function openConsoleSignIn(browser: Browser, options: { javaScriptEnabled?: boolean } = {}) {
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, ...options });
   const page = await context.newPage();
-  await page.goto(`${env.adminUrl}/account/profile`);
+  await page.goto(`${env.adminUrl}/admin/clients`);
   await expect(page).toHaveURL(/\/auth\/pwd/);
   return { context, page };
 }
@@ -98,7 +98,7 @@ test("a user signs in on the auth server's form by keyboard alone", async ({ bro
   await page.keyboard.press("Tab");
   await expectFocused(no);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(`${env.adminUrl}/account/profile`);
+  await expect(page).toHaveURL(`${env.adminUrl}/unauthorized?return_to=%2Fadmin%2Fclients`);
   await context.close();
 });
 
@@ -118,7 +118,7 @@ test("with JavaScript off, the sign-in page shows no Show button, and still sign
   await page.keyboard.press("Enter");
   // With no script, the response is carried on to the console by the form_post page's own button.
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page).toHaveURL(`${env.adminUrl}/account/profile`);
+  await expect(page).toHaveURL(`${env.adminUrl}/unauthorized?return_to=%2Fadmin%2Fclients`);
   await context.close();
 });
 

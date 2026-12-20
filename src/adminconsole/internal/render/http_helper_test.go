@@ -100,36 +100,6 @@ func TestVerificationHint_ProfilePages(t *testing.T) {
 		want              bool
 	}{
 		{
-			name:   "account profile shows banner for skipped session under email_or_username",
-			method: http.MethodGet, path: "/account/profile",
-			mode: identity.Mixed, collection: identity.Optional,
-			policy: "trust", token: skippedRecent, want: true,
-		},
-		{
-			name:   "account profile shows banner for skipped session under username",
-			method: http.MethodGet, path: "/account/profile",
-			mode: identity.Username, collection: identity.None,
-			policy: "trust", token: skippedRecent, want: true,
-		},
-		{
-			name:   "account profile omits banner under email-only mode",
-			method: http.MethodGet, path: "/account/profile",
-			mode: identity.Email, collection: identity.Required,
-			policy: "selective", token: skippedRecent, want: false,
-		},
-		{
-			name:   "account profile omits banner for non-skipped aged session",
-			method: http.MethodGet, path: "/account/profile",
-			mode: identity.Username, collection: identity.Optional,
-			policy: "selective", token: verifiedAged, want: false,
-		},
-		{
-			name:   "account profile omits banner on POST",
-			method: http.MethodPost, path: "/account/profile",
-			mode: identity.Username, collection: identity.Optional,
-			policy: "selective", token: skippedRecent, want: false,
-		},
-		{
 			name:   "admin user profile shows banner for recently skipped session under email_or_username",
 			method: http.MethodGet, path: "/admin/users/42/profile",
 			mode: identity.Mixed, collection: identity.Optional,

@@ -95,7 +95,7 @@ func TestRender_AdministrationLinkFollowsCanOpenAdmin(t *testing.T) {
 			if admin {
 				scope += " authserver:support-users"
 			}
-			out := renderPageWithScope(t, renderer, "/account/change-password", "/layouts/no_menu_layout.html", "/verify.html",
+			out := renderPageWithScope(t, renderer, "/admin/users/7/authentication", "/layouts/no_menu_layout.html", "/verify.html",
 				map[string]any{"verificationReason": "adminconsole.step_up.skipped"},
 				jwt.MapClaims{"sub": "u1", "amr": []string{"pwd", "remembered_browser"}}, scope, "en", settings)
 			assert.Contains(t, out, "Verify your identity to continue.")
@@ -108,7 +108,6 @@ func TestRender_AdministrationLinkFollowsCanOpenAdmin(t *testing.T) {
 		homeBind := func() map[string]interface{} {
 			return map[string]interface{}{
 				"AuthServerBaseURL": "https://auth.example",
-				"AccountLink":       "/account/profile",
 				"AdminLink":         "/admin",
 				"IsAuthenticated":   true,
 				"LoggedInUser":      "user@example.test",
@@ -120,23 +119,30 @@ func TestRender_AdministrationLinkFollowsCanOpenAdmin(t *testing.T) {
 		partial := renderPageWithScope(t, renderer, "/", "/layouts/no_menu_layout.html", "/index.html",
 			homeBind(), claims, "openid authserver:support-users authserver:manage-account", "en", settings)
 		assert.Contains(t, partial, `href="/admin"`)
+		assert.NotContains(t, partial, `href="/account/profile"`)
 
 		accountOnly := renderPageWithScope(t, renderer, "/", "/layouts/no_menu_layout.html", "/index.html",
 			homeBind(), claims, "openid authserver:manage-account", "en", settings)
 		assert.NotContains(t, accountOnly, `href="/admin"`)
 	})
 
-	t.Run("user menu links to /admin when canOpenAdmin is true and hides it when false", func(t *testing.T) {
-		accountBind := func() map[string]interface{} {
-			return map[string]interface{}{"savedSuccessfully": false}
+	t.Run("user menu lists /admin and auth-server account card POST launchers for admins and gates delete", func(t *testing.T) {
+		for _, delOn := range []bool{true, false} {
+			s := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true, AccountDeletionEnabled: delOn}
+			partial := renderPageWithScope(t, renderer, "/admin/clients", "/layouts/menu_layout.html", "/admin_clients.html",
+				map[string]interface{}{"clients": []api.ClientResponse{}}, claims, "openid authserver:manage-branding authserver:manage-account", "en", s)
+			assert.Contains(t, partial, `<a class="user-menu-link" href="/admin">`)
+			assert.NotContains(t, partial, `href="/account/profile"`)
+			for _, card := range []string{"profile", "picture", "email", "phone", "address", "password", "otp", "recovery-codes", "applications", "legal-documents", "sessions", "data"} {
+				assert.Contains(t, partial, `action="/auth/account/`+card+`"`)
+			}
+			assert.Contains(t, partial, `name="return_to" value="/admin/clients"`)
+			assert.Equal(t, delOn, strings.Contains(partial, `action="/auth/account/delete"`))
 		}
 
-		partial := renderPageWithScope(t, renderer, "/account/data", "/layouts/menu_layout.html", "/account_data.html",
-			accountBind(), claims, "openid authserver:manage-branding authserver:manage-account", "en", settings)
-		assert.Contains(t, partial, `<a class="user-menu-link" href="/admin">`)
-
-		accountOnly := renderPageWithScope(t, renderer, "/account/data", "/layouts/menu_layout.html", "/account_data.html",
-			accountBind(), claims, "openid authserver:manage-account", "en", settings)
+		accountOnly := renderPageWithScope(t, renderer, "/admin/clients", "/layouts/menu_layout.html", "/admin_clients.html",
+			map[string]interface{}{"clients": []api.ClientResponse{}}, claims, "openid authserver:manage-account", "en", settings)
 		assert.NotContains(t, accountOnly, `<a class="user-menu-link" href="/admin">`)
+		assert.NotContains(t, accountOnly, `action="/auth/account/profile"`)
 	})
 }

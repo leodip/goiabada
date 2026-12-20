@@ -126,12 +126,12 @@ func (t *TokenIssuer) generateIDToken(ctx context.Context, tx *sql.Tx, settings 
 // any scope but a lone openid, and in an access token for a lone openid too, because the audience
 // loop used to append a scope to the slice the claim block read. It now rides with the profile
 // scope, as it does at /userinfo and as this repository's own documentation has always said.
-func (t *TokenIssuer) claimMapper(inclusion userclaims.Inclusion) userclaims.Mapper {
+func (t *TokenIssuer) claimMapper(settings *record.Settings, inclusion userclaims.Inclusion) userclaims.Mapper {
 	return userclaims.Mapper{
-		Database:            t.database,
-		BaseURL:             t.baseURL,
-		AdminConsoleBaseURL: t.adminConsoleBaseURL,
-		Inclusion:           inclusion,
+		Database:  t.database,
+		BaseURL:   t.baseURL,
+		Settings:  settings,
+		Inclusion: inclusion,
 	}
 }
 
@@ -227,7 +227,7 @@ func (t *TokenIssuer) generateAccessTokenCore(ctx context.Context, tx *sql.Tx, s
 		includeOpenIDConnectClaimsInAccessToken = input.Client.IncludeOpenIDConnectClaimsInAccessToken == record.ThreeStateSettingOn.String()
 	}
 
-	mapper := t.claimMapper(userclaims.InclusionAccessToken)
+	mapper := t.claimMapper(settings, userclaims.InclusionAccessToken)
 
 	if slices.Contains(scopes, "openid") && includeOpenIDConnectClaimsInAccessToken {
 		mapper.AddOpenIDConnectClaims(ctx, tx, claims, input.User, scopes)
@@ -348,7 +348,7 @@ func (t *TokenIssuer) generateIDTokenCore(ctx context.Context, tx *sql.Tx, setti
 		includeOpenIDConnectClaimsInIDToken = input.Client.IncludeOpenIDConnectClaimsInIDToken == record.ThreeStateSettingOn.String()
 	}
 
-	mapper := t.claimMapper(userclaims.InclusionIDToken)
+	mapper := t.claimMapper(settings, userclaims.InclusionIDToken)
 
 	if includeOpenIDConnectClaimsInIDToken {
 		mapper.AddOpenIDConnectClaims(ctx, tx, claims, input.User, scopes)

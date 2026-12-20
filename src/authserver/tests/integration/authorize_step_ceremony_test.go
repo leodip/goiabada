@@ -275,7 +275,7 @@ func TestAuthorize_TheRegistrationLinksCarryTheSignInThroughAndBack(t *testing.T
 	consoleSignIn := func(t *testing.T, page *goquery.Document) {
 		t.Helper()
 		assert.Zero(t, page.Find(`a[href^="/auth/pwd"]`).Length(), "no link to a password step")
-		link := page.Find(`a[href="` + appConfig.AdminConsole.BaseURL + `/account/profile"]`)
+		link := page.Find(`a[href="` + appConfig.AuthServer.BaseURL + `/account"]`)
 		require.Equal(t, 1, link.Length(), "Sign in leads to the console's account page")
 		assert.Equal(t, "Sign in", strings.TrimSpace(link.Text()))
 	}

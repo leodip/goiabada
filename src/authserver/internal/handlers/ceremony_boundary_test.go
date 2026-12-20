@@ -24,12 +24,11 @@ import (
 // handlers' cases do not reach.
 
 const (
-	otherBaseURL             = "https://auth.boundary.test"
-	otherAdminConsoleBaseURL = "https://console.boundary.test"
+	otherBaseURL = "https://auth.boundary.test"
 )
 
 func TestCeremonyBoundary_StepRedirect(t *testing.T) {
-	boundary := NewCeremonyBoundary(nil, nil, nil, otherBaseURL, otherAdminConsoleBaseURL)
+	boundary := NewCeremonyBoundary(nil, nil, nil, otherBaseURL)
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/auth/level1?ceremony="+testCeremonyID, nil)
 
@@ -39,19 +38,38 @@ func TestCeremonyBoundary_StepRedirect(t *testing.T) {
 	assert.Equal(t, "https://auth.boundary.test/auth/pwd?ceremony="+testCeremonyID, rr.Header().Get("Location"))
 }
 
-func TestCeremonyBoundary_LoadAuthContextRedirectsToItsOwnConsole(t *testing.T) {
-	ceremonyStore := handlersmocks.NewCeremonyStore(t)
-	boundary := NewCeremonyBoundary(handlersmocks.NewPageRenderer(t), ceremonyStore,
-		handlersmocks.NewAuditLogger(t), otherBaseURL, otherAdminConsoleBaseURL)
-	rr := httptest.NewRecorder()
-	req := renderableRequest("/auth/level1")
-	ceremonyStore.On("GetAuthContext", req).Return(nil, ceremony.ErrNoAuthContext).Once()
+func TestCeremonyBoundary_LoadAuthContextRedirectsToAccountHubWhenEnabled(t *testing.T) {
+	t.Run("AccountHubEnabled true redirects to authserver Account Hub", func(t *testing.T) {
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		boundary := NewCeremonyBoundary(handlersmocks.NewPageRenderer(t), ceremonyStore,
+			handlersmocks.NewAuditLogger(t), otherBaseURL)
+		rr := httptest.NewRecorder()
+		req := withSettings(renderableRequest("/auth/level1"), &record.Settings{AccountHubEnabled: true})
+		ceremonyStore.On("GetAuthContext", req).Return(nil, ceremony.ErrNoAuthContext).Once()
 
-	_, ok := boundary.loadAuthContext(rr, req)
+		_, ok := boundary.loadAuthContext(rr, req)
 
-	assert.False(t, ok)
-	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, "https://console.boundary.test/account/profile", rr.Header().Get("Location"))
+		assert.False(t, ok)
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Equal(t, "https://auth.boundary.test/account", rr.Header().Get("Location"))
+	})
+
+	t.Run("AccountHubEnabled false renders no longer active page at 400", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		boundary := NewCeremonyBoundary(pageRenderer, ceremonyStore,
+			handlersmocks.NewAuditLogger(t), otherBaseURL)
+		rr := httptest.NewRecorder()
+		req := withSettings(renderableRequest("/auth/level1"), &record.Settings{AccountHubEnabled: false})
+		ceremonyStore.On("GetAuthContext", req).Return(nil, ceremony.ErrNoAuthContext).Once()
+		expectCeremonyNoLongerActive(t, pageRenderer, rr, req)
+
+		_, ok := boundary.loadAuthContext(rr, req)
+
+		assert.False(t, ok)
+		assertAnsweredNoLongerActive(t, rr)
+		pageRenderer.AssertExpectations(t)
+	})
 }
 
 func TestCeremonyBoundary_AnswerStepSaveFailure(t *testing.T) {

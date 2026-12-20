@@ -1,24 +1,17 @@
 import type { Browser } from "@playwright/test";
 import { cancelDialog, confirmDialog, expectFieldRefusal, expectPasswordRules, nistPasswordRules, userUrl } from "../../../lib/admin-console";
 import { submitPassword } from "../../../lib/browser-sign-in";
-import { signInToConsole } from "../../../lib/console-user";
+import { signInToAccountHub, turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { passwordToken } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
-import { freshTotp } from "../../../lib/totp";
 
 const notSetUp = "The user hasn't set up two-factor authentication. Only they can, from their account.";
 
 // The user sets up an authenticator from their own account page, in a browser of their own.
 async function enrolAuthenticator(browser: Browser, user: { email: string; password: string }) {
-  const own = await signInToConsole(browser, user, "/account/otp");
-  const secret = (await own.page.locator("#otp-secret").innerText()).trim();
-  await own.page.locator("#password").fill(user.password);
-  await own.page.locator("#otp").fill(await freshTotp(secret));
-  await own.page.getByRole("button", { name: "Turn on two-factor authentication" }).click();
-  await expect(own.page.getByText("Two-factor authentication is on.")).toBeVisible();
-  await own.context.close();
+  await turnOnTwoFactor(browser, user);
 }
 
 test("a password under the policy is refused, and a valid password set here replaces the old one", async ({ page, request, clients, users }) => {
@@ -88,8 +81,8 @@ test("removing recovery codes and turning off two-factor authentication ask sepa
   await expect(page.getByText(notSetUp)).toBeVisible();
 
   // Signing in no longer asks for a code.
-  const again = await signInToConsole(browser, user);
-  await expect(again.page).toHaveURL(`${env.adminUrl}/account/profile`);
+  const again = await signInToAccountHub(browser, user);
+  await expect(again.page).toHaveURL(`${env.authUrl}/account`);
   await again.context.close();
 });
 
@@ -108,17 +101,17 @@ test("a new password and two-factor turned off in one save: the old password no 
   await expect(page.getByText("Changes saved.")).toBeVisible();
   await expect(page.getByText(notSetUp)).toBeVisible();
 
-  // The old password is refused at the password page, with no session at the console.
+  // The old password is refused at the password page, with no session.
   const old = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const oldPage = await old.newPage();
-  await oldPage.goto(`${env.adminUrl}/account/profile`);
+  await oldPage.goto(`${env.authUrl}/account`);
   await submitPassword(oldPage, user.email, user.password);
   await expect(oldPage).toHaveURL(new RegExp(`^${env.authUrl}/auth/pwd\\?`));
   await expect(oldPage.locator("#pwd-error")).toHaveText("Authentication failed.");
   await old.close();
 
   // The new one signs in, and no code is asked.
-  const again = await signInToConsole(browser, { email: user.email, password: "a-brand-new-password" });
-  await expect(again.page).toHaveURL(`${env.adminUrl}/account/profile`);
+  const again = await signInToAccountHub(browser, { email: user.email, password: "a-brand-new-password" });
+  await expect(again.page).toHaveURL(`${env.authUrl}/account`);
   await again.context.close();
 });

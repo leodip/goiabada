@@ -2,8 +2,8 @@
 // holds all three things safe mode sets aside: custom CSS, a custom palette and an uploaded font. A
 // browser opening a console URL with goiabada_safe_mode=true signs in on safe pages, and its console
 // session stays in safe mode: the admin pages link the brand's safe colors-only stylesheet, are drawn in
-// Blueberry in place of the palette and say safe mode is on, and the Account pages draw neither the CSS
-// nor the font. Signing out ends it. The console's home page opened with the parameter starts its
+// Blueberry in place of the palette and say safe mode is on, and the console card pages draw neither the
+// CSS nor the font. Signing out ends it. The console's home page opened with the parameter starts its
 // sign-ins in safe mode too. Runs alone, since the console's own client's brand is what every
 // console page is drawn in, and puts it back.
 import type { Page } from "@playwright/test";
@@ -98,17 +98,17 @@ test("a console URL with goiabada_safe_mode=true signs in on safe pages, keeps t
       await expect(admin).toHaveURL(`${env.adminUrl}${brandingPath}?goiabada_safe_mode=true`);
 
       // Every console page is in safe mode now, with no parameter: the admin pages say so and are
-      // drawn in Blueberry, and the Account pages draw neither the CSS nor the font.
+      // drawn in Blueberry, and console card pages (home) draw neither the CSS nor the font.
       for (const path of [brandingPath, "/admin/clients"]) {
         await admin.goto(`${env.adminUrl}${path}`);
         expect(await linkedBrandStylesheets(admin), path).toEqual(["safe-colors"]);
         await expect(safeModeNotice(admin)).toHaveText(safeModeSessionNotice);
         expect(await pageToken(admin, "canvas"), `${path}: Blueberry's canvas`).toBe(blueberryCanvas);
       }
-      await admin.goto(`${env.adminUrl}/account/profile`);
+      await admin.goto(`${env.adminUrl}/`);
       expect(await linkedBrandStylesheets(admin)).toEqual(["safe-stylesheet"]);
       await expect(safeModeNotice(admin), "the notice is on admin pages alone").toHaveCount(0);
-      expect(await titleDecoration(admin, ".page-title"), "no custom CSS").toBe("none");
+      expect(await titleDecoration(admin, ".auth-title"), "no custom CSS").toBe("none");
       expect(await bodyFont(admin), "not the uploaded font").not.toBe("brand-font");
 
       // Nothing stored changed: the editor still holds the CSS.
@@ -127,9 +127,9 @@ test("a console URL with goiabada_safe_mode=true signs in on safe pages, keeps t
       expect(await linkedBrandStylesheets(admin)).toEqual(["colors"]);
       await expect(safeModeNotice(admin)).toHaveCount(0);
       await expectDrawnInPalette(admin, "light", warmBasicPalette.light);
-      await admin.goto(`${env.adminUrl}/account/profile`);
+      await admin.goto(`${env.adminUrl}/`);
       expect(await linkedBrandStylesheets(admin)).toEqual(["stylesheet"]);
-      expect(await titleDecoration(admin, ".page-title")).toBe("underline");
+      expect(await titleDecoration(admin, ".auth-title")).toBe("underline");
       expect(await bodyFont(admin)).toBe("brand-font");
       await signOutOfConsole(admin);
       signedIn = false;

@@ -55,11 +55,40 @@ type Text struct {
 }
 
 // Email is an email's built-in definition: its identifier, used in API paths, stored rows and audit
-// entries, the placeholders it offers, and its text in each built-in language.
+// entries, the placeholders it offers, and its text in each built-in language. BuiltInNoLink, when
+// set, holds the linkless variant sent when Values.Link is empty (for example Welcome while the
+// Account Hub is disabled, #1277).
 type Email struct {
-	ID           string
-	Placeholders []Placeholder
-	BuiltIn      map[string]Text
+	ID            string
+	Placeholders  []Placeholder
+	BuiltIn       map[string]Text
+	BuiltInNoLink map[string]Text
+}
+
+// withoutLink returns a view of e that offers neither {{link}} nor {{button}} and uses
+// e.BuiltInNoLink as its built-in text.
+func (e *Email) withoutLink() *Email {
+	placeholders := make([]Placeholder, 0, len(e.Placeholders))
+	for _, p := range e.Placeholders {
+		if p.Name == Link || p.Name == Button {
+			continue
+		}
+		placeholders = append(placeholders, p)
+	}
+	return &Email{
+		ID:           e.ID,
+		Placeholders: placeholders,
+		BuiltIn:      e.BuiltInNoLink,
+	}
+}
+
+// ForValues returns the send-time view of e for values: e.withoutLink() when e defines
+// BuiltInNoLink and values.Link is empty, otherwise e itself.
+func (e *Email) ForValues(values Values) *Email {
+	if e.BuiltInNoLink != nil && values.Link == "" {
+		return e.withoutLink()
+	}
+	return e
 }
 
 // HasButton reports whether the email offers the button, and so has a button label.

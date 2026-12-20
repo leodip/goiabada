@@ -1,5 +1,5 @@
 import { choose, expectFieldRefusal, userUrl } from "../../../lib/admin-console";
-import { signInToConsole } from "../../../lib/console-user";
+import { signInToAccountHub } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { passwordToken, userinfo, userTokens } from "../../../lib/oauth";
@@ -54,13 +54,12 @@ test("the Email tab shows a user's pending email change read-only and saving dis
 }) => {
   const user = await users.create({ emailVerified: true });
   const pendingEmail = `${uniqueIdentifier("u")}@example.com`;
-  const own = await signInToConsole(browser, user, "/account/email");
+  const own = await signInToAccountHub(browser, user, "/account/email");
   try {
     await own.page.locator("#email").fill(pendingEmail);
-    await own.page.locator("#emailConfirmation").fill(pendingEmail);
-    await own.page.locator("#currentPassword").fill(user.password);
+    await own.page.locator("#confirmEmail").fill(pendingEmail);
     await own.page.getByRole("button", { name: "Change email", exact: true }).click();
-    await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
+    await expect(own.page).toHaveURL(`${env.authUrl}/account/email/verify`);
 
     await page.goto(userUrl(user.id, "email"));
     await expect(page.locator('input[name="email"]')).toHaveValue(user.email);
@@ -81,7 +80,7 @@ test("the Email tab shows a user's pending email change read-only and saving dis
     await expect(page.getByText(saved)).toBeVisible();
     await expect(page.locator(".notice-note")).toHaveCount(0);
 
-    await own.page.goto(`${env.adminUrl}/account/email`);
+    await own.page.goto(`${env.authUrl}/account/email`);
     await expect(own.page.locator(".notice-note")).toHaveCount(0);
   } finally {
     await own.context.close();

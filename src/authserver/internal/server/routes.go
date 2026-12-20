@@ -198,7 +198,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	codeIssuer := issuance.NewCodeIssuer(s.database)
 	userSessionManager := usersession.NewManager(s.database)
 	otpSecretGenerator := otp.NewKeyGenerator()
-	tokenIssuer := issuance.NewTokenIssuer(s.database, s.cfg.AuthServer.BaseURL, s.cfg.AdminConsole.BaseURL, s.dataCipher, userSessionManager)
+	tokenIssuer := issuance.NewTokenIssuer(s.database, s.cfg.AuthServer.BaseURL, s.dataCipher, userSessionManager)
 	// The tokens the token endpoint and /auth/issue answer with, and the token requests refused,
 	// counted on the metrics listener (#400 decision 5).
 	tokenMetrics := s.tokenMetrics
@@ -269,7 +269,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	pages.With(linkedSignInPageClient).Get("/legal/{shortName}/versions/{version}", legalDocumentPage)
 	// The email check runs ahead of the limiter, so a request refused for email being off spends
 	// no budget and is never answered 429 (#542).
-	pages.With(linkedSignInPageClient, accounthandlers.ForgotPasswordRequiresEmail(httpHelper)).Get(emaillinks.ForgotPasswordPath, accounthandlers.HandleForgotPasswordGet(httpHelper, adminConsoleBaseURL))
+	pages.With(linkedSignInPageClient, accounthandlers.ForgotPasswordRequiresEmail(httpHelper)).Get(emaillinks.ForgotPasswordPath, accounthandlers.HandleForgotPasswordGet(httpHelper, baseURL))
 
 	// Authenticated self-service single-card account screens, client launch/return handlers,
 	// optional Account Hub (GET /account), and static /account/deleted confirmation (#1276).
@@ -296,16 +296,15 @@ func (s *Server) initRoutes(branches appBranches) {
 		PhoneValidator:             phoneValidator,
 		AddressValidator:           addressValidator,
 		BaseURL:                    baseURL,
-		AdminConsoleBaseURL:        adminConsoleBaseURL,
 		ProfilePictureMaxSizeBytes: maxUploadBytes,
 	})
 	// The Turnstile challenge after the email check and ahead of the limiter, while it is on: a
 	// submission without a verified token is refused before any tier counts it (#642 decision 5).
-	pages.With(linkedSignInPageClient, accounthandlers.ForgotPasswordRequiresEmail(httpHelper), accounthandlers.RequireForgotPasswordChallenge(httpHelper, s.challengeVerifier, adminConsoleBaseURL), rateLimiter.LimitForgotPwd).Post(emaillinks.ForgotPasswordPath, accounthandlers.HandleForgotPasswordPost(httpHelper, s.database, emailSender, auditLogger, s.jobs, s.dataCipher, baseURL, adminConsoleBaseURL))
+	pages.With(linkedSignInPageClient, accounthandlers.ForgotPasswordRequiresEmail(httpHelper), accounthandlers.RequireForgotPasswordChallenge(httpHelper, s.challengeVerifier, baseURL), rateLimiter.LimitForgotPwd).Post(emaillinks.ForgotPasswordPath, accounthandlers.HandleForgotPasswordPost(httpHelper, s.database, emailSender, auditLogger, s.jobs, s.dataCipher, baseURL))
 	// The two endpoints an emailed link points at register from the constants the links are
 	// built from, so a link and the endpoint it names cannot drift apart (#112, #434).
 	pages.With(linkedSignInPageClient, rateLimiter.LimitResetPwd).Get(emaillinks.ResetPasswordPath, accounthandlers.HandleResetPasswordGet(httpHelper, s.sessionStore, s.database, auditLogger, s.dataCipher))
-	pages.With(linkedSignInPageClient, rateLimiter.LimitResetPwd).Post(emaillinks.ResetPasswordPath, accounthandlers.HandleResetPasswordPost(httpHelper, s.sessionStore, ceremonyStore, s.database, passwordValidator, auditLogger, baseURL, adminConsoleBaseURL, notifier, logoutTokens))
+	pages.With(linkedSignInPageClient, rateLimiter.LimitResetPwd).Post(emaillinks.ResetPasswordPath, accounthandlers.HandleResetPasswordPost(httpHelper, s.sessionStore, ceremonyStore, s.database, passwordValidator, auditLogger, baseURL, notifier, logoutTokens))
 	// One discovery document at both well-known addresses, OIDC Discovery 1.0's and RFC 8414's, so
 	// the two cannot disagree: RFC 8414 section 3 allows more than one address and section 3.2 fields
 	// beyond its own. Neither path-derived address for an issuer with a path
@@ -326,8 +325,8 @@ func (s *Server) initRoutes(branches appBranches) {
 	// for authserver (#401). GET and POST are separate registrations: a guard added to only one of
 	// them leaves the other reachable. middleware.NoStore heads both chains, ahead of the guards, so
 	// the claims and every refusal, the bare 401 included, are stored by no cache (#714).
-	protocol.With(middleware.NoStore(), userinfoBearer.JWTAuthorizationHeaderToContext(), userinfoBearer.RequireBearerTokenScope("openid"), userinfoBearer.RequireUserBoundToken(), userinfoBearer.RequireValidSession(s.database)).Get("/userinfo", handlers.HandleUserInfoGetPost(httpHelper, s.database, auditLogger, baseURL, adminConsoleBaseURL))
-	protocol.With(middleware.NoStore(), userinfoBearer.JWTAuthorizationHeaderToContext(), userinfoBearer.RequireBearerTokenScope("openid"), userinfoBearer.RequireUserBoundToken(), userinfoBearer.RequireValidSession(s.database)).Post("/userinfo", handlers.HandleUserInfoGetPost(httpHelper, s.database, auditLogger, baseURL, adminConsoleBaseURL))
+	protocol.With(middleware.NoStore(), userinfoBearer.JWTAuthorizationHeaderToContext(), userinfoBearer.RequireBearerTokenScope("openid"), userinfoBearer.RequireUserBoundToken(), userinfoBearer.RequireValidSession(s.database)).Get("/userinfo", handlers.HandleUserInfoGetPost(httpHelper, s.database, auditLogger, baseURL))
+	protocol.With(middleware.NoStore(), userinfoBearer.JWTAuthorizationHeaderToContext(), userinfoBearer.RequireBearerTokenScope("openid"), userinfoBearer.RequireUserBoundToken(), userinfoBearer.RequireValidSession(s.database)).Post("/userinfo", handlers.HandleUserInfoGetPost(httpHelper, s.database, auditLogger, baseURL))
 	// The OpenAPI document is a read-only file, so it answers HEAD as GET, as every other one does
 	// (#825 decision 4).
 	getAndHead(files, "/openapi.yaml", handlers.HandleOpenAPIGet())
@@ -357,7 +356,7 @@ func (s *Server) initRoutes(branches appBranches) {
 	// One route boundary and one client-error responder, shared by every ceremony route: the
 	// ceremony load, its id check, the state gate, the step redirects and the error responses to a
 	// client are each written once.
-	ceremonyBoundary := handlers.NewCeremonyBoundary(httpHelper, ceremonyStore, auditLogger, baseURL, adminConsoleBaseURL)
+	ceremonyBoundary := handlers.NewCeremonyBoundary(httpHelper, ceremonyStore, auditLogger, baseURL)
 	clientErrorResponder := handlers.NewClientErrorResponder(s.database, httpHelper)
 
 	pages.Route("/auth", func(r *routing.Router) {
@@ -440,13 +439,13 @@ func (s *Server) initRoutes(branches appBranches) {
 		// submission spends no budget (#526 decision 2). The POST alone is limited: the GET renders
 		// a static form, while the POST probes whether an address already has an account, sends
 		// mail to it and writes a row.
-		r.With(linkedSignInPageClient, accounthandlers.RefuseUnavailableRegistration(httpHelper)).Get("/register", accounthandlers.HandleRegisterGet(httpHelper, ceremonyStore, legalDocuments, adminConsoleBaseURL))
+		r.With(linkedSignInPageClient, accounthandlers.RefuseUnavailableRegistration(httpHelper)).Get("/register", accounthandlers.HandleRegisterGet(httpHelper, ceremonyStore, legalDocuments, baseURL))
 		// The Turnstile challenge sits between the two, while it is on, as on forgot-password (#642).
-		r.With(linkedSignInPageClient, accounthandlers.RefuseUnavailableRegistration(httpHelper), accounthandlers.RequireRegistrationChallenge(httpHelper, ceremonyStore, legalDocuments, s.challengeVerifier, adminConsoleBaseURL), rateLimiter.LimitRegister).Post("/register", accounthandlers.HandleRegisterPost(httpHelper, ceremonyStore, legalDocuments, s.database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, s.jobs, s.dataCipher, baseURL, adminConsoleBaseURL))
+		r.With(linkedSignInPageClient, accounthandlers.RefuseUnavailableRegistration(httpHelper), accounthandlers.RequireRegistrationChallenge(httpHelper, ceremonyStore, legalDocuments, s.challengeVerifier, baseURL), rateLimiter.LimitRegister).Post("/register", accounthandlers.HandleRegisterPost(httpHelper, ceremonyStore, legalDocuments, s.database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, s.jobs, s.dataCipher, baseURL))
 	})
 	// From emaillinks.AccountActivatePath, as the reset endpoints above are.
 	pages.With(linkedSignInPageClient, rateLimiter.LimitActivate).Get(emaillinks.AccountActivatePath, accounthandlers.HandleActivateGet(httpHelper, s.sessionStore, s.database, auditLogger, s.dataCipher))
-	pages.With(linkedSignInPageClient, rateLimiter.LimitActivate).Post(emaillinks.AccountActivatePath, accounthandlers.HandleActivatePost(httpHelper, s.sessionStore, ceremonyStore, s.database, userCreator, passwordValidator, auditLogger, baseURL, adminConsoleBaseURL))
+	pages.With(linkedSignInPageClient, rateLimiter.LimitActivate).Post(emaillinks.AccountActivatePath, accounthandlers.HandleActivatePost(httpHelper, s.sessionStore, ceremonyStore, s.database, userCreator, passwordValidator, auditLogger, baseURL))
 
 	// Admin API routes: every route registers under an ability from core/abilities, and its scope
 	// gate comes from that ability (#1131).
@@ -826,7 +825,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// password checks, failure charges, pending changes or outgoing mail (#1171 decision 3).
 		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword,
 			apiBearer.RequireNoRememberedBrowser()).Put("/email",
-			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
+			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher))
 		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
 			apiBearer.RequireNoRememberedBrowser()).Delete("/email",
 			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, rateLimiter, notifier))
@@ -843,7 +842,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// RequireNoRememberedBrowser sits behind the limiter so 429 precedence stays intact (#1171
 		// decision 3).
 		r.With(rateLimiter.LimitEmailVerificationSend, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification/send",
-			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher, adminConsoleBaseURL))
+			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher))
 		// The verification check counts failures only, in a bucket of its own; step-up runs
 		// behind the limiter before checking codes, charging failures or moving the address (#1171
 		// decision 3).

@@ -26,7 +26,7 @@ import {
 } from "./admin-console";
 import { brandUrl, defaultBrand } from "./brands";
 import { consentScopes, declineKeepSignedInIfShown, expectCheckRowsAtDoubleTextSize, openSignIn } from "./browser-sign-in";
-import { signInToConsole } from "./console-user";
+import { signInToAccountHub } from "./console-user";
 import { env } from "./environment";
 import { expect, test } from "./fixtures";
 import { solidPng } from "./images";
@@ -89,7 +89,6 @@ export function walkPagesIn(translation: Translation) {
       new URL(grant!, env.adminUrl).href,
       ...["general", "branding", "branding/new", "sessions", "tokens", "keys", "email", "email/send-test-email", "email/templates", `email/templates/password_reset_link/${tag}`, "turnstile", "audit-logs", "audit-log-viewer"].map((tab) => `${env.adminUrl}/admin/settings/${tab}`),
       brandUrl(seededBrand.id, "edit"), brandUrl(seededBrand.id, "delete"),
-      ...["profile", "picture", "email", "email-verification", "phone", "address", "change-password", "otp", "recovery-codes", "applications", "legal-documents", "sessions", "data", "delete", "deleted"].map((tab) => `${env.adminUrl}/account/${tab}`),
       `${env.adminUrl}/${missingPage}`, `${env.adminUrl}/auth/callback`, `${env.adminUrl}/auth/sign-in-again`, `${env.adminUrl}/auth/logout`,
     ];
     for (const url of urls) {
@@ -295,39 +294,27 @@ export function walkPagesIn(translation: Translation) {
     const wording = translation.accountRecoveryCodes;
     test.setTimeout(90_000);
     const user = await users.create();
-    // The account page's forms post to an address without ui_locales, so the user chooses the page
-    // language in My Account, which every console page they open from then on is drawn in.
-    const { context, page: own } = await signInToConsole(browser, user);
+    // Choose the user's page language on the auth server's Profile card so subsequent account
+    // cards render in the requested catalog language.
+    const { context, page: own } = await signInToAccountHub(browser, user, "/account/profile");
     await own.locator("#pageLanguage").selectOption(tag);
     await own.getByRole("button", { name: "Save profile", exact: true }).click();
     await expect(own.getByText(wording.profileSaved, { exact: true })).toBeVisible();
     await own.setViewportSize({ width: 320, height: 740 });
     await own.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-    await own.goto(`${env.adminUrl}/account/otp`);
+    await own.goto(`${env.authUrl}/account/otp`);
     // Turning on two-factor authentication shows the account's first set once.
-    const secret = (await own.locator("#otp-secret").innerText()).trim();
-    await own.locator("#password").fill(user.password);
-    await own.locator("#otp").fill(await freshTotp(secret));
-    await own.locator('button[name="otpAction"]').click();
-    await expect(own.getByRole("heading", { name: wording.saveRecoveryCodes, exact: true })).toBeVisible();
+    const secret = (await own.locator("#account-otp-secret").innerText()).trim();
+    await own.locator("#otpCode").fill(await freshTotp(secret));
+    await own.locator('form button[type="submit"]').first().click();
+    await expect(own.locator("#new-recovery-codes")).toBeVisible();
     await fitsIn(own, translation);
-    // The count, and a new set behind the password and the confirmation.
-    await own.goto(`${env.adminUrl}/account/recovery-codes`);
+    // The count, and a new set on the auth server's Recovery codes card.
+    await own.goto(`${env.authUrl}/account/recovery-codes`);
     await expect(own.getByRole("heading", { name: wording.recoveryCodes, exact: true })).toBeVisible();
-    await expect(own.getByText(wording.tenOfTenUnused, { exact: true })).toBeVisible();
     await fitsIn(own, translation);
-    await own.locator("#recovery-codes-password").fill(user.password);
-    await own.locator('button[name="action"][value="generate"]').click();
-    await expect(own.locator("dialog[open]")).toContainText(wording.newRecoveryCodesQuestion);
-    await fitsIn(own, translation);
-    await confirmDialog(own);
-    await expect(own.locator("#recovery-codes")).toBeVisible();
-    await expect(own.getByRole("heading", { name: wording.saveRecoveryCodes, exact: true })).toBeVisible();
-    await fitsIn(own, translation);
-    await own.waitForLoadState();
-    await own.locator("#delete-codes-password").fill(user.password);
-    await own.locator('button[name="action"][value="delete"]').click();
-    await expect(own.locator("#deleteRecoveryCodes_modalDialog[open]")).toBeVisible();
+    await own.locator('form button[type="submit"]').first().click();
+    await expect(own.locator("#new-recovery-codes")).toBeVisible();
     await fitsIn(own, translation);
     await context.close();
   });
@@ -362,34 +349,25 @@ export function walkPagesIn(translation: Translation) {
     await fitsIn(own, translation);
     await context.close();
 
-    // An unverified account reaches the real verification page. Only the reply is held
-    // at a fixed wait, so the assertion cannot drift with the machine's clock.
+    // An unverified account reaches the auth server's email verification and pending-change cards
+    // and the console's unauthorized page in every language and direction.
     const unverified = await users.create();
-    const signedIn = await signInToConsole(browser, unverified, "/account/email-verification");
+    const signedIn = await signInToAccountHub(browser, unverified, "/account/email/verify");
     await signedIn.page.setViewportSize({ width: 320, height: 740 });
     await signedIn.page.emulateMedia({ colorScheme: "light" });
     await signedIn.page.setExtraHTTPHeaders({ "Accept-Language": regionalTag });
-    await signedIn.page.goto(`${env.adminUrl}/account/email-verification?ui_locales=${tag}`);
-    await signedIn.page.route("**/account/email-send-verification*", (route) => route.fulfill({ json: { TooManyRequests: true, WaitInSeconds: 90 } }));
-    await signedIn.page.getByRole("button", { name: wording.sendCode, exact: true }).click();
-    // Compared exactly: on a right-to-left page the script's formatter isolates the duration by its
-    // own letters (#667 decision 17), and the row writes the isolate characters where they stand.
-    await expect(signedIn.page.locator("#verification-status")).toHaveText(wording.verificationWait);
+    await signedIn.page.goto(`${env.authUrl}/account/email/verify?ui_locales=${tag}`);
     await fitsIn(signedIn.page, translation);
 
-    // A pending email change fits both the Email verification page and the Email page in every
-    // language and direction (#947 decision 10).
     const pendingEmail = `${uniqueIdentifier("p")}@example.com`;
-    await signedIn.page.goto(`${env.adminUrl}/account/email?ui_locales=${tag}`);
+    await signedIn.page.goto(`${env.authUrl}/account/email?ui_locales=${tag}`);
     await signedIn.page.locator("#email").fill(pendingEmail);
     await signedIn.page.locator("#emailConfirmation").fill(pendingEmail);
-    await signedIn.page.locator("#currentPassword").fill(unverified.password);
     await signedIn.page.locator('form[action="/account/email"] button[type="submit"]').click();
-    await expect(signedIn.page).toHaveURL(`${env.adminUrl}/account/email-verification`);
-    await signedIn.page.goto(`${env.adminUrl}/account/email-verification?ui_locales=${tag}`);
-    await expect(signedIn.page.locator("#cancelEmailChangeForm")).toBeAttached();
+    await expect(signedIn.page).toHaveURL(new RegExp(`^${env.authUrl}/account/email/verify`));
+    await signedIn.page.goto(`${env.authUrl}/account/email/verify?ui_locales=${tag}`);
     await fitsIn(signedIn.page, translation);
-    await signedIn.page.goto(`${env.adminUrl}/account/email?ui_locales=${tag}`);
+    await signedIn.page.goto(`${env.authUrl}/account/email?ui_locales=${tag}`);
     await expect(signedIn.page.locator(".notice-note")).toBeVisible();
     await fitsIn(signedIn.page, translation);
 

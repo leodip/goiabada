@@ -86,7 +86,7 @@ func TestHandleRegisterGet_TheFormAsksForThePasswordOnlyWithoutVerification(t *t
 				Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
 				Return(nil).Once()
 
-			HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testAdminConsoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+			HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 			require.NotNil(t, rendered)
 			assert.Equal(t, tc.wantRequiresVerification, rendered["requiresEmailVerification"])
@@ -115,7 +115,7 @@ func TestHandleRegisterPost_TheRedrawnFormKeepsItsMode(t *testing.T) {
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator,
-				passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+				passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 			req := httptest.NewRequest("POST", "/account/register", strings.NewReader(url.Values{"email": {""}}.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -141,7 +141,7 @@ func TestHandleRegisterPost_TheRedrawnFormKeepsItsMode(t *testing.T) {
 func TestHandleRegisterGet(t *testing.T) {
 	t.Run("Self registration enabled", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
-		handler := HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testAdminConsoleBaseURL)
+		handler := HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testBaseURL)
 
 		req, _ := http.NewRequest("GET", "/account/register", nil)
 		rr := httptest.NewRecorder()
@@ -163,7 +163,7 @@ func TestHandleRegisterGet(t *testing.T) {
 
 	t.Run("Self registration disabled", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
-		handler := RefuseUnavailableRegistration(pageRenderer)(HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testAdminConsoleBaseURL))
+		handler := RefuseUnavailableRegistration(pageRenderer)(HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testBaseURL))
 
 		req, _ := http.NewRequest("GET", "/account/register", nil)
 		rr := httptest.NewRecorder()
@@ -212,7 +212,7 @@ func TestHandleRegister_RefusedWhileItRequiresVerificationAndEmailIsOff(t *testi
 		return RefuseUnavailableRegistration(pageRenderer)(HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database,
 			accounthandlersmocks.NewUserCreator(t), accounthandlersmocks.NewEmailValidator(t),
 			accounthandlersmocks.NewPasswordValidator(t), accounthandlersmocks.NewEmailSender(t), auditLogger,
-			&heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL))
+			&heldJobs{}, testDataCipher, testBaseURL))
 	}
 	postRequest := func(settings *record.Settings, email string) *http.Request {
 		form := url.Values{"email": {email}, "password": {"password123"}, "passwordConfirmation": {"password123"}}
@@ -229,7 +229,7 @@ func TestHandleRegister_RefusedWhileItRequiresVerificationAndEmailIsOff(t *testi
 		pageRenderer.On("NotFound", rr, req).Return().Once()
 		logs := logtest.CaptureSlog(t)
 
-		RefuseUnavailableRegistration(pageRenderer)(HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testAdminConsoleBaseURL)).ServeHTTP(rr, req)
+		RefuseUnavailableRegistration(pageRenderer)(HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testBaseURL)).ServeHTTP(rr, req)
 
 		pageRenderer.AssertExpectations(t)
 		assertRegistrationWithoutEmailLogged(t, logs)
@@ -270,7 +270,7 @@ func TestHandleRegister_RefusedWhileItRequiresVerificationAndEmailIsOff(t *testi
 				Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
 				Return(nil).Once()
 
-			RefuseUnavailableRegistration(pageRenderer)(HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testAdminConsoleBaseURL)).ServeHTTP(httptest.NewRecorder(), req)
+			RefuseUnavailableRegistration(pageRenderer)(HandleRegisterGet(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, testBaseURL)).ServeHTTP(httptest.NewRecorder(), req)
 
 			require.NotNil(t, rendered)
 			assert.Equal(t, tc.wantRequiresVerification, rendered["requiresEmailVerification"])
@@ -310,7 +310,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		req, _ := http.NewRequest("POST", "/register", nil)
 		rr := httptest.NewRecorder()
@@ -341,7 +341,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "invalid-email")
@@ -376,7 +376,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "existing@example.com")
@@ -412,7 +412,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "preregistered@example.com")
@@ -451,7 +451,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "valid@example.com")
@@ -495,7 +495,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		// The email stays in the body, so the handler reaches the credential read the same
 		// way the neighbouring case does.
@@ -548,7 +548,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "valid@example.com")
@@ -593,7 +593,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "valid@example.com")
@@ -631,7 +631,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "valid@example.com")
@@ -670,7 +670,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "valid@example.com")
@@ -710,7 +710,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := RefuseUnavailableRegistration(pageRenderer)(HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL))
+		handler := RefuseUnavailableRegistration(pageRenderer)(HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL))
 
 		form := url.Values{}
 		form.Add("email", "valid@example.com")
@@ -756,7 +756,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		emailSender := accounthandlersmocks.NewEmailSender(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "test@example.com")
@@ -795,8 +795,8 @@ func TestHandleRegisterPost(t *testing.T) {
 			Return().Once()
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/account_register_success.html", mock.MatchedBy(func(data map[string]interface{}) bool {
-			adminConsoleBaseURL, ok := data["adminConsoleBaseUrl"].(string)
-			return ok && adminConsoleBaseURL == testAdminConsoleBaseURL
+			accountHubURL, ok := data["accountHubUrl"].(string)
+			return ok && accountHubURL == ""
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -838,7 +838,7 @@ func TestHandleRegisterPost(t *testing.T) {
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		jobs := &heldJobs{}
-		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, jobs, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator, emailSender, auditLogger, jobs, testDataCipher, testBaseURL)
 
 		form := url.Values{}
 		form.Add("email", "test@example.com")
@@ -857,6 +857,7 @@ func TestHandleRegisterPost(t *testing.T) {
 			PasswordPolicy:          record.PasswordPolicyHigh,
 			AppName:                 "Goiabada",
 			SelfRegistrationRequiresEmailVerification: false,
+			AccountHubEnabled:                         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -886,7 +887,7 @@ func TestHandleRegisterPost(t *testing.T) {
 			Return().Once()
 
 		pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.Welcome,
-			emailtemplate.Values{Link: testAdminConsoleBaseURL + "/account/profile"}).
+			emailtemplate.Values{Link: testBaseURL + "/account"}).
 			Return(emailtemplate.Message{Subject: "Welcome!", HTML: "email content"}, nil)
 
 		emailSender.On("SendEmail", mock.Anything, emaildelivery.SMTPConfig{Host: "smtp.example.com", Port: 2525},
@@ -895,8 +896,8 @@ func TestHandleRegisterPost(t *testing.T) {
 			})).Return(emaildelivery.SendResult{}, nil)
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/account_register_success.html", mock.MatchedBy(func(data map[string]interface{}) bool {
-			adminConsoleBaseURL, ok := data["adminConsoleBaseUrl"].(string)
-			return ok && adminConsoleBaseURL == testAdminConsoleBaseURL
+			accountHubURL, ok := data["accountHubUrl"].(string)
+			return ok && accountHubURL == testBaseURL+"/account"
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -962,7 +963,7 @@ func TestHandleRegisterPost_TheWelcomeMailTakesThePageLanguage(t *testing.T) {
 
 			jobs := &heldJobs{}
 			handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator, passwordValidator,
-				emailSender, auditLogger, jobs, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+				emailSender, auditLogger, jobs, testDataCipher, testBaseURL)
 
 			form := url.Values{}
 			form.Add("email", "test@example.com")
@@ -1062,7 +1063,7 @@ func TestHandleRegisterPost_AWrappedRefusalStillRedrawsTheForm(t *testing.T) {
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator,
-				passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+				passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 			form := url.Values{}
 			form.Add("email", "invalid-email")
@@ -1143,7 +1144,7 @@ func TestHandleRegisterPost_RefusesAnAddressOverTheLimit(t *testing.T) {
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator,
-				passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+				passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 			form := url.Values{}
 			form.Add("email", tooLong)
@@ -1199,7 +1200,7 @@ func TestHandleRegisterPost_AcceptsAnAddressAtTheLimit(t *testing.T) {
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	handler := HandleRegisterPost(pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, database, userCreator, emailValidator,
-		passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		passwordValidator, emailSender, auditLogger, &heldJobs{}, testDataCipher, testBaseURL)
 
 	form := url.Values{}
 	form.Add("email", atTheLimit)

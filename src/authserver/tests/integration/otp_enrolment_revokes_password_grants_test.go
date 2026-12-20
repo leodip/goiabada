@@ -506,7 +506,7 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 	tokenParser := signingkeys.NewTokenParser(database)
 	permissionChecker := permissions.NewChecker(database)
 	tokenValidator := protocolvalidation.NewTokenValidator(database, tokenParser, permissionChecker, dataCipher)
-	tokenIssuer := issuance.NewTokenIssuer(pausingDB, appConfig.AuthServer.BaseURL, appConfig.AdminConsole.BaseURL,
+	tokenIssuer := issuance.NewTokenIssuer(pausingDB, appConfig.AuthServer.BaseURL,
 		dataCipher, usersession.NewManager(database))
 	rateLimiter := middleware.NewRateLimiter(nil, httpHelper, tMetrics.Refusals(httpHelper), auditLogger, true, nil, registry)
 	dpopChecker, err := dpop.NewChecker(appConfig.AuthServer.BaseURL + "/auth/token")

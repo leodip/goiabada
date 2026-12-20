@@ -113,7 +113,7 @@ func codeGrantSettings() *record.Settings {
 
 func TestIssueAuthorizationCodeGrant_ClaimsBeforeMinting(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	var order []string
 	note := func(what string) { order = append(order, what) }
@@ -138,7 +138,7 @@ func TestIssueAuthorizationCodeGrant_ClaimsBeforeMinting(t *testing.T) {
 // key, no user, no refresh token row.
 func TestIssueAuthorizationCodeGrant_ALostClaimMintsNothing(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	logs := logtest.CaptureSlog(t)
 
 	code := &record.Code{ID: 42}
@@ -163,7 +163,7 @@ func TestIssueAuthorizationCodeGrant_ALostClaimMintsNothing(t *testing.T) {
 // as ErrCodeNotClaimed, and nothing is minted.
 func TestIssueAuthorizationCodeGrant_AClaimFailureIsAFault(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	failure := errs.New("connection refused")
 	code := &record.Code{ID: 1}
@@ -181,7 +181,7 @@ func TestIssueAuthorizationCodeGrant_AClaimFailureIsAFault(t *testing.T) {
 // gives the code back, which is the price of never issuing two token sets from one code (#77).
 func TestIssueAuthorizationCodeGrant_AFailedMintAfterTheClaimIsAFault(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	failure := errs.New("connection refused")
 	code := &record.Code{ID: 1}
@@ -259,7 +259,7 @@ func TestIssueAuthorizationCodeGrant_RevokedBeforeIssuance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
-			issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 			code := armCodeMintBeforeTx(t, mockDB, tc.scope, tc.sessionID)
 			code.User = *tc.loadedUser
@@ -287,7 +287,7 @@ func TestIssueAuthorizationCodeGrant_RevokedBeforeIssuance(t *testing.T) {
 // A failed locking read of the user's row is a fault, never a refusal, and writes no refresh token.
 func TestIssueAuthorizationCodeGrant_AFailedReadOfTheUsersRowIsAFault(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	code := armCodeMintBeforeTx(t, mockDB, "openid offline_access", "")
 	datamocks.ExpectRunInTransaction(mockDB, codeGrantTx)
@@ -307,7 +307,7 @@ func TestIssueAuthorizationCodeGrant_AFailedReadOfTheUsersRowIsAFault(t *testing
 // A failed or uncertain commit cannot return tokens even when the transaction body succeeded.
 func TestIssueAuthorizationCodeGrant_AFailedCommitReturnsNoTokens(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	code := armCodeMintBeforeTx(t, mockDB, "openid offline_access", "")
 	commitErr := errs.New("commit outcome unknown")
@@ -329,7 +329,7 @@ func TestIssueAuthorizationCodeGrant_AFailedCommitReturnsNoTokens(t *testing.T) 
 func TestIssueAuthorizationCodeGrant_DeadlockRetryExposesOnlyFinalOutcome(t *testing.T) {
 	t.Run("first attempt succeeds then retry sees revoked user", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 		code := armCodeMintBeforeTx(t, mockDB, "openid offline_access", "")
 		stub := datamocks.ExpectRunInTransactionRerun(mockDB, codeGrantTx)
@@ -351,7 +351,7 @@ func TestIssueAuthorizationCodeGrant_DeadlockRetryExposesOnlyFinalOutcome(t *tes
 
 	t.Run("retry succeeds on second attempt", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 		code := armCodeMintBeforeTx(t, mockDB, "openid offline_access", "")
 		stub := datamocks.ExpectRunInTransactionRerun(mockDB, codeGrantTx)

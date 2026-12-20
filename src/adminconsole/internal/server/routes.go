@@ -1,7 +1,6 @@
 package server
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
@@ -67,16 +66,14 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		builtin.AdminConsoleClientIdentifier,
 	)
 	jwtSessionHandler := middlewareJWT.SessionHandler()
-	accountScopes := []string{fmt.Sprintf("%v:%v", builtin.AuthServerResourceIdentifier, builtin.ManageAccountPermissionIdentifier)}
-	requiresAccountScope := middlewareJWT.RequiresScope(accountScopes)
 	// The user's page language sits inside each authenticated chain right after
 	// SessionHandler, which says whether anyone is signed in. It reads the session's
-	// copy of the choice, which the sign-in and the profile page write, and draws the
-	// page in it over ?ui_locales and the browser; on Automatic the language the
+	// copy of the choice, which sign-in and returning from the auth server's profile card write,
+	// and draws the page in it over ?ui_locales and the browser; on Automatic the language the
 	// locale middleware resolved stands (#631 decisions 2, 4 and 7).
 	pageLanguage := middleware.PageLanguage(s.sessionStore, builtin.AdminConsoleSessionName)
-	// Safe mode sits beside it, for the same reason, and before the scope check, whose sign-in asks
-	// for safe mode when the request is in it (#816 decision 2).
+	// Safe mode sits beside it, for the same reason, and before the ability check, whose sign-in
+	// asks for safe mode when the request is in it (#816 decision 2).
 	safeMode := middleware.SafeMode(s.sessionStore, builtin.AdminConsoleSessionName, httpHelper)
 
 	// CookieReset preloads the session, which counts as activity even before SessionHandler
@@ -87,14 +84,6 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		jwtSessionHandler,
 		pageLanguage,
 		safeMode,
-	}
-
-	accountAuth := []func(http.Handler) http.Handler{
-		cookieReset,
-		jwtSessionHandler,
-		pageLanguage,
-		safeMode,
-		requiresAccountScope,
 	}
 
 	// Every Admin API scope satisfies reference.read, while account-only and anonymous requests do
@@ -127,7 +116,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 	methodNotAllowed := handlers.HandleMethodNotAllowed(httpHelper)
 	root.MethodNotAllowed(selectPostOnlyGet, methodNotAllowed)
 	root.With(baseAuth...).MethodNotAllowed(selectPostOnlyGet, methodNotAllowed)
-	root.With(baseAuth...).Get("/", handlers.HandleIndexGet(authHelper, httpHelper, s.sessionStore, s.cfg.AuthServer.BaseURL))
+	root.With(baseAuth...).Get("/", handlers.HandleIndexGet(authHelper, httpHelper, s.sessionStore, pageAccess, apiClient, s.cfg.AuthServer.BaseURL))
 	// /unauthorized is reached by authenticated-but-forbidden users via the
 	// redirect in middleware_jwt's RequiresScope path. Wrapping it through
 	// baseAuth lets the page language apply so the page renders in the
@@ -168,56 +157,12 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Post("/sign-in-again", handlers.HandleSignInAgainPost(httpHelper, authHelper, s.sessionStore, baseURL))
 	})
 
-	// The page a deletion of the user's own account lands on, once the console's session is gone. It
-	// is the same page for anyone, so it sits outside the account pages' sign-in, which would send
-	// a visitor with no session to sign in to an account that no longer exists (#783 decision 8).
-	root.With(baseAuth...).Get("/account/deleted", accounthandlers.HandleAccountDeletedGet(httpHelper))
-
-	// Account routes
-	root.Route("/account", func(r *routing.Router) {
-		r.Use(accountAuth...)
-
-		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, baseURL+"/account/profile", http.StatusFound)
-		})
-		r.Get("/profile", accounthandlers.HandleProfileGet(httpHelper, s.sessionStore, apiClient))
-		r.Post("/profile", accounthandlers.HandleProfilePost(httpHelper, s.sessionStore, apiClient, baseURL))
-		r.Get("/email", accounthandlers.HandleEmailGet(httpHelper, s.sessionStore, apiClient))
-		r.Post("/email", accounthandlers.HandleEmailPost(httpHelper, apiClient, authHelper, baseURL))
-		r.Post("/username", accounthandlers.HandleUsernamePost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-		r.Post("/email-remove", accounthandlers.HandleEmailRemovePost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-		r.Post("/email-cancel-pending", accounthandlers.HandleEmailPendingCancelPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-		r.Get("/email-verification", accounthandlers.HandleEmailVerificationGet(httpHelper, s.sessionStore, apiClient))
-		r.Post("/email-send-verification", accounthandlers.HandleEmailSendVerificationPost(httpHelper, apiClient, authHelper, baseURL))
-		r.Post("/email-verification", accounthandlers.HandleEmailVerificationPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-		r.Get("/address", accounthandlers.HandleAddressGet(httpHelper, s.sessionStore, apiClient))
-		r.Post("/address", accounthandlers.HandleAddressPost(httpHelper, s.sessionStore, apiClient, baseURL))
-		r.Get("/phone", accounthandlers.HandlePhoneGet(httpHelper, s.sessionStore, apiClient))
-		r.Post("/phone", accounthandlers.HandlePhonePost(httpHelper, s.sessionStore, apiClient, baseURL))
-		r.Get("/change-password", accounthandlers.HandleChangePasswordGet(httpHelper, s.sessionStore, apiClient))
-		r.Post("/change-password", accounthandlers.HandleChangePasswordPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-		r.Get("/recovery-codes", accounthandlers.HandleRecoveryCodesGet(httpHelper, apiClient))
-		r.Post("/recovery-codes", accounthandlers.HandleRecoveryCodesPost(httpHelper, apiClient, authHelper, baseURL))
-		r.Get("/otp", accounthandlers.HandleOTPGet(httpHelper, apiClient, authHelper, baseURL))
-		r.Post("/otp", accounthandlers.HandleOTPPost(httpHelper, apiClient, authHelper, baseURL))
-		r.Get("/applications", accounthandlers.HandleApplicationsGet(httpHelper, apiClient))
-		r.Post("/applications", accounthandlers.HandleApplicationsDisconnectPost(httpHelper, apiClient))
-		r.Get("/legal-documents", accounthandlers.HandleLegalDocumentsGet(httpHelper, apiClient))
-		r.Get("/sessions", accounthandlers.HandleSessionsGet(httpHelper, apiClient))
-		r.Post("/sessions", accounthandlers.HandleSessionsEndSessionPost(httpHelper, apiClient))
-		r.Post("/sessions/remembered-browsers/forget", accounthandlers.HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient))
-		r.Post("/sessions/remembered-browsers/forget-all", accounthandlers.HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient))
-		// Your data's download sends a sign-in too old or too weak for it through the console's
-		// sign-in again, computing scopes from the request's public settings (#782 decision 1).
-		r.Get("/data", accounthandlers.HandleDataGet(httpHelper))
-		r.Post("/data", accounthandlers.HandleDataPost(httpHelper, apiClient, authHelper, baseURL))
-		r.Get("/delete", accounthandlers.HandleDeleteAccountGet(httpHelper, apiClient))
-		r.Post("/delete", accounthandlers.HandleDeleteAccountPost(httpHelper, s.sessionStore, apiClient, authHelper, baseURL))
-
-		// Profile picture page and API routes
-		r.Get("/picture", accounthandlers.HandlePictureGet(httpHelper, apiClient))
-		r.Post("/picture", accounthandlers.HandleProfilePicturePost(httpHelper, apiClient))
-		r.Delete("/picture", accounthandlers.HandleProfilePictureDelete(httpHelper, apiClient))
+	// Administrator single-card account launcher (#1277): mounted in its own subrouter under
+	// adminGroupAuth so every request under /auth/account/* meets the admin guard before any 405
+	// or 404 answer, and POST form-posts id_token_hint to authserver's /account/launch/{card}.
+	root.Route("/auth/account", func(r *routing.Router) {
+		r.Use(adminGroupAuth...)
+		r.Post("/{card}", accounthandlers.HandleAccountLaunchPost(httpHelper, s.sessionStore, baseURL, s.cfg.AuthServer.BaseURL))
 	})
 
 	// Admin routes

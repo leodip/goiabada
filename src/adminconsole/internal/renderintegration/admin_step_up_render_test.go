@@ -159,30 +159,6 @@ func TestRender_ProfileAdvanceVerificationBanner(t *testing.T) {
 		"auth_time": recentAuth,
 	}
 
-	t.Run("account profile draws banner only when username sign-in is active", func(t *testing.T) {
-		for _, tc := range []struct {
-			name       string
-			mode       string
-			collection string
-			want       bool
-		}{
-			{"email_or_username", identity.Mixed, identity.Optional, true},
-			{"username", identity.Username, identity.None, true},
-			{"email", identity.Email, identity.Required, false},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				out := renderPageWithPolicy(t, sharedRenderer, "/account/profile", "/layouts/menu_layout.html", "/account_profile.html", map[string]any{
-					"user": &api.UserResponse{ID: 7, Subject: "me", Username: "alice", Email: "alice@example.com"},
-				}, skippedClaims, "openid authserver:manage-account", "en",
-					&api.PublicSettingsResponse{AppName: "Test", SignInIdentifier: tc.mode, EmailCollection: tc.collection}, "trust")
-				assert.Equal(t, tc.want, strings.Contains(out, `action="/auth/verify"`))
-				if tc.want {
-					assert.Contains(t, out, `name="return_to" value="/account/profile"`)
-				}
-			})
-		}
-	})
-
 	t.Run("admin user profile draws selective banner when username sign-in is active and verification is due", func(t *testing.T) {
 		for _, tc := range []struct {
 			name       string

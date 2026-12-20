@@ -51,7 +51,7 @@ func newROPCGrantFixture(t *testing.T) ropcGrantFixture {
 	expectPasswordGrantClientRow(mockDB, client.ID, client)
 
 	return ropcGrantFixture{
-		issuer: NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil),
+		issuer: NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil),
 		settings: &record.Settings{
 			Issuer:                                  "https://test-issuer.com",
 			TokenExpirationInSeconds:                600,
@@ -123,7 +123,7 @@ func TestIssuePasswordGrant_TheIssuerStampsTheInstantNotTheCaller(t *testing.T) 
 // database call.
 func TestMintROPCRefreshTokens_ATokenWithNoInstantIsRefused(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	response, err := issuer.mintROPCRefreshTokens(context.Background(), nil, &record.Settings{}, &record.RefreshToken{
 		RefreshTokenJTI: "pre-000051-jti",

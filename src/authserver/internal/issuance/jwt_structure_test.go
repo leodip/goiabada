@@ -21,7 +21,7 @@ import (
 func TestIssuedTokensPassTheStructuralCheckAndTheParser(t *testing.T) {
 	now := time.Now().UTC()
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	code := sessionBoundCode(now)
 	code.Scope = "openid profile email product-api:read"
 	code.Nonce = "n-0S6_WzA2Mj"

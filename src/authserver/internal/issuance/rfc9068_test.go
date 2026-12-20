@@ -99,7 +99,7 @@ func sessionBoundCode(now time.Time) *record.Code {
 // family's first.
 func TestRFC9068_AuthorizationCodeGrant(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	now := time.Now().UTC()
 	code := sessionBoundCode(now)
 
@@ -127,7 +127,7 @@ func TestRFC9068_AuthorizationCodeGrant(t *testing.T) {
 // A refresh copies the grant's identifier from its parent, whatever the parent's own jti.
 func TestRFC9068_RefreshOfACodeGrant(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	now := time.Now().UTC()
 	code := sessionBoundCode(now)
 	parent := &record.RefreshToken{
@@ -157,7 +157,7 @@ func TestRFC9068_RefreshOfACodeGrant(t *testing.T) {
 
 func TestRFC9068_PasswordGrant(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
 
@@ -180,7 +180,7 @@ func TestRFC9068_PasswordGrant(t *testing.T) {
 
 func TestRFC9068_RefreshOfAPasswordGrant(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	now := time.Now().UTC()
 	parent := &record.RefreshToken{
 		ID:                   2,
@@ -211,7 +211,7 @@ func TestRFC9068_RefreshOfAPasswordGrant(t *testing.T) {
 // The client credentials grant issues no refresh token, so its token names no grant.
 func TestRFC9068_ClientCredentialsGrant(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
@@ -231,7 +231,7 @@ func TestRFC9068_ClientCredentialsGrant(t *testing.T) {
 // The implicit flow issues no refresh token either.
 func TestRFC9068_ImplicitFlow(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	user := &record.User{ID: 1, Subject: fake.UUID()}
 	mockDB.On("GetCurrentSigningKey", mock.Anything, issueTx).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
@@ -279,7 +279,7 @@ func TestRFC9068_OfflineAccessNamesTheAuthServer(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.scope, func(t *testing.T) {
-			tokenIssuer := NewTokenIssuer(datamocks.NewDatabase(t), "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			tokenIssuer := NewTokenIssuer(datamocks.NewDatabase(t), "http://localhost:8081", testDataCipher, nil)
 			input := &tokenGenerationInput{
 				User:            &record.User{Subject: fake.UUID()},
 				Client:          &record.Client{ClientIdentifier: "web-app"},

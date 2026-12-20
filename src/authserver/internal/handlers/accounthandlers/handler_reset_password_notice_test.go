@@ -134,7 +134,7 @@ func (rt *resetNoticeTest) serve(t *testing.T, settings *record.Settings) {
 	req = req.WithContext(reqctx.WithSettings(ctx, settings))
 
 	HandleResetPasswordPost(rt.pageRenderer, store, heldCeremonies{}, rt.database, passwordValidator, rt.auditLogger,
-		testBaseURL, testAdminConsoleBaseURL, accountnotice.New(rt.pageRenderer, rt.emailSender, rt.jobs), &recordingLogoutTokens{}).
+		testBaseURL, accountnotice.New(rt.pageRenderer, rt.emailSender, rt.jobs), &recordingLogoutTokens{}).
 		ServeHTTP(httptest.NewRecorder(), req)
 }
 

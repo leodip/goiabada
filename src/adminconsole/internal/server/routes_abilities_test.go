@@ -257,17 +257,18 @@ func TestInitRoutes_AdminLandingAndLinks(t *testing.T) {
 		assert.Contains(t, safeHome.Body.String(), `href="/admin?goiabada_safe_mode=true"`)
 
 		signedIn, cookies := newSignedInConsole(t, "openid authserver:manage authserver:manage-account", func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(`{"user":{"id":1,"email":"admin@example.test"}}`))
+			_, _ = w.Write([]byte(`{"clients":[]}`))
 		})
 		homeIn := serveRouting(signedIn, http.MethodGet, "/", nil, cookies...)
 		require.Equal(t, http.StatusOK, homeIn.Code)
 		assert.Contains(t, homeIn.Body.String(), `href="/admin"`)
 		assert.NotContains(t, homeIn.Body.String(), `href="/admin/clients"`)
 
-		accountPage := serveRouting(signedIn, http.MethodGet, "/account/profile", nil, cookies...)
-		require.Equal(t, http.StatusOK, accountPage.Code)
-		assert.Contains(t, accountPage.Body.String(), `<a class="user-menu-link" href="/admin">`)
-		assert.NotContains(t, accountPage.Body.String(), `<a class="user-menu-link" href="/admin/clients">`)
+		adminPage := serveRouting(signedIn, http.MethodGet, "/admin/clients", nil, cookies...)
+		require.Equal(t, http.StatusOK, adminPage.Code)
+		assert.Contains(t, adminPage.Body.String(), `<a class="user-menu-link" href="/admin">`)
+		assert.Contains(t, adminPage.Body.String(), `action="/auth/account/profile"`)
+		assert.NotContains(t, adminPage.Body.String(), `<a class="user-menu-link" href="/admin/clients">`)
 	})
 }
 
@@ -378,7 +379,7 @@ func TestInitRoutes_SignInScopeComesFromPublicSettings(t *testing.T) {
 				assert.NoError(t, json.NewEncoder(w).Encode(oauth.JWKS{
 					Keys: []oauth.JWK{oauthclienttest.JWKFromPublicKey("key-1", &signing.PublicKey)},
 				}))
-			case "/api/v1/account/export":
+			case "/api/v1/admin/users/7/export":
 				w.WriteHeader(http.StatusUnauthorized)
 				assert.NoError(t, json.NewEncoder(w).Encode(api.ErrorResponse{
 					ErrorCode:        "INSUFFICIENT_USER_AUTHENTICATION",
@@ -411,7 +412,7 @@ func TestInitRoutes_SignInScopeComesFromPublicSettings(t *testing.T) {
 			AccessToken: "an-access-token",
 			IDToken:     oauthclienttest.SignRS256(t, signing, "key-1", claims),
 			TokenType:   "Bearer",
-			Scope:       "openid email profile authserver:manage-account",
+			Scope:       "openid email profile authserver:manage",
 		})
 		sess.Values[sessionkeys.JWTExpiresAt] = time.Now().Add(time.Hour).Unix()
 		saved := httptest.NewRecorder()
@@ -419,7 +420,7 @@ func TestInitRoutes_SignInScopeComesFromPublicSettings(t *testing.T) {
 		return s, saved.Result().Cookies(), authServer.URL
 	}
 
-	t.Run("Your data step-up computes scopes from the request's public settings", func(t *testing.T) {
+	t.Run("Admin export step-up computes scopes from the request's public settings", func(t *testing.T) {
 		for _, tc := range []struct {
 			name          string
 			consoleScopes []string
@@ -430,7 +431,7 @@ func TestInitRoutes_SignInScopeComesFromPublicSettings(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				s, cookies, authURL := newSignedInServerWithConsoleScopes(t, tc.consoleScopes)
-				rec := serveWithCookies(s, http.MethodPost, "/account/data", cookies, map[string]string{
+				rec := serveWithCookies(s, http.MethodPost, "/admin/users/7/export", cookies, map[string]string{
 					"Origin":         "https://console.example.test",
 					"Sec-Fetch-Site": "same-origin",
 				})

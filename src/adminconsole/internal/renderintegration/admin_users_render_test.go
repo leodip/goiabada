@@ -767,8 +767,10 @@ func TestRender_AdminUsersSelfChangeRefused(t *testing.T) {
 				assert.Contains(t, out, `<dd>No</dd>`)
 			} else {
 				assert.Contains(t, out, "Two-factor authentication is on.")
-				assert.Contains(t, out, `href="/account/change-password"`)
-				assert.Contains(t, out, `href="/account/otp"`)
+				assert.Contains(t, out, `<form method="post" action="/auth/account/password">`)
+				assert.Contains(t, out, `<form method="post" action="/auth/account/otp">`)
+				assert.NotContains(t, out, `href="/account/change-password"`)
+				assert.NotContains(t, out, `href="/account/otp"`)
 			}
 		})
 	}

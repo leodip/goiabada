@@ -1054,7 +1054,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_ConsentIsCa
 	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
 
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
-	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", resp.Header.Get("Location"),
+	assert.Equal(t, appConfig.AuthServer.BaseURL+"/account", resp.Header.Get("Location"),
 		"replaying the refused ceremony must not reach the auth context again")
 }
 
@@ -1149,7 +1149,7 @@ func TestAuthorize_NoExistingSession_ACRLevel1_Pwd_ConsentIsRequired_AllowWithNo
 	replay := loadPage(t, httpClient, consentURL)
 	defer func(body io.ReadCloser) { _ = body.Close() }(replay.Body)
 	assert.Equal(t, http.StatusFound, replay.StatusCode)
-	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", replay.Header.Get("Location"))
+	assert.Equal(t, appConfig.AuthServer.BaseURL+"/account", replay.Header.Get("Location"))
 }
 
 // Eleven scopes is the smallest count at which the old substring match over-granted: the

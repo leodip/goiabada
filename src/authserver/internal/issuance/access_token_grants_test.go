@@ -63,7 +63,7 @@ func assertWholeAccessToken(t *testing.T, token string, issuedAt time.Time, life
 func TestAccessToken_AuthorizationCodeGrant(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 	code := sessionBoundCode(now)
 	code.ClientID = 7
@@ -114,7 +114,7 @@ func TestAccessToken_AuthorizationCodeGrant(t *testing.T) {
 func TestAccessToken_RefreshOfACodeGrant(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 	code := sessionBoundCode(now)
 	code.ClientID = 7
@@ -162,7 +162,7 @@ func TestAccessToken_RefreshOfACodeGrant(t *testing.T) {
 func TestAccessToken_PasswordGrant(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
@@ -199,7 +199,7 @@ func TestAccessToken_PasswordGrant(t *testing.T) {
 func TestAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 	authenticatedAt := now.Add(-time.Hour)
 	parent := &record.RefreshToken{
@@ -245,7 +245,7 @@ func TestAccessToken_RefreshOfAPasswordGrant(t *testing.T) {
 func TestAccessToken_ClientCredentialsGrant(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 	mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 		KeyIdentifier: "test-key-id",
@@ -300,7 +300,7 @@ func TestAccessToken_ClientCredentialsGrant(t *testing.T) {
 func TestAccessToken_ImplicitFlow(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 	user := &record.User{ID: 1, Subject: fake.UUID()}
 	mockDB.On("GetCurrentSigningKey", mock.Anything, issueTx).Return(&record.KeyPair{

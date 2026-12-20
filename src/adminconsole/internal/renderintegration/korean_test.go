@@ -108,31 +108,15 @@ func TestKorean_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 			`"><bdi dir="ltr">`+last.Format("2006. 1. 2. 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
-	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "ko", true)
+	out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+		"user":     &api.UserResponse{ID: 7, Email: "alice@example.com"},
+		"sessions": sessions,
+		"page":     "1",
+		"query":    "",
+	}, "ko", true)
 
 	for _, cell := range cells {
 		assert.Contains(t, out, cell)
-	}
-}
-
-// The account's recovery codes page in Korean says how many recovery codes are unused, each count
-// joined to its counter, and that none are in a sentence of its own.
-func TestKorean_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
-	for _, tc := range []struct {
-		remaining int
-		want      string
-	}{
-		{1, "복구 코드 10개 중 1개가 사용되지 않았습니다."},
-		{2, "복구 코드 10개 중 2개가 사용되지 않았습니다."},
-		{10, "복구 코드 10개 중 10개가 사용되지 않았습니다."},
-		{0, "사용하지 않은 복구 코드가 없습니다."},
-	} {
-		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
-				"status": recoverySet(tc.remaining),
-			}, "ko", true)
-			assert.Contains(t, out, tc.want)
-		})
 	}
 }
 
@@ -238,13 +222,11 @@ func TestKorean_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 	}
 }
 
-// The home page's cards are titled in Korean, administration as 관리 and the account as 내 계정.
+// The home page's card is titled in Korean, administration as 관리.
 func TestKorean_TheHomePageCards(t *testing.T) {
 	out := renderPage(t, "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 		"AuthServerBaseURL": "https://auth.example",
-		"AccountLink":       "/account/profile",
 		"AdminLink":         "/admin/clients",
 	}, nil, "ko", true)
 	assert.Contains(t, out, `<span class="link-row-title">관리</span>`)
-	assert.Contains(t, out, `<span class="link-row-title">내 계정</span>`)
 }

@@ -95,31 +95,15 @@ func TestJapanese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 			`"><bdi dir="ltr">`+last.Format("2006/01/02 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
-	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "ja", true)
+	out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+		"user":     &api.UserResponse{ID: 7, Email: "alice@example.com"},
+		"sessions": sessions,
+		"page":     "1",
+		"query":    "",
+	}, "ja", true)
 
 	for _, cell := range cells {
 		assert.Contains(t, out, cell)
-	}
-}
-
-// The account's recovery codes page in Japanese says how many recovery codes are unused, and that none
-// are in a sentence of its own.
-func TestJapanese_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
-	for _, tc := range []struct {
-		remaining int
-		want      string
-	}{
-		{1, "10 個のリカバリーコードのうち、1 個が未使用です。"},
-		{2, "10 個のリカバリーコードのうち、2 個が未使用です。"},
-		{10, "10 個のリカバリーコードのうち、10 個が未使用です。"},
-		{0, "未使用のリカバリーコードがありません。"},
-	} {
-		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
-				"status": recoverySet(tc.remaining),
-			}, "ja", true)
-			assert.Contains(t, out, tc.want)
-		})
 	}
 }
 
@@ -229,12 +213,6 @@ func TestJapanese_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 // Japanese writes no space after 。 when sentences, notices or confirmation dialog bodies follow
 // one another on the same line (#931).
 func TestJapanese_SentenceJoinsLeaveNoGapAfterFullStop(t *testing.T) {
-	t.Run("sessions intro", func(t *testing.T) {
-		out := html.UnescapeString(renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{}, "ja", true))
-		assert.Contains(t, out,
-			`<p class="page-lead">ログインしたデバイスごとにセッションがあり、アプリケーションごとにログインしなくても複数のアプリケーションを利用できます。心当たりのないデバイスがある場合は、そのセッションを終了してください。</p>`)
-	})
-
 	t.Run("default brand editor lead", func(t *testing.T) {
 		out := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_branding_brand.html", map[string]interface{}{
 			"isNew":           false,
@@ -408,12 +386,6 @@ func TestJapanese_BrandPreviewAppearanceNoteJoinsWithSentenceSeparator(t *testin
 // Japanese writes no space after 。 or ： before a link that follows on the same line (#931
 // decision 4).
 func TestJapanese_LinksAfterSentencesLeaveNoGapAfterPunctuation(t *testing.T) {
-	t.Run("email verification no email notice", func(t *testing.T) {
-		out := html.UnescapeString(renderMenuPageIn(t, "/account_email_verification.html", map[string]interface{}{}, "ja", true))
-		assert.Contains(t, out,
-			`<p>アカウントにメールアドレスが登録されていません。<a class="text-link" href="/account/email">追加する</a></p>`)
-	})
-
 	t.Run("client legacy flows hint", func(t *testing.T) {
 		out := html.UnescapeString(renderMenuPageIn(t, "/admin_clients_oauth2_flows.html", map[string]interface{}{
 			"client": struct {
@@ -555,31 +527,15 @@ func TestJapanese_ColonEndedLabelsLeaveNoGapAfterColon(t *testing.T) {
 		assert.Contains(t, out,
 			`<p class="text-ink-muted">鍵 ID：<span class="font-mono break-all text-ink" id="publicKeyDialogKeyId" dir="ltr"></span></p>`)
 	})
-
-	t.Run("account data included label", func(t *testing.T) {
-		out := renderMenuPageIn(t, "/account_data.html", map[string]interface{}{}, "ja", true)
-		assert.Contains(t, out,
-			`<p><strong>含まれるもの：</strong>プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。記憶されたブラウザー。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。</p>`)
-	})
-
-	t.Run("account delete deleted and kept labels", func(t *testing.T) {
-		out := renderMenuPageIn(t, "/account_delete.html", map[string]interface{}{}, "ja", true)
-		assert.Contains(t, out,
-			`<p><strong>削除されるもの：</strong>プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。記憶されたブラウザー。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。</p>`)
-		assert.Contains(t, out,
-			`<p><strong>削除されないもの：</strong>アカウントに関する監査ログのエントリー（メールアドレスではなく ID でアカウントを示し、組織の保持期間が過ぎると削除されます）。サーバーログ（IP アドレスが含まれる場合があります）。本日より前に作成されたバックアップ（置き換えられるまで）。アプリケーションがすでに受け取ったあなたの情報（名前やメールアドレスなど）。保持している情報の削除は、各アプリケーションに依頼してください。</p>`)
-	})
 }
 
-// The home page's cards are titled in Japanese, administration as 管理.
+// The home page's card is titled in Japanese, administration as 管理.
 func TestJapanese_TheHomePageCards(t *testing.T) {
 	out := renderPage(t, "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 		"AuthServerBaseURL": "https://auth.example",
-		"AccountLink":       "/account/profile",
 		"AdminLink":         "/admin/clients",
 	}, nil, "ja", true)
 	assert.Contains(t, out, `<span class="link-row-title">管理</span>`)
-	assert.Contains(t, out, `<span class="link-row-title">あなたのアカウント</span>`)
 }
 
 // The audit log viewer's three row labels write Japanese's full-width colon with no space after

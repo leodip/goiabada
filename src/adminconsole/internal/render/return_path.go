@@ -175,10 +175,7 @@ func isDisallowedStepUpReturnPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/account/deleted",
-		"/account/email-cancel-pending",
-		"/account/email-send-verification",
-		"/admin/settings/new-user-defaults",
+	case "/admin/settings/new-user-defaults",
 		"/admin/settings/branding/palette-check",
 		"/admin/resources/validate-permission":
 		return true

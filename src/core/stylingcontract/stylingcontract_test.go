@@ -8,9 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The contract's three lists are the sizes #816 decision 7, #845 decision 7, #1153 decision 7 and
-// #1167, #1112 and #1262 publish: 28 variables, 49 data-page values (25 on the auth server, 15 Account pages and 9
-// console cards) and 46 hook classes, with no entry twice.
+// The contract's three lists are the sizes #816 decision 7, #845 decision 7, #1153 decision 7,
+// #1167, #1112, #1262 and #1277 publish: 28 variables, 51 data-page values (26 on the auth server,
+// 15 Account pages on the auth server, and 10 console cards) and 39 hook classes, with no entry
+// twice.
 func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 	assert.Len(t, Variables(), 28)
 	assert.Len(t, distinct(Variables()), 28, "a variable is listed twice")
@@ -21,14 +22,15 @@ func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 		sizes[g.Name] = len(g.Pages)
 		pages = append(pages, g.Pages...)
 	}
-	assert.Equal(t, map[string]int{"Auth server pages": 26, "Account pages": 15, "Other console pages": 9}, sizes)
-	assert.Len(t, pages, 50)
-	assert.Len(t, distinct(pages), 50, "a data-page value is listed twice")
+	assert.Equal(t, map[string]int{"Auth server pages": 26, "Account pages": 15, "Other console pages": 10}, sizes)
+	assert.Len(t, pages, 51)
+	assert.Len(t, distinct(pages), 51, "a data-page value is listed twice")
 	assert.Len(t, PagesOn(AuthServer), 41)
 	assert.Contains(t, PagesOn(AuthServer), "keep-signed-in")
 	assert.Contains(t, PagesOn(AuthServer), "account-hub")
 	assert.Contains(t, PagesOn(AuthServer), "account-password")
-	assert.Len(t, PagesOn(AdminConsole), 24)
+	assert.Len(t, PagesOn(AdminConsole), 10)
+	assert.Contains(t, PagesOn(AdminConsole), "console-account-launch")
 
 	var classes []string
 	for _, g := range classGroups {
@@ -37,8 +39,8 @@ func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 			assert.NotEmptyf(t, c.Servers, "%s is promised on no server", c.Name)
 		}
 	}
-	assert.Len(t, classes, 46)
-	assert.Len(t, distinct(classes), 46, "a hook class is listed twice")
+	assert.Len(t, classes, 39)
+	assert.Len(t, distinct(classes), 39, "a hook class is listed twice")
 }
 
 // The 23 color tokens, the two radii, the font family and the two shadows; neither --radius-box
@@ -71,10 +73,8 @@ func TestStylingContract_ClassesOnAServerAreThosePromisedThere(t *testing.T) {
 
 	assert.Contains(t, auth, "auth-client")
 	assert.NotContains(t, console, "auth-client")
-	assert.Contains(t, console, "app-shell")
-	assert.NotContains(t, auth, "app-shell")
-	assert.Contains(t, console, "field-error")
 	assert.Contains(t, auth, "field-error")
+	assert.NotContains(t, console, "field-error")
 	assert.Contains(t, auth, "button")
 	assert.Contains(t, console, "button")
 }

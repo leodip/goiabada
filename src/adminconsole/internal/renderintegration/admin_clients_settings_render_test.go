@@ -1365,10 +1365,13 @@ func TestRender_AdminClientSettings_MultilineDisplayName(t *testing.T) {
 		assert.Regexp(t, `<input class="control" id="displayName" type="text" name="displayName"`, newClient)
 		assert.NotRegexp(t, `<textarea [^>]*id="displayName"`, newClient)
 
-		apps := renderMenuPage(t, "/account_applications.html", map[string]interface{}{
+		apps := renderMenuPage(t, "/admin_users_connected_clients.html", map[string]interface{}{
+			"user": &api.UserResponse{ID: 5, Email: "u@example.com"},
 			"clients": []render.ConnectedClientInfo{
 				{ClientID: 7, Client: "portal", ClientName: "Acme\r\nPortal", GrantScope: "openid"},
 			},
+			"page":  "1",
+			"query": "",
 		})
 		assert.Contains(t, apps, "<span class=\"font-semibold\"><bdi>Acme\r\nPortal</bdi></span>")
 		assert.NotContains(t, apps, "whitespace-pre-line")

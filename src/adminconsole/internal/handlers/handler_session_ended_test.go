@@ -163,7 +163,7 @@ func serveIndex(t *testing.T, store sessionstore.Store, cookies []*http.Cookie, 
 	authHelper := oauthclient.NewAuthHelper(nil, "", "", reqctx.SafeModeFrom)
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/index.html").Once()
-	HandleIndexGet(authHelper, httpHelper, store, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleIndexGet(authHelper, httpHelper, store, indexPageAccessStub{admin: true}, nil, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
 		withCookies(handlertest.Request(http.MethodGet, "/", opts...), cookies))
 	return handlertest.Bind(t, httpHelper)
 }
@@ -181,7 +181,7 @@ func TestHandleIndexGet_ReadsTheSignedInAdministratorFromTheTokenSet(t *testing.
 	serve := func(opts ...handlertest.Option) map[string]interface{} {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/index.html").Once()
-		HandleIndexGet(authHelper, httpHelper, store, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
+		HandleIndexGet(authHelper, httpHelper, store, indexPageAccessStub{admin: true}, nil, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
 			handlertest.Request(http.MethodGet, "/", opts...))
 		return handlertest.Bind(t, httpHelper)
 	}
@@ -278,7 +278,7 @@ func TestHandleIndexGet_AnswersTheErrorPageWhenTheSessionCannotBeReadOrSaved(t *
 			httpHelper := handlersmocks.NewHTTPHelper(t)
 			httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Return().Once()
 
-			HandleIndexGet(nil, httpHelper, store, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleIndexGet(nil, httpHelper, store, indexPageAccessStub{admin: true}, nil, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
 				handlertest.Request(http.MethodGet, "/"))
 
 			httpHelper.AssertExpectations(t)
@@ -344,7 +344,7 @@ func TestHandleIndexGet_ShowsTheQuerysNoticeOnlyToAVisitorNotSignedIn(t *testing
 	serve := func(target string, opts ...handlertest.Option) map[string]interface{} {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/index.html").Once()
-		HandleIndexGet(authHelper, httpHelper, store, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
+		HandleIndexGet(authHelper, httpHelper, store, indexPageAccessStub{admin: true}, nil, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
 			handlertest.Request(http.MethodGet, target, opts...))
 		return handlertest.Bind(t, httpHelper)
 	}
@@ -355,9 +355,9 @@ func TestHandleIndexGet_ShowsTheQuerysNoticeOnlyToAVisitorNotSignedIn(t *testing
 	}))["SessionEnded"], "a signed-in administrator")
 	assert.Equal(t, false, serve("/")["SessionEnded"], "no query")
 
-	reload := serve("/?session-ended=seen&return_to=%2Faccount%2Femail")
+	reload := serve("/?session-ended=seen&return_to=%2Fadmin%2Fusers")
 	assert.Equal(t, false, reload["SessionEnded"])
-	assert.Equal(t, "/account/email", reload["AccountLink"])
+	assert.Equal(t, "/admin/users", reload["AdminLink"])
 }
 
 // #427 decision 18: the page RequiresScope sends a signed-in administrator without the scope to is a
@@ -422,26 +422,12 @@ func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T)
 		first := serveIndex(t, store, cookies)
 		assert.Equal(t, true, first["SessionEnded"])
 		assert.Equal(t, "/admin/users/7/details?page=2", first["AdminLink"])
-		assert.Equal(t, "/account/profile", first["AccountLink"])
+		assert.NotContains(t, first, "AccountLink")
 
 		second := serveIndex(t, store, cookies)
 		assert.Equal(t, false, second["SessionEnded"])
 		assert.Equal(t, "/admin/users/7/details?page=2", second["AdminLink"])
-		assert.Equal(t, "/account/profile", second["AccountLink"])
-	})
-
-	t.Run("account page return_to drives AccountLink once", func(t *testing.T) {
-		store := newMemoryStore(t)
-		cookies := seedSession(t, store, map[string]any{})
-
-		w := httptest.NewRecorder()
-		HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w,
-			withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended?return_to=%2Faccount%2Femail"), cookies))
-		require.Equal(t, http.StatusFound, w.Code)
-
-		first := serveIndex(t, store, cookies)
-		assert.Equal(t, "/account/email", first["AccountLink"])
-		assert.Equal(t, "/admin", first["AdminLink"])
+		assert.NotContains(t, second, "AccountLink")
 	})
 
 	t.Run("foreign return_to is ignored", func(t *testing.T) {
@@ -456,7 +442,7 @@ func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T)
 		first := serveIndex(t, store, cookies)
 		assert.Equal(t, true, first["SessionEnded"])
 		assert.Equal(t, "/admin", first["AdminLink"])
-		assert.Equal(t, "/account/profile", first["AccountLink"])
+		assert.NotContains(t, first, "AccountLink")
 	})
 }
 

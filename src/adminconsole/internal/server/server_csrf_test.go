@@ -40,7 +40,7 @@ func TestInitMiddleware_CSRFPolicy(t *testing.T) {
 		// Claim 2: a mounted protected route is still refused. Every admin page is a
 		// cookie-authenticated form, which is exactly what CSRF defends.
 		{"POST /admin/clients is refused", "/admin/clients", true, http.StatusForbidden},
-		{"POST /account/profile is refused", "/account/profile", true, http.StatusForbidden},
+		{"POST /auth/account/profile is refused", "/auth/account/profile", true, http.StatusForbidden},
 		// The console's sign-out, a POST since #411 so that the origin check guards it: exempting it
 		// would let any site's form sign the administrator out of the console and of SSO.
 		{"POST /auth/logout is refused", "/auth/logout", true, http.StatusForbidden},
@@ -127,7 +127,7 @@ func csrfProbe(t *testing.T, path string, headers map[string]string) *httptest.R
 		"/auth/callback",
 		"/auth/callback-extra",
 		"/admin/clients",
-		"/account/profile",
+		"/auth/account/profile",
 		"/auth/logout",
 	} {
 		s.router.Post(mounted, ok)

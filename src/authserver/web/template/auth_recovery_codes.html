@@ -23,7 +23,7 @@
 </div>
 {{ else }}
 <h1 class="auth-title">{{ T $.ctx "auth.recovery_codes.shown_title" }}</h1>
-<p class="auth-lead">{{ T $.ctx "auth.recovery_codes.shown_lead" }}</p>
+<p class="auth-lead">{{ if .accountHubEnabled }}{{ T $.ctx "auth.recovery_codes.shown_lead_hub" }}{{ else }}{{ T $.ctx "auth.recovery_codes.shown_lead" }}{{ end }}</p>
 {{ end }}
 
 <form method="post" class="stacked mt-4" novalidate data-submit-once>

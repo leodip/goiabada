@@ -101,31 +101,15 @@ func TestSimplifiedChinese_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.
 			`"><bdi dir="ltr">`+last.Format("2006-01-02 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
-	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "zh-Hans", true)
+	out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+		"user":     &api.UserResponse{ID: 7, Email: "alice@example.com"},
+		"sessions": sessions,
+		"page":     "1",
+		"query":    "",
+	}, "zh-Hans", true)
 
 	for _, cell := range cells {
 		assert.Contains(t, out, cell)
-	}
-}
-
-// The account's recovery codes page in Simplified Chinese says how many recovery codes are unused, and
-// that none are in a sentence of its own.
-func TestSimplifiedChinese_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
-	for _, tc := range []struct {
-		remaining int
-		want      string
-	}{
-		{1, "您的10个恢复代码中有1个未使用。"},
-		{2, "您的10个恢复代码中有2个未使用。"},
-		{10, "您的10个恢复代码中有10个未使用。"},
-		{0, "您没有未使用的恢复代码。"},
-	} {
-		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
-				"status": recoverySet(tc.remaining),
-			}, "zh-Hans", true)
-			assert.Contains(t, out, tc.want)
-		})
 	}
 }
 
@@ -233,13 +217,11 @@ func TestSimplifiedChinese_ABrandsEditorCountsItsClientsAndFailingPairs(t *testi
 	}
 }
 
-// The home page's cards are titled in Simplified Chinese, administration as 管理.
+// The home page's card is titled in Simplified Chinese, administration as 管理.
 func TestSimplifiedChinese_TheHomePageCards(t *testing.T) {
 	out := renderPage(t, "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 		"AuthServerBaseURL": "https://auth.example",
-		"AccountLink":       "/account/profile",
 		"AdminLink":         "/admin/clients",
 	}, nil, "zh-Hans", true)
 	assert.Contains(t, out, `<span class="link-row-title">管理</span>`)
-	assert.Contains(t, out, `<span class="link-row-title">您的账户</span>`)
 }

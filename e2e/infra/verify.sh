@@ -117,7 +117,7 @@ admin_sign_in_reaches_auth() {
   local jar result
   jar="$(mktemp)"
   result="$(curl -sS -L -c "$jar" -b "$jar" --max-time 30 -w '\n%{http_code} %{url_effective}' \
-    "https://$E2E_ADMIN_HOST/account/profile")"
+    "https://$E2E_ADMIN_HOST/admin/users")"
   rm -f "$jar"
   local last="${result##*$'\n'}"
   [[ "$last" == "200 https://$E2E_AUTH_HOST/auth/pwd?"* ]] || { echo "ended at $last"; return 1; }

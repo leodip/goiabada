@@ -54,13 +54,12 @@ type sessionBumper interface {
 }
 
 type TokenIssuer struct {
-	database            tokenIssuerDatabase
-	baseURL             string
-	adminConsoleBaseURL string
-	dataCipher          *encryption.DataCipher
-	sessions            sessionBumper
-	registry            *signinmethods.Registry
-	now                 func() time.Time
+	database   tokenIssuerDatabase
+	baseURL    string
+	dataCipher *encryption.DataCipher
+	sessions   sessionBumper
+	registry   *signinmethods.Registry
+	now        func() time.Time
 }
 
 func (ti *TokenIssuer) currentTime() time.Time {
@@ -86,14 +85,13 @@ func (ti *TokenIssuer) registryOrDefault() *signinmethods.Registry {
 	return ti.registry
 }
 
-func NewTokenIssuer(database tokenIssuerDatabase, baseURL string, adminConsoleBaseURL string,
+func NewTokenIssuer(database tokenIssuerDatabase, baseURL string,
 	dataCipher *encryption.DataCipher, sessions sessionBumper) *TokenIssuer {
 	return &TokenIssuer{
-		database:            database,
-		baseURL:             baseURL,
-		adminConsoleBaseURL: adminConsoleBaseURL,
-		dataCipher:          dataCipher,
-		sessions:            sessions,
-		registry:            signinmethods.Default(),
+		database:   database,
+		baseURL:    baseURL,
+		dataCipher: dataCipher,
+		sessions:   sessions,
+		registry:   signinmethods.Default(),
 	}
 }

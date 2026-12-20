@@ -46,10 +46,10 @@ func TestInitRoutes_SafeModeOnAConsoleURLLastsForTheSession(t *testing.T) {
 	assert.NotContains(t, later.Body.String(), "brand/7/colors.css")
 	assert.Contains(t, later.Body.String(), "Sign out to leave safe mode.")
 
-	account := serveRouting(s, http.MethodGet, "/account/data", nil, cookies...)
-	require.Equal(t, http.StatusOK, account.Code, account.Body.String())
-	assert.Contains(t, account.Body.String(), `<link rel="stylesheet" href="https://id.example.test/brand/7/safe-stylesheet.css?v=3">`)
-	assert.NotContains(t, account.Body.String(), "Sign out to leave safe mode.", "the notice is on admin pages alone")
+	home := serveRouting(s, http.MethodGet, "/", nil, cookies...)
+	require.Equal(t, http.StatusOK, home.Code, home.Body.String())
+	assert.Contains(t, home.Body.String(), `<link rel="stylesheet" href="https://id.example.test/brand/7/safe-stylesheet.css?v=3">`)
+	assert.NotContains(t, home.Body.String(), "Sign out to leave safe mode.", "the notice is on admin pages alone")
 
 	other, otherCookies := newSignedInConsoleWithBrand(t, scope, safeModeBrand, turnstileSettingsAPI)
 	page := serveRouting(other, http.MethodGet, "/admin/settings/turnstile", nil, otherCookies...)
@@ -64,7 +64,7 @@ func TestInitRoutes_SafeModeOnAConsoleURLLastsForTheSession(t *testing.T) {
 func TestInitRoutes_ASignInFromASafeConsoleURLAsksForSafeMode(t *testing.T) {
 	s, authServerURL := newRoutingTestServer(t)
 
-	for _, target := range []string{"/admin/clients?goiabada_safe_mode=true", "/account/profile?goiabada_safe_mode=true"} {
+	for _, target := range []string{"/admin/clients?goiabada_safe_mode=true", "/admin?goiabada_safe_mode=true"} {
 		rec := serveRouting(s, http.MethodGet, target, nil)
 		require.Equal(t, http.StatusFound, rec.Code, target)
 		location := rec.Header().Get("Location")
@@ -94,7 +94,7 @@ func TestInitRoutes_ASafeHomePagesLinksStartSafeSignIns(t *testing.T) {
 			href := html.UnescapeString(match[1])
 			parsed, err := url.Parse(href)
 			require.NoError(t, err)
-			if parsed.Path == "/admin" || parsed.Path == "/account/profile" {
+			if parsed.Path == "/admin" {
 				found[parsed.Path] = href
 			}
 		}
@@ -103,8 +103,7 @@ func TestInitRoutes_ASafeHomePagesLinksStartSafeSignIns(t *testing.T) {
 
 	safe := hrefs("/?goiabada_safe_mode=true")
 	assert.Equal(t, map[string]string{
-		"/account/profile": "/account/profile?goiabada_safe_mode=true",
-		"/admin":           "/admin?goiabada_safe_mode=true",
+		"/admin": "/admin?goiabada_safe_mode=true",
 	}, safe)
 	for path, href := range safe {
 		signIn := serveRouting(s, http.MethodGet, href, nil)
@@ -118,8 +117,7 @@ func TestInitRoutes_ASafeHomePagesLinksStartSafeSignIns(t *testing.T) {
 
 	for _, target := range []string{"/", "/?goiabada_safe_mode=false"} {
 		assert.Equal(t, map[string]string{
-			"/account/profile": "/account/profile",
-			"/admin":           "/admin",
+			"/admin": "/admin",
 		}, hrefs(target), target)
 	}
 }

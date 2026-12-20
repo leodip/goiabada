@@ -918,10 +918,10 @@ func TestHandleActivatePost_HappyPath(t *testing.T) {
 	pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
 		"/account_register_activation_result.html", mock.MatchedBy(func(data map[string]interface{}) bool {
 			_, expired := data["linkHasExpired"]
-			return !expired && data["adminConsoleBaseUrl"] == testAdminConsoleBaseURL
+			return !expired && data["accountHubUrl"] == ""
 		})).Return(nil).Once()
 
-	handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+	handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 	rr := httptest.NewRecorder()
 	sent := postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash)
 	handler.ServeHTTP(rr, sent)
@@ -1016,7 +1016,7 @@ func TestHandleActivatePost_PasswordFieldRejections(t *testing.T) {
 			database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), activateTestEmail).Return(nil, nil).Once()
 			expectRenderedActivationFormError(pageRenderer, continuationID)
 
-			handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+			handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 			rr := httptest.NewRecorder()
 			handler.ServeHTTP(rr, withMarker(t, store, postActivationRequest(tc.password, tc.passwordConfirmation, continuationID),
 				emaillinks.LinkMarkerFlowAccountActivate, 7, codeHash))
@@ -1117,7 +1117,7 @@ func TestHandleActivatePost_RefusalsCreateNothing(t *testing.T) {
 			sent := tc.request(t, store)
 			logs := logtest.CaptureSlog(t)
 
-			handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+			handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 			handler.ServeHTTP(httptest.NewRecorder(), sent)
 
 			assertRefusalNotLogged(t, logs)
@@ -1157,7 +1157,7 @@ func TestHandleActivatePost_AddressTaken(t *testing.T) {
 		expectRenderedLinkExpiredAt(pageRenderer, http.StatusBadRequest)
 		expectAuditFailedActivationCode(auditLogger, "address_taken", 7)
 
-		handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 		handler.ServeHTTP(httptest.NewRecorder(), postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash))
 
 		userCreator.AssertNotCalled(t, "CreateUserInTransaction", mock.Anything, mock.Anything, mock.Anything)
@@ -1189,7 +1189,7 @@ func TestHandleActivatePost_AddressTaken(t *testing.T) {
 		expectRenderedLinkExpiredAt(pageRenderer, http.StatusBadRequest)
 		expectAuditFailedActivationCode(auditLogger, "address_taken", 7)
 
-		handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 		handler.ServeHTTP(httptest.NewRecorder(), postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash))
 
 		require.ErrorIs(t, stub.BodyErr, data.ErrUniqueViolation, "the body handed the refused insert to the helper, which rolls back")
@@ -1281,7 +1281,7 @@ func TestHandleActivatePost_AFailureCommitsNothing(t *testing.T) {
 			stub := tc.arrange(database, userCreator, codeHash)
 			pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
 
-			handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+			handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 			handler.ServeHTTP(httptest.NewRecorder(), postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash))
 
 			if tc.wantBodyErr {
@@ -1323,7 +1323,7 @@ func TestHandleActivatePost_DeletedMeanwhile(t *testing.T) {
 	expectRenderedLinkExpiredAt(pageRenderer, http.StatusBadRequest)
 	expectAuditFailedActivationCode(auditLogger, "code_no_longer_outstanding", 0)
 
-	handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+	handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 	handler.ServeHTTP(httptest.NewRecorder(), postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash))
 
 	require.Error(t, stub.BodyErr, "the refusal leaves the transaction through the helper's rollback, account included")
@@ -1349,7 +1349,7 @@ func TestHandleActivatePost_SelfRegistrationDisabled(t *testing.T) {
 	pageRenderer.On("NotFound", mock.Anything, mock.Anything).Once()
 	logs := logtest.CaptureSlog(t)
 
-	handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+	handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 	handler.ServeHTTP(httptest.NewRecorder(), sent)
 
 	assertSelfRegistrationDisabledLogged(t, logs)
@@ -1399,7 +1399,7 @@ func TestHandleActivatePost_LinkMarkerCleanupFailureNamesUserID(t *testing.T) {
 	sent := postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash)
 	clearErr := errs.New("the session backend is unavailable")
 	handler := HandleActivatePost(pageRenderer, unclearableSessionStore{ConditionalStore: store, err: clearErr},
-		heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
 	logs := logtest.CaptureSlog(t)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, sent)
@@ -1518,7 +1518,7 @@ func TestHandleActivate_UsernameModeAndPolicyRefusals(t *testing.T) {
 
 		req := postUsernameActivationWithMarker(t, store, "bad name!", chosenPassword, 7, codeHash)
 		HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger,
-			testBaseURL, testAdminConsoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+			testBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NotNil(t, rendered)
 		assert.Equal(t, "username", rendered["errorField"])
@@ -1556,7 +1556,7 @@ func TestHandleActivate_UsernameModeAndPolicyRefusals(t *testing.T) {
 
 		req := postUsernameActivationWithMarker(t, store, "TakenUser", chosenPassword, 7, codeHash)
 		HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger,
-			testBaseURL, testAdminConsoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+			testBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NotNil(t, rendered)
 		assert.Equal(t, "username", rendered["errorField"])
@@ -1587,7 +1587,7 @@ func TestHandleActivate_UsernameModeAndPolicyRefusals(t *testing.T) {
 
 		req := postUsernameActivationWithMarker(t, store, "Ana23", chosenPassword, 7, codeHash)
 		HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger,
-			testBaseURL, testAdminConsoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+			testBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		database.AssertNotCalled(t, "DeletePreRegistration", mock.Anything, mock.Anything, mock.Anything)
 		pageRenderer.AssertExpectations(t)

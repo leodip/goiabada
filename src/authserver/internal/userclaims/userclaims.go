@@ -20,7 +20,8 @@
 //     /userinfo the ones its handler is constructed with, issuance the ones injected into
 //     TokenIssuer, all from the loaded configuration. The mapper reads no configuration of its
 //     own. That is Mapper.BaseURL, the auth server's, which serves the picture, and
-//     Mapper.AdminConsoleBaseURL, the admin console's, which serves the user's profile page.
+//     Mapper.BaseURL, which serves both the picture claim and (when Settings.AccountHubEnabled is
+//     true) the profile claim (#1277).
 //   - which of a group's, attribute's or role's two include flags decides. /userinfo reads
 //     IncludeInIDToken at every filter site; issuance reads IncludeInAccessToken in the access
 //     token and IncludeInIDToken in the ID token. That is Mapper.Inclusion.
@@ -244,11 +245,13 @@ func (i Inclusion) includesRole(role record.Role) bool {
 type Mapper struct {
 	// Database backs the picture claim and is only reached under the profile scope.
 	Database Database
-	// BaseURL is the auth server's public URL, which the picture claim is built from.
+	// BaseURL is the auth server's public URL, which the picture claim and (when the Account Hub
+	// is enabled) the profile claim are built from (#1277).
 	BaseURL string
-	// AdminConsoleBaseURL is the admin console's public URL, which the profile claim is built
-	// from: the user's own profile page is the console's /account/profile (#527).
-	AdminConsoleBaseURL string
+	// Settings holds the live deployment settings. When Settings != nil &&
+	// Settings.AccountHubEnabled, the profile claim is set to BaseURL + "/account/profile";
+	// otherwise the profile claim is omitted (OIDC Core §5.1, #1277).
+	Settings *record.Settings
 	// Inclusion filters groups, attributes and roles. The zero value is the ID token's flag.
 	Inclusion Inclusion
 }
@@ -277,7 +280,7 @@ func (m Mapper) AddOpenIDConnectClaims(ctx context.Context, tx *sql.Tx, claims j
 		addClaimIfNotEmpty(claims, "family_name", user.FamilyName)
 		addClaimIfNotEmpty(claims, "nickname", user.Nickname)
 		addClaimIfNotEmpty(claims, "preferred_username", user.Username)
-		claims["profile"] = fmt.Sprintf("%v/account/profile", m.AdminConsoleBaseURL)
+		addClaimIfNotEmpty(claims, "profile", m.Settings.AccountURL(m.BaseURL, "/account/profile"))
 		addClaimIfNotEmpty(claims, "website", user.Website)
 		addClaimIfNotEmpty(claims, "gender", user.Gender)
 		if user.BirthDate.Valid {

@@ -139,6 +139,24 @@ func TestSeed_FreshInstallation(t *testing.T) {
 			givenEmail, givenEmail)
 	})
 
+	t.Run("admin-console-client URIs are seeded", func(t *testing.T) {
+		consoleClient, err := h.DB.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, consoleClient)
+
+		cfg := seedConfig(givenEmail)
+		require.NoError(t, h.DB.ClientLoadRedirectURIs(ctx, nil, consoleClient))
+		require.NoError(t, h.DB.ClientLoadPostLogoutRedirectURIs(ctx, nil, consoleClient))
+		require.NoError(t, h.DB.ClientLoadAccountReturnURIs(ctx, nil, consoleClient))
+
+		require.Lenf(t, consoleClient.RedirectURIs, 1, "expected one redirect URI on %s", dbType())
+		assert.Equal(t, cfg.AdminConsoleBaseURL+"/auth/callback", consoleClient.RedirectURIs[0].URI)
+		require.Lenf(t, consoleClient.PostLogoutRedirectURIs, 1, "expected one sign-out redirect URI on %s", dbType())
+		assert.Equal(t, cfg.AdminConsoleBaseURL, consoleClient.PostLogoutRedirectURIs[0].URI)
+		require.Lenf(t, consoleClient.AccountReturnURIs, 1, "expected one account return URI on %s", dbType())
+		assert.Equal(t, cfg.AdminConsoleBaseURL, consoleClient.AccountReturnURIs[0].URI)
+	})
+
 	t.Run("authserver permissions are the built-ins", func(t *testing.T) {
 		resource, err := h.DB.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
 		require.NoError(t, err)
@@ -392,7 +410,7 @@ func (f *seedFaultDB) RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) 
 func seededRowCounts(t *testing.T, h *isolatedDB) map[string]int {
 	t.Helper()
 	counts := map[string]int{}
-	for _, table := range []string{"clients", "redirect_uris", "post_logout_redirect_uris", "users", "resources", "permissions",
+	for _, table := range []string{"clients", "redirect_uris", "post_logout_redirect_uris", "client_account_return_uris", "users", "resources", "permissions",
 		"clients_permissions", "users_permissions", "roles", "roles_permissions", "users_roles", "key_pairs", "brands", "settings"} {
 		var n int
 		require.NoError(t, h.SQL.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&n), table)
