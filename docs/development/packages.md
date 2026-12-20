@@ -857,9 +857,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   a `goiabada_safe_mode=true` URL) links the safe twin of that stylesheet, or none when the auth
   server publishes no safe links, and an admin page then draws a notice, which the auth server's
   switch (`safeMode` on the published brand) draws too (#816). Production files here may name
-  `apiclient.APIError`, while `forbidigo` in `.golangci.yml` refuses
+  `apiclient.APIError` and `apiclient.IsCanonicalRememberedBrowserManagementID`, while `forbidigo`
+  in `.golangci.yml` refuses
   `apiclient.NewAuthServerClient`, `apiclient.AuthServerClient` and method calls on a client value
-  (#440, #803)
+  (#440, #803, #1178)
 - `web/template/` - Admin UI templates
 
 ## Configuration

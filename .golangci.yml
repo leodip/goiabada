@@ -170,9 +170,9 @@ linters:
       # type aliases of context.Context), and does not see Value promoted
       # through a struct or named interface that embeds context.Context.
       #
-      # Admin console renderers import internal/apiclient for APIError,
-      # never to construct or call the admin API client
-      # (docs/development/packages.md): apiclient.NewAuthServerClient,
+      # Admin console renderers import internal/apiclient for APIError and
+      # IsCanonicalRememberedBrowserManagementID, never to construct or call the
+      # admin API client (docs/development/packages.md): apiclient.NewAuthServerClient,
       # apiclient.AuthServerClient, and any method called on a value of that
       # type are refused in internal/render's own production files (not its
       # subdirectories or tests). As with BeginTx above, forbidigo does not see
@@ -735,7 +735,8 @@ linters:
       - path: (_test\.go$|^src/(authserver|adminconsole)/internal/reqctx/[^/]+\.go$)
         linters: [forbidigo]
         text: 'because "read and write request-scoped values through internal/reqctx'
-      # Admin console renderers name apiclient.APIError on purpose,
+      # Admin console renderers name apiclient.APIError and
+      # apiclient.IsCanonicalRememberedBrowserManagementID on purpose,
       # but never construct or call AuthServerClient; only
       # internal/render's own production files (not its subdirectories or tests)
       # are held to this rule.
