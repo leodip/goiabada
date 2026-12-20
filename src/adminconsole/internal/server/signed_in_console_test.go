@@ -26,7 +26,7 @@ import (
 
 // newSignedInConsole is the real route table over a registry composed as main composes it, and the
 // cookies of a session it accepts: a signed ID token for the console's client and a token response
-// granting scope, past the whole adminAuth chain. The auth server behind it answers the public
+// granting scope, past the whole adminGroupAuth chain. The auth server behind it answers the public
 // settings and the JWKS itself and hands every other request, the admin API's, to adminAPI. The
 // tests that reach a page as a signed-in user build that user here, so a change to what the console
 // accepts as a session is made once.

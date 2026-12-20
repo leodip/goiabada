@@ -159,12 +159,12 @@ func TestRegisterRoutes_AnUnmatchedPathMeetsTheApplicationChainFirst(t *testing.
 	}
 }
 
-// Under /admin and /account an anonymous visitor is sent to sign in whatever the path, a made-up
-// one or a POST-only submission address included, and whatever the method, so nobody signed out
-// can tell a real route from a made-up one. Behind the guards a made-up path is the console's 404
-// page, under /auth for anyone and under /admin and /account for a signed-in visitor, where chi
-// answered plain text (#462 decision 2). A guard refusal never leaks an Allow header from a 405
-// fallback (#1153 decision 4).
+// Under /admin and /auth/account an anonymous visitor is sent to sign in whatever the path, a
+// made-up one or a POST-only submission address included, and whatever the method, so nobody
+// signed out can tell a real route from a made-up one. Behind the guards a made-up path is the
+// console's 404 page, under /auth for anyone and under /admin for a signed-in administrator, where
+// chi answered plain text (#462 decision 2), and retired /account/* paths answer 404 (#1277). A
+// guard refusal never leaks an Allow header from a 405 fallback (#1153 decision 4).
 func TestRegisterRoutes_AnUnmatchedPathUnderAGroupMeetsItsGuardsFirst(t *testing.T) {
 	s, authServerURL := newRoutingTestServer(t)
 

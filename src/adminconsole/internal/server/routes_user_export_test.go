@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The Download data button's route, through the real route table and the whole adminAuth chain,
+// The Download data button's route, through the real route table and the whole adminGroupAuth chain,
 // against an auth server answering the export as it does, compressed (#781 decisions 5 and 7).
 // The browser receives the auth server's bytes and the headers that describe them, and only a
 // same-origin form starts the download: a link another site could follow, or its own form, is not

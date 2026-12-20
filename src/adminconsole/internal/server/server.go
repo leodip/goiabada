@@ -523,9 +523,9 @@ const (
 
 	// readTimeout bounds the whole request, header and body. net/http starts it as it begins reading
 	// the request: on a new connection once any TLS handshake is done, on a kept-alive one once the
-	// next request's first bytes have arrived. The console's upload form refuses a source image over
-	// 3 MB and sends a 512x512 crop (image-upload.js), so 60s leaves this far above any upload the
-	// console's own pages send.
+	// next request's first bytes have arrived. The console's upload pages refuse a source image over
+	// 3 MB and send a crop at most 512 pixels on its longest side (image-upload.js), so 60s leaves
+	// this far above any upload the console's own pages send.
 	readTimeout = 60 * time.Second
 
 	// writeTimeout must outlast the body read plus the slowest handler, because a handler that runs
@@ -674,7 +674,7 @@ func (s *Server) applicationChain() []func(http.Handler) http.Handler {
 		// AuthContext concept (identity comes from the session later in the
 		// chain), so authHelper is nil. The signed-in user's page language,
 		// which wins over all three, is applied per route in routes.go inside
-		// baseAuth/accountAuth/adminAuth, right after SessionHandler, and in
+		// baseAuth/adminGroupAuth, right after SessionHandler, and in
 		// front of the not-found page wherever it answers.
 		//
 		// It goes first so that everything below it can answer a request in the
@@ -744,20 +744,22 @@ const (
 	// callback's form_post carries a code and a state, a few hundred bytes (#426).
 	defaultBodyLimit = 64 << 10
 
-	// pageBodyLimit bounds the signed-in pages under /admin and /account: their forms, and the
+	// pageBodyLimit bounds the signed-in pages under /admin: their forms, and the
 	// JSON lists some of them send, which the console forwards to an auth server API that is
 	// itself bounded at 1 MiB (#426).
 	pageBodyLimit = 1 << 20
 
-	// uploadBodyLimit bounds the three image uploads. The console's upload page refuses a source
-	// file over 3 MB and sends a 512x512 crop of it (maxSize in web/static/image-upload.js), and
-	// 64 KiB above that covers the multipart framing. It is not the auth server's
-	// GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES, which this binary does not read: a deployment that
-	// raises that setting still uploads through this page, which stops at 3 MB (#426).
+	// uploadBodyLimit bounds the two admin image uploads (client logo and user picture). The
+	// console's upload pages refuse a source file over 3 MB and send a crop at most 512 pixels on
+	// its longest side (maxSize in web/static/image-upload.js), and 64 KiB above that covers the
+	// multipart framing. It is not the auth server's GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES, which
+	// this binary does not read: a deployment that raises that setting still uploads through these
+	// pages, which stop at 3 MB (#426).
 	uploadBodyLimit = 3<<20 + 64<<10
 
 	// brandAssetMultipartAllowance is what a brand asset's upload may carry beyond its kind's byte
-	// limit: the multipart framing around the file, as uploadBodyLimit allows the three image uploads.
+	// limit: the multipart framing around the file, as uploadBodyLimit allows the two admin image
+	// uploads.
 	brandAssetMultipartAllowance = 64 << 10
 )
 

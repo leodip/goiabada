@@ -14,7 +14,7 @@ import (
 // package qualifier tells their registrations apart. Until #483 no test in this package reached a
 // list page as a signed-in administrator, so two registrations swapped would have rendered the
 // wrong page unnoticed: each handler's tests call the function directly. Each page is requested
-// here through the real route table, past the whole adminAuth chain, against an auth server that
+// here through the real route table, past the whole adminGroupAuth chain, against an auth server that
 // records which admin API path it is asked for. Swapping any two registrations fails: a page that
 // reaches another area's endpoint, or none, does not pass.
 func TestInitRoutes_EachAdminListPageReachesItsOwnAreasEndpoint(t *testing.T) {
