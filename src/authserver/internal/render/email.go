@@ -58,7 +58,7 @@ func (h *Renderer) RenderEmail(r *http.Request, email *emailtemplate.Email, valu
 		// lang is one of the built-in catalogs' tags, so the recipient's language is exactly it.
 		ctx = i18n.WithRecipientLanguage(ctx, lang, "")
 	}
-	return h.drawEmail(ctx, email, lang, h.textToSend(ctx, email, lang), values, RequestPageBrand(ctx, h.brands))
+	return h.drawEmail(ctx, email, lang, h.textToSend(ctx, email, lang, values), values, RequestPageBrand(ctx, h.brands))
 }
 
 // RenderEmailSample renders email in lang with text, as given and unchecked, the way RenderEmail
@@ -98,7 +98,7 @@ func (h *Renderer) drawEmail(ctx context.Context, email *emailtemplate.Email, la
 	values.AppName = settings.AppName
 
 	frame := emailFrameOf(ctx, settings.AppName, brand, h.baseURL)
-	rendered, err := email.Render(lang, text, values, emailLookOf(frame))
+	rendered, err := email.ForValues(values).Render(lang, text, values, emailLookOf(frame))
 	if err != nil {
 		return emailtemplate.Message{}, errs.Wrap(err, "unable to render the email "+email.ID)
 	}
@@ -165,17 +165,18 @@ func (h *Renderer) emailFrameSet() (*templateSet, error) {
 // rule a save would refuse it for today (decision 8), and when the edit cannot be read (decision 16):
 // a reset link or a security notice in the built-in wording is better than one that does not arrive.
 // The two last are logged, naming the email and the language and never the text.
-func (h *Renderer) textToSend(ctx context.Context, email *emailtemplate.Email, lang string) emailtemplate.Text {
+func (h *Renderer) textToSend(ctx context.Context, email *emailtemplate.Email, lang string, values emailtemplate.Values) emailtemplate.Text {
+	target := email.ForValues(values)
 	if h.edits == nil {
-		return email.BuiltIn[lang]
+		return target.BuiltIn[lang]
 	}
 	edit, err := h.edits.GetEmailTemplate(ctx, nil, email.ID, lang)
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to read the email template edit, so the email is sent with the built-in text",
 			"email_template", email.ID, "language", lang, "error", err)
-		return email.BuiltIn[lang]
+		return target.BuiltIn[lang]
 	}
-	text, problems := email.TextToSend(lang, edit)
+	text, problems := email.TextToSendForValues(lang, edit, values)
 	if len(problems) > 0 {
 		slog.WarnContext(ctx, "the email template edit is invalid, so the email is sent with the built-in text",
 			"email_template", email.ID, "language", lang, "problems", problems.Broken())

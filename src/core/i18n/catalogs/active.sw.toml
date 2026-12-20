@@ -212,7 +212,8 @@
 "auth.recovery_codes.copy_failed_status" = "Haikuweza kunakili misimbo. Imechaguliwa, kwa hivyo unaweza kuinakili mwenyewe."
 "auth.recovery_codes.shown_page_title" = "Misimbo ya kurejesha akaunti"
 "auth.recovery_codes.shown_title" = "Misimbo yako ya kurejesha akaunti tayari imeonyeshwa"
-"auth.recovery_codes.shown_lead" = "Huonyeshwa mara moja pekee. Ikiwa hukuihifadhi, pata seti mpya katika dashibodi ya usimamizi, chini ya Akaunti, Misimbo ya kurejesha akaunti."
+"auth.recovery_codes.shown_lead" = "Huonyeshwa mara moja pekee. Ikiwa hukuihifadhi, pata seti mpya kutoka kwenye programu yako, au omba msimamizi."
+"auth.recovery_codes.shown_lead_hub" = "Huonyeshwa mara moja pekee. Ikiwa hukuihifadhi, fungua ukurasa wa akaunti yako, nenda kwenye Misimbo ya kurejesha akaunti, kisha chagua Pata misimbo mipya ya kurejesha akaunti."
 "auth.recovery_codes.continue" = "Endelea"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -235,7 +236,8 @@
 "auth.otp_enrollment.copy_failed" = "Haikuweza kunakili"
 "auth.otp_enrollment.copy_failed_status" = "Haikuweza kunakili ufunguo. Umechaguliwa, kwa hivyo unaweza kuunakili mwenyewe."
 "auth.otp_enrollment.step3" = "Ingiza msimbo wa tarakimu 6 unaoonyeshwa na programu."
-"auth.otp_enrollment.recovery_codes_hint" = "Misimbo ya kurejesha akaunti huonyeshwa mara moja baada ya hatua hii. Ukiikosa, fungua dashibodi ya usimamizi, nenda kwenye Akaunti, Misimbo ya kurejesha akaunti, kisha chagua Pata misimbo mipya ya kurejesha akaunti."
+"auth.otp_enrollment.recovery_codes_hint" = "Misimbo ya kurejesha akaunti huonyeshwa mara moja baada ya hatua hii. Ukiikosa, pata seti mpya kutoka kwenye programu yako, au omba msimamizi."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "Misimbo ya kurejesha akaunti huonyeshwa mara moja baada ya hatua hii. Ukiikosa, fungua ukurasa wa akaunti yako, nenda kwenye Misimbo ya kurejesha akaunti, kisha chagua Pata misimbo mipya ya kurejesha akaunti."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2648,7 +2650,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Pamoja na msimbo wa nchi, kama vile {{.example}}. Nafasi, vistari, nukta na mabano huondolewa inapohifadhiwa."
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "CSS maalum"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Huongezwa baada ya mitindo ya chapa hii yenyewe kwenye kurasa za seva ya uthibitishaji na kwenye kurasa za Akaunti za dashibodi ya usimamizi, si kamwe kwenye kurasa zake za usimamizi. Hadi KB 64, bila {{.import}} na bila URL yoyote isipokuwa picha ya data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Huongezwa baada ya mitindo ya chapa hii yenyewe kwenye kurasa za seva ya uthibitishaji na kwenye ukurasa wa mwanzo, wa kuondoka na kurasa nyingine za kadi za dashibodi ya usimamizi, si kamwe kwenye kurasa zake za usimamizi. Hadi KB 64, bila {{.import}} na bila URL yoyote isipokuwa picha ya data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "Onyesho la awali halionyeshi CSS maalum. Ili kuijaribu, mpe mteja wa majaribio chapa hii kisha uingie kwa mteja huyo. Ikiwa ukurasa hautumiki tena, ongeza goiabada_safe_mode=true kwenye ombi la uidhinishaji, au kwenye anwani ya dashibodi ya usimamizi, ili kuonyesha kurasa bila hiyo."
 "adminconsole.admin_branding.asset.upload" = "Pakia"
 "adminconsole.admin_branding.asset.remove" = "Ondoa"

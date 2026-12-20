@@ -28,7 +28,6 @@ func HandleAccountEmailPut(
 	auditLogger AuditLogger,
 	credentialFailures CredentialFailureRecorder,
 	dataCipher *encryption.DataCipher,
-	adminConsoleBaseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, subject, ok := accountCaller(w, r)
@@ -78,11 +77,10 @@ func HandleAccountEmailPut(
 			auditLogger,
 			dataCipher,
 			accountops.RequestEmailChangeInput{
-				Subject:             subject,
-				Email:               req.Email,
-				Settings:            settings,
-				AdminConsoleBaseURL: adminConsoleBaseURL,
-				User:                user,
+				Subject:  subject,
+				Email:    req.Email,
+				Settings: settings,
+				User:     user,
 			},
 		)
 		if err != nil {

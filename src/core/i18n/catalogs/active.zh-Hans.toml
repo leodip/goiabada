@@ -198,7 +198,8 @@
 "auth.recovery_codes.copy_failed_status" = "无法复制代码。代码已选中，您可以自行复制。"
 "auth.recovery_codes.shown_page_title" = "恢复代码"
 "auth.recovery_codes.shown_title" = "您的恢复代码已经显示过"
-"auth.recovery_codes.shown_lead" = "恢复代码只显示一次。如果您没有保存，请在管理控制台的“账户”>“恢复代码”中获取一组新代码。"
+"auth.recovery_codes.shown_lead" = "恢复代码只显示一次。如果您没有保存，请从您的应用获取一组新代码，或联系管理员。"
+"auth.recovery_codes.shown_lead_hub" = "恢复代码只显示一次。如果您没有保存，请打开您的账户页面，前往“恢复代码”，然后选择“获取新的恢复代码”。"
 "auth.recovery_codes.continue" = "继续"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -221,7 +222,8 @@
 "auth.otp_enrollment.copy_failed" = "无法复制"
 "auth.otp_enrollment.copy_failed_status" = "无法复制密钥。密钥已选中，您可以自行复制。"
 "auth.otp_enrollment.step3" = "请输入应用显示的6位一次性验证码。"
-"auth.otp_enrollment.recovery_codes_hint" = "完成此步骤后，恢复代码仅显示一次。如果您错过了它们，请打开管理控制台，前往“账户”>“恢复代码”，然后选择“获取新的恢复代码”。"
+"auth.otp_enrollment.recovery_codes_hint" = "完成此步骤后，恢复代码仅显示一次。如果您错过了它们，请从您的应用获取一组新代码，或联系管理员。"
+"auth.otp_enrollment.recovery_codes_hint_hub" = "完成此步骤后，恢复代码仅显示一次。如果您错过了它们，请打开您的账户页面，前往“恢复代码”，然后选择“获取新的恢复代码”。"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2617,7 +2619,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "包含国家/地区代码，例如 {{.example}}。保存时会去除空格、连字符、点和括号。"
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "自定义 CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "在认证服务器的页面和管理控制台的“账户”页面上，添加在此品牌自身样式之后，从不用于管理页面。最大64 KB，不能使用 {{.import}}，除 data: 图像外不能使用 URL。"
+"adminconsole.admin_branding.brand.custom_css.hint" = "在认证服务器的页面以及管理控制台的首页、退出页和其他卡片页面上，添加在此品牌自身样式之后，从不用于管理页面。最大64 KB，不能使用 {{.import}}，除 data: 图像外不能使用 URL。"
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "预览不显示自定义 CSS。要试用它，请将此品牌分配给一个测试客户端，然后登录该客户端。如果页面变得无法使用，请在授权请求或管理控制台地址中添加 goiabada_safe_mode=true，以不使用自定义 CSS 绘制页面。"
 "adminconsole.admin_branding.asset.upload" = "上传"
 "adminconsole.admin_branding.asset.remove" = "移除"

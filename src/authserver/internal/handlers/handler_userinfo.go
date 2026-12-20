@@ -36,7 +36,6 @@ func HandleUserInfoGetPost(
 	database userinfoDatabase,
 	auditLogger AuditLogger,
 	baseURL string,
-	adminConsoleBaseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -108,11 +107,12 @@ func HandleUserInfoGetPost(
 		// RequireValidSession (#1119 decision 4); unknown identity (0) never discloses a
 		// restricted role.
 		clientID, _ := reqctx.ValidatedClientIDFrom(r.Context())
+		settings, _ := reqctx.SettingsFrom(r.Context())
 		mapper := userclaims.Mapper{
-			Database:            database,
-			BaseURL:             baseURL,
-			AdminConsoleBaseURL: adminConsoleBaseURL,
-			Inclusion:           userclaims.InclusionIDToken,
+			Database:  database,
+			BaseURL:   baseURL,
+			Settings:  settings,
+			Inclusion: userclaims.InclusionIDToken,
 		}
 		mapper.AddOpenIDConnectClaims(r.Context(), nil, claims, user, scopes)
 		mapper.AddGroupClaims(claims, user, scopes)

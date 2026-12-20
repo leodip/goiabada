@@ -237,4 +237,103 @@ Atenciosamente,
 {{app_name}}`,
 		},
 	},
+	BuiltInNoLink: map[string]Text{
+		"en": {
+			Subject: "Welcome!",
+			Body: `Congratulations! Your account has been created.
+
+Best regards,
+{{app_name}}`,
+		},
+		"ar": {
+			Subject: "مرحبًا بك!",
+			Body: `تهانينا! تم إنشاء حسابك.
+
+مع أطيب التحيات،
+{{app_name}}`,
+		},
+		"de": {
+			Subject: "Willkommen!",
+			Body: `Ihr Konto wurde erstellt.
+
+Mit freundlichen Grüßen
+{{app_name}}`,
+		},
+		"es": {
+			Subject: "¡Te damos la bienvenida!",
+			Body: `¡Tu cuenta ya está creada!
+
+Un saludo,
+{{app_name}}`,
+		},
+		"fr": {
+			Subject: "Bienvenue\u00a0!",
+			Body:    "Bienvenue\u00a0! Votre compte a été créé.\n\nCordialement,\n{{app_name}}",
+		},
+		"hi": {
+			Subject: "स्वागत है!",
+			Body: `बधाई हो! आपका खाता बना दिया गया है।
+
+धन्यवाद,
+{{app_name}}`,
+		},
+		"id": {
+			Subject: "Selamat datang!",
+			Body: `Selamat! Akun Anda telah dibuat.
+
+Salam,
+{{app_name}}`,
+		},
+		"it": {
+			Subject: "Ti diamo il benvenuto!",
+			Body: `Il tuo account è stato creato.
+
+Un saluto,
+{{app_name}}`,
+		},
+		"ja": {
+			Subject: "ようこそ！",
+			Body: `アカウントが作成されました。
+
+{{app_name}}`,
+		},
+		"ko": {
+			Subject: "환영합니다!",
+			Body: `축하합니다! 계정이 만들어졌습니다.
+
+감사합니다.
+{{app_name}}`,
+		},
+		"pl": {
+			Subject: "Witamy!",
+			Body: `Gratulacje! Twoje konto zostało utworzone.
+
+Pozdrawiamy
+{{app_name}}`,
+		},
+		"pt-BR": {
+			Subject: "Bem-vindo(a)!",
+			Body: `Parabéns! Sua conta foi criada.
+
+Atenciosamente,
+{{app_name}}`,
+		},
+		"ru": {
+			Subject: "Добро пожаловать!",
+			Body: `Поздравляем! Ваш аккаунт создан.
+
+С уважением,
+{{app_name}}`,
+		},
+		"sw": {
+			Subject: "Karibu!",
+			Body:    "Hongera! Akaunti yako imefunguliwa.\n\nKwa heshima,\n{{app_name}}",
+		},
+		"zh-Hans": {
+			Subject: "欢迎！",
+			Body: `恭喜！您的账户已创建。
+
+{{app_name}}`,
+		},
+	},
 }

@@ -178,7 +178,8 @@
 "auth.recovery_codes.copy_failed_status" = "Kode tidak dapat disalin. Kode sudah dipilih, jadi Anda dapat menyalinnya sendiri."
 "auth.recovery_codes.shown_page_title" = "Kode pemulihan"
 "auth.recovery_codes.shown_title" = "Kode pemulihan Anda sudah ditampilkan"
-"auth.recovery_codes.shown_lead" = "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buat kode pemulihan baru di konsol admin, di Akun, Kode pemulihan."
+"auth.recovery_codes.shown_lead" = "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buat kode pemulihan baru dari aplikasi Anda, atau hubungi administrator."
+"auth.recovery_codes.shown_lead_hub" = "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buka halaman akun Anda, masuk ke Kode pemulihan, lalu pilih Buat kode pemulihan baru."
 "auth.recovery_codes.continue" = "Lanjutkan"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -201,7 +202,8 @@
 "auth.otp_enrollment.copy_failed" = "Tidak dapat disalin"
 "auth.otp_enrollment.copy_failed_status" = "Kunci tidak dapat disalin. Kunci sudah dipilih, jadi Anda dapat menyalinnya sendiri."
 "auth.otp_enrollment.step3" = "Masukkan kode 6 digit yang ditampilkan aplikasi."
-"auth.otp_enrollment.recovery_codes_hint" = "Kode pemulihan hanya ditampilkan sekali setelah langkah ini. Jika Anda melewatkannya, buka Akun, Kode pemulihan di konsol admin, lalu pilih Buat kode pemulihan baru."
+"auth.otp_enrollment.recovery_codes_hint" = "Kode pemulihan hanya ditampilkan sekali setelah langkah ini. Jika Anda melewatkannya, buat kode pemulihan baru dari aplikasi Anda, atau hubungi administrator."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "Kode pemulihan hanya ditampilkan sekali setelah langkah ini. Jika Anda melewatkannya, buka halaman akun Anda, masuk ke Kode pemulihan, lalu pilih Buat kode pemulihan baru."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2598,7 +2600,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Dengan kode negara, misalnya {{.example}}. Spasi, tanda hubung, titik, dan tanda kurung dihapus saat disimpan."
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "CSS kustom"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Ditambahkan setelah gaya milik merek ini di halaman server autentikasi dan di halaman Akun konsol admin, tidak pernah di halaman adminnya. Hingga 64 KB, tanpa {{.import}} dan tanpa URL selain gambar data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Ditambahkan setelah gaya milik merek ini di halaman server autentikasi dan di halaman beranda, keluar, serta halaman kartu lainnya di konsol admin, tidak pernah di halaman adminnya. Hingga 64 KB, tanpa {{.import}} dan tanpa URL selain gambar data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "Pratinjau tidak menampilkan CSS kustom. Untuk mencobanya, berikan merek ini ke client uji dan masuk ke client itu. Jika halaman menjadi tidak dapat digunakan, tambahkan goiabada_safe_mode=true ke permintaan otorisasi, atau ke alamat konsol admin, untuk menampilkan halaman tanpa CSS itu."
 "adminconsole.admin_branding.asset.upload" = "Unggah"
 "adminconsole.admin_branding.asset.remove" = "Hapus"

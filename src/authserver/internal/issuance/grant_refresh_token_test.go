@@ -21,7 +21,7 @@ import (
 func TestMintCodeRefreshTokens(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
@@ -31,6 +31,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 		UserSessionMaxLifetimeInSeconds:         2400, // 40 minutes
 		IncludeOpenIDConnectClaimsInIDToken:     true,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
+		AccountHubEnabled:                       true,
 	}
 
 	ctx := context.Background()
@@ -129,7 +130,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.Equal(t, user.GivenName, idClaims["given_name"])
 	assert.Equal(t, personname.FullName(user.GivenName, user.MiddleName, user.FamilyName), idClaims["name"])
 	assert.Equal(t, user.Username, idClaims["preferred_username"])
-	assert.Equal(t, "http://localhost:9091/account/profile", idClaims["profile"])
+	assert.Equal(t, "http://localhost:8081/account/profile", idClaims["profile"])
 	_, err = uuidtest.Parse(idClaims["jti"].(string))
 	require.NoError(t, err)
 	assertTimeClaimEqual(t, idClaims, "updated_at", now.Add(-1*time.Hour), "updated_at should be 1 hour ago")
@@ -149,7 +150,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	assert.Equal(t, user.GivenName, accessClaims["given_name"])
 	assert.Equal(t, personname.FullName(user.GivenName, user.MiddleName, user.FamilyName), accessClaims["name"])
 	assert.Equal(t, user.Username, accessClaims["preferred_username"])
-	assert.Equal(t, "http://localhost:9091/account/profile", accessClaims["profile"])
+	assert.Equal(t, "http://localhost:8081/account/profile", accessClaims["profile"])
 	assert.Equal(t, "openid profile resource1:read", accessClaims["scope"])
 	_, err = uuidtest.Parse(accessClaims["jti"].(string))
 	require.NoError(t, err)
@@ -213,7 +214,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 	for _, tc := range amrRefreshCases {
 		t.Run("preserves saved AMR on refresh: "+tc.name, func(t *testing.T) {
 			caseDB := datamocks.NewDatabase(t)
-			caseIssuer := NewTokenIssuer(caseDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			caseIssuer := NewTokenIssuer(caseDB, "http://localhost:8081", testDataCipher, nil)
 			pinIssuerClock(caseIssuer, now)
 
 			caseCode := *code
@@ -253,7 +254,7 @@ func TestMintCodeRefreshTokens(t *testing.T) {
 func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 	pinIssuerClock(tokenIssuer, now)
 
 	settings := &record.Settings{
@@ -417,7 +418,7 @@ func TestMintCodeRefreshTokens_Offline_NoIDToken(t *testing.T) {
 // TestMintROPCRefreshTokens tests ROPC refresh token flow
 func TestMintROPCRefreshTokens(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)
@@ -540,7 +541,7 @@ func TestMintROPCRefreshTokens(t *testing.T) {
 // TestMintROPCRefreshTokens_ScopeDowngrade tests requesting fewer scopes on refresh
 func TestMintROPCRefreshTokens_ScopeDowngrade(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)

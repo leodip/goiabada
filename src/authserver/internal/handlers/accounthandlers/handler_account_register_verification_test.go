@@ -96,8 +96,7 @@ func newRegisterHarness(t *testing.T) *registerHarness {
 		jobs:              &heldJobs{},
 	}
 	h.handler = HandleRegisterPost(h.pageRenderer, heldCeremonies{}, legalDocumentsInEffect{}, h.database, h.userCreator, h.emailValidator,
-		h.passwordValidator, h.emailSender, h.auditLogger, h.jobs, testDataCipher, testBaseURL,
-		testAdminConsoleBaseURL)
+		h.passwordValidator, h.emailSender, h.auditLogger, h.jobs, testDataCipher, testBaseURL)
 	return h
 }
 

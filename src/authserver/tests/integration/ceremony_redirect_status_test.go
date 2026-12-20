@@ -16,7 +16,7 @@ import (
 // The same step reached by a GET keeps its 302 (#576, decision 6).
 func TestCeremony_APasswordPostFindingNoCeremonyIs303(t *testing.T) {
 	pwdURL := appConfig.AuthServer.BaseURL + "/auth/pwd"
-	accountPage := appConfig.AdminConsole.BaseURL + "/account/profile"
+	accountPage := appConfig.AuthServer.BaseURL + "/account"
 
 	t.Run("POST", func(t *testing.T) {
 		form := url.Values{

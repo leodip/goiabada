@@ -184,7 +184,7 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 
 	t.Run("authorization code exchange", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(11, "alice@example.com")
 		code := scopedLoadCode(now, "openid email", user)
 		code.Nonce = "n-0S6_WzA2Mj"
@@ -214,7 +214,7 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 
 	t.Run("password grant", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(12, "alice@example.com")
 		client := &record.Client{ID: 3, ClientIdentifier: "legacy-app"}
 
@@ -236,7 +236,7 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 
 	t.Run("implicit both tokens", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(13, "alice@example.com")
 		input := &ImplicitGrantInput{
 			Client:            &record.Client{ID: 4, ClientIdentifier: "spa"},
@@ -261,7 +261,7 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 
 	t.Run("implicit id_token alone", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(14, "alice@example.com")
 		input := &ImplicitGrantInput{
 			Client:            &record.Client{ID: 4, ClientIdentifier: "spa"},
@@ -287,7 +287,7 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 	t.Run("authorization code refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 15}}
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, sessions)
 		user := scopedLoadUser(15, "alice@example.com")
 		input := scopedLoadCodeRefreshInput(now, "openid email", "", user)
 
@@ -309,7 +309,7 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 
 	t.Run("password grant refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(16, "alice@example.com")
 		input := scopedLoadROPCRefreshInput(now, "openid email", "", user)
 
@@ -341,7 +341,7 @@ func TestScopedUserLoads_AttributesWithoutGroupsLoadsAllThreeAndIncludesGroupAtt
 
 	t.Run("authorization code exchange", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(21, "alice@example.com")
 		code := scopedLoadCode(now, "openid attributes", user)
 
@@ -365,7 +365,7 @@ func TestScopedUserLoads_AttributesWithoutGroupsLoadsAllThreeAndIncludesGroupAtt
 
 	t.Run("password grant", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(22, "alice@example.com")
 		client := &record.Client{ID: 3, ClientIdentifier: "legacy-app"}
 
@@ -388,7 +388,7 @@ func TestScopedUserLoads_AttributesWithoutGroupsLoadsAllThreeAndIncludesGroupAtt
 
 	t.Run("implicit both tokens", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(23, "alice@example.com")
 		input := &ImplicitGrantInput{
 			Client:            &record.Client{ID: 4, ClientIdentifier: "spa"},
@@ -414,7 +414,7 @@ func TestScopedUserLoads_AttributesWithoutGroupsLoadsAllThreeAndIncludesGroupAtt
 
 	t.Run("implicit id_token alone", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(24, "alice@example.com")
 		input := &ImplicitGrantInput{
 			Client:            &record.Client{ID: 4, ClientIdentifier: "spa"},
@@ -441,7 +441,7 @@ func TestScopedUserLoads_AttributesWithoutGroupsLoadsAllThreeAndIncludesGroupAtt
 	t.Run("authorization code refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 25}}
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, sessions)
 		user := scopedLoadUser(25, "alice@example.com")
 		input := scopedLoadCodeRefreshInput(now, "openid attributes", "", user)
 
@@ -464,7 +464,7 @@ func TestScopedUserLoads_AttributesWithoutGroupsLoadsAllThreeAndIncludesGroupAtt
 
 	t.Run("password grant refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(26, "alice@example.com")
 		input := scopedLoadROPCRefreshInput(now, "openid attributes", "", user)
 
@@ -494,7 +494,7 @@ func TestScopedUserLoads_NarrowedRefreshFromAttributesToOpenIDSkipsReads(t *test
 	t.Run("authorization code refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 31}}
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, sessions)
 		user := scopedLoadUser(31, "alice@example.com")
 		input := scopedLoadCodeRefreshInput(now, "openid attributes", "openid", user)
 
@@ -531,7 +531,7 @@ func TestScopedUserLoads_NarrowedRefreshFromAttributesToOpenIDSkipsReads(t *test
 
 	t.Run("password grant refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(32, "alice@example.com")
 		input := scopedLoadROPCRefreshInput(now, "openid attributes", "openid", user)
 
@@ -573,7 +573,7 @@ func TestScopedUserLoads_FailingMembershipReadUnderAttributesStopsMinting(t *tes
 
 	t.Run("authorization code exchange", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(41, "alice@example.com")
 		code := scopedLoadCode(now, "openid attributes", user)
 
@@ -591,7 +591,7 @@ func TestScopedUserLoads_FailingMembershipReadUnderAttributesStopsMinting(t *tes
 
 	t.Run("password grant", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(42, "alice@example.com")
 		client := &record.Client{ID: 3, ClientIdentifier: "legacy-app"}
 
@@ -610,7 +610,7 @@ func TestScopedUserLoads_FailingMembershipReadUnderAttributesStopsMinting(t *tes
 
 	t.Run("implicit", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(43, "alice@example.com")
 		input := &ImplicitGrantInput{
 			Client:            &record.Client{ID: 4, ClientIdentifier: "spa"},
@@ -634,7 +634,7 @@ func TestScopedUserLoads_FailingMembershipReadUnderAttributesStopsMinting(t *tes
 
 	t.Run("authorization code refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(44, "alice@example.com")
 		input := scopedLoadCodeRefreshInput(now, "openid attributes", "", user)
 
@@ -653,7 +653,7 @@ func TestScopedUserLoads_FailingMembershipReadUnderAttributesStopsMinting(t *tes
 
 	t.Run("password grant refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(45, "alice@example.com")
 		input := scopedLoadROPCRefreshInput(now, "openid attributes", "", user)
 
@@ -694,7 +694,7 @@ func TestScopedUserLoads_RefreshRerunAfterDeadlockReadsAfresh(t *testing.T) {
 	t.Run("authorization code refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 51}}
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, sessions)
 		user := scopedLoadUser(51, "alice@example.com")
 		input := scopedLoadCodeRefreshInput(now, "openid attributes", "", user)
 
@@ -718,7 +718,7 @@ func TestScopedUserLoads_RefreshRerunAfterDeadlockReadsAfresh(t *testing.T) {
 
 	t.Run("password grant refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(52, "alice@example.com")
 		input := scopedLoadROPCRefreshInput(now, "openid attributes", "", user)
 
@@ -784,7 +784,7 @@ func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *
 
 	t.Run("authorization code exchange", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(61, "alice@example.com")
 		code := scopedLoadCode(now, "openid roles", user)
 
@@ -808,7 +808,7 @@ func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *
 
 	t.Run("password grant", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(62, "alice@example.com")
 		client := &record.Client{ID: 3, ClientIdentifier: "legacy-app"}
 
@@ -831,7 +831,7 @@ func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *
 
 	t.Run("implicit both tokens", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(63, "alice@example.com")
 		input := &ImplicitGrantInput{
 			Client:            &record.Client{ID: 4, ClientIdentifier: "spa"},
@@ -858,7 +858,7 @@ func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *
 	t.Run("authorization code refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 64}}
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, sessions)
 		user := scopedLoadUser(64, "alice@example.com")
 		input := scopedLoadCodeRefreshInput(now, "openid roles", "", user)
 
@@ -882,7 +882,7 @@ func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *
 
 	t.Run("password grant refresh", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 		user := scopedLoadUser(65, "alice@example.com")
 		input := scopedLoadROPCRefreshInput(now, "openid roles", "", user)
 
@@ -905,7 +905,7 @@ func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *
 	t.Run("narrowed refresh dropping roles skips role reads", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 66}}
-		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, sessions)
 		user := scopedLoadUser(66, "alice@example.com")
 		input := scopedLoadCodeRefreshInput(now, "openid roles", "openid", user)
 

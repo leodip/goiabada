@@ -24,25 +24,23 @@ import (
 // go through the per-request adapter (browserSession) its authflow operation writes through. The
 // boundary only reads the auth context.
 type CeremonyBoundary struct {
-	pageRenderer        PageRenderer
-	ceremonyStore       CeremonyStore
-	auditLogger         AuditLogger
-	baseURL             string
-	adminConsoleBaseURL string
+	pageRenderer  PageRenderer
+	ceremonyStore CeremonyStore
+	auditLogger   AuditLogger
+	baseURL       string
 }
 
 // NewCeremonyBoundary builds the route boundary every step handler shares. baseURL is the auth
-// server's, which the step redirects are built under; adminConsoleBaseURL is the console's, where a
-// visitor with no ceremony left is sent.
+// server's, which step redirects and (when the Account Hub is enabled) missing-ceremony redirects
+// are built under.
 func NewCeremonyBoundary(pageRenderer PageRenderer, ceremonyStore CeremonyStore, auditLogger AuditLogger,
-	baseURL string, adminConsoleBaseURL string) *CeremonyBoundary {
+	baseURL string) *CeremonyBoundary {
 
 	return &CeremonyBoundary{
-		pageRenderer:        pageRenderer,
-		ceremonyStore:       ceremonyStore,
-		auditLogger:         auditLogger,
-		baseURL:             baseURL,
-		adminConsoleBaseURL: adminConsoleBaseURL,
+		pageRenderer:  pageRenderer,
+		ceremonyStore: ceremonyStore,
+		auditLogger:   auditLogger,
+		baseURL:       baseURL,
 	}
 }
 
@@ -192,9 +190,14 @@ func (b *CeremonyBoundary) loadAuthContext(w http.ResponseWriter, r *http.Reques
 	case err == nil:
 		return authContext, true
 	case errors.Is(err, ceremony.ErrNoAuthContext):
-		var profileURL = profileURL(b.adminConsoleBaseURL)
-		slog.WarnContext(r.Context(), "auth context is missing, redirecting", "redirect", profileURL)
-		http.Redirect(w, r, profileURL, redirectStatus(r))
+		settings, _ := reqctx.SettingsFrom(r.Context())
+		if hubURL := settings.AccountURL(b.baseURL, "/account"); hubURL != "" {
+			slog.WarnContext(r.Context(), "auth context is missing, redirecting", "redirect", hubURL)
+			http.Redirect(w, r, hubURL, redirectStatus(r))
+		} else {
+			slog.WarnContext(r.Context(), "auth context is missing and account hub is disabled, answering as no longer active")
+			b.renderCeremonyNoLongerActive(w, r)
+		}
 	case errors.Is(err, ceremony.ErrCeremonyNotHeld):
 		latest, latestErr := b.ceremonyStore.LatestAuthContext(r)
 		if latestErr != nil {

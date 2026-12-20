@@ -52,7 +52,7 @@ func TestAccessToken_AuthServerPermissionsGenerationMarker_UserGrant(t *testing.
 	for _, scope := range markedScopes {
 		t.Run("stamped for "+scope, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
-			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 			pinIssuerClock(tokenIssuer, now)
 
 			code := sessionBoundCode(now)
@@ -81,7 +81,7 @@ func TestAccessToken_AuthServerPermissionsGenerationMarker_UserGrant(t *testing.
 	for _, scope := range unmarkedScopes {
 		t.Run("omitted for "+scope, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
-			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 			pinIssuerClock(tokenIssuer, now)
 
 			code := sessionBoundCode(now)
@@ -137,7 +137,7 @@ func TestAccessToken_AuthServerPermissionsGenerationMarker_ClientCredentialsGran
 	for _, scope := range markedScopes {
 		t.Run("stamped for "+scope, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
-			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 			pinIssuerClock(tokenIssuer, now)
 			mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 				KeyIdentifier: "test-key-id",
@@ -158,7 +158,7 @@ func TestAccessToken_AuthServerPermissionsGenerationMarker_ClientCredentialsGran
 	for _, scope := range unmarkedScopes {
 		t.Run("omitted for "+scope, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
-			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 			pinIssuerClock(tokenIssuer, now)
 			mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(&record.KeyPair{
 				KeyIdentifier: "test-key-id",

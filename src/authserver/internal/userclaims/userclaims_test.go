@@ -17,10 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// idTokenMapper is the shape /userinfo and the ID token share: the ID token's include flag and two
-// base URLs the assertions can name apart, the auth server's and the admin console's.
+// idTokenMapper is the shape /userinfo and the ID token share: the ID token's include flag, the
+// auth server's base URL, and live settings with the Account Hub enabled.
 func idTokenMapper(db Database) Mapper {
-	return Mapper{Database: db, BaseURL: "http://localhost:8081", AdminConsoleBaseURL: "http://localhost:9091",
+	return Mapper{Database: db, BaseURL: "http://localhost:8081",
+		Settings:  &record.Settings{AccountHubEnabled: true},
 		Inclusion: InclusionIDToken}
 }
 
@@ -78,7 +79,7 @@ func TestAddOpenIDConnectClaims(t *testing.T) {
 				"family_name":           "User",
 				"nickname":              "Testy",
 				"preferred_username":    "testuser",
-				"profile":               "http://localhost:9091/account/profile",
+				"profile":               "http://localhost:8081/account/profile",
 				"website":               "https://test.com",
 				"gender":                "male",
 				"birthdate":             "1990-01-01",
@@ -115,7 +116,7 @@ func TestAddOpenIDConnectClaims(t *testing.T) {
 				"given_name":         "Profile",
 				"family_name":        "User",
 				"preferred_username": "profileuser",
-				"profile":            "http://localhost:9091/account/profile",
+				"profile":            "http://localhost:8081/account/profile",
 				"updated_at":         now.Add(-1 * time.Hour).Unix(),
 			},
 		},
@@ -135,7 +136,7 @@ func TestAddOpenIDConnectClaims(t *testing.T) {
 				"given_name":         "太郎",
 				"family_name":        "山田",
 				"preferred_username": "yamada",
-				"profile":            "http://localhost:9091/account/profile",
+				"profile":            "http://localhost:8081/account/profile",
 				"updated_at":         now.Add(-1 * time.Hour).Unix(),
 			},
 		},
@@ -163,7 +164,7 @@ func TestAddOpenIDConnectClaims(t *testing.T) {
 			scopes: []string{"openid", "email", "profile"},
 			expected: jwt.MapClaims{
 				"preferred_username": "noemail-unverified",
-				"profile":            "http://localhost:9091/account/profile",
+				"profile":            "http://localhost:8081/account/profile",
 				"updated_at":         now.Add(-1 * time.Hour).Unix(),
 			},
 		},
@@ -178,7 +179,7 @@ func TestAddOpenIDConnectClaims(t *testing.T) {
 			scopes: []string{"openid", "email", "profile"},
 			expected: jwt.MapClaims{
 				"preferred_username": "noemail-verified",
-				"profile":            "http://localhost:9091/account/profile",
+				"profile":            "http://localhost:8081/account/profile",
 				"updated_at":         now.Add(-1 * time.Hour).Unix(),
 			},
 		},
@@ -406,7 +407,7 @@ func TestAddOpenIDConnectClaims_PictureFailureLeavesTheRestStanding(t *testing.T
 
 	assert.NotContains(t, claims, "picture")
 	assert.Equal(t, "Ada", claims["given_name"])
-	assert.Equal(t, "http://localhost:9091/account/profile", claims["profile"])
+	assert.Equal(t, "http://localhost:8081/account/profile", claims["profile"])
 }
 
 // groupsAndAttributesUser is one user whose group, user attribute and group attribute each carry
@@ -1302,4 +1303,52 @@ func TestLoadGroupsAndAttributes_ReturnsAFailingRead(t *testing.T) {
 		assert.Nil(t, roles)
 		mockDB.AssertExpectations(t)
 	})
+}
+
+func TestAddOpenIDConnectClaims_ProfileClaimFollowsAccountHubEnabled(t *testing.T) {
+	now := time.Now().UTC()
+	user := &record.User{
+		ID:        7,
+		Subject:   "sub-7",
+		GivenName: "Ada",
+		UpdatedAt: sql.NullTime{Time: now, Valid: true},
+	}
+
+	t.Run("AccountHubEnabled true emits authserver profile URL", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, int64(7)).Return(true, nil).Once()
+		m := Mapper{
+			Database:  mockDB,
+			BaseURL:   "https://auth.example.com",
+			Settings:  &record.Settings{AccountHubEnabled: true},
+			Inclusion: InclusionIDToken,
+		}
+		claims := jwt.MapClaims{}
+		m.AddOpenIDConnectClaims(context.Background(), nil, claims, user, []string{"openid", "profile"})
+		assert.Equal(t, "https://auth.example.com/account/profile", claims["profile"])
+		assert.Equal(t, "https://auth.example.com/userinfo/picture/sub-7", claims["picture"])
+		assert.Equal(t, "Ada", claims["name"])
+	})
+
+	for name, settings := range map[string]*record.Settings{
+		"AccountHubEnabled false": {AccountHubEnabled: false},
+		"nil settings":            nil,
+	} {
+		t.Run(name+" omits profile claim completely", func(t *testing.T) {
+			mockDB := datamocks.NewDatabase(t)
+			mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, int64(7)).Return(true, nil).Once()
+			m := Mapper{
+				Database:  mockDB,
+				BaseURL:   "https://auth.example.com",
+				Settings:  settings,
+				Inclusion: InclusionIDToken,
+			}
+			claims := jwt.MapClaims{}
+			m.AddOpenIDConnectClaims(context.Background(), nil, claims, user, []string{"openid", "profile"})
+			_, present := claims["profile"]
+			assert.False(t, present, "profile claim key must be omitted when AccountHubEnabled is false")
+			assert.Equal(t, "https://auth.example.com/userinfo/picture/sub-7", claims["picture"])
+			assert.Equal(t, "Ada", claims["name"])
+		})
+	}
 }

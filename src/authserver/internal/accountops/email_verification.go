@@ -42,9 +42,8 @@ type EmailVerificationDatabase interface {
 // SendEmailVerificationInput holds the plain values for sending a verification
 // code to the current or pending email address.
 type SendEmailVerificationInput struct {
-	Subject             string
-	Settings            *record.Settings
-	AdminConsoleBaseURL string
+	Subject  string
+	Settings *record.Settings
 }
 
 // SendEmailVerificationResult reports the outcome of SendEmailVerification.
@@ -136,7 +135,6 @@ func SendEmailVerification(
 
 	values := emailtemplate.Values{
 		Name:   recipientName,
-		Link:   in.AdminConsoleBaseURL + "/account/email-verification",
 		Code:   verificationCode,
 		Expiry: EmailVerificationCodeLifetime,
 	}

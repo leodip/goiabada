@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/requestid"
 )
@@ -41,7 +42,11 @@ func TestSlogConvention_AHandlerRecordCarriesTheRequestIDWithoutNamingIt(t *test
 	// mock fails this test if the handler takes the other branch.
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(nil, ceremony.ErrNoAuthContext)
 
-	req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil))
+	req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil), &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 7200,
+		AccountHubEnabled:               true,
+	})
 	// The id the middleware will adopt. requestid.Middleware takes X-Request-Id from the caller
 	// verbatim, which is also why the handler clips it (#159).
 	req.Header.Set("X-Request-Id", "req-level2-e2e")

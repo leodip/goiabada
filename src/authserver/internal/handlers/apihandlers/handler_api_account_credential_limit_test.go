@@ -84,7 +84,7 @@ func newCredentialEnv(t *testing.T) *credentialEnv {
 			HandleAccountOTPPut(database, auditLogger, rateLimiter, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient)),
 		email: rateLimiter.LimitAccountPassword(
 			HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), database, accountvalidation.NewEmailValidator(database),
-				accounthandlersmocks.NewEmailSender(t), auditLogger, rateLimiter, testDataCipher, testAdminConsoleBaseURL)),
+				accounthandlersmocks.NewEmailSender(t), auditLogger, rateLimiter, testDataCipher)),
 		recoveryCodes: rateLimiter.LimitAccountPassword(
 			HandleAccountRecoveryCodesPost(database, auditLogger, rateLimiter, heldNotifier(t, &heldJobs{}))),
 		database: database,

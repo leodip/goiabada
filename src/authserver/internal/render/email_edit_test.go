@@ -271,3 +271,121 @@ func TestRenderEmail_SwahiliEditPrecedenceAndReset(t *testing.T) {
 	enAfterReset := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "en")
 	assert.Equal(t, "English custom reset", enAfterReset.subject)
 }
+
+func renderWithEditsAndValues(t *testing.T, edits EmailTemplateReader, email *emailtemplate.Email, locale string, values emailtemplate.Values) (sentEmail, string) {
+	t.Helper()
+	ctx := reqctx.WithSettings(context.Background(), &record.Settings{AppName: "Acme Portal"})
+	ctx = i18n.WithLocale(ctx, true, locale, "en")
+	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	message, err := New(web.TemplateFS(), web.StaticFS(), nil).WithBaseURL(emailBaseURL).WithEmailTemplates(edits).
+		RenderEmail(req, email, values)
+	require.NoError(t, err)
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(message.HTML))
+	require.NoError(t, err)
+	lang, _ := doc.Find("html").Attr("lang")
+	sent := sentEmail{subject: message.Subject, title: doc.Find("title").Text(), lang: lang, main: doc.Find("main").Text()}
+	for _, button := range readEmailAction(t, message.HTML).buttons {
+		sent.buttons = append(sent.buttons, button.label)
+	}
+	return sent, message.HTML
+}
+
+// A pre-upgrade stored verification_code edit referencing {{link}} is rejected as an unknown
+// placeholder at send time, falling back to the code-only built-in text with a warning (#1277).
+func TestRenderEmail_VerificationCodePreUpgradeLinkEditFallsBackWithWarning(t *testing.T) {
+	logs := logtest.CaptureSlog(t)
+	edits := &editsStub{edits: map[[2]string]*record.EmailTemplate{
+		{"verification_code", "en"}: stored("verification_code", "en",
+			ptr("Verify {{code}}"), nil, ptr("Code {{code}} at {{link}}")),
+	}}
+	vals := definitionValues
+	vals.Link = ""
+
+	sent, html := renderWithEditsAndValues(t, edits, emailtemplate.VerificationCode, "en", vals)
+
+	assert.Equal(t, "Email verification - code 482915", sent.subject)
+	assert.Contains(t, sent.main, "482915")
+	assert.NotContains(t, html, "<a ")
+	records := logs.Records()
+	require.Len(t, records, 1)
+	assert.Equal(t, slog.LevelWarn, records[0].Level)
+	assert.Equal(t, "verification_code", records[0].Attrs["email_template"])
+	assert.Equal(t, "en", records[0].Attrs["language"])
+	assert.Equal(t, []string{"body: unknown_placeholder"}, records[0].Attrs["problems"])
+}
+
+// Welcome rendered with empty Link (Account Hub disabled) sends BuiltInNoLink, honors custom
+// linkless edits (dropping any stored button label), keeps subject-only edits over BuiltInNoLink,
+// and falls back to BuiltInNoLink with a warning if the stored edit uses {{link}} or {{button}}
+// (#1277).
+func TestRenderEmail_WelcomeWithoutLink(t *testing.T) {
+	noLink := emailtemplate.Values{}
+
+	t.Run("no edit sends BuiltInNoLink quietly", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		sent, html := renderWithEditsAndValues(t, &editsStub{}, emailtemplate.Welcome, "en", noLink)
+		assert.Equal(t, "Welcome!", sent.subject)
+		assert.Contains(t, sent.main, "Congratulations! Your account has been created.")
+		assert.Empty(t, sent.buttons)
+		assert.NotContains(t, html, `href=""`)
+		assert.Empty(t, logs.Records())
+	})
+
+	t.Run("subject-only edit with stored button label keeps edited subject over BuiltInNoLink", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		edits := &editsStub{edits: map[[2]string]*record.EmailTemplate{
+			{"welcome", "en"}: stored("welcome", "en", ptr("Welcome to Acme!"), ptr("Open"), nil),
+		}}
+		sent, html := renderWithEditsAndValues(t, edits, emailtemplate.Welcome, "en", noLink)
+		assert.Equal(t, "Welcome to Acme!", sent.subject)
+		assert.Contains(t, sent.main, "Congratulations! Your account has been created.")
+		assert.Empty(t, sent.buttons)
+		assert.NotContains(t, html, `href=""`)
+		assert.Empty(t, logs.Records())
+	})
+
+	t.Run("custom linkless body with stored button label is honored quietly", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		edits := &editsStub{edits: map[[2]string]*record.EmailTemplate{
+			{"welcome", "en"}: stored("welcome", "en", ptr("Ready"), ptr("Sign in"), ptr("Your {{app_name}} account is ready.")),
+		}}
+		sent, _ := renderWithEditsAndValues(t, edits, emailtemplate.Welcome, "en", noLink)
+		assert.Equal(t, "Ready", sent.subject)
+		assert.Contains(t, sent.main, "Your Acme Portal account is ready.")
+		assert.Empty(t, sent.buttons)
+		assert.Empty(t, logs.Records())
+	})
+
+	for _, body := range []string{"Sign in at {{link}}", "Welcome!\n\n{{button}}"} {
+		t.Run("stored edit using "+body+" falls back to BuiltInNoLink with warning", func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			edits := &editsStub{edits: map[[2]string]*record.EmailTemplate{
+				{"welcome", "en"}: stored("welcome", "en", ptr("Custom"), ptr("Sign in"), ptr(body)),
+			}}
+			sent, html := renderWithEditsAndValues(t, edits, emailtemplate.Welcome, "en", noLink)
+			assert.Equal(t, "Welcome!", sent.subject)
+			assert.Contains(t, sent.main, "Congratulations! Your account has been created.")
+			assert.Empty(t, sent.buttons)
+			assert.NotContains(t, html, `href=""`)
+			records := logs.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, slog.LevelWarn, records[0].Level)
+			assert.Equal(t, "welcome", records[0].Attrs["email_template"])
+			assert.Equal(t, "en", records[0].Attrs["language"])
+			assert.Equal(t, []string{"body: unknown_placeholder"}, records[0].Attrs["problems"])
+		})
+	}
+
+	t.Run("database read error sends BuiltInNoLink with error log", func(t *testing.T) {
+		logs := logtest.CaptureSlog(t)
+		edits := &editsStub{err: errs.New("db down")}
+		sent, html := renderWithEditsAndValues(t, edits, emailtemplate.Welcome, "en", noLink)
+		assert.Equal(t, "Welcome!", sent.subject)
+		assert.Contains(t, sent.main, "Congratulations! Your account has been created.")
+		assert.Empty(t, sent.buttons)
+		assert.NotContains(t, html, `href=""`)
+		records := logs.Records()
+		require.Len(t, records, 1)
+		assert.Equal(t, slog.LevelError, records[0].Level)
+	})
+}

@@ -35,7 +35,7 @@ func recentPasswordVerifiedAt() *time.Time {
 
 // testCeremonyBoundary is the route boundary the route table would build from these doubles.
 func testCeremonyBoundary(pageRenderer PageRenderer, ceremonyStore CeremonyStore, auditLogger AuditLogger) *CeremonyBoundary {
-	return NewCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+	return NewCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger, testBaseURL)
 }
 
 // testClientErrorResponder is the client-error responder the route table would build from these

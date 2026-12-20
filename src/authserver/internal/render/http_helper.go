@@ -174,6 +174,7 @@ func (h *Renderer) RenderTemplateToBuffer(r *http.Request, layoutName string, te
 	data["appName"] = settings.AppName
 	data["urlPath"] = r.URL.Path
 	data["smtpEnabled"] = settings.SMTPEnabled
+	data["accountHubEnabled"] = settings.AccountHubEnabled
 	data["goiabadaVersion"] = buildinfo.Version + " (" + buildinfo.BuildDate + ")"
 	// Inject the request context so templates can call {{ T $.ctx "..." }}
 	// and every other locale-reading template function. This is this

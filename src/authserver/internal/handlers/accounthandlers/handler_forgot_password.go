@@ -54,7 +54,7 @@ func ForgotPasswordRequiresEmail(pageRenderer PageRenderer) func(http.Handler) h
 
 func HandleForgotPasswordGet(
 	pageRenderer PageRenderer,
-	adminConsoleBaseURL string,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +63,7 @@ func HandleForgotPasswordGet(
 			pageRenderer.InternalServerError(w, r, reqctx.ErrNoSettings)
 			return
 		}
-		renderForgotPasswordForm(w, r, pageRenderer, adminConsoleBaseURL, settings, "", "", "")
+		renderForgotPasswordForm(w, r, pageRenderer, baseURL, settings, "", "", "")
 	}
 }
 
@@ -72,17 +72,17 @@ func HandleForgotPasswordGet(
 // being about the address; a refusal about anything else, the challenge's, marks nothing. Every
 // render of the form, its first and each beside a refusal, carries a
 // fresh Turnstile widget while the challenge is on (#642 decision 2); the page answering a request,
-// which has no form, carries none. adminConsoleBaseURL is for the page's sign-in link when its URL
-// names no sign-in (registrationCeremonyID).
+// which has no form, carries none. baseURL is for the page's sign-in link to the Account Hub when
+// its URL names no sign-in (registrationCeremonyID).
 func renderForgotPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer PageRenderer,
-	adminConsoleBaseURL string, settings *record.Settings, email, refusal, field string) {
+	baseURL string, settings *record.Settings, email, refusal, field string) {
 
 	bind := map[string]interface{}{
-		"email":               email,
-		"error":               refusal,
-		"errorField":          field,
-		"ceremonyId":          registrationCeremonyID(r),
-		"adminConsoleBaseUrl": adminConsoleBaseURL,
+		"email":         email,
+		"error":         refusal,
+		"errorField":    field,
+		"ceremonyId":    registrationCeremonyID(r),
+		"accountHubUrl": settings.AccountURL(baseURL, "/account"),
 	}
 	bind["signInIdentifier"] = settings.Identity().Mode
 	err := turnstile.WithWidget(pageRenderer, settings).RenderTemplate(w, r, "/layouts/auth_layout.html", "/forgot_password.html", bind)
@@ -187,7 +187,6 @@ func HandleForgotPasswordPost(
 	afterResponse AfterResponse,
 	dataCipher *encryption.DataCipher,
 	baseURL string,
-	adminConsoleBaseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +207,7 @@ func HandleForgotPasswordPost(
 			if username {
 				code = i18n.ErrCodeProfileUsernameInvalid
 			}
-			renderForgotPasswordForm(w, r, pageRenderer, adminConsoleBaseURL, settings, raw, i18n.NewLocalizedError(code, nil).Localize(r.Context()), "email")
+			renderForgotPasswordForm(w, r, pageRenderer, baseURL, settings, raw, i18n.NewLocalizedError(code, nil).Localize(r.Context()), "email")
 			return
 		}
 
@@ -219,7 +218,7 @@ func HandleForgotPasswordPost(
 			return
 		}
 
-		renderForgotPasswordLinkSent(pageRenderer, w, r, adminConsoleBaseURL, email, policy)
+		renderForgotPasswordLinkSent(pageRenderer, w, r, baseURL, settings, email, policy)
 
 		afterResponse.Go(r.Context(), afterresponse.ClassRecovery, func(ctx context.Context) {
 			if policy.Mode == identity.Mixed && user != nil && canRecoverPassword(user) && !reqctx.AllowReset(ctx, user.Subject) {
@@ -330,13 +329,13 @@ func finishForgotPassword(
 // so the page itself does not tell an address with no account from one that was mailed. It names
 // the address as it was typed, which tells the person nothing they did not say.
 func renderForgotPasswordLinkSent(pageRenderer PageRenderer, w http.ResponseWriter, r *http.Request,
-	adminConsoleBaseURL string, email string, policy identity.Policy) {
+	baseURL string, settings *record.Settings, email string, policy identity.Policy) {
 	bind := map[string]interface{}{
-		"signInIdentifier":    policy.Mode,
-		"linkSent":            true,
-		"email":               email,
-		"ceremonyId":          registrationCeremonyID(r),
-		"adminConsoleBaseUrl": adminConsoleBaseURL,
+		"signInIdentifier": policy.Mode,
+		"linkSent":         true,
+		"email":            email,
+		"ceremonyId":       registrationCeremonyID(r),
+		"accountHubUrl":    settings.AccountURL(baseURL, "/account"),
 	}
 
 	if err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/forgot_password.html", bind); err != nil {

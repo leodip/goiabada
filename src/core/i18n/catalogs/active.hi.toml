@@ -229,7 +229,8 @@
 "auth.recovery_codes.copy_failed_status" = "कोड कॉपी नहीं हो सके। वे चुने हुए हैं, इसलिए उन्हें खुद कॉपी किया जा सकता है।"
 "auth.recovery_codes.shown_page_title" = "रिकवरी कोड"
 "auth.recovery_codes.shown_title" = "आपके रिकवरी कोड पहले ही दिखाए जा चुके हैं"
-"auth.recovery_codes.shown_lead" = "ये केवल एक बार दिखाए जाते हैं। अगर इन्हें सेव नहीं किया गया था, तो एडमिन कंसोल में खाता, रिकवरी कोड के तहत नया सेट पाएं।"
+"auth.recovery_codes.shown_lead" = "ये केवल एक बार दिखाए जाते हैं। अगर इन्हें सेव नहीं किया गया था, तो अपने ऐप से नया सेट पाएं, या किसी एडमिन से कहें।"
+"auth.recovery_codes.shown_lead_hub" = "ये केवल एक बार दिखाए जाते हैं। अगर इन्हें सेव नहीं किया गया था, तो अपना खाता पेज खोलें, रिकवरी कोड पर जाएं और नए रिकवरी कोड लें चुनें।"
 "auth.recovery_codes.continue" = "जारी रखें"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -252,7 +253,8 @@
 "auth.otp_enrollment.copy_failed" = "कॉपी नहीं हो सका"
 "auth.otp_enrollment.copy_failed_status" = "कुंजी कॉपी नहीं हो सकी। यह चुनी हुई है, इसलिए इसे खुद कॉपी किया जा सकता है।"
 "auth.otp_enrollment.step3" = "ऑथेंटिकेटर ऐप में दिख रहा 6 अंकों का कोड दर्ज करें।"
-"auth.otp_enrollment.recovery_codes_hint" = "इस चरण के बाद रिकवरी कोड केवल एक बार दिखाए जाते हैं। अगर वे छूट जाएं, तो एडमिन कंसोल खोलें, खाता, रिकवरी कोड पर जाएं और नए रिकवरी कोड लें चुनें।"
+"auth.otp_enrollment.recovery_codes_hint" = "इस चरण के बाद रिकवरी कोड केवल एक बार दिखाए जाते हैं। अगर वे छूट जाएं, तो अपने ऐप से नया सेट पाएं, या किसी एडमिन से कहें।"
+"auth.otp_enrollment.recovery_codes_hint_hub" = "इस चरण के बाद रिकवरी कोड केवल एक बार दिखाए जाते हैं। अगर वे छूट जाएं, तो अपना खाता पेज खोलें, रिकवरी कोड पर जाएं और नए रिकवरी कोड लें चुनें।"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2665,7 +2667,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "देश के कोड के साथ, जैसे {{.example}}। सेव करते समय स्पेस, हाइफ़न, बिंदु और कोष्ठक हटा दिए जाते हैं।"
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "कस्टम CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "ऑथ सर्वर के पेजों पर और एडमिन कंसोल के खाता पेजों पर इस ब्रांड की अपनी स्टाइल के बाद जोड़ी जाती है, एडमिन पेजों पर कभी नहीं। अधिकतम 64 KB, बिना {{.import}} के और data: इमेज के सिवा बिना किसी URL के।"
+"adminconsole.admin_branding.brand.custom_css.hint" = "ऑथ सर्वर के पेजों पर और एडमिन कंसोल के होम, साइन-आउट व अन्य कार्ड पेजों पर इस ब्रांड की अपनी स्टाइल के बाद जोड़ी जाती है, एडमिन पेजों पर कभी नहीं। अधिकतम 64 KB, बिना {{.import}} के और data: इमेज के सिवा बिना किसी URL के।"
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "प्रीव्यू में कस्टम CSS नहीं दिखती। इसे आज़माने के लिए यह ब्रांड किसी टेस्ट क्लाइंट को दें और उस क्लाइंट में लॉग इन करें। अगर कोई पेज उपयोग के लायक न रहे, तो पेजों को इसके बिना दिखाने के लिए authorization request में, या एडमिन कंसोल के किसी पते में, goiabada_safe_mode=true जोड़ें।"
 "adminconsole.admin_branding.asset.upload" = "अपलोड करें"
 "adminconsole.admin_branding.asset.remove" = "हटाएं"

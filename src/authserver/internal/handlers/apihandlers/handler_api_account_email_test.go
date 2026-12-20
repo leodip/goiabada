@@ -84,7 +84,7 @@ func accountEmailHandlerWith(database *datamocks.Database, auditLogger *handlers
 	credentials CredentialFailureRecorder, pageRenderer PageRenderer,
 	emailSender *accounthandlersmocks.EmailSender) http.Handler {
 	return HandleAccountEmailPut(pageRenderer, database, accountvalidation.NewEmailValidator(database),
-		emailSender, auditLogger, credentials, testDataCipher, testAdminConsoleBaseURL)
+		emailSender, auditLogger, credentials, testDataCipher)
 }
 
 // heldNotifier is the notifier as routes.go builds it, over jobs and a renderer and a sender that
@@ -240,12 +240,12 @@ func TestHandleAccountEmailPut_StoresPendingChangeAndMailsSealedCode(t *testing.
 	assert.Contains(t, opened, renderedValues.Code, "the stored value must carry the mailed code")
 	assert.NotEqual(t, strings.ToUpper(opened), opened, "carrying lowercase prevents an old server's uppercased comparison from ever matching")
 
-	// Mail went to the pending address, with the verification link and 5-minute expiry, greeting
-	// the pending address rather than the account's name or current address.
+	// Mail went to the pending address, code-only with 5-minute expiry, greeting
+	// the pending address rather than the account's name or current address (#1277).
 	require.NotNil(t, sent)
 	assert.Equal(t, "new@example.com", sent.To)
 	assert.Equal(t, "new@example.com", renderedValues.Name)
-	assert.Equal(t, testAdminConsoleBaseURL+"/account/email-verification", renderedValues.Link)
+	assert.Empty(t, renderedValues.Link)
 	assert.Equal(t, emailVerificationCodeLifetime, renderedValues.Expiry)
 
 	database.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
@@ -307,7 +307,7 @@ func TestHandleAccountEmailPut_GreetsThePendingAddressInRenderedMail(t *testing.
 			assert.Equal(t, "new@example.com", sent.To)
 			assert.True(t, strings.HasPrefix(sent.Subject, tc.wantSubject), "subject = %q", sent.Subject)
 			assert.Contains(t, sent.HTMLBody, tc.wantGreeting)
-			assert.Contains(t, sent.HTMLBody, testAdminConsoleBaseURL+"/account/email-verification")
+			assert.NotContains(t, sent.HTMLBody, testAdminConsoleBaseURL)
 			combined := strings.ToLower(sent.Subject + "\n" + sent.HTMLBody)
 			assert.NotContains(t, combined, "old@example.com", "the mail must not reveal the account's current address")
 			if tc.givenName != "" {

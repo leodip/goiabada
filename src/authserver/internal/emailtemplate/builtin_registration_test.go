@@ -49,7 +49,7 @@ func TestBuiltIns_TheRegistrationSetupVerificationAndTestEmails(t *testing.T) {
 		{"welcome", []Placeholder{{Name: AppName}, {Name: Link}, {Name: Button}}},
 		{"registration_existing_account", []Placeholder{{Name: AppName}, {Name: Link}}},
 		{"new_user_setup", []Placeholder{{Name: AppName}, {Name: Name}, {Name: Link, Required: true}, {Name: Button}, {Name: Expiry}}},
-		{"verification_code", []Placeholder{{Name: AppName}, {Name: Name}, {Name: Code, Required: true}, {Name: Link}, {Name: Expiry}}},
+		{"verification_code", []Placeholder{{Name: AppName}, {Name: Name}, {Name: Code, Required: true}, {Name: Expiry}}},
 		{"test", []Placeholder{{Name: AppName}}},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
@@ -167,6 +167,37 @@ func TestWelcome_InEachLanguage(t *testing.T) {
 			assert.Contains(t, body, ">"+tc.button+"</a>", "the button is labelled")
 			assert.Contains(t, body, "<p>"+writtenLink(tc.lang)+"</p>", "the URL is written out, to copy")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
+		})
+	}
+}
+
+// Welcome.BuiltInNoLink is built word-for-word from each language's opening paragraph and
+// sign-off in Welcome.BuiltIn, with the same subject and no button label, and renders cleanly
+// with no link or button when Values.Link is empty (#1277).
+func TestWelcome_BuiltInNoLink_InEachLanguage(t *testing.T) {
+	email := builtInByID(t, "welcome")
+	require.Len(t, email.BuiltInNoLink, len(builtInLanguages))
+	noLinkValues := Values{AppName: testValues.AppName}
+	linkless := email.ForValues(noLinkValues)
+	for _, lang := range builtInLanguages {
+		t.Run(lang, func(t *testing.T) {
+			full := email.BuiltIn[lang]
+			noLink, ok := email.BuiltInNoLink[lang]
+			require.True(t, ok)
+			assert.Equal(t, full.Subject, noLink.Subject)
+			assert.Empty(t, noLink.ButtonLabel)
+			paragraphs := strings.Split(full.Body, "\n\n")
+			require.GreaterOrEqual(t, len(paragraphs), 2)
+			wantBody := paragraphs[0] + "\n\n" + paragraphs[len(paragraphs)-1]
+			assert.Equal(t, wantBody, noLink.Body, "BuiltInNoLink must equal opening paragraph + sign-off verbatim")
+			assert.Empty(t, linkless.Check(noLink))
+			rendered, err := linkless.Render(lang, noLink, noLinkValues, testLook)
+			require.NoError(t, err)
+			assert.Equal(t, full.Subject, rendered.Subject)
+			assert.NotContains(t, string(rendered.Body), "<a ")
+			assert.NotContains(t, string(rendered.Body), "<table")
+			assert.NotContains(t, string(rendered.Body), "{{")
+			assert.Contains(t, string(rendered.Body), signature(lang))
 		})
 	}
 }
@@ -291,45 +322,52 @@ func TestNewUserSetup_InEachLanguage(t *testing.T) {
 	}
 }
 
-// The verification code: its subject, which holds the code, its greeting, the code in its box, the
-// new sentence that says how long the code lasts, and the sentence that ends with the link.
+// The verification code: its subject, which holds the code, its greeting, the code in its box, and
+// the sentence that says how long the code lasts (code-only, no link, #1277).
 func TestVerificationCode_InEachLanguage(t *testing.T) {
 	email := builtInByID(t, "verification_code")
+	assert.Equal(t, []Placeholder{
+		{Name: AppName}, {Name: Name}, {Name: Code, Required: true}, {Name: Expiry},
+	}, email.Placeholders)
+	assert.Equal(t, Problems{{Field: FieldBody, Rule: RuleUnknownPlaceholder, Placeholder: Link}},
+		email.Check(Text{Subject: "Code {{code}}", Body: "Code: {{code}} at {{link}}"}))
+
 	values := testValues
+	values.Link = ""
 	values.Expiry = 10 * time.Minute
 	for _, tc := range []struct {
-		lang, subject, greeting, sentence, expiry, linkSentence string
+		lang, subject, greeting, sentence, expiry string
 	}{
 		{"en", "Email verification - code 482915", "Hello Ana,", "This is your email verification code:",
-			"The code expires in 10 minutes.", "You can enter your code here: "},
+			"The code expires in 10 minutes."},
 		{"de", "E-Mail-Bestätigung – Code 482915", "Guten Tag Ana,", "mit diesem Code können Sie Ihre E-Mail-Adresse bestätigen:",
-			"Der Code läuft nach 10 Minuten ab.", "Geben Sie den Code hier ein: "},
+			"Der Code läuft nach 10 Minuten ab."},
 		{"es", "Verificación del correo - código 482915", "Hola, Ana:", "Este es tu código de verificación del correo electrónico:",
-			"El código caduca en 10 minutos.", "Puedes escribir el código aquí: "},
+			"El código caduca en 10 minutos."},
 		{"fr", "Vérification de l’adresse e-mail - code 482915", "Bonjour Ana,", "Voici votre code de vérification de l’adresse e-mail\u00a0:",
-			"Le code expire dans 10 minutes.", "Vous pouvez saisir ce code ici\u00a0: "},
+			"Le code expire dans 10 minutes."},
 		{"id", "Verifikasi email - kode 482915", "Halo Ana,", "Ini kode verifikasi email Anda:",
-			"Kode ini kedaluwarsa dalam 10 menit.", "Anda dapat memasukkan kode Anda di sini: "},
+			"Kode ini kedaluwarsa dalam 10 menit."},
 		{"it", "Verifica email - codice 482915", "Ciao Ana,", "Ecco il tuo codice di verifica dell'indirizzo email:",
-			"Il codice scade tra 10 minuti.", "Puoi inserire il codice qui: "},
+			"Il codice scade tra 10 minuti."},
 		{"ja", "メールアドレスの確認コード：482915", "Ana 様", "メールアドレスの確認コードは次のとおりです。",
-			"このコードの有効期限は 10 分です。", "コードはこちらで入力できます："},
+			"このコードの有効期限は 10 分です。"},
 		{"pl", "Weryfikacja adresu e-mail – kod 482915", "Dzień dobry Ana,", "Oto Twój kod weryfikacyjny adresu e-mail:",
-			"Kod wygaśnie za 10 minut.", "Kod możesz wpisać tutaj: "},
+			"Kod wygaśnie za 10 minut."},
 		{"pt-BR", "Verificação de e-mail - código 482915", "Olá Ana,", "Este é o seu código de verificação de e-mail:",
-			"O código expira em 10 minutos.", "Você pode inserir o código aqui: "},
+			"O código expira em 10 minutos."},
 		{"ru", "Подтверждение адреса электронной почты — код 482915", "Здравствуйте, Ana!", "Ваш код подтверждения адреса электронной почты:",
-			"Срок действия кода истечет через 10 минут.", "Ввести код можно здесь: "},
+			"Срок действия кода истечет через 10 минут."},
 		{"sw", "Uthibitishaji wa barua pepe - msimbo 482915", "Habari Ana,", "Huu ni msimbo wako wa uthibitishaji wa barua pepe:",
-			"Muda wa kutumia msimbo huu utaisha ndani ya dakika 10.", "Unaweza kuingiza msimbo wako hapa: "},
+			"Muda wa kutumia msimbo huu utaisha ndani ya dakika 10."},
 		{"ko", "이메일 주소 확인 - 코드 482915", "Ana 님, 안녕하세요.", "이메일 주소 확인 코드는 다음과 같습니다.",
-			"이 코드는 10분 후에 만료됩니다.", "여기에서 코드를 입력할 수 있습니다: "},
+			"이 코드는 10분 후에 만료됩니다."},
 		{"hi", "ईमेल पते की पुष्टि - कोड 482915", "नमस्ते Ana,", "यह आपके ईमेल पते का पुष्टि कोड है:",
-			"यह कोड 10 मिनट में समाप्त हो जाएगा।", "अपना कोड यहां दर्ज करें: "},
+			"यह कोड 10 मिनट में समाप्त हो जाएगा।"},
 		{"zh-Hans", "电子邮件地址验证码：482915", "Ana，您好：", "您的电子邮件地址验证码是：",
-			"该验证码将在10分钟后过期。", "您可以在此输入验证码："},
+			"该验证码将在10分钟后过期。"},
 		{"ar", "التحقق من البريد الإلكتروني - الرمز " + lri + "482915" + pdi, `مرحبًا <span dir="ltr">Ana</span>،`,
-			"هذا هو رمز التحقق من بريدك الإلكتروني:", `تنتهي صلاحية الرمز خلال <span dir="rtl">10 دقائق</span>.`, "يمكنك إدخال الرمز هنا: "},
+			"هذا هو رمز التحقق من بريدك الإلكتروني:", `تنتهي صلاحية الرمز خلال <span dir="rtl">10 دقائق</span>.`},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			assert.Empty(t, email.BuiltIn[tc.lang].ButtonLabel, "the email has no button")
@@ -338,7 +376,7 @@ func TestVerificationCode_InEachLanguage(t *testing.T) {
 			assert.True(t, strings.HasPrefix(body, "<p>"+tc.greeting+"</p>\n<p>"+tc.sentence+"</p>\n<p "), body)
 			assert.Contains(t, body, `text-align: center;">482915</p>`, "the code is boxed")
 			assert.Contains(t, body, "<p>"+tc.expiry+"</p>\n")
-			assert.Contains(t, body, "<p>"+tc.linkSentence+writtenLink(tc.lang)+"</p>\n")
+			assert.NotContains(t, body, "<a ", "verification_code must be code-only with no link")
 			assert.Contains(t, body, signature(tc.lang), "signed with the app name")
 		})
 	}

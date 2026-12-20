@@ -21,7 +21,7 @@ import (
 func TestGenerateRefreshToken_Offline(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -91,7 +91,7 @@ func TestGenerateRefreshToken_Offline(t *testing.T) {
 func TestGenerateRefreshToken_Refresh(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                          "https://test-issuer.com",
@@ -165,7 +165,7 @@ func TestGenerateRefreshToken_Refresh(t *testing.T) {
 func TestGenerateRefreshToken_WithExistingRefreshToken(t *testing.T) {
 	now := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -245,7 +245,7 @@ func TestGenerateRefreshToken_WithExistingRefreshToken(t *testing.T) {
 func TestGenerateRefreshToken_OfflineMaxLifetimeLimit(t *testing.T) {
 	initialTime := fixedIssuanceNow
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	settings := &record.Settings{
 		Issuer:                                  "https://test-issuer.com",
@@ -342,7 +342,7 @@ func TestGenerateRefreshToken_OfflineMaxLifetimeLimit(t *testing.T) {
 
 func TestGetRefreshTokenExpiration(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	now := time.Now().UTC()
 	settings := &record.Settings{
@@ -416,7 +416,7 @@ func TestGetRefreshTokenExpiration(t *testing.T) {
 
 func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	now := time.Now().UTC()
 	settings := &record.Settings{
@@ -505,7 +505,7 @@ func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 // session identifier, and the origin's stack under %+v (#530).
 func TestGetRefreshTokenUserSession_SessionRowGone(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	sessionIdentifier := "swept-session-123"
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(nil, nil)
@@ -585,7 +585,7 @@ func TestGenerateRefreshToken_RefreshFollowsKeptSessionLifetimes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
-			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 			sessionIdentifier := "session-kept-lifetimes"
 			code := &record.Code{

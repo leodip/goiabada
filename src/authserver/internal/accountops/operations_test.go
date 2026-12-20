@@ -162,11 +162,10 @@ func TestEmailAndIdentifierOperations(t *testing.T) {
 		auditor := &fakeAuditLogger{}
 		sender := &fakeEmailSender{}
 		updated, err := RequestEmailChange(ctx, db, accountvalidation.NewEmailValidator(db), &fakeEmailRenderer{}, sender, auditor, cipher, RequestEmailChangeInput{
-			Subject:             "sub-11",
-			Email:               "NEW@example.com",
-			Settings:            settings,
-			AdminConsoleBaseURL: "https://console.example.com",
-			User:                user,
+			Subject:  "sub-11",
+			Email:    "NEW@example.com",
+			Settings: settings,
+			User:     user,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "new@example.com", updated.PendingEmail.String)

@@ -98,7 +98,7 @@ func TestHandleRegisterPost_TheRedrawnFormLinksTheSameDocuments(t *testing.T) {
 	handler := HandleRegisterPost(pageRenderer, held, shopDocuments(&asked), datamocks.NewDatabase(t),
 		accounthandlersmocks.NewUserCreator(t), accounthandlersmocks.NewEmailValidator(t),
 		accounthandlersmocks.NewPasswordValidator(t), accounthandlersmocks.NewEmailSender(t),
-		handlersmocks.NewAuditLogger(t), &heldJobs{}, testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		handlersmocks.NewAuditLogger(t), &heldJobs{}, testDataCipher, testBaseURL)
 
 	bind := renderedRegisterBind(t, pageRenderer, handler, registerRequest(http.MethodPost, "?ceremony="+aCeremonyID))
 
@@ -157,7 +157,7 @@ func TestHandleRegisterGet_AFailedReadIsTheErrorPage(t *testing.T) {
 				return errors.Is(err, failure)
 			})).Return().Once()
 
-			HandleRegisterGet(pageRenderer, tc.ceremonies, tc.documents, testAdminConsoleBaseURL).
+			HandleRegisterGet(pageRenderer, tc.ceremonies, tc.documents, testBaseURL).
 				ServeHTTP(httptest.NewRecorder(), registerRequest(http.MethodGet, "?ceremony="+aCeremonyID))
 		})
 	}
@@ -292,7 +292,7 @@ func TestRequireChallenge_EnforcesTurnstileFromPostBodyOnly(t *testing.T) {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req = req.WithContext(reqctx.WithSettings(req.Context(), enabledSettings()))
 
-		RequireForgotPasswordChallenge(pageRenderer, v, testAdminConsoleBaseURL)(next).
+		RequireForgotPasswordChallenge(pageRenderer, v, testBaseURL)(next).
 			ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.True(t, v.called)

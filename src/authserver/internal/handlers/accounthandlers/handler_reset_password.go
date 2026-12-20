@@ -453,7 +453,6 @@ func HandleResetPasswordPost(
 	passwordValidator PasswordValidator,
 	auditLogger AuditLogger,
 	baseURL string,
-	adminConsoleBaseURL string,
 	notifier AccountNotifier,
 	logoutTokens logoutTokenSender,
 ) http.HandlerFunc {
@@ -658,9 +657,9 @@ func HandleResetPasswordPost(
 		ceremonyID := registrationCeremonyID(r)
 		if !carryOnReset(w, r, ceremonies, database, proof, baseURL, ceremonyID, replaced, result.NewGeneration, passwordHash) {
 			bind := map[string]interface{}{
-				"passwordReset":       true,
-				"email":               resetLabel(r, user),
-				"adminConsoleBaseUrl": adminConsoleBaseURL,
+				"passwordReset": true,
+				"email":         resetLabel(r, user),
+				"accountHubUrl": settings.AccountURL(baseURL, "/account"),
 				// The reset came from an app's sign-in this browser does not hold at its password
 				// step: opened in another browser, after that sign-in ended or went on, or lost
 				// before the save landed. The person goes back to the app.

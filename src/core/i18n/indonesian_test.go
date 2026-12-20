@@ -58,7 +58,8 @@ func TestIndonesian_OrdinaryConsoleLabels(t *testing.T) {
 		"adminconsole.account.recovery_codes.new_set_button":         "Buat kode pemulihan baru",
 		"adminconsole.account.recovery_codes.new_set_lead":           "Masukkan kata sandi Anda untuk memastikan bahwa ini memang Anda.",
 		"adminconsole.account.recovery_codes.remaining.none":         "Anda tidak memiliki kode pemulihan yang belum digunakan.",
-		"auth.recovery_codes.shown_lead":                             "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buat kode pemulihan baru di konsol admin, di Akun, Kode pemulihan.",
+		"auth.recovery_codes.shown_lead":                             "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buat kode pemulihan baru dari aplikasi Anda, atau hubungi administrator.",
+		"auth.recovery_codes.shown_lead_hub":                         "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buka halaman akun Anda, masuk ke Kode pemulihan, lalu pilih Buat kode pemulihan baru.",
 	} {
 		assert.Equal(t, want, T(ctx, key), key)
 	}

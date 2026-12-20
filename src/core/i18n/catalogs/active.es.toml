@@ -181,7 +181,8 @@
 "auth.recovery_codes.copy_failed_status" = "No se pudieron copiar los códigos. Están seleccionados para que puedas copiarlos manualmente."
 "auth.recovery_codes.shown_page_title" = "Códigos de recuperación"
 "auth.recovery_codes.shown_title" = "Tus códigos de recuperación ya se mostraron"
-"auth.recovery_codes.shown_lead" = "Solo se muestran una vez. Si no los guardaste, obtén unos nuevos en la consola de administración, en Cuenta, Códigos de recuperación."
+"auth.recovery_codes.shown_lead" = "Solo se muestran una vez. Si no los guardaste, obtén unos nuevos desde tu aplicación o pídeselos a un administrador."
+"auth.recovery_codes.shown_lead_hub" = "Solo se muestran una vez. Si no los guardaste, abre tu página de cuenta, ve a Códigos de recuperación y elige Obtener códigos nuevos."
 "auth.recovery_codes.continue" = "Continuar"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -204,7 +205,8 @@
 "auth.otp_enrollment.copy_failed" = "No se pudo copiar"
 "auth.otp_enrollment.copy_failed_status" = "No se pudo copiar la clave. Está seleccionada para que puedas copiarla manualmente."
 "auth.otp_enrollment.step3" = "Escribe el código de 6 dígitos que muestra la aplicación."
-"auth.otp_enrollment.recovery_codes_hint" = "Los códigos de recuperación se muestran una sola vez después de este paso. Si te los pierdes, abre la consola de administración, ve a Cuenta, Códigos de recuperación y elige Obtener códigos nuevos."
+"auth.otp_enrollment.recovery_codes_hint" = "Los códigos de recuperación se muestran una sola vez después de este paso. Si te los pierdes, obtén unos nuevos desde tu aplicación o pídeselos a un administrador."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "Los códigos de recuperación se muestran una sola vez después de este paso. Si te los pierdes, abre tu página de cuenta, ve a Códigos de recuperación y elige Obtener códigos nuevos."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2617,7 +2619,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Con el código de país, como {{.example}}. Los espacios, guiones, puntos y paréntesis se quitan al guardar."
 "adminconsole.admin_branding.brand.support.phone_example" = "+34 912 345 678"
 "adminconsole.admin_branding.brand.custom_css.title" = "CSS personalizado"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Se añade después de los estilos de esta marca en las páginas del servidor de autenticación y en las páginas de Cuenta de la consola de administración, nunca en sus páginas de administración. Hasta 64 KB, sin {{.import}} y sin ninguna URL salvo una imagen data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Se añade después de los estilos de esta marca en las páginas del servidor de autenticación y en la página de inicio, cierre de sesión y otras páginas de tarjeta de la consola de administración, nunca en sus páginas de administración. Hasta 64 KB, sin {{.import}} y sin ninguna URL salvo una imagen data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "La vista previa no muestra el CSS personalizado. Para probarlo, asigna esta marca a un cliente de prueba e inicia sesión en ese cliente. Si una página queda inutilizable, añade goiabada_safe_mode=true a la solicitud de autorización, o a una dirección de la consola de administración, para mostrar las páginas sin él."
 "adminconsole.admin_branding.asset.upload" = "Subir"
 "adminconsole.admin_branding.asset.remove" = "Quitar"

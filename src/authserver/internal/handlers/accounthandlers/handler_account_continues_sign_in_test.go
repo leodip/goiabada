@@ -150,7 +150,7 @@ func newRegistration(t *testing.T, signIns *signInsHeld) *registration {
 
 	r.handler = HandleRegisterPost(r.pageRenderer, signIns, legalDocumentsInEffect{}, database, userCreator,
 		emailValidator, passwordValidator, accounthandlersmocks.NewEmailSender(t), r.auditLogger, &heldJobs{},
-		testDataCipher, testBaseURL, testAdminConsoleBaseURL)
+		testDataCipher, testBaseURL)
 	return r
 }
 
@@ -217,7 +217,7 @@ func TestHandleRegisterPost_KeepsTodaysPageWhenNoSignInIsCarriedOn(t *testing.T)
 			r := newRegistration(t, signIns)
 			r.pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
 				"/account_register_success.html", mock.MatchedBy(func(data map[string]interface{}) bool {
-					return data["email"] == newAccountEmail && data["adminConsoleBaseUrl"] == testAdminConsoleBaseURL
+					return data["email"] == newAccountEmail && data["accountHubUrl"] == ""
 				})).Return(nil).Once()
 
 			rr := httptest.NewRecorder()
@@ -361,7 +361,7 @@ func newActivation(t *testing.T, signIns *signInsHeld) *activation {
 	}).Return()
 
 	a.handler = HandleActivatePost(a.pageRenderer, a.store, signIns, database, userCreator, passwordValidator,
-		auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		auditLogger, testBaseURL)
 	return a
 }
 
@@ -423,9 +423,9 @@ func TestHandleActivatePost_ActivatesWhereTheSignInIsNotHeld(t *testing.T) {
 
 			assert.Equal(t, http.StatusOK, rr.Code)
 			assert.Equal(t, map[string]interface{}{
-				"email":               activateTestEmail,
-				"adminConsoleBaseUrl": testAdminConsoleBaseURL,
-				"returnToApp":         tc.wantReturnToApp,
+				"email":         activateTestEmail,
+				"accountHubUrl": "",
+				"returnToApp":   tc.wantReturnToApp,
 			}, bound)
 			assert.Contains(t, a.audited, audit.EventActivatedAccount, "the account is activated")
 			assert.Nil(t, signIns.saved, "the sign-in is not saved")
@@ -493,7 +493,7 @@ func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
 		}).Return()
 
 		handler := HandleResetPasswordPost(pageRenderer, store, signIns, database, passwordValidator, auditLogger,
-			testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+			testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
 		return pageRenderer, store, audited, handler
 	}
 
@@ -534,10 +534,10 @@ func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rr.Code)
 		assert.Equal(t, map[string]interface{}{
-			"passwordReset":       true,
-			"email":               activateTestEmail,
-			"adminConsoleBaseUrl": testAdminConsoleBaseURL,
-			"returnToApp":         true,
+			"passwordReset": true,
+			"email":         activateTestEmail,
+			"accountHubUrl": "",
+			"returnToApp":   true,
 		}, bound)
 		assert.Empty(t, signIns.steps, "a disabled account must not rotate or save the sign-in")
 		assert.Nil(t, signIns.saved)

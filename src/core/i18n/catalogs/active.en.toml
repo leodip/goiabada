@@ -186,7 +186,8 @@
 "auth.recovery_codes.copy_failed_status" = "Couldn't copy the codes. They're selected, so you can copy them yourself."
 "auth.recovery_codes.shown_page_title" = "Recovery codes"
 "auth.recovery_codes.shown_title" = "Your recovery codes were already shown"
-"auth.recovery_codes.shown_lead" = "They're shown only once. If you didn't save them, get a new set in the admin console, under Account, Recovery codes."
+"auth.recovery_codes.shown_lead" = "They're shown only once. If you didn't save them, get a new set from your application, or ask an administrator."
+"auth.recovery_codes.shown_lead_hub" = "They're shown only once. If you didn't save them, open your account page, go to Recovery codes, and choose Generate new recovery codes."
 "auth.recovery_codes.continue" = "Continue"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -209,7 +210,8 @@
 "auth.otp_enrollment.copy_failed" = "Couldn't copy"
 "auth.otp_enrollment.copy_failed_status" = "Couldn't copy the key. It's selected, so you can copy it yourself."
 "auth.otp_enrollment.step3" = "Enter the 6-digit code the app shows."
-"auth.otp_enrollment.recovery_codes_hint" = "Recovery codes are shown once after this step. If you miss them, open the admin console, go to Account, Recovery codes, and choose Generate new recovery codes."
+"auth.otp_enrollment.recovery_codes_hint" = "Recovery codes are shown once after this step. If you miss them, get a new set from your application, or ask an administrator."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "Recovery codes are shown once after this step. If you miss them, open your account page, go to Recovery codes, and choose Generate new recovery codes."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2622,7 +2624,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "With the country code, such as {{.example}}. Spaces, hyphens, dots and parentheses are removed when saved."
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "Custom CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Added after this brand's own styles on the auth server's pages and on the admin console's Account pages, never on its admin pages. Up to 64 KB, with no {{.import}} and no URL but a data: image."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Added after this brand's own styles on the auth server's pages and on the admin console's home, sign-out, and other card pages, never on its admin pages. Up to 64 KB, with no {{.import}} and no URL but a data: image."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "The preview doesn't show custom CSS. To try it, give this brand to a test client and sign in to that client. If a page becomes unusable, add goiabada_safe_mode=true to the authorization request, or to an admin console address, to draw the pages without it."
 "adminconsole.admin_branding.asset.upload" = "Upload"
 "adminconsole.admin_branding.asset.remove" = "Remove"

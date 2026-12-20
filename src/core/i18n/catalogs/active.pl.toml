@@ -215,7 +215,8 @@
 "auth.recovery_codes.copy_failed_status" = "Nie udało się skopiować kodów. Są zaznaczone, więc możesz skopiować je samodzielnie."
 "auth.recovery_codes.shown_page_title" = "Kody odzyskiwania"
 "auth.recovery_codes.shown_title" = "Kody odzyskiwania zostały już pokazane"
-"auth.recovery_codes.shown_lead" = "Są pokazywane tylko raz. Jeśli ich nie zapisano, wygeneruj nowy zestaw w konsoli administracyjnej, w sekcji Konto, Kody odzyskiwania."
+"auth.recovery_codes.shown_lead" = "Są pokazywane tylko raz. Jeśli ich nie zapisano, wygeneruj nowy zestaw z poziomu swojej aplikacji lub poproś administratora."
+"auth.recovery_codes.shown_lead_hub" = "Są pokazywane tylko raz. Jeśli ich nie zapisano, otwórz stronę konta, przejdź do sekcji Kody odzyskiwania i wybierz „Wygeneruj nowe kody odzyskiwania”."
 "auth.recovery_codes.continue" = "Kontynuuj"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -238,7 +239,8 @@
 "auth.otp_enrollment.copy_failed" = "Nie udało się skopiować"
 "auth.otp_enrollment.copy_failed_status" = "Nie udało się skopiować klucza. Jest zaznaczony, więc możesz skopiować go samodzielnie."
 "auth.otp_enrollment.step3" = "Wpisz 6-cyfrowy kod pokazany w aplikacji."
-"auth.otp_enrollment.recovery_codes_hint" = "Kody odzyskiwania są pokazywane tylko raz po tym kroku. Jeśli je pominiesz, otwórz konsolę administracyjną, przejdź do sekcji Konto, Kody odzyskiwania i wybierz „Wygeneruj nowe kody odzyskiwania”."
+"auth.otp_enrollment.recovery_codes_hint" = "Kody odzyskiwania są pokazywane tylko raz po tym kroku. Jeśli je pominiesz, wygeneruj nowy zestaw z poziomu swojej aplikacji lub poproś administratora."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "Kody odzyskiwania są pokazywane tylko raz po tym kroku. Jeśli je pominiesz, otwórz stronę konta, przejdź do sekcji Kody odzyskiwania i wybierz „Wygeneruj nowe kody odzyskiwania”."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2683,7 +2685,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Z kodem kraju, na przykład {{.example}}. Spacje, łączniki, kropki i nawiasy są usuwane przy zapisie."
 "adminconsole.admin_branding.brand.support.phone_example" = "+48 22 123 45 67"
 "adminconsole.admin_branding.brand.custom_css.title" = "Własny CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Dodawany po własnych stylach tej marki na stronach serwera uwierzytelniania i na stronach Konto konsoli administracyjnej, nigdy na jej stronach administracyjnych. Do 64 KB, bez {{.import}} i bez adresów URL poza obrazami data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Dodawany po własnych stylach tej marki na stronach serwera uwierzytelniania oraz na stronie głównej, stronie wylogowania i innych stronach kart konsoli administracyjnej, nigdy na jej stronach administracyjnych. Do 64 KB, bez {{.import}} i bez adresów URL poza obrazami data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "Podgląd nie pokazuje własnego CSS. Aby go wypróbować, przypisz tę markę testowemu klientowi i zaloguj się do niego. Jeśli strona stanie się nieużywalna, dodaj goiabada_safe_mode=true do żądania autoryzacji lub do adresu konsoli administracyjnej, aby wyświetlić strony bez niego."
 "adminconsole.admin_branding.asset.upload" = "Prześlij"
 "adminconsole.admin_branding.asset.remove" = "Usuń"

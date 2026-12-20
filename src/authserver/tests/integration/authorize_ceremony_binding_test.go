@@ -398,8 +398,8 @@ func TestAuthorize_AnotherUsersSignInEndsOneAbandonedAtItsEnrolment(t *testing.T
 	// A's enrolment page, still in its tab, submitted with a code from the key it shows.
 	resp = authenticateWithOTP(t, httpClient, enrolURLA, enrolPageA, codeFromAsKey)
 	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
-	location = assertRedirect(t, resp, "/account/profile")
-	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", location,
+	location = assertRedirect(t, resp, "/account")
+	assert.Equal(t, appConfig.AuthServer.BaseURL+"/account", location,
 		"a browser holding no sign-in is sent to the account page")
 	assertNothingWasCompleted(t, userA.ID)
 
@@ -488,7 +488,7 @@ func TestAuthorize_ConsentForm_RefusesForgedSubmissionsAndStillCompletes(t *test
 		defer func() { _ = forged.Body.Close() }()
 
 		assert.NotContains(t, forged.Header.Get("Location"), redirectHost.Host)
-		assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", forged.Header.Get("Location"))
+		assert.Equal(t, appConfig.AuthServer.BaseURL+"/account", forged.Header.Get("Location"))
 	})
 
 	t.Run("same browser without ceremonyId is refused 400", func(t *testing.T) {

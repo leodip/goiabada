@@ -193,7 +193,8 @@
 "auth.recovery_codes.copy_failed_status" = "コードをコピーできませんでした。コードは選択された状態になっているので、手動でコピーしてください。"
 "auth.recovery_codes.shown_page_title" = "リカバリーコード"
 "auth.recovery_codes.shown_title" = "リカバリーコードはすでに表示されています"
-"auth.recovery_codes.shown_lead" = "リカバリーコードは 1 回しか表示されません。保存していない場合は、管理コンソールの「アカウント」の「リカバリーコード」で新しいコードを取得してください。"
+"auth.recovery_codes.shown_lead" = "リカバリーコードは 1 回しか表示されません。保存していない場合は、アプリケーションから新しいコードを取得するか、管理者にお問い合わせください。"
+"auth.recovery_codes.shown_lead_hub" = "リカバリーコードは 1 回しか表示されません。保存していない場合は、アカウントページを開き、「リカバリーコード」から「新しいリカバリーコードを取得」を選択してください。"
 "auth.recovery_codes.continue" = "続行"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -216,7 +217,8 @@
 "auth.otp_enrollment.copy_failed" = "コピーできませんでした"
 "auth.otp_enrollment.copy_failed_status" = "キーをコピーできませんでした。キーは選択された状態になっているので、手動でコピーしてください。"
 "auth.otp_enrollment.step3" = "認証アプリに表示される 6 桁のコードを入力してください。"
-"auth.otp_enrollment.recovery_codes_hint" = "この手順のあと、リカバリーコードは 1 回だけ表示されます。見逃した場合は、管理コンソールの「アカウント」から「リカバリーコード」を開き、「新しいリカバリーコードを取得」を選択してください。"
+"auth.otp_enrollment.recovery_codes_hint" = "この手順のあと、リカバリーコードは 1 回だけ表示されます。見逃した場合は、アプリケーションから新しいコードを取得するか、管理者にお問い合わせください。"
+"auth.otp_enrollment.recovery_codes_hint_hub" = "この手順のあと、リカバリーコードは 1 回だけ表示されます。見逃した場合は、アカウントページを開き、「リカバリーコード」から「新しいリカバリーコードを取得」を選択してください。"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2610,7 +2612,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "{{.example}} のように国番号を付けて入力します。スペース、ハイフン、ピリオド、括弧は保存時に削除されます。"
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "カスタム CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "認証サーバーのページと管理コンソールの「アカウント」ページで、このブランド自体のスタイルの後に追加されます。管理ページには適用されません。64 KB 以内で、{{.import}} は使用できず、URL は data: の画像のみ使用できます。"
+"adminconsole.admin_branding.brand.custom_css.hint" = "認証サーバーのページと管理コンソールのホーム、サインアウト、その他のカードページで、このブランド自体のスタイルの後に追加されます。管理ページには適用されません。64 KB 以内で、{{.import}} は使用できず、URL は data: の画像のみ使用できます。"
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "プレビューにはカスタム CSS は反映されません。試すには、このブランドをテスト用のクライアントに設定し、そのクライアントでログインしてください。ページが使えなくなった場合は、authorization リクエストまたは管理コンソールのアドレスに goiabada_safe_mode=true を追加すると、カスタム CSS なしでページを表示できます。"
 "adminconsole.admin_branding.asset.upload" = "アップロード"
 "adminconsole.admin_branding.asset.remove" = "削除"

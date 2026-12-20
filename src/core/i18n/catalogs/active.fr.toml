@@ -183,7 +183,8 @@
 "auth.recovery_codes.copy_failed_status" = "Impossible de copier les codes. Ils sont sélectionnés pour que vous puissiez les copier vous-même."
 "auth.recovery_codes.shown_page_title" = "Codes de récupération"
 "auth.recovery_codes.shown_title" = "Vos codes de récupération ont déjà été affichés"
-"auth.recovery_codes.shown_lead" = "Ils ne sont affichés qu’une fois. Si vous ne les avez pas enregistrés, obtenez-en de nouveaux dans la console d’administration, sous Compte, Codes de récupération."
+"auth.recovery_codes.shown_lead" = "Ils ne sont affichés qu’une fois. Si vous ne les avez pas enregistrés, obtenez-en de nouveaux depuis votre application ou demandez-les à un administrateur."
+"auth.recovery_codes.shown_lead_hub" = "Ils ne sont affichés qu’une fois. Si vous ne les avez pas enregistrés, ouvrez votre page de compte, allez dans Codes de récupération et choisissez Obtenir de nouveaux codes."
 "auth.recovery_codes.continue" = "Continuer"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -206,7 +207,8 @@
 "auth.otp_enrollment.copy_failed" = "Copie impossible"
 "auth.otp_enrollment.copy_failed_status" = "Impossible de copier la clé. Elle est sélectionnée pour que vous puissiez la copier vous-même."
 "auth.otp_enrollment.step3" = "Saisissez le code à 6 chiffres affiché par l’application."
-"auth.otp_enrollment.recovery_codes_hint" = "Les codes de récupération ne sont affichés qu’une fois après cette étape. Si vous les manquez, ouvrez la console d’administration, allez dans Compte, Codes de récupération et choisissez Obtenir de nouveaux codes."
+"auth.otp_enrollment.recovery_codes_hint" = "Les codes de récupération ne sont affichés qu’une fois après cette étape. Si vous les manquez, obtenez-en de nouveaux depuis votre application ou demandez-les à un administrateur."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "Les codes de récupération ne sont affichés qu’une fois après cette étape. Si vous les manquez, ouvrez votre page de compte, allez dans Codes de récupération et choisissez Obtenir de nouveaux codes."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2618,7 +2620,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Avec l’indicatif du pays, par exemple {{.example}}. Les espaces, tirets, points et parenthèses sont retirés à l’enregistrement."
 "adminconsole.admin_branding.brand.support.phone_example" = "+33 1 42 68 53 00"
 "adminconsole.admin_branding.brand.custom_css.title" = "CSS personnalisé"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Ajouté après les styles de cette marque sur les pages du serveur d’authentification et sur les pages Compte de la console d’administration, jamais sur ses pages d’administration. Jusqu’à 64 Ko, sans {{.import}} et sans autre URL qu’une image data:."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Ajouté après les styles de cette marque sur les pages du serveur d’authentification et sur les pages d’accueil, de déconnexion et autres pages de carte de la console d’administration, jamais sur ses pages d’administration. Jusqu’à 64 Ko, sans {{.import}} et sans autre URL qu’une image data:."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "L’aperçu n’affiche pas le CSS personnalisé. Pour l’essayer, attribuez cette marque à un client de test et connectez-vous à ce client. Si une page devient inutilisable, ajoutez goiabada_safe_mode=true à la demande d’autorisation, ou à une adresse de la console d’administration, pour afficher les pages sans lui."
 "adminconsole.admin_branding.asset.upload" = "Importer"
 "adminconsole.admin_branding.asset.remove" = "Retirer"

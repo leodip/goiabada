@@ -8,6 +8,6 @@
   <h1 class="auth-title">{{ T $.ctx "account.register_success.title" }}</h1>
   <p>{{ T $.ctx "account.register_success.account_created" }}</p>
   <code class="auth-address" dir="ltr">{{ .email }}</code>
-  <a class="button button-primary button-block" href="{{ .adminConsoleBaseUrl }}/account/profile">{{ T $.ctx "common.link.sign_in_to_account" }}</a>
+  {{ if .accountHubUrl }}<a class="button button-primary button-block" href="{{ .accountHubUrl }}">{{ T $.ctx "common.link.sign_in_to_account" }}</a>{{ end }}
 </div>
 {{end}}

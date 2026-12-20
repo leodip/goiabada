@@ -133,7 +133,7 @@ func TestEmailTemplatePreview_EachEmailsSampleValues(t *testing.T) {
 		{"activation_link", "Activate your account", []string{"The link expires in 5 minutes."}},
 		{"new_user_setup", "Acme Portal - create a password for your new account", []string{"The link works for 24 hours."}},
 		{"verification_code", "Email verification - code " + sampleCode,
-			[]string{sampleCode, "The code expires in 5 minutes.", "You can enter your code here: " + sampleLink}},
+			[]string{sampleCode, "The code expires in 5 minutes."}},
 		{"recovery_code_used", "A recovery code was used to sign in", []string{"Hello " + sampleName + ",", "Unused recovery codes left: " + sampleCodesLeft + "."}},
 	} {
 		t.Run(tc.email, func(t *testing.T) {
@@ -196,22 +196,22 @@ func TestEmailTemplatePreview_ABrandThatCannotBeReadIsA500(t *testing.T) {
 // language.
 func TestEmailTemplatePreview_ATextASaveWouldRefuseIsRefused(t *testing.T) {
 	for _, tc := range []struct {
-		name, acceptLanguage string
-		text                 map[string]any
-		field, code, message string
+		name, email, acceptLanguage string
+		text                        map[string]any
+		field, code, message        string
 	}{
-		{"a placeholder the email does not offer", "", map[string]any{"subject": "Your code", "body": "Your code is {{otp}}."},
+		{"a placeholder the email does not offer", "verification_code", "", map[string]any{"subject": "Your code", "body": "Your code is {{otp}}."},
 			"/body", "handler.email_template.unknown_placeholder",
-			"This email does not offer {{otp}}. It offers {{app_name}}, {{name}}, {{code}}, {{link}}, {{expiry}}."},
-		{"a required placeholder missing, in German", "de", map[string]any{"subject": "Ihr Code", "body": "Ihr Code folgt."},
+			"This email does not offer {{otp}}. It offers {{app_name}}, {{name}}, {{code}}, {{expiry}}."},
+		{"a required placeholder missing, in German", "verification_code", "de", map[string]any{"subject": "Ihr Code", "body": "Ihr Code folgt."},
 			"/body", "handler.email_template.required_placeholder_missing", ""},
-		{"the link in the subject", "", map[string]any{"subject": "Open {{link}}", "body": "{{code}}"},
+		{"the link in the subject", "password_reset_link", "", map[string]any{"subject": "Open {{link}}", "buttonLabel": "Reset", "body": "{{link}}"},
 			"/subject", "handler.email_template.placeholder_not_in_subject", ""},
-		{"a button label on an email with no button", "", map[string]any{"subject": "Code", "buttonLabel": "Go", "body": "{{code}}"},
+		{"a button label on an email with no button", "verification_code", "", map[string]any{"subject": "Code", "buttonLabel": "Go", "body": "{{code}}"},
 			"/buttonLabel", "handler.email_template.no_button", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := sampleRequest(t, "authserver:admin-read", "verification_code", "fr", tc.acceptLanguage, acmeSettings(), tc.text)
+			r := sampleRequest(t, "authserver:admin-read", tc.email, "fr", tc.acceptLanguage, acmeSettings(), tc.text)
 
 			rr, body := serveJSON(t, HandleEmailTemplatePreviewPost(datamocks.NewDatabase(t), sampleRenderer()), r)
 

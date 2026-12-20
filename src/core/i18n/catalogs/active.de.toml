@@ -181,7 +181,8 @@
 "auth.recovery_codes.copy_failed_status" = "Die Codes konnten nicht kopiert werden. Sie sind markiert, damit Sie sie selbst kopieren können."
 "auth.recovery_codes.shown_page_title" = "Wiederherstellungscodes"
 "auth.recovery_codes.shown_title" = "Ihre Wiederherstellungscodes wurden bereits angezeigt"
-"auth.recovery_codes.shown_lead" = "Sie werden nur einmal angezeigt. Wenn Sie sie nicht gespeichert haben, fordern Sie in der Verwaltungskonsole unter Konto, Wiederherstellungscodes neue an."
+"auth.recovery_codes.shown_lead" = "Sie werden nur einmal angezeigt. Wenn Sie sie nicht gespeichert haben, fordern Sie in Ihrer Anwendung neue an oder wenden Sie sich an einen Administrator."
+"auth.recovery_codes.shown_lead_hub" = "Sie werden nur einmal angezeigt. Wenn Sie sie nicht gespeichert haben, öffnen Sie Ihre Kontoseite, gehen Sie zu Wiederherstellungscodes und wählen Sie Neue Codes anfordern."
 "auth.recovery_codes.continue" = "Weiter"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -204,7 +205,8 @@
 "auth.otp_enrollment.copy_failed" = "Kopieren fehlgeschlagen"
 "auth.otp_enrollment.copy_failed_status" = "Der Schlüssel konnte nicht kopiert werden. Er ist markiert, damit Sie ihn selbst kopieren können."
 "auth.otp_enrollment.step3" = "Geben Sie den 6-stelligen Code ein, den die App anzeigt."
-"auth.otp_enrollment.recovery_codes_hint" = "Wiederherstellungscodes werden nach diesem Schritt nur einmal angezeigt. Wenn Sie sie verpassen, öffnen Sie die Verwaltungskonsole, gehen Sie zu Konto, Wiederherstellungscodes und wählen Sie Neue Codes anfordern."
+"auth.otp_enrollment.recovery_codes_hint" = "Wiederherstellungscodes werden nach diesem Schritt nur einmal angezeigt. Wenn Sie sie verpassen, fordern Sie in Ihrer Anwendung neue an oder wenden Sie sich an einen Administrator."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "Wiederherstellungscodes werden nach diesem Schritt nur einmal angezeigt. Wenn Sie sie verpassen, öffnen Sie Ihre Kontoseite, gehen Sie zu Wiederherstellungscodes und wählen Sie Neue Codes anfordern."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2617,7 +2619,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "Mit der Ländervorwahl, etwa {{.example}}. Leerzeichen, Bindestriche, Punkte und Klammern werden beim Speichern entfernt."
 "adminconsole.admin_branding.brand.support.phone_example" = "+49 30 901820"
 "adminconsole.admin_branding.brand.custom_css.title" = "Eigenes CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "Wird nach den Stilen dieser Marke auf den Seiten des Authentifizierungsservers und auf den Konto-Seiten der Verwaltungskonsole angefügt, nie auf ihren Verwaltungsseiten. Bis zu 64 KB, ohne {{.import}} und ohne URL außer einem data:-Bild."
+"adminconsole.admin_branding.brand.custom_css.hint" = "Wird nach den Stilen dieser Marke auf den Seiten des Authentifizierungsservers sowie auf der Startseite, der Abmeldeseite und anderen Kartenseiten der Verwaltungskonsole angefügt, nie auf ihren Verwaltungsseiten. Bis zu 64 KB, ohne {{.import}} und ohne URL außer einem data:-Bild."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "Die Vorschau zeigt eigenes CSS nicht. Um es auszuprobieren, weisen Sie diese Marke einem Test-Client zu und melden Sie sich bei diesem Client an. Wird eine Seite unbenutzbar, hängen Sie goiabada_safe_mode=true an die Autorisierungsanfrage oder an eine Adresse der Verwaltungskonsole an, um die Seiten ohne das CSS anzuzeigen."
 "adminconsole.admin_branding.asset.upload" = "Hochladen"
 "adminconsole.admin_branding.asset.remove" = "Entfernen"

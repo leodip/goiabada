@@ -279,7 +279,8 @@
 "auth.recovery_codes.copy_failed_status" = "تعذر نسخ الرموز. الرموز محددة، لذا يمكنك نسخها بنفسك."
 "auth.recovery_codes.shown_page_title" = "رموز الاسترداد"
 "auth.recovery_codes.shown_title" = "سبق عرض رموز الاسترداد الخاصة بك"
-"auth.recovery_codes.shown_lead" = "تظهر الرموز مرة واحدة فقط. إذا لم يتم حفظها، يمكنك الحصول على رموز جديدة من لوحة الإدارة، ضمن الحساب، رموز الاسترداد."
+"auth.recovery_codes.shown_lead" = "تظهر الرموز مرة واحدة فقط. إذا لم يتم حفظها، يمكنك الحصول على رموز جديدة من التطبيق، أو طلبها من مسؤول."
+"auth.recovery_codes.shown_lead_hub" = "تظهر الرموز مرة واحدة فقط. إذا لم يتم حفظها، افتح صفحة الحساب، وانتقل إلى رموز الاسترداد، واختر الحصول على رموز استرداد جديدة."
 "auth.recovery_codes.continue" = "متابعة"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -302,7 +303,8 @@
 "auth.otp_enrollment.copy_failed" = "تعذر النسخ"
 "auth.otp_enrollment.copy_failed_status" = "تعذر نسخ المفتاح. المفتاح محدد، لذا يمكنك نسخه بنفسك."
 "auth.otp_enrollment.step3" = "إدخال الرمز المكون من 6 أرقام الذي يعرضه التطبيق."
-"auth.otp_enrollment.recovery_codes_hint" = "تظهر رموز الاسترداد مرة واحدة بعد هذه الخطوة. في حال عدم حفظها، يمكن فتح لوحة الإدارة والانتقال إلى الحساب، ثم رموز الاسترداد، واختيار الحصول على رموز استرداد جديدة."
+"auth.otp_enrollment.recovery_codes_hint" = "تظهر رموز الاسترداد مرة واحدة بعد هذه الخطوة. في حال عدم حفظها، يمكنك الحصول على رموز جديدة من التطبيق، أو طلبها من مسؤول."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "تظهر رموز الاسترداد مرة واحدة بعد هذه الخطوة. في حال عدم حفظها، افتح صفحة الحساب، وانتقل إلى رموز الاسترداد، واختر الحصول على رموز استرداد جديدة."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2779,7 +2781,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "مع رمز الدولة، مثل {{.example}}. تزال المسافات والشرطات والنقاط والأقواس عند الحفظ."
 "adminconsole.admin_branding.brand.support.phone_example" = "+44 20 7946 0958"
 "adminconsole.admin_branding.brand.custom_css.title" = "CSS مخصص"
-"adminconsole.admin_branding.brand.custom_css.hint" = "يضاف بعد أنماط هذه العلامة التجارية في صفحات خادم المصادقة وفي صفحات الحساب في لوحة الإدارة، ولا يضاف أبدًا إلى صفحات الإدارة فيها. بحجم أقصاه 64 KB، دون {{.import}} ودون أي URL سوى صورة بمخطط data."
+"adminconsole.admin_branding.brand.custom_css.hint" = "يضاف بعد أنماط هذه العلامة التجارية في صفحات خادم المصادقة وفي الصفحات الرئيسية وصفحات تسجيل الخروج وصفحات البطاقات الأخرى في لوحة الإدارة، ولا يضاف أبدًا إلى صفحات الإدارة فيها. بحجم أقصاه 64 KB، دون {{.import}} ودون أي URL سوى صورة بمخطط data."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "لا تعرض المعاينة الـ CSS المخصص. لتجربته، يمكن إسناد هذه العلامة التجارية إلى عميل تجريبي ثم تسجيل الدخول إلى ذلك العميل. إذا أصبحت صفحة غير قابلة للاستخدام، فيمكن إضافة goiabada_safe_mode=true إلى طلب التفويض، أو إلى عنوان في لوحة الإدارة، لعرض الصفحات دونه."
 "adminconsole.admin_branding.asset.upload" = "رفع"
 "adminconsole.admin_branding.asset.remove" = "إزالة"

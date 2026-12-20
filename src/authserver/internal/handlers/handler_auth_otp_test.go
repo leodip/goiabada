@@ -502,21 +502,18 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AccountHubEnabled: true}))
 		rr := httptest.NewRecorder()
 
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(nil, ceremony.ErrNoAuthContext)
 
 		// No InternalServerError expectation is set, so the mock fails this subtest
 		// if the handler takes the other branch. Location is asserted against the
-		// literal rather than profileURL(), which would move with the function it
-		// is meant to check; profileURL is pinned by TestProfileURL. The literal is the
-		// admin console base URL the handler was handed, so a handler reading it from
-		// anywhere else fails here (#434).
+		// literal authserver Account Hub URL when AccountHubEnabled is true (#1277).
 		handler.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusSeeOther, rr.Code)
-		assert.Equal(t, "https://admin.test/account/profile", rr.Header().Get("Location"))
+		assert.Equal(t, "https://auth.test/account", rr.Header().Get("Location"))
 		ceremonyStore.AssertExpectations(t)
 	})
 

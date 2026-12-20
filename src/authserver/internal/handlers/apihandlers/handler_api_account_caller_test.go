@@ -44,14 +44,14 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 		},
 		"HandleAccountEmailPut": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), datamocks.NewDatabase(t), nil,
-				accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, testAdminConsoleBaseURL)
+				accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher)
 		},
 		"HandleAccountEmailPendingDelete": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailPendingDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t))
 		},
 		"HandleAccountEmailVerificationSendPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailVerificationSendPost(nil, datamocks.NewDatabase(t), nil,
-				handlersmocks.NewAuditLogger(t), testDataCipher, "https://console.example")
+				handlersmocks.NewAuditLogger(t), testDataCipher)
 		},
 		"HandleAccountEmailVerificationPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailVerificationPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, nil)

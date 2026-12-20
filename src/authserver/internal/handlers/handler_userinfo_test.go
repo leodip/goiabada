@@ -30,7 +30,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		req, _ := http.NewRequest("GET", "/userinfo", nil)
 		rr := httptest.NewRecorder()
@@ -51,7 +51,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		req, _ := http.NewRequest("GET", "/userinfo", nil)
 		jwtToken := oauth.JWTToken{
@@ -81,7 +81,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		req, _ := http.NewRequest("GET", "/userinfo", nil)
 		jwtToken := oauth.JWTToken{
@@ -111,7 +111,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 
@@ -149,7 +149,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req, _ := http.NewRequest("GET", "/userinfo", nil)
@@ -273,7 +273,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req := userInfoRequestForScopes(t, sub, "email")
@@ -323,7 +323,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req := userInfoRequestForScopes(t, sub, "profile")
@@ -369,7 +369,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req := userInfoRequestForScopes(t, sub, "groups attributes")
@@ -426,44 +426,54 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		auditLogger.AssertExpectations(t)
 	})
 
-	// Divergence 2, userinfo's side: the base URLs are the ones the handler was handed at
-	// construction, as issuance's are the ones injected into NewTokenIssuer (#434). The mapper
-	// takes them as inputs rather than reading them back, so each caller keeps the source it has.
-	// profile is the admin console's /account/profile, the user's profile page, and picture stays
-	// on the auth server, which serves it (#527).
-	t.Run("userinfo builds profile and picture from the base URLs it was handed", func(t *testing.T) {
-		jsonWriter := handlersmocks.NewJSONWriter(t)
-		database := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
+	// Divergence 2, userinfo's side: profile and picture are built from the auth server base URL
+	// the handler was handed, with profile emitted only when AccountHubEnabled is true (#1277).
+	t.Run("userinfo builds profile and picture from the auth server base URL when Hub is on and omits profile when Hub is off", func(t *testing.T) {
+		for _, hubEnabled := range []bool{true, false} {
+			name := "hub on"
+			if !hubEnabled {
+				name = "hub off"
+			}
+			t.Run(name, func(t *testing.T) {
+				jsonWriter := handlersmocks.NewJSONWriter(t)
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+				handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
-		sub := fake.UUID()
-		req := userInfoRequestForScopes(t, sub, "profile")
-		rr := httptest.NewRecorder()
+				sub := fake.UUID()
+				req := withSettings(userInfoRequestForScopes(t, sub, "profile"), &record.Settings{AccountHubEnabled: hubEnabled})
+				rr := httptest.NewRecorder()
 
-		user := &record.User{
-			ID:        1,
-			Subject:   sub,
-			Enabled:   true,
-			GivenName: "Test",
-			UpdatedAt: sql.NullTime{Time: time.Now(), Valid: true},
+				user := &record.User{
+					ID:        1,
+					Subject:   sub,
+					Enabled:   true,
+					GivenName: "Test",
+					UpdatedAt: sql.NullTime{Time: time.Now(), Valid: true},
+				}
+
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil)
+				database.On("UserHasProfilePicture", mock.Anything, (*sql.Tx)(nil), user.ID).Return(true, nil)
+
+				jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
+					if hubEnabled {
+						assert.Equal(t, "https://auth.test/account/profile", claims["profile"])
+					} else {
+						_, present := claims["profile"]
+						assert.False(t, present, "profile claim key must be omitted when AccountHubEnabled is false")
+					}
+					assert.Equal(t, "https://auth.test/userinfo/picture/"+sub, claims["picture"])
+					return true
+				})).Return()
+
+				handler.ServeHTTP(rr, req)
+
+				jsonWriter.AssertExpectations(t)
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
 		}
-
-		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil)
-		database.On("UserHasProfilePicture", mock.Anything, (*sql.Tx)(nil), user.ID).Return(true, nil)
-
-		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
-			assert.Equal(t, "https://admin.test/account/profile", claims["profile"])
-			assert.Equal(t, "https://auth.test/userinfo/picture/"+sub, claims["picture"])
-			return true
-		})).Return()
-
-		handler.ServeHTTP(rr, req)
-
-		jsonWriter.AssertExpectations(t)
-		database.AssertExpectations(t)
-		auditLogger.AssertExpectations(t)
 	})
 
 	t.Run("userinfo at scope=openid groups reads only memberships", func(t *testing.T) {
@@ -471,7 +481,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req := userInfoRequestForScopes(t, sub, "groups")
@@ -508,7 +518,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req := userInfoRequestForScopes(t, sub, "attributes")
@@ -563,7 +573,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req := userInfoRequestForScopes(t, sub, "attributes")
@@ -587,7 +597,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		// Attempt every untrusted override: query param client_id, token client_id, token
@@ -660,7 +670,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		// Token claims client_internal_id 20, but ValidatedClientID is absent from context.
@@ -706,7 +716,7 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL)
 
 		sub := fake.UUID()
 		req := userInfoRequestForScopes(t, sub, "roles")
@@ -816,7 +826,7 @@ func TestHandleUserInfoGetPost_RefusalsAreInvalidTokenOnTheWire(t *testing.T) {
 
 				// templateFS is nil because JSONError renders no template; a 500 through the
 				// page writer would panic here, which is the fail-loud direction.
-				handler := HandleUserInfoGetPost(render.New(nil, nil, nil), database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+				handler := HandleUserInfoGetPost(render.New(nil, nil, nil), database, auditLogger, testBaseURL)
 
 				req, _ := http.NewRequest("GET", "/userinfo", nil)
 				jwtToken := oauth.JWTToken{

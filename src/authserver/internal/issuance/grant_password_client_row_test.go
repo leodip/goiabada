@@ -63,7 +63,7 @@ func passwordGrantIssuer(t *testing.T) (*TokenIssuer, *datamocks.Database, *ROPC
 		RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
 		RefreshTokenOfflineMaxLifetimeInSeconds: 3600,
 	}
-	issuer := NewTokenIssuer(db, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(db, "http://localhost:8081", testDataCipher, nil)
 	return issuer, db, &ROPCGrantInput{Client: client, User: user, Scope: "openid"}, settings
 }
 

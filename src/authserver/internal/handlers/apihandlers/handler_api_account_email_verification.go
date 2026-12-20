@@ -20,7 +20,6 @@ func HandleAccountEmailVerificationSendPost(
 	emailSender EmailSender,
 	auditLogger AuditLogger,
 	dataCipher *encryption.DataCipher,
-	adminConsoleBaseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, subject, ok := accountCaller(w, r)
@@ -42,9 +41,8 @@ func HandleAccountEmailVerificationSendPost(
 			auditLogger,
 			dataCipher,
 			accountops.SendEmailVerificationInput{
-				Subject:             subject,
-				Settings:            settings,
-				AdminConsoleBaseURL: adminConsoleBaseURL,
+				Subject:  subject,
+				Settings: settings,
 			},
 		)
 		if err != nil {

@@ -117,7 +117,7 @@ func TestIssuePasswordGrant_OfflineLifetimes(t *testing.T) {
 // the maximum again from the client or global settings, while resolving the idle timeout (#911).
 func TestIssueRefreshTokenGrant_ROPCPreservesOriginalMaxLifetime(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
-	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, nil)
 
 	privateKeyBytes := getTestPrivateKey(t)
 	publicKeyBytes := getTestPublicKey(t)

@@ -671,7 +671,7 @@ func TestSessionEndedBeforeIssue_PromptNoneGetsLoginRequired(t *testing.T) {
 
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
 	replayLocation := resp.Header.Get("Location")
-	assert.Contains(t, replayLocation, "/account/profile",
+	assert.Contains(t, replayLocation, "/account",
 		"the refusal must clear the auth context in the browser, so a replayed /auth/issue has no ceremony left")
 	assert.NotContains(t, replayLocation, redirectURI.URI,
 		"a cleared ceremony must not answer the client a second time")

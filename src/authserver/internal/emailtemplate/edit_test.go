@@ -123,6 +123,66 @@ func TestTextToSend_AnInvalidEditSendsTheBuiltInTextWhole(t *testing.T) {
 	}
 }
 
+func TestTextToSendForValues_WelcomeWithoutLink(t *testing.T) {
+	noLink := Values{AppName: "Acme Portal"}
+	withLink := Values{AppName: "Acme Portal", Link: "https://auth.example.com/account"}
+	builtInNoLink := Welcome.BuiltInNoLink["en"]
+
+	t.Run("hub on uses full built-in text", func(t *testing.T) {
+		got, problems := Welcome.TextToSendForValues("en", nil, withLink)
+		assert.Empty(t, problems)
+		assert.Equal(t, Welcome.BuiltIn["en"], got)
+	})
+
+	t.Run("hub off with no edit uses BuiltInNoLink", func(t *testing.T) {
+		got, problems := Welcome.TextToSendForValues("en", nil, noLink)
+		assert.Empty(t, problems)
+		assert.Equal(t, builtInNoLink, got)
+	})
+
+	t.Run("hub off with subject-only edit keeps edited subject over BuiltInNoLink and drops stored button label", func(t *testing.T) {
+		edit := &record.EmailTemplate{
+			Subject:     edited("Welcome to Acme!"),
+			ButtonLabel: edited("Open account"),
+		}
+		got, problems := Welcome.TextToSendForValues("en", edit, noLink)
+		assert.Empty(t, problems)
+		assert.Equal(t, Text{Subject: "Welcome to Acme!", Body: builtInNoLink.Body}, got)
+	})
+
+	t.Run("hub off with custom linkless body honors it and drops stored button label", func(t *testing.T) {
+		edit := &record.EmailTemplate{
+			Subject:     edited("Welcome aboard"),
+			ButtonLabel: edited("Sign in now"),
+			Body:        edited("Hello from {{app_name}}. Your account is ready."),
+		}
+		got, problems := Welcome.TextToSendForValues("en", edit, noLink)
+		assert.Empty(t, problems)
+		assert.Equal(t, Text{Subject: "Welcome aboard", Body: "Hello from {{app_name}}. Your account is ready."}, got)
+	})
+
+	t.Run("hub off with custom body containing link falls back to BuiltInNoLink", func(t *testing.T) {
+		edit := &record.EmailTemplate{
+			Subject: edited("Custom subject"),
+			Body:    edited("Sign in here: {{link}}"),
+		}
+		got, problems := Welcome.TextToSendForValues("en", edit, noLink)
+		assert.Equal(t, builtInNoLink, got)
+		assert.Equal(t, Problems{{Field: FieldBody, Rule: RuleUnknownPlaceholder, Placeholder: Link}}, problems)
+	})
+
+	t.Run("hub off with custom body containing button falls back to BuiltInNoLink", func(t *testing.T) {
+		edit := &record.EmailTemplate{
+			Subject:     edited("Custom subject"),
+			ButtonLabel: edited("Sign in"),
+			Body:        edited("Welcome!\n\n{{button}}"),
+		}
+		got, problems := Welcome.TextToSendForValues("en", edit, noLink)
+		assert.Equal(t, builtInNoLink, got)
+		assert.Equal(t, Problems{{Field: FieldBody, Rule: RuleUnknownPlaceholder, Placeholder: Button}}, problems)
+	})
+}
+
 // Another email's and another language's rules are their own: an edit of the notice that an account
 // was deleted offering no link is refused the link, which the password reset link offers.
 func TestTextToSend_IsJudgedByItsOwnEmailsRules(t *testing.T) {

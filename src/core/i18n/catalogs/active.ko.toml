@@ -211,7 +211,8 @@
 "auth.recovery_codes.copy_failed_status" = "코드를 복사하지 못했습니다. 코드가 선택되어 있으니 직접 복사하세요."
 "auth.recovery_codes.shown_page_title" = "복구 코드"
 "auth.recovery_codes.shown_title" = "복구 코드가 이미 표시되었습니다"
-"auth.recovery_codes.shown_lead" = "복구 코드는 한 번만 표시됩니다. 저장하지 않았다면 관리 콘솔의 계정, 복구 코드에서 새 코드를 받으세요."
+"auth.recovery_codes.shown_lead" = "복구 코드는 한 번만 표시됩니다. 저장하지 않았다면 애플리케이션에서 새 코드를 받거나 관리자에게 문의하세요."
+"auth.recovery_codes.shown_lead_hub" = "복구 코드는 한 번만 표시됩니다. 저장하지 않았다면 계정 페이지를 열고 복구 코드로 이동해 새 복구 코드 받기를 선택하세요."
 "auth.recovery_codes.continue" = "계속"
 
 # --- OTP enrollment (auth/otp, first-time) -----------------------------------
@@ -234,7 +235,8 @@
 "auth.otp_enrollment.copy_failed" = "복사하지 못했습니다"
 "auth.otp_enrollment.copy_failed_status" = "키를 복사하지 못했습니다. 키가 선택되어 있으니 직접 복사하세요."
 "auth.otp_enrollment.step3" = "인증 앱에 표시된 6자리 코드를 입력하세요."
-"auth.otp_enrollment.recovery_codes_hint" = "이 단계가 끝나면 복구 코드가 한 번만 표시됩니다. 놓친 경우 관리 콘솔의 계정, 복구 코드로 이동해 새 복구 코드 받기를 선택하세요."
+"auth.otp_enrollment.recovery_codes_hint" = "이 단계가 끝나면 복구 코드가 한 번만 표시됩니다. 놓친 경우 애플리케이션에서 새 코드를 받거나 관리자에게 문의하세요."
+"auth.otp_enrollment.recovery_codes_hint_hub" = "이 단계가 끝나면 복구 코드가 한 번만 표시됩니다. 놓친 경우 계정 페이지를 열고 복구 코드로 이동해 새 복구 코드 받기를 선택하세요."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -2631,7 +2633,7 @@
 "adminconsole.admin_branding.brand.support.phone_hint" = "국가 번호를 포함해 입력하세요(예: {{.example}}). 공백, 하이픈, 점, 괄호는 저장할 때 제거됩니다."
 "adminconsole.admin_branding.brand.support.phone_example" = "+82 2 1234 5678"
 "adminconsole.admin_branding.brand.custom_css.title" = "사용자 지정 CSS"
-"adminconsole.admin_branding.brand.custom_css.hint" = "인증 서버의 페이지와 관리 콘솔의 ‘계정’ 페이지에서 이 브랜드 자체의 스타일 다음에 추가되며, 관리 페이지에는 적용되지 않습니다. 64KB 이하이며, {{.import}} 규칙은 사용할 수 없고 URL은 data: 이미지만 사용할 수 있습니다."
+"adminconsole.admin_branding.brand.custom_css.hint" = "인증 서버의 페이지와 관리 콘솔의 홈, 로그아웃 및 기타 카드 페이지에서 이 브랜드 자체의 스타일 다음에 추가되며, 관리 페이지에는 적용되지 않습니다. 64KB 이하이며, {{.import}} 규칙은 사용할 수 없고 URL은 data: 이미지만 사용할 수 있습니다."
 "adminconsole.admin_branding.brand.custom_css.preview_note" = "미리 보기에는 사용자 지정 CSS가 표시되지 않습니다. 확인하려면 테스트 클라이언트에 이 브랜드를 지정하고 그 클라이언트로 로그인하세요. 페이지를 사용할 수 없게 되면 authorization 요청이나 관리 콘솔 주소에 goiabada_safe_mode=true를 추가해 사용자 지정 CSS 없이 페이지를 표시하세요."
 "adminconsole.admin_branding.asset.upload" = "업로드"
 "adminconsole.admin_branding.asset.remove" = "제거"

@@ -119,7 +119,7 @@ func TestWelcomeEmail_IsSentFromItsDefinition(t *testing.T) {
 	assert.Equal(t, "en", lang)
 	assert.True(t, strings.HasPrefix(text, "Congratulations! Your account has been created.\n\n"+
 		"You can sign in by clicking the link below:\n\n"+
-		appConfig.AdminConsole.BaseURL+"/account/profile\n\n"+
+		appConfig.AuthServer.BaseURL+"/account\n\n"+
 		"If you have trouble clicking the link, you can copy and paste it into your web browser.\n\n"+
 		"Best regards,\n"+appName+"\n"), text)
 }
@@ -203,7 +203,6 @@ func TestVerificationCodeEmail_IsSentFromItsDefinition(t *testing.T) {
 		"This is your email verification code:\n\n"+
 		code+"\n\n"+
 		"The code expires in 5 minutes.\n\n"+
-		"You can enter your code here: "+appConfig.AdminConsole.BaseURL+"/account/email-verification\n\n"+
 		"Best regards,\n"+appName+"\n"), text)
 }
 

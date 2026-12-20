@@ -51,11 +51,10 @@ func (d *Deps) handleEmailPost() cardHandlerFunc {
 			d.AuditLogger,
 			d.DataCipher,
 			accountops.RequestEmailChangeInput{
-				Subject:             cc.user.Subject,
-				Email:               newEmail,
-				Settings:            cc.settings,
-				AdminConsoleBaseURL: d.AdminConsoleBaseURL,
-				User:                cc.user,
+				Subject:  cc.user.Subject,
+				Email:    newEmail,
+				Settings: cc.settings,
+				User:     cc.user,
 			},
 		)
 		if err != nil {
@@ -184,9 +183,8 @@ func (d *Deps) handleEmailVerifySendPost() cardHandlerFunc {
 			d.AuditLogger,
 			d.DataCipher,
 			accountops.SendEmailVerificationInput{
-				Subject:             cc.user.Subject,
-				Settings:            cc.settings,
-				AdminConsoleBaseURL: d.AdminConsoleBaseURL,
+				Subject:  cc.user.Subject,
+				Settings: cc.settings,
 			},
 		)
 		if err != nil {

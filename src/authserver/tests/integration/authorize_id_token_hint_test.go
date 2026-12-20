@@ -232,7 +232,7 @@ func TestIDTokenHint_PromptLogin_MismatchedUser_BlocksBeforeBinding(t *testing.T
 	defer func(body io.ReadCloser) { _ = body.Close() }(respB.Body)
 
 	assert.Equal(t, 302, respB.StatusCode)
-	assert.Equal(t, appConfig.AdminConsole.BaseURL+"/account/profile", respB.Header.Get("Location"),
+	assert.Equal(t, appConfig.AuthServer.BaseURL+"/account", respB.Header.Get("Location"),
 		"replaying the refused ceremony must not reach the auth context again")
 }
 

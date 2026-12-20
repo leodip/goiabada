@@ -62,7 +62,7 @@ func TestRedirectStatus_TheNoCeremonyRedirect(t *testing.T) {
 		t.Run(tc.method, func(t *testing.T) {
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
 			rr := httptest.NewRecorder()
-			req := stepRequestFor(tc.method, "/auth/pwd", testCeremonyID, testCeremonyID)
+			req := withSettings(stepRequestFor(tc.method, "/auth/pwd", testCeremonyID, testCeremonyID), &record.Settings{AccountHubEnabled: true})
 			ceremonyStore.On("GetAuthContext", req).Return(nil, ceremony.ErrNoAuthContext).Once()
 
 			_, ok := testCeremonyBoundary(handlersmocks.NewPageRenderer(t), ceremonyStore,
@@ -70,7 +70,7 @@ func TestRedirectStatus_TheNoCeremonyRedirect(t *testing.T) {
 
 			assert.False(t, ok)
 			assert.Equal(t, tc.status, rr.Code)
-			assert.Equal(t, testAdminConsoleBaseURL+"/account/profile", rr.Header().Get("Location"))
+			assert.Equal(t, testBaseURL+"/account", rr.Header().Get("Location"))
 		})
 	}
 }
