@@ -113,6 +113,8 @@ func accountAPIUserOfClient(t *testing.T) (string, *record.User, *record.Client)
 	t.Helper()
 	scope := "openid profile email " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
 	data, code, _, _ := userTokenResponseWithScope(t, scope, nil)
+	require.NoError(t, database.SetClientTrustedFirstParty(context.Background(), nil, code.Client.ID, true))
+	code.Client.TrustedFirstParty = true
 	accessToken, ok := data["access_token"].(string)
 	require.True(t, ok, "the token response carries an access token")
 	return accessToken, &code.User, &code.Client

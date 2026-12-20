@@ -420,7 +420,7 @@ func TestReLogin_EndsTheSessionItReplaces(t *testing.T) {
 		"&scope=" + url.QueryEscape(scope) +
 		"&state=" + fake.LetterN(8) + "&nonce=" + fake.LetterN(8) +
 		"&max_age=3600"
-	code := signInWithPassword(t, grant.httpClient, destURL, grant.user.Email, grant.password, false, "")
+	code := signInWithPassword(t, grant.httpClient, destURL, grant.user.Email, grant.password, true, "")
 	require.NotEmpty(t, code, "the sign-in must reach the client with a code")
 
 	exchanged := grant.exchange(t, code, codeVerifier)
