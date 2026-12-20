@@ -9,7 +9,9 @@ import (
 // destination this server will not send them to. ClientErrorResponder.redirToClientWithError decides
 // when it replaces an error redirect, and HandleIssueGet renders it for a redirect URI no longer
 // registered (#241); everything here is what it renders and the pure function behind the one thing on
-// it a user can act on.
+// it a user can act on. Internal account step-up ceremonies do not use this page: they carry no
+// OAuth redirect URI and instead receive the localized account refusal page from
+// ClientErrorResponder.renderInternalAccountError (#1287).
 //
 // There are three such destinations, and the responder's RedirectWillBeEmitted holds all three: one a client
 // registered for itself (#108), one whose stored string cannot name the host it appears to (#122),

@@ -392,3 +392,30 @@ func AppendSignedInAgain(localPath string) (string, error) {
 		{Name: SignedInAgainParam, Value: "1"},
 	}, nil)
 }
+
+// StripSignedInAgain removes any signed_in_again query parameter from a validated local /account
+// path while keeping other query parameters (such as flow), so a retry link starts a fresh
+// step-up ceremony instead of re-entering the loop-stop guard (#1287).
+func StripSignedInAgain(localPath string) (string, error) {
+	if !IsLocalAccountPath(localPath) {
+		return "", errs.Errorf("invalid local account return path %q", localPath)
+	}
+	return urlmatch.WriteResponseParams(localPath, nil, []string{SignedInAgainParam})
+}
+
+// FlowIDFromAccountPath extracts the flow query parameter from a validated local /account path,
+// returning "" when the path is invalid or carries no well-formed flow ID (#1287).
+func FlowIDFromAccountPath(localPath string) string {
+	if !IsLocalAccountPath(localPath) {
+		return ""
+	}
+	parsed, err := url.Parse(localPath)
+	if err != nil {
+		return ""
+	}
+	flowID := strings.TrimSpace(parsed.Query().Get(FlowQueryParameter))
+	if !IsWellFormedFlowID(flowID) {
+		return ""
+	}
+	return flowID
+}

@@ -3454,6 +3454,8 @@
 "account.error.reauth_required_body" = "Não foi possível confirmar um login recente para esta ação. Tente novamente."
 "account.error.reauth_required_title" = "Entre novamente para continuar"
 "account.error.wrong_account_body" = "Você está conectado a uma conta diferente daquela que o aplicativo pediu para gerenciar. Tente novamente com a conta esperada."
+"account.error.wrong_account_signin_body" = "Você entrou com uma conta diferente daquela que o aplicativo pediu para gerenciar. Tente novamente com a conta esperada."
+"account.error.wrong_account_signin_title" = "Conta diferente"
 "account.error.wrong_account_title" = "Conectado com uma conta diferente"
 "account.hub.card.data.description" = "Baixe uma cópia dos dados mantidos na sua conta."
 "account.hub.card.delete.description" = "Exclua sua conta permanentemente e saia de todos os lugares."

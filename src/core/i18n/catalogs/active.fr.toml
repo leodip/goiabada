@@ -3561,6 +3561,8 @@
 "account.error.reauth_required_body" = "Impossible de confirmer une connexion récente pour cette action. Réessayez."
 "account.error.reauth_required_title" = "Reconnectez-vous pour continuer"
 "account.error.wrong_account_body" = "Vous êtes connecté avec un compte différent de celui que l’application a demandé à gérer. Réessayez avec le compte attendu."
+"account.error.wrong_account_signin_body" = "Vous vous êtes connecté avec un compte différent de celui que l’application a demandé à gérer. Réessayez avec le compte attendu."
+"account.error.wrong_account_signin_title" = "Compte différent"
 "account.error.wrong_account_title" = "Connecté avec un autre compte"
 "account.hub.card.data.description" = "Téléchargez une copie des données conservées pour votre compte."
 "account.hub.card.delete.description" = "Supprimez définitivement votre compte et déconnectez-vous partout."

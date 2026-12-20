@@ -5,30 +5,40 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
+	"net/url"
 
+	"github.com/leodip/goiabada/authserver/internal/accountlaunch"
+	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/authserver/web"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/loopback"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
 // clientErrorDatabase is what the client-error responder reads: the redirect URIs a client has
-// registered now, for the registration gate, and the brand its form_post page is drawn in.
-// data.Database satisfies it.
+// registered now, for the registration gate, whether the client has a logo for internal account
+// refusal pages, and the brand its form_post page is drawn in. data.Database satisfies it.
 type clientErrorDatabase interface {
 	GetRedirectURIsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.RedirectURI, error)
+	ClientHasLogo(ctx context.Context, tx *sql.Tx, clientID int64) (bool, error)
 	render.PageBrandReader
 }
 
 // ClientErrorResponder answers a client with an authorization error response: it decides whether
 // the response may leave this server at all (RedirectWillBeEmitted's four gates), writes it in the
 // query, the fragment or a form_post, renders the refusal interstitial in its place when it may not,
-// and answers server_error when the step's clear of its auth context failed. The route table builds
-// one and hands it to every handler that answers a client with an error.
+// and answers server_error when the step's clear of its auth context failed. For internal account
+// step-up ceremonies (AccountReturnPath non-empty), answerClientAfterClear renders the localized
+// account refusal page (/auth_error.html) instead of an OAuth error response or redirect-blocked
+// interstitial (#1287). The route table builds one and hands it to every handler that answers a
+// client with an error.
 //
 // It writes the HTTP response and nothing else: it never saves or clears an auth context. A caller
 // clears first and then answers through here, because every response mode commits the response, and
@@ -80,6 +90,13 @@ type redirectErrorInput struct {
 	// refused, which is attack 1 of RFC 9700 4.11.2 (#213, #241). So a later read may narrow yes to
 	// no, and may never widen no to yes.
 	redirectAlreadyWithheld bool
+
+	// accountReturnPath and accountClientID identify an internal authserver account step-up
+	// ceremony (req.IsInternalAccount()). When accountReturnPath is non-empty,
+	// answerClientAfterClear renders the localized account refusal page (/auth_error.html)
+	// instead of an OAuth authorization error response or redirect-blocked interstitial (#1287).
+	accountReturnPath string
+	accountClientID   string
 }
 
 // redirectErrorFromAuthContext builds the input for an error response whose parameters come from
@@ -99,6 +116,8 @@ func redirectErrorFromAuthContext(authContext *ceremony.AuthContext, client *rec
 		state:                   req.State,
 		responseType:            req.ResponseType,
 		redirectAlreadyWithheld: req.IsInternalAccount(),
+		accountReturnPath:       req.AccountReturnPath,
+		accountClientID:         req.ClientID,
 	}
 }
 
@@ -108,8 +127,25 @@ func redirectErrorFromAuthContext(authContext *ceremony.AuthContext, client *rec
 // 3.1.2.2 with 3.1.2.6 applies and RFC 6749 4.1.2.1 mints server_error for this condition (#141).
 // The fallback is the caller's own input with its code and description swapped. When even that
 // response cannot be written, the 500 page is the last resort.
+//
+// Internal account step-up ceremonies (input.accountReturnPath != "") have no OAuth redirect URI
+// and render the localized account refusal page (/auth_error.html) on clear success, or 500 on a
+// clear failure (#1287).
 func (rsp *ClientErrorResponder) answerClientAfterClear(w http.ResponseWriter, r *http.Request,
 	input redirectErrorInput, clearErr error) {
+
+	if input.accountReturnPath != "" {
+		if clearErr != nil {
+			slog.ErrorContext(r.Context(), "unable to clear the auth context for an internal account refusal",
+				"error", clearErr)
+			rsp.pageRenderer.InternalServerError(w, r, clearErr)
+			return
+		}
+		if err := rsp.renderInternalAccountError(w, r, input); err != nil {
+			rsp.pageRenderer.InternalServerError(w, r, err)
+		}
+		return
+	}
 
 	if clearErr != nil {
 		slog.ErrorContext(r.Context(), "unable to clear the auth context, answering the client with server_error",
@@ -273,4 +309,62 @@ func (rsp *ClientErrorResponder) redirToClientWithError(w http.ResponseWriter, r
 	}
 
 	return writeAuthorizationResponse(w, r, rsp.formPost, effectiveResponseMode, input.redirectURI, params)
+}
+
+// renderInternalAccountError renders the localized account refusal page (/auth_error.html inside
+// /layouts/auth_layout.html, HTTP 403) when an internal account step-up ceremony ends with a
+// refusal such as an ExpectedSubject mismatch (login_required) or a disabled account
+// (access_denied). It never emits an OAuth redirect or OAuth's redirect-blocked interstitial
+// (#1287).
+func (rsp *ClientErrorResponder) renderInternalAccountError(w http.ResponseWriter, r *http.Request,
+	input redirectErrorInput) error {
+
+	ctx := r.Context()
+	bind := map[string]interface{}{
+		"_httpStatus": http.StatusForbidden,
+	}
+
+	if input.client != nil {
+		info := authflow.GetClientDisplayInfo(ctx, rsp.database, input.client)
+		bind["layoutShowClientSection"] = info.ShowSection
+		bind["layoutClientName"] = info.ClientName
+		bind["layoutHasClientLogo"] = info.HasLogo
+		bind["layoutClientLogoUrl"] = info.LogoURL
+		bind["layoutClientDescription"] = info.Description
+		bind["layoutClientWebsiteUrl"] = info.WebsiteURL
+	}
+
+	if input.accountClientID != "" {
+		if flowID := accountlaunch.FlowIDFromAccountPath(input.accountReturnPath); flowID != "" {
+			bind["cancelAction"] = "/account/cancel?" + accountlaunch.FlowQueryParameter + "=" + url.QueryEscape(flowID)
+		}
+	}
+
+	titleKey := "account.error.reauth_required_title"
+	bodyKey := "account.error.reauth_required_body"
+	allowRetry := true
+	switch input.code {
+	case oidc.ErrorLoginRequired:
+		titleKey = "account.error.wrong_account_signin_title"
+		bodyKey = "account.error.wrong_account_signin_body"
+	case "access_denied":
+		titleKey = "auth_error.page_title"
+		bodyKey = i18n.ErrCodeLoginAccountDisabled
+		allowRetry = false
+	}
+
+	bind["title"] = i18n.T(ctx, titleKey)
+	bind["error"] = i18n.T(ctx, bodyKey)
+	if allowRetry {
+		if retryURL, err := accountlaunch.StripSignedInAgain(input.accountReturnPath); err == nil {
+			bind["retryURL"] = retryURL
+		}
+		if input.accountClientID == "" {
+			if settings, ok := reqctx.SettingsFrom(ctx); ok && settings.AccountHubEnabled {
+				bind["hubURL"] = "/account"
+			}
+		}
+	}
+
+	return rsp.pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/auth_error.html", bind)
 }

@@ -3557,6 +3557,8 @@
 "account.error.reauth_required_body" = "无法确认此操作所需的近期登录。请重试。"
 "account.error.reauth_required_title" = "请重新登录以继续"
 "account.error.wrong_account_body" = "您当前登录的账户与应用请求管理的账户不一致。请使用预期账户重试。"
+"account.error.wrong_account_signin_body" = "您登录的账户与应用请求管理的账户不一致。请使用预期账户重试。"
+"account.error.wrong_account_signin_title" = "不同的账户"
 "account.error.wrong_account_title" = "已使用其他账户登录"
 "account.hub.card.data.description" = "下载您账户保存的数据副本。"
 "account.hub.card.delete.description" = "永久删除您的账户并在所有位置退出登录。"

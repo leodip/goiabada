@@ -3560,6 +3560,8 @@
 "account.error.reauth_required_body" = "Eine aktuelle Anmeldung für diese Aktion konnte nicht bestätigt werden. Versuchen Sie es erneut."
 "account.error.reauth_required_title" = "Zum Fortfahren erneut anmelden"
 "account.error.wrong_account_body" = "Sie sind mit einem anderen Konto angemeldet als dem, das die Anwendung verwalten wollte. Versuchen Sie es erneut mit dem erwarteten Konto."
+"account.error.wrong_account_signin_body" = "Sie haben sich mit einem anderen Konto angemeldet als dem, das die Anwendung verwalten wollte. Versuchen Sie es erneut mit dem erwarteten Konto."
+"account.error.wrong_account_signin_title" = "Anderes Konto"
 "account.error.wrong_account_title" = "Mit einem anderen Konto angemeldet"
 "account.hub.card.data.description" = "Eine Kopie der für Ihr Konto gespeicherten Daten herunterladen."
 "account.hub.card.delete.description" = "Ihr Konto dauerhaft löschen und überall abmelden."

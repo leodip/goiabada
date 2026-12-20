@@ -3596,6 +3596,8 @@
 "account.error.reauth_required_body" = "Hatukuweza kuthibitisha kuingia kwa hivi karibuni kwa kitendo hiki. Jaribu tena."
 "account.error.reauth_required_title" = "Ingia tena ili kuendelea"
 "account.error.wrong_account_body" = "Umeingia kwa akaunti tofauti na ile ambayo programu iliomba kudhibiti. Jaribu tena kwa akaunti inayotarajiwa."
+"account.error.wrong_account_signin_body" = "Uliingia kwa akaunti tofauti na ile ambayo programu iliomba kudhibiti. Jaribu tena kwa akaunti inayotarajiwa."
+"account.error.wrong_account_signin_title" = "Akaunti tofauti"
 "account.error.wrong_account_title" = "Umeingia kwa akaunti tofauti"
 "account.hub.card.data.description" = "Pakua nakala ya data inayohifadhiwa kwa akaunti yako."
 "account.hub.card.delete.description" = "Futa akaunti yako kabisa na uondoke kila mahali."

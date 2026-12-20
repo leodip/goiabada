@@ -3564,6 +3564,8 @@
 "account.error.reauth_required_body" = "Non è stato possibile confermare un accesso recente per questa azione. Riprova."
 "account.error.reauth_required_title" = "Accedi di nuovo per continuare"
 "account.error.wrong_account_body" = "Hai effettuato l'accesso con un account diverso da quello che l'applicazione ha chiesto di gestire. Riprova con l'account previsto."
+"account.error.wrong_account_signin_body" = "Hai effettuato l'accesso con un account diverso da quello che l'applicazione ha chiesto di gestire. Riprova con l'account previsto."
+"account.error.wrong_account_signin_title" = "Account diverso"
 "account.error.wrong_account_title" = "Accesso effettuato con un account diverso"
 "account.hub.card.data.description" = "Scarica una copia dei dati conservati per il tuo account."
 "account.hub.card.delete.description" = "Elimina definitivamente il tuo account ed esci ovunque."

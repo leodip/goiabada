@@ -3570,6 +3570,8 @@
 "account.error.reauth_required_body" = "We could not confirm a recent sign-in for this action. Try again."
 "account.error.reauth_required_title" = "Sign in again to continue"
 "account.error.wrong_account_body" = "You are signed in as a different account than the one the application asked to manage. Try again with the expected account."
+"account.error.wrong_account_signin_body" = "You signed in with a different account than the one the application asked to manage. Try again with the expected account."
+"account.error.wrong_account_signin_title" = "Different account"
 "account.error.wrong_account_title" = "Signed in with a different account"
 "account.hub.card.data.description" = "Download a copy of the data held for your account."
 "account.hub.card.delete.description" = "Permanently delete your account and sign out everywhere."

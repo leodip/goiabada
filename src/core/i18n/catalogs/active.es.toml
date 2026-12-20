@@ -3560,6 +3560,8 @@
 "account.error.reauth_required_body" = "No pudimos confirmar un inicio de sesión reciente para esta acción. Vuelve a intentarlo."
 "account.error.reauth_required_title" = "Inicia sesión de nuevo para continuar"
 "account.error.wrong_account_body" = "Has iniciado sesión con una cuenta distinta a la que la aplicación pidió gestionar. Vuelve a intentarlo con la cuenta esperada."
+"account.error.wrong_account_signin_body" = "Has iniciado sesión con una cuenta distinta a la que la aplicación pidió gestionar. Vuelve a intentarlo con la cuenta esperada."
+"account.error.wrong_account_signin_title" = "Cuenta distinta"
 "account.error.wrong_account_title" = "Sesión iniciada con otra cuenta"
 "account.hub.card.data.description" = "Descarga una copia de los datos guardados de tu cuenta."
 "account.hub.card.delete.description" = "Elimina tu cuenta permanentemente y cierra sesión en todos lados."

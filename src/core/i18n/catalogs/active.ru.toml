@@ -3646,6 +3646,8 @@
 "account.error.reauth_required_body" = "Не удалось подтвердить недавний вход для этого действия. Попробуйте еще раз."
 "account.error.reauth_required_title" = "Войдите снова, чтобы продолжить"
 "account.error.wrong_account_body" = "Вы вошли в другой аккаунт, отличный от того, которым приложение запросило управлять. Попробуйте еще раз с нужным аккаунтом."
+"account.error.wrong_account_signin_body" = "Вы вошли в другой аккаунт, отличный от того, которым приложение запросило управлять. Попробуйте еще раз с нужным аккаунтом."
+"account.error.wrong_account_signin_title" = "Другой аккаунт"
 "account.error.wrong_account_title" = "Выполнен вход в другой аккаунт"
 "account.hub.card.data.description" = "Скачайте копию данных, хранящихся для вашего аккаунта."
 "account.hub.card.delete.description" = "Безвозвратно удалите аккаунт и выйдите со всех устройств."

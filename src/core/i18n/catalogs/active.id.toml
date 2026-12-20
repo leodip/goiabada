@@ -3538,6 +3538,8 @@
 "account.error.reauth_required_body" = "Kami tidak dapat mengonfirmasi proses masuk terbaru untuk tindakan ini. Coba lagi."
 "account.error.reauth_required_title" = "Masuk lagi untuk melanjutkan"
 "account.error.wrong_account_body" = "Anda masuk dengan akun yang berbeda dari akun yang diminta aplikasi untuk dikelola. Coba lagi dengan akun yang diharapkan."
+"account.error.wrong_account_signin_body" = "Anda masuk dengan akun yang berbeda dari akun yang diminta aplikasi untuk dikelola. Coba lagi dengan akun yang diharapkan."
+"account.error.wrong_account_signin_title" = "Akun berbeda"
 "account.error.wrong_account_title" = "Masuk dengan akun berbeda"
 "account.hub.card.data.description" = "Unduh salinan data yang disimpan untuk akun Anda."
 "account.hub.card.delete.description" = "Hapus akun Anda secara permanen dan keluar dari semua perangkat."

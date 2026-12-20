@@ -3548,6 +3548,8 @@
 "account.error.reauth_required_body" = "この操作に必要な直近のログインを確認できませんでした。もう一度お試しください。"
 "account.error.reauth_required_title" = "続行するにはもう一度ログインしてください"
 "account.error.wrong_account_body" = "アプリケーションが管理を求めたものとは別のアカウントでログインしています。該当するアカウントでもう一度お試しください。"
+"account.error.wrong_account_signin_body" = "アプリケーションが管理を求めたものとは別のアカウントでログインしました。該当するアカウントでもう一度お試しください。"
+"account.error.wrong_account_signin_title" = "別のアカウント"
 "account.error.wrong_account_title" = "別のアカウントでログインしています"
 "account.hub.card.data.description" = "アカウントに保存されているデータのコピーをダウンロードします。"
 "account.hub.card.delete.description" = "アカウントを完全に削除し、すべての端末からサインアウトします。"

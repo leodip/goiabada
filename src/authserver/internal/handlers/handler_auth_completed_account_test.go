@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,11 +18,13 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/authserver/web"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
 type spyDeletionProofRecorder struct {
@@ -135,11 +138,15 @@ func TestHandleAuthCompletedGet_InternalAccountRedirectsLocallyAndRecordsDeletio
 }
 
 // TestHandleAuthCompletedGet_InternalAccountMismatchRendersLocalRefusalNeverRedirects verifies that
-// ExpectedSubject mismatch on an internal account ceremony renders a local refusal interstitial on
-// authserver and never issues an OAuth redirect.
+// ExpectedSubject mismatch on an internal account ceremony renders /auth_error.html (403) inside
+// /layouts/auth_layout.html with localized wrong-account sign-in copy, client display info, a
+// Retry link without signed_in_again, and a Cancel form back to the app — never
+// /auth_redirect_blocked.html and never an OAuth redirect (#1287).
 func TestHandleAuthCompletedGet_InternalAccountMismatchRendersLocalRefusalNeverRedirects(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	freshAt := now.Add(-3 * time.Second)
+	flowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
 
 	db := datamocks.NewDatabase(t)
 	pageRenderer := handlersmocks.NewPageRenderer(t)
@@ -148,14 +155,21 @@ func TestHandleAuthCompletedGet_InternalAccountMismatchRendersLocalRefusalNeverR
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	user := &record.User{ID: 42, Subject: "wrong-sub", Enabled: true, AuthStateGeneration: 5}
-	client := &record.Client{ID: 7, ClientIdentifier: "mobile-app", Enabled: true, AuthorizationCodeEnabled: true}
+	client := &record.Client{
+		ID:                       7,
+		ClientIdentifier:         "mobile-app",
+		DisplayName:              "Mobile App",
+		ShowDisplayName:          true,
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+	}
 
 	ac := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:        testCeremonyID,
 		ClientID:          "mobile-app",
 		IDTokenHintSub:    "expected-sub",
 		TargetACRLevel:    string(record.ACRLevel2Optional),
-		AccountReturnPath: "/account/password?signed_in_again=1",
+		AccountReturnPath: "/account/profile?flow=" + flowID + "&signed_in_again=1",
 		RequireFreshAuth:  true,
 	})
 	ac.AuthState = ceremony.AuthStateAuthenticationCompleted
@@ -173,8 +187,12 @@ func TestHandleAuthCompletedGet_InternalAccountMismatchRendersLocalRefusalNeverR
 	db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return(user, nil).Once()
 	sessionMgr.On("HasValidUserSession", (*record.UserSession)(nil), mock.Anything, mock.Anything, (*int64)(nil)).Return(false).Once()
 	ceremonyStore.On("ClearAuthContext", mock.Anything, mock.Anything, testCeremonyID).Return(nil).Once()
-	pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/auth_redirect_blocked.html", mock.Anything).
-		Return(nil).Once()
+
+	var renderedBind map[string]interface{}
+	pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/auth_error.html", mock.Anything).
+		Run(func(args mock.Arguments) {
+			renderedBind, _ = args.Get(4).(map[string]interface{})
+		}).Return(nil).Once()
 
 	rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	handler := HandleAuthCompletedGet(
@@ -203,5 +221,207 @@ func TestHandleAuthCompletedGet_InternalAccountMismatchRendersLocalRefusalNeverR
 	assert.Empty(t, rr.Header().Get("Location"), "internal ceremony mismatch must never redirect")
 	pageRenderer.AssertExpectations(t)
 	db.AssertNotCalled(t, "GetRedirectURIsByClientID", mock.Anything, mock.Anything, mock.Anything)
+	require.NotNil(t, renderedBind)
+	assert.Equal(t, http.StatusForbidden, renderedBind["_httpStatus"])
+	assert.Equal(t, i18n.T(req.Context(), "account.error.wrong_account_signin_title"), renderedBind["title"])
+	assert.Equal(t, i18n.T(req.Context(), "account.error.wrong_account_signin_body"), renderedBind["error"])
+	assert.Equal(t, "/account/profile?flow="+flowID, renderedBind["retryURL"])
+	assert.Equal(t, "/account/cancel?flow="+flowID, renderedBind["cancelAction"])
+	assert.NotContains(t, renderedBind, "hubURL")
+	assert.Equal(t, true, renderedBind["layoutShowClientSection"])
+	assert.Equal(t, "Mobile App", renderedBind["layoutClientName"])
 	_ = usersession.Authentication{}
+}
+
+func TestClientErrorResponder_InternalAccountError(t *testing.T) {
+	flowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+
+	clientWithLogo := &record.Client{
+		ID:               7,
+		ClientIdentifier: "portal-app",
+		DisplayName:      "Portal App",
+		ShowDisplayName:  true,
+		ShowLogo:         true,
+		Description:      "Customer portal",
+		ShowDescription:  true,
+		WebsiteURL:       "https://portal.example",
+		ShowWebsiteURL:   true,
+	}
+
+	tests := []struct {
+		name              string
+		input             redirectErrorInput
+		hubEnabled        bool
+		clearErr          error
+		expectHasLogoCall bool
+		want500           bool
+		wantTitleKey      string
+		wantBodyKey       string
+		wantRetryURL      string
+		wantCancelAction  string
+		wantHubURL        string
+		wantClientSection bool
+		wantClientLogo    bool
+	}{
+		{
+			name: "client-launched login_required renders wrong_account_signin with client display, Retry and Cancel",
+			input: redirectErrorInput{
+				client:            clientWithLogo,
+				code:              oidc.ErrorLoginRequired,
+				accountReturnPath: "/account/profile?flow=" + flowID + "&signed_in_again=1",
+				accountClientID:   "portal-app",
+			},
+			hubEnabled:        true,
+			expectHasLogoCall: true,
+			wantTitleKey:      "account.error.wrong_account_signin_title",
+			wantBodyKey:       "account.error.wrong_account_signin_body",
+			wantRetryURL:      "/account/profile?flow=" + flowID,
+			wantCancelAction:  "/account/cancel?flow=" + flowID,
+			wantClientSection: true,
+			wantClientLogo:    true,
+		},
+		{
+			name: "client-launched login_required without flow omits Cancel but keeps Retry",
+			input: redirectErrorInput{
+				client:            &record.Client{ID: 8, ClientIdentifier: "portal-app"},
+				code:              oidc.ErrorLoginRequired,
+				accountReturnPath: "/account/password?signed_in_again=1",
+				accountClientID:   "portal-app",
+			},
+			hubEnabled:        true,
+			wantTitleKey:      "account.error.wrong_account_signin_title",
+			wantBodyKey:       "account.error.wrong_account_signin_body",
+			wantRetryURL:      "/account/password",
+			wantClientSection: true,
+		},
+		{
+			name: "client-launched access_denied (disabled account) shows disabled message and Cancel without Retry",
+			input: redirectErrorInput{
+				client:            &record.Client{ID: 8, ClientIdentifier: "portal-app"},
+				code:              "access_denied",
+				accountReturnPath: "/account/password?flow=" + flowID + "&signed_in_again=1",
+				accountClientID:   "portal-app",
+			},
+			hubEnabled:        true,
+			wantTitleKey:      "auth_error.page_title",
+			wantBodyKey:       i18n.ErrCodeLoginAccountDisabled,
+			wantCancelAction:  "/account/cancel?flow=" + flowID,
+			wantClientSection: true,
+		},
+		{
+			name: "direct Hub access_denied (disabled account) omits Retry, Cancel and Hub link",
+			input: redirectErrorInput{
+				code:              "access_denied",
+				accountReturnPath: "/account/delete?flow=" + flowID + "&signed_in_again=1",
+			},
+			hubEnabled:   true,
+			wantTitleKey: "auth_error.page_title",
+			wantBodyKey:  i18n.ErrCodeLoginAccountDisabled,
+		},
+		{
+			name: "direct Hub fallback code with Hub enabled shows reauth_required, Retry and Hub link (no Cancel even with Hub delete flow)",
+			input: redirectErrorInput{
+				code:              "interaction_required",
+				accountReturnPath: "/account/delete?flow=" + flowID + "&signed_in_again=1",
+			},
+			hubEnabled:   true,
+			wantTitleKey: "account.error.reauth_required_title",
+			wantBodyKey:  "account.error.reauth_required_body",
+			wantRetryURL: "/account/delete?flow=" + flowID,
+			wantHubURL:   "/account",
+		},
+		{
+			name: "direct Hub fallback code with Hub disabled omits Hub link",
+			input: redirectErrorInput{
+				code:              "interaction_required",
+				accountReturnPath: "/account/password?signed_in_again=1",
+			},
+			hubEnabled:   false,
+			wantTitleKey: "account.error.reauth_required_title",
+			wantBodyKey:  "account.error.reauth_required_body",
+			wantRetryURL: "/account/password",
+		},
+		{
+			name: "non-replaced clearErr answers 500 instead of OAuth server_error redirect",
+			input: redirectErrorInput{
+				client:            &record.Client{ID: 8, ClientIdentifier: "portal-app"},
+				code:              oidc.ErrorLoginRequired,
+				accountReturnPath: "/account/profile?flow=" + flowID + "&signed_in_again=1",
+				accountClientID:   "portal-app",
+			},
+			clearErr: errors.New("session store write failed"),
+			want500:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			if tc.expectHasLogoCall {
+				db.On("ClientHasLogo", mock.Anything, (*sql.Tx)(nil), tc.input.client.ID).Return(true, nil).Once()
+			}
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+
+			var gotBind map[string]interface{}
+			if tc.want500 {
+				pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, tc.clearErr).Return().Once()
+			} else {
+				pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/auth_error.html", mock.Anything).
+					Run(func(args mock.Arguments) {
+						gotBind, _ = args.Get(4).(map[string]interface{})
+					}).Return(nil).Once()
+			}
+
+			responder := testClientErrorResponder(db, pageRenderer, web.TemplateFS())
+			req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+testCeremonyID, nil)
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				AccountHubEnabled: tc.hubEnabled,
+			}))
+			rr := httptest.NewRecorder()
+
+			responder.answerClientAfterClear(rr, req, tc.input, tc.clearErr)
+
+			pageRenderer.AssertExpectations(t)
+			db.AssertExpectations(t)
+			db.AssertNotCalled(t, "GetRedirectURIsByClientID", mock.Anything, mock.Anything, mock.Anything)
+			assert.Empty(t, rr.Header().Get("Location"))
+
+			if tc.want500 {
+				return
+			}
+
+			require.NotNil(t, gotBind)
+			assert.Equal(t, http.StatusForbidden, gotBind["_httpStatus"])
+			assert.Equal(t, i18n.T(req.Context(), tc.wantTitleKey), gotBind["title"])
+			assert.Equal(t, i18n.T(req.Context(), tc.wantBodyKey), gotBind["error"])
+
+			if tc.wantRetryURL != "" {
+				assert.Equal(t, tc.wantRetryURL, gotBind["retryURL"])
+			} else {
+				assert.NotContains(t, gotBind, "retryURL")
+			}
+			if tc.wantCancelAction != "" {
+				assert.Equal(t, tc.wantCancelAction, gotBind["cancelAction"])
+			} else {
+				assert.NotContains(t, gotBind, "cancelAction")
+			}
+			if tc.wantHubURL != "" {
+				assert.Equal(t, tc.wantHubURL, gotBind["hubURL"])
+			} else {
+				assert.NotContains(t, gotBind, "hubURL")
+			}
+			if tc.wantClientSection {
+				assert.Equal(t, true, gotBind["layoutShowClientSection"])
+				if tc.wantClientLogo {
+					assert.Equal(t, true, gotBind["layoutHasClientLogo"])
+					assert.Equal(t, "/client/logo/portal-app", gotBind["layoutClientLogoUrl"])
+					assert.Equal(t, "Customer portal", gotBind["layoutClientDescription"])
+					assert.Equal(t, "https://portal.example", gotBind["layoutClientWebsiteUrl"])
+				}
+			} else {
+				assert.NotContains(t, gotBind, "layoutShowClientSection")
+			}
+		})
+	}
 }
