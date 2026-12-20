@@ -55,6 +55,11 @@
 "password_rules.list" = "{{.items}} et {{.last}}"
 "common.list_separator" = ", "
 "common.sentence_separator" = " "
+"common.decimal_separator" = ","
+"common.file_size.b" = "{{.value}} o"
+"common.file_size.kb" = "{{.value}} Ko"
+"common.file_size.mb" = "{{.value}} Mo"
+"common.file_size.gb" = "{{.value}} Go"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "Quelques mots sans rapport entre eux forment un mot de passe long et facile à retenir. Les mots de passe courants, l’adresse e-mail du compte et le nom de l’application sont refusés."
 
@@ -3463,9 +3468,9 @@
 "account.picture.delete_button" = "Supprimer la photo"
 "account.picture.deleted" = "Photo supprimée."
 "account.picture.error_invalid_format" = "Choisissez une image JPEG, PNG, GIF ou WebP."
-"account.picture.error_too_large" = "Ce fichier dépasse 3 Mo. Choisissez-en un plus petit."
+"account.picture.error_too_large" = "Ce fichier dépasse {{.maxSize}}. Choisissez-en un plus petit."
 "account.picture.error_unreadable" = "Ce fichier n’a pas pu être lu comme une image. Choisissez-en un autre."
-"account.picture.hint" = "Une image JPEG, PNG, GIF ou WebP jusqu’à 3 Mo (de 10×10 à 512×512 px lors d’un envoi direct, ou recadrée en carré jusqu’à 512×512 px dans le navigateur)."
+"account.picture.hint" = "Une image JPEG, PNG, GIF ou WebP jusqu’à {{.maxSize}} (de 10×10 à 512×512 px lors d’un envoi direct, ou recadrée en carré jusqu’à 512×512 px dans le navigateur)."
 "account.picture.lead" = "La photo que les applications affichent à côté de votre nom."
 "account.picture.page_title" = "Photo"
 "account.picture.saved" = "Photo enregistrée."

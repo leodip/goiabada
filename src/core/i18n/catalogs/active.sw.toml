@@ -77,6 +77,11 @@
 # that follows on the same line: a space in most languages, nothing in Japanese and Simplified
 # Chinese (#931 decisions 1 and 5).
 "common.sentence_separator" = " "
+"common.decimal_separator" = "."
+"common.file_size.b" = "B {{.value}}"
+"common.file_size.kb" = "KB {{.value}}"
+"common.file_size.mb" = "MB {{.value}}"
+"common.file_size.gb" = "GB {{.value}}"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "Maneno machache yasiyohusiana huunda nenosiri refu ambalo ni rahisi kukumbuka. Manenosiri ya kawaida, anwani ya barua pepe ya akaunti au jina la programu hukataliwa."
 
@@ -3498,9 +3503,9 @@
 "account.picture.delete_button" = "Futa picha"
 "account.picture.deleted" = "Picha imefutwa."
 "account.picture.error_invalid_format" = "Chagua picha ya JPEG, PNG, GIF au WebP."
-"account.picture.error_too_large" = "Faili hili ni kubwa kuliko MB 3. Chagua dogo zaidi."
+"account.picture.error_too_large" = "Faili hili ni kubwa kuliko {{.maxSize}}. Chagua dogo zaidi."
 "account.picture.error_unreadable" = "Faili hilo halikuweza kusomwa kama picha. Chagua lingine."
-"account.picture.hint" = "Picha ya JPEG, PNG, GIF au WebP hadi MB 3 (pikseli 10×10 hadi 512×512 unapopakia moja kwa moja, au iliyokatwa mraba hadi pikseli 512×512 kwenye kivinjari)."
+"account.picture.hint" = "Picha ya JPEG, PNG, GIF au WebP hadi {{.maxSize}} (pikseli 10×10 hadi 512×512 unapopakia moja kwa moja, au iliyokatwa mraba hadi pikseli 512×512 kwenye kivinjari)."
 "account.picture.lead" = "Picha ambayo programu huonyesha kando ya jina lako."
 "account.picture.page_title" = "Picha"
 "account.picture.saved" = "Picha imehifadhiwa."

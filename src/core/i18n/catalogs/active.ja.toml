@@ -74,6 +74,11 @@
 "password_rules.list" = "{{.items}}と{{.last}}"
 "common.list_separator" = "、"
 "common.sentence_separator" = ""
+"common.decimal_separator" = "."
+"common.file_size.b" = "{{.value}} B"
+"common.file_size.kb" = "{{.value}} KB"
+"common.file_size.mb" = "{{.value}} MB"
+"common.file_size.gb" = "{{.value}} GB"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "関連のない単語をいくつか組み合わせると、覚えやすく長いパスワードになります。よく使われるパスワード、アカウントのメールアドレス、アプリケーション名は使用できません。"
 
@@ -3451,9 +3456,9 @@
 "account.picture.delete_button" = "画像を削除"
 "account.picture.deleted" = "画像を削除しました。"
 "account.picture.error_invalid_format" = "JPEG、PNG、GIF、WebP のいずれかの画像を選択してください。"
-"account.picture.error_too_large" = "このファイルは 3 MB を超えています。もっと小さいファイルを選択してください。"
+"account.picture.error_too_large" = "このファイルは {{.maxSize}} を超えています。もっと小さいファイルを選択してください。"
 "account.picture.error_unreadable" = "このファイルは画像として読み取れませんでした。別のファイルを選択してください。"
-"account.picture.hint" = "最大 3 MB の JPEG、PNG、GIF、または WebP 画像（直接アップロードする場合は 10×10〜512×512 px、ブラウザーでは最大 512×512 px の正方形にトリミングされます）。"
+"account.picture.hint" = "最大 {{.maxSize}} の JPEG、PNG、GIF、または WebP 画像（直接アップロードする場合は 10×10〜512×512 px、ブラウザーでは最大 512×512 px の正方形にトリミングされます）。"
 "account.picture.lead" = "アプリケーションがあなたの名前の横に表示する画像です。"
 "account.picture.page_title" = "プロフィール画像"
 "account.picture.saved" = "画像を保存しました。"

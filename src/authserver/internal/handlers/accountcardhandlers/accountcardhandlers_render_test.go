@@ -298,6 +298,14 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			path:        "/account/picture",
 			dataPage:    "account-picture",
 			mustContain: []string{`id="pictureInput"`, `id="cropDialog"`, `id="confirmCropBtn"`, `/userinfo/picture/`},
+			mustContainEn: []string{
+				`data-err-too-large="This file is larger than 3 MB. Choose a smaller one."`,
+				`<p class="field-hint" id="pictureHint">A JPEG, PNG, GIF or WebP image of up to 3 MB`,
+			},
+			mustContainAr: []string{
+				`data-err-too-large="حجم هذا الملف أكبر من ` + "\u20683 ميغابايت\u2069" + `. يرجى اختيار ملف أصغر."`,
+				`<p class="field-hint" id="pictureHint">صورة JPEG أو PNG أو GIF أو WebP بحجم يصل إلى ` + "\u20683 ميغابايت\u2069",
+			},
 		},
 		{
 			name:        "phone",
@@ -770,6 +778,36 @@ func TestProfilePhoneAddressPictureCards_RenderFieldErrors(t *testing.T) {
 			assert.NotContains(t, html, `aria-invalid="true"`)
 			assert.Contains(t, html, `<p class="field-error" id="picture-error" hidden></p>`)
 			assert.Contains(t, html, `<span class="sr-only" id="pictureClientStatus" role="alert"></span>`)
+		})
+
+		t.Run("custom ProfilePictureMaxSizeBytes formats hint and data-err-too-large", func(t *testing.T) {
+			for _, tc := range []struct {
+				name     string
+				maxBytes int64
+				wantSize string
+			}{
+				{"512 KiB", 512 * 1024, "512 KB"},
+				{"5 MiB", 5 * 1024 * 1024, "5 MB"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					deps, db := newDeps(t)
+					deps.ProfilePictureMaxSizeBytes = tc.maxBytes
+					settings := defaultSettings()
+					user := &record.User{ID: 94, Subject: "sub-94", Enabled: true, Email: "ada@example.com"}
+					us := freshSession(now, user)
+					db.On("GetUserBySubject", mock.Anything, mock.Anything, user.Subject).Return(user, nil).Once()
+					db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Once()
+
+					req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/picture", nil), settings, us.SessionIdentifier)
+					rr := httptest.NewRecorder()
+					deps.renderPictureCard(rr, req, &cardContext{settings: settings, session: us, user: user}, "", "", "")
+
+					require.Equal(t, http.StatusOK, rr.Code)
+					html := rr.Body.String()
+					assert.Contains(t, html, `data-err-too-large="This file is larger than `+tc.wantSize+`. Choose a smaller one."`)
+					assert.Contains(t, html, `<p class="field-hint" id="pictureHint">A JPEG, PNG, GIF or WebP image of up to `+tc.wantSize)
+				})
+			}
 		})
 	})
 }

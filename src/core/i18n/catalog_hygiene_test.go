@@ -1548,6 +1548,100 @@ func TestCatalog_SentenceSeparatorIsTheLanguagesOwn(t *testing.T) {
 	}
 }
 
+// TestCatalog_DecimalSeparatorIsTheLanguagesOwn holds each catalog's decimal separator for numbers
+// formatted with Western digits: a comma in German, Spanish, French, Indonesian, Italian, Polish,
+// Brazilian Portuguese and Russian, and a dot in every other built-in language (#1282).
+func TestCatalog_DecimalSeparatorIsTheLanguagesOwn(t *testing.T) {
+	want := map[string]string{
+		"active.ar.toml":      ".",
+		"active.de.toml":      ",",
+		"active.en.toml":      ".",
+		"active.es.toml":      ",",
+		"active.fr.toml":      ",",
+		"active.hi.toml":      ".",
+		"active.id.toml":      ",",
+		"active.it.toml":      ",",
+		"active.ja.toml":      ".",
+		"active.ko.toml":      ".",
+		"active.pl.toml":      ",",
+		"active.pt-BR.toml":   ",",
+		"active.ru.toml":      ",",
+		"active.sw.toml":      ".",
+		"active.zh-Hans.toml": ".",
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its decimal separator here")
+	for _, name := range catalogNames(t) {
+		got, ok := loadCatalogFlat(t, name)["common.decimal_separator"]
+		if assert.Truef(t, ok, "%s carries no common.decimal_separator", name) {
+			assert.Equalf(t, want[name], got, "%s: common.decimal_separator", name)
+		}
+	}
+}
+
+// TestCatalog_FileSizeUnitsAreTheLanguagesOwn holds each catalog's binary file-size unit patterns
+// (common.file_size.{b,kb,mb,gb}) to each language's own unit spelling, spacing and word order
+// (#1282).
+func TestCatalog_FileSizeUnitsAreTheLanguagesOwn(t *testing.T) {
+	standard := map[string]string{
+		"common.file_size.b":  "{{.value}} B",
+		"common.file_size.kb": "{{.value}} KB",
+		"common.file_size.mb": "{{.value}} MB",
+		"common.file_size.gb": "{{.value}} GB",
+	}
+	want := map[string]map[string]string{
+		"active.ar.toml": {
+			"common.file_size.b":  "{{.value}} بايت",
+			"common.file_size.kb": "{{.value}} كيلوبايت",
+			"common.file_size.mb": "{{.value}} ميغابايت",
+			"common.file_size.gb": "{{.value}} غيغابايت",
+		},
+		"active.de.toml": standard,
+		"active.en.toml": standard,
+		"active.es.toml": standard,
+		"active.fr.toml": {
+			"common.file_size.b":  "{{.value}} o",
+			"common.file_size.kb": "{{.value}} Ko",
+			"common.file_size.mb": "{{.value}} Mo",
+			"common.file_size.gb": "{{.value}} Go",
+		},
+		"active.hi.toml": standard,
+		"active.id.toml": standard,
+		"active.it.toml": standard,
+		"active.ja.toml": standard,
+		"active.ko.toml": {
+			"common.file_size.b":  "{{.value}}B",
+			"common.file_size.kb": "{{.value}}KB",
+			"common.file_size.mb": "{{.value}}MB",
+			"common.file_size.gb": "{{.value}}GB",
+		},
+		"active.pl.toml":    standard,
+		"active.pt-BR.toml": standard,
+		"active.ru.toml": {
+			"common.file_size.b":  "{{.value}} Б",
+			"common.file_size.kb": "{{.value}} КБ",
+			"common.file_size.mb": "{{.value}} МБ",
+			"common.file_size.gb": "{{.value}} ГБ",
+		},
+		"active.sw.toml": {
+			"common.file_size.b":  "B {{.value}}",
+			"common.file_size.kb": "KB {{.value}}",
+			"common.file_size.mb": "MB {{.value}}",
+			"common.file_size.gb": "GB {{.value}}",
+		},
+		"active.zh-Hans.toml": standard,
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its file-size units here")
+	for _, name := range catalogNames(t) {
+		catalog := loadCatalogFlat(t, name)
+		for key, expected := range want[name] {
+			got, ok := catalog[key]
+			if assert.Truef(t, ok, "%s carries no %s", name, key) {
+				assert.Equalf(t, expected, got, "%s: %s", name, key)
+			}
+		}
+	}
+}
+
 // TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon holds the audit log viewer's three
 // row labels to each language's own colon (a no-break space before ":" in French, the full-width
 // "：" in Japanese and Simplified Chinese, and ":" in every other built-in language), while

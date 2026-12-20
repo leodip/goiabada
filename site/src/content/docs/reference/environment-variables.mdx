@@ -152,7 +152,7 @@ Each server can serve Prometheus metrics on a listener of its own, which answers
 | Variable | What it does |
 |---|---|
 | `GOIABADA_AUTHSERVER_BRAND_SAFE_MODE`<br/>Flag: `--authserver-brand-safe-mode`<br/>Default: `false`<br/>Read by: auth server | Draw every page of both servers in [safe mode](/guides/customize-the-pages-and-emails/#safe-mode), for everyone, until you unset it and restart the auth server. |
-| `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`<br/>Flag: none<br/>Default: `3145728`<br/>Read by: auth server | The largest profile picture or client logo the API accepts, in bytes. The default is 3 MiB. The admin console's upload form stops at 3 MiB, whatever this says. |
+| `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`<br/>Flag: none<br/>Default: `3145728`<br/>Read by: auth server | The largest profile picture or client logo the auth server accepts on its APIs and Picture card, in bytes. The default is 3 MiB. The admin console's upload forms stop at 3 MiB, whatever this says. |
 
 ### Rate limiting
 

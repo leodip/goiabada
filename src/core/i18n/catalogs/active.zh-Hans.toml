@@ -79,6 +79,11 @@
 "password_rules.list" = "{{.items}}和{{.last}}"
 "common.list_separator" = "、"
 "common.sentence_separator" = ""
+"common.decimal_separator" = "."
+"common.file_size.b" = "{{.value}} B"
+"common.file_size.kb" = "{{.value}} KB"
+"common.file_size.mb" = "{{.value}} MB"
+"common.file_size.gb" = "{{.value}} GB"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "把几个互不相关的词组合起来，就能得到一个又长又好记的密码。不能使用常见密码、账户的电子邮件地址或应用的名称。"
 
@@ -3460,9 +3465,9 @@
 "account.picture.delete_button" = "删除头像"
 "account.picture.deleted" = "头像已删除。"
 "account.picture.error_invalid_format" = "请选择 JPEG、PNG、GIF 或 WebP 图片。"
-"account.picture.error_too_large" = "此文件大于3 MB。请选择较小的文件。"
+"account.picture.error_too_large" = "此文件大于{{.maxSize}}。请选择较小的文件。"
 "account.picture.error_unreadable" = "无法将该文件读取为图片。请选择其他文件。"
-"account.picture.hint" = "不超过 3 MB 的 JPEG、PNG、GIF 或 WebP 图片（直接上传需为 10×10 至 512×512 像素，在浏览器中可裁剪为不超过 512×512 像素的正方形）。"
+"account.picture.hint" = "不超过 {{.maxSize}} 的 JPEG、PNG、GIF 或 WebP 图片（直接上传需为 10×10 至 512×512 像素，在浏览器中可裁剪为不超过 512×512 像素的正方形）。"
 "account.picture.lead" = "应用在您的姓名旁显示的头像。"
 "account.picture.page_title" = "头像"
 "account.picture.saved" = "头像已保存。"

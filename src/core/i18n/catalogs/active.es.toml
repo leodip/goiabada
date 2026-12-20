@@ -53,6 +53,11 @@
 "password_rules.list" = "{{.items}} y {{.last}}"
 "common.list_separator" = ", "
 "common.sentence_separator" = " "
+"common.decimal_separator" = ","
+"common.file_size.b" = "{{.value}} B"
+"common.file_size.kb" = "{{.value}} KB"
+"common.file_size.mb" = "{{.value}} MB"
+"common.file_size.gb" = "{{.value}} GB"
 # The nist policy's guidance and what it refuses, after its length (#550 decision 10, #931 decision 2).
 "password_rules.nist_guidance" = "Unas cuantas palabras sin relación entre sí forman una contraseña larga y fácil de recordar. No se admiten contraseñas comunes, la dirección de correo de la cuenta ni el nombre de la aplicación."
 
@@ -3462,9 +3467,9 @@
 "account.picture.delete_button" = "Eliminar foto"
 "account.picture.deleted" = "Foto eliminada."
 "account.picture.error_invalid_format" = "Elige una imagen JPEG, PNG, GIF o WebP."
-"account.picture.error_too_large" = "Este archivo supera los 3 MB. Elige uno más pequeño."
+"account.picture.error_too_large" = "Este archivo supera el límite de {{.maxSize}}. Elige uno más pequeño."
 "account.picture.error_unreadable" = "No se pudo leer este archivo como una imagen. Elige otro."
-"account.picture.hint" = "Una imagen JPEG, PNG, GIF o WebP de hasta 3 MB (de 10×10 a 512×512 px al subirla directamente, o recortada a un cuadrado de hasta 512×512 px en el navegador)."
+"account.picture.hint" = "Una imagen JPEG, PNG, GIF o WebP de hasta {{.maxSize}} (de 10×10 a 512×512 px al subirla directamente, o recortada a un cuadrado de hasta 512×512 px en el navegador)."
 "account.picture.lead" = "La foto que las aplicaciones muestran junto a tu nombre."
 "account.picture.page_title" = "Foto"
 "account.picture.saved" = "Foto guardada."
