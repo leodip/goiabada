@@ -59,11 +59,11 @@ Anyone who knows a user's subject can fetch their picture. A subject is a random
 
 ## Uploading
 
-An administrator uploads a client's logo on the client's **Logo** tab, and a user's picture on the user's **Picture** tab. Users upload their own under **Picture** on their account pages in the admin console. See [Clients](/concepts/clients/#display-name-description-and-logo) and [Users and groups](/concepts/users-and-groups/).
+An administrator uploads a client's logo on the client's **Logo** tab, and a user's picture on the user's **Picture** tab. See [Clients](/concepts/clients/#display-name-description-and-logo) and [Users and groups](/concepts/users-and-groups/). Both admin console forms take a JPEG, PNG, GIF or WebP file of up to 3 MiB and let you crop it before upload (raising [`GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`](/reference/environment-variables/#customization) doesn't raise the console's 3 MiB cap). A user's picture is uploaded at 512x512 pixels, and a client's logo keeps its shape scaled to at most 512 pixels on its longest side. Both keep their image type, except GIF, which is uploaded as PNG.
 
-In the admin console, both take a JPEG, PNG, GIF or WebP file of up to 3 MiB, and let you crop it before it's uploaded. A picture is uploaded as a 512x512 JPEG. A logo keeps its shape, scaled down to at most 512 pixels on its longest side, and its type, but for a GIF, which is uploaded as PNG.
+Users—administrators included—upload their own picture on the auth server's **Picture** page (`/account/picture`), reached from the Account Hub, from the admin console's user menu, or launched from your app. See [Let users manage their account](/guides/let-users-manage-their-account/). It takes a JPEG, PNG, GIF or WebP file of up to `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES` (3 MiB by default) and crops it in the browser to a square JPEG of 10x10 to 512x512 pixels.
 
-The [Admin API](/reference/api/authentication/) checks the image itself: JPEG, PNG, GIF or WebP, read from the file's content rather than its name, from 10x10 to 512x512 pixels, and up to `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`, 3 MiB by default, for logos too. Raising that setting doesn't raise the admin console's 3 MiB. An animated image is refused.
+The auth server checks every uploaded image—from the admin console's forms, the **Picture** page, the [Admin API](/reference/api/authentication/) or the [Account API](/reference/api/authentication/#call-the-account-api). The image must be a JPEG, PNG, GIF or WebP, read from the file's content rather than its name, from 10x10 to 512x512 pixels, and up to `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES` (3 MiB by default), for logos too. An animated image is refused.
 
 ## Calling them from a browser
 
