@@ -161,7 +161,7 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			Now:                        func() time.Time { return now },
 		}
 		if withOTPFlash {
-			require.NoError(t, deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), uCopy.ID, "", CardOTP, []string{"ABCD-1234", "EFGH-5678"}))
+			require.NoError(t, deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), &uCopy, us.SessionIdentifier, "", CardOTP, []string{"ABCD-1234", "EFGH-5678"}))
 		}
 		r := routing.New()
 		Register(r, nil, deps)
@@ -211,11 +211,12 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			mustContain: []string{"ada.new@example.com", `id="verificationCode"`},
 		},
 		{
-			name:         "otp-with-recovery-codes-flash",
-			path:         "/account/otp",
-			dataPage:     "account-authenticator",
-			withOTPFlash: true,
-			mustContain:  []string{`id="new-recovery-codes"`, "ABCD-1234", "EFGH-5678", `data-copy-target="new-recovery-codes"`},
+			name:           "otp-with-recovery-codes-flash",
+			path:           "/account/otp",
+			dataPage:       "account-authenticator",
+			withOTPFlash:   true,
+			mustContain:    []string{`id="new-recovery-codes"`, "ABCD-1234", "EFGH-5678", `data-copy-target="new-recovery-codes"`, `<form method="post" action="/account/done"`},
+			mustNotContain: []string{`href="/account"`},
 		},
 		{
 			name:          "recovery-codes",

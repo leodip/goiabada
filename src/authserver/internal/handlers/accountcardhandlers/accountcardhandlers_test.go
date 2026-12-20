@@ -3,6 +3,7 @@ package accountcardhandlers
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -30,8 +31,9 @@ import (
 )
 
 type memSessionStore struct {
-	mu     sync.Mutex
-	values map[string]any
+	mu        sync.Mutex
+	values    map[string]any
+	changeErr error
 }
 
 func newMemSessionStore() *memSessionStore {
@@ -52,6 +54,9 @@ func (s *memSessionStore) ChangeAndSave(_ *http.Request, _ http.ResponseWriter, 
 	change func(values map[string]any) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.changeErr != nil {
+		return s.changeErr
+	}
 	return change(s.values)
 }
 
@@ -938,6 +943,58 @@ func TestReturnHandlers_CancelAndDoneForClientAndHubMarker(t *testing.T) {
 		assert.Nil(t, gone)
 	})
 
+	t.Run("direct Hub POST /account/done clears Hub flash only, respects AccountHubEnabled, and rejects cancel without flow", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 6, Subject: "sub-6", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+		us := freshSession(h.now, user)
+
+		// Direct Hub POST /account/done clears Hub flash (FlowID == "") and redirects 303 to /account.
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"HUB-1111"}))
+		reqDone := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/done", nil), settings, us.SessionIdentifier)
+		rrDone := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDone, reqDone)
+		assert.Equal(t, http.StatusSeeOther, rrDone.Code)
+		assert.Equal(t, "/account", rrDone.Header().Get("Location"))
+		sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash])
+
+		// Direct Hub POST /account/done does NOT wipe a client-launched flow's active flash.
+		clientFlowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, clientFlowID, CardOTP, []string{"CLIENT-2222"}))
+		reqDoneOther := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/done", nil), settings, us.SessionIdentifier)
+		rrDoneOther := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDoneOther, reqDoneOther)
+		assert.Equal(t, http.StatusSeeOther, rrDoneOther.Code)
+		sess, err = h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.NotNil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "Hub Done must not wipe a client-launched flow's flash")
+
+		// Direct Hub POST /account/done returns 404 when AccountHubEnabled is false.
+		hubOff := defaultSettings()
+		hubOff.AccountHubEnabled = false
+		reqHubOff := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/done", nil), hubOff, us.SessionIdentifier)
+		rrHubOff := httptest.NewRecorder()
+		h.router.ServeHTTP(rrHubOff, reqHubOff)
+		assert.Equal(t, http.StatusNotFound, rrHubOff.Code)
+
+		// Expired flow parameter on POST /account/done still renders 400 Expired launch (never falls back to Hub).
+		reqExpired := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/done?flow=unknown-expired-flow", nil), settings, us.SessionIdentifier)
+		rrExpired := httptest.NewRecorder()
+		h.router.ServeHTTP(rrExpired, reqExpired)
+		assert.Equal(t, http.StatusBadRequest, rrExpired.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+
+		// Direct POST /account/cancel without flow still renders 400 Expired launch.
+		reqCancel := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/cancel", nil), settings, us.SessionIdentifier)
+		rrCancel := httptest.NewRecorder()
+		h.router.ServeHTTP(rrCancel, reqCancel)
+		assert.Equal(t, http.StatusBadRequest, rrCancel.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+	})
+
 	t.Run("client-launched loop-stop offers Cancel form", func(t *testing.T) {
 		h := newTestHarness(t)
 		settings := defaultSettings()
@@ -966,30 +1023,172 @@ func TestReturnHandlers_CancelAndDoneForClientAndHubMarker(t *testing.T) {
 }
 
 func TestPRGRecoveryCodesSurviveFiveMinuteFreshnessBoundary(t *testing.T) {
-	h := newTestHarness(t)
-	settings := defaultSettings()
-	user := &record.User{ID: 5, Subject: "sub-5", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
-	us := freshSession(h.now, user)
-	h.stubLiveSession(us)
+	t.Run("Hub /account/otp survives reload past 5m until Done clears flash", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 5, Subject: "sub-5", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
 
-	// Flash newly minted codes right after enabling OTP, then advance clock 7 minutes (>5m fresh window).
-	require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user.ID, "", CardOTP, []string{"CODE-1111", "CODE-2222"}))
-	h.now = h.now.Add(7 * time.Minute)
+		// Flash newly minted codes right after enabling OTP, then advance clock 7 minutes (>5m fresh window).
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"CODE-1111", "CODE-2222"}))
+		h.now = h.now.Add(7 * time.Minute)
 
-	// GET /account/otp MUST display the flashed one-time codes on the live session instead of triggering step-up!
-	req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
-	rr := httptest.NewRecorder()
-	h.router.ServeHTTP(rr, req)
-	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.Equal(t, "/account_otp.html", h.renderer.last.template)
-	assert.Equal(t, []string{"CODE-1111", "CODE-2222"}, h.renderer.last.data["newRecoveryCodes"])
+		// GET /account/otp MUST display the flashed one-time codes on the live session instead of triggering step-up!
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "/account_otp.html", h.renderer.last.template)
+		assert.Equal(t, []string{"CODE-1111", "CODE-2222"}, h.renderer.last.data["newRecoveryCodes"])
+		assert.Equal(t, "/account/done", h.renderer.last.data["doneAction"])
 
-	// Subsequent GET after flash is cleared enforces the 5m freshness window again.
-	req2 := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
-	rr2 := httptest.NewRecorder()
-	h.router.ServeHTTP(rr2, req2)
-	assert.Equal(t, http.StatusFound, rr2.Code)
-	assert.Contains(t, rr2.Header().Get("Location"), "?ceremony=")
+		// Reloading GET /account/otp before clicking Done MUST keep displaying the recovery codes and Done action (#1288).
+		reqReload := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+		rrReload := httptest.NewRecorder()
+		h.router.ServeHTTP(rrReload, reqReload)
+		assert.Equal(t, http.StatusOK, rrReload.Code)
+		assert.Equal(t, "/account_otp.html", h.renderer.last.template)
+		assert.Equal(t, []string{"CODE-1111", "CODE-2222"}, h.renderer.last.data["newRecoveryCodes"])
+		assert.Equal(t, "/account/done", h.renderer.last.data["doneAction"])
+
+		// Clicking Done (POST /account/done) clears the flash and redirects 303 to /account.
+		reqDone := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/done", nil), settings, us.SessionIdentifier)
+		rrDone := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDone, reqDone)
+		assert.Equal(t, http.StatusSeeOther, rrDone.Code)
+		assert.Equal(t, "/account", rrDone.Header().Get("Location"))
+
+		// Subsequent GET after Done clears the flash enforces the 5m freshness window again.
+		req2 := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+		rr2 := httptest.NewRecorder()
+		h.router.ServeHTTP(rr2, req2)
+		assert.Equal(t, http.StatusFound, rr2.Code)
+		assert.Contains(t, rr2.Header().Get("Location"), "?ceremony=")
+	})
+
+	t.Run("Hub /account/recovery-codes survives reload until Done clears flash", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 51, Subject: "sub-51", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/recovery-codes", nil), user, us.SessionIdentifier, "", CardRecoveryCodes, []string{"RC-1111", "RC-2222"}))
+
+		for i := 0; i < 2; i++ {
+			req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/recovery-codes", nil), settings, us.SessionIdentifier)
+			rr := httptest.NewRecorder()
+			h.router.ServeHTTP(rr, req)
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, "/account_recovery_codes.html", h.renderer.last.template)
+			assert.Equal(t, []string{"RC-1111", "RC-2222"}, h.renderer.last.data["newRecoveryCodes"])
+			assert.Equal(t, "/account/done", h.renderer.last.data["doneAction"])
+		}
+
+		// Clicking Done clears the flash and redirects to /account.
+		reqDone := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/done", nil), settings, us.SessionIdentifier)
+		rrDone := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDone, reqDone)
+		assert.Equal(t, http.StatusSeeOther, rrDone.Code)
+		assert.Equal(t, "/account", rrDone.Header().Get("Location"))
+
+		// Subsequent GET renders normal status view with no newRecoveryCodes.
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("GetUserByIDForUpdate", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
+		h.db.On("CountUserRecoveryCodes", mock.Anything, mock.Anything, user.ID).Return(10, nil).Once()
+		h.db.On("CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, user.ID).Return(10, nil).Once()
+		reqAfter := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/recovery-codes", nil), settings, us.SessionIdentifier)
+		rrAfter := httptest.NewRecorder()
+		h.router.ServeHTTP(rrAfter, reqAfter)
+		assert.Equal(t, http.StatusOK, rrAfter.Code)
+		assert.Empty(t, h.renderer.last.data["newRecoveryCodes"])
+		assert.Equal(t, 10, h.renderer.last.data["remaining"])
+	})
+
+	t.Run("client-launched OTP and recovery-codes survive reload with Done button and ignore other flow returns", func(t *testing.T) {
+		for _, tc := range []struct {
+			card     string
+			path     string
+			template string
+		}{
+			{CardOTP, "/account/otp", "/account_otp.html"},
+			{CardRecoveryCodes, "/account/recovery-codes", "/account_recovery_codes.html"},
+		} {
+			t.Run(tc.card, func(t *testing.T) {
+				h := newTestHarness(t)
+				settings := defaultSettings()
+				settings.AccountHubEnabled = false
+				user := &record.User{ID: 52, Subject: "sub-52", Enabled: true, Email: "carol@example.com", OTPEnabled: true}
+				us := freshSession(h.now, user)
+				h.stubLiveSession(us)
+				h.db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "portal").Return(&record.Client{ID: 7, ClientIdentifier: "portal"}, nil).Maybe()
+				h.db.On("ClientHasLogo", mock.Anything, mock.Anything, int64(7)).Return(false, nil).Maybe()
+
+				flowID, err := accountlaunch.NewFlowID()
+				require.NoError(t, err)
+				require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+					FlowID:          flowID,
+					Card:            tc.card,
+					ClientID:        "portal",
+					ReturnTo:        "https://portal.example/cb",
+					State:           "st-done",
+					StatePresent:    true,
+					ExpectedSubject: user.Subject,
+				}))
+				otherFlowID, err := accountlaunch.NewFlowID()
+				require.NoError(t, err)
+				require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+					FlowID:          otherFlowID,
+					Card:            CardProfile,
+					ClientID:        "portal",
+					ReturnTo:        "https://portal.example/cb",
+					ExpectedSubject: user.Subject,
+				}))
+
+				require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, tc.path, nil), user, us.SessionIdentifier, flowID, tc.card, []string{"CL-1111", "CL-2222"}))
+
+				// First GET renders codes + client Done action.
+				req1 := withRequestContext(httptest.NewRequest(http.MethodGet, tc.path+"?flow="+flowID, nil), settings, us.SessionIdentifier)
+				rr1 := httptest.NewRecorder()
+				h.router.ServeHTTP(rr1, req1)
+				require.Equal(t, http.StatusOK, rr1.Code)
+				assert.Equal(t, tc.template, h.renderer.last.template)
+				assert.Equal(t, []string{"CL-1111", "CL-2222"}, h.renderer.last.data["newRecoveryCodes"])
+				assert.Equal(t, "/account/done?flow="+flowID, h.renderer.last.data["doneAction"])
+
+				// Finishing another client flow in another tab must NOT wipe this flow's recovery codes flash.
+				reqOtherCancel := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/cancel?flow="+otherFlowID, nil), settings, us.SessionIdentifier)
+				rrOtherCancel := httptest.NewRecorder()
+				h.router.ServeHTTP(rrOtherCancel, reqOtherCancel)
+				require.Equal(t, http.StatusSeeOther, rrOtherCancel.Code)
+
+				// Reload GET still renders codes + client Done action (even after >5m freshness boundary).
+				h.now = h.now.Add(7 * time.Minute)
+				reqReload := withRequestContext(httptest.NewRequest(http.MethodGet, tc.path+"?flow="+flowID, nil), settings, us.SessionIdentifier)
+				rrReload := httptest.NewRecorder()
+				h.router.ServeHTTP(rrReload, reqReload)
+				require.Equal(t, http.StatusOK, rrReload.Code)
+				assert.Equal(t, tc.template, h.renderer.last.template)
+				assert.Equal(t, []string{"CL-1111", "CL-2222"}, h.renderer.last.data["newRecoveryCodes"])
+				assert.Equal(t, "/account/done?flow="+flowID, h.renderer.last.data["doneAction"])
+
+				// Clicking Done deletes launch, clears flash, and returns status=done&state=st-done.
+				reqDone := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/done?flow="+flowID, nil), settings, us.SessionIdentifier)
+				rrDone := httptest.NewRecorder()
+				h.router.ServeHTTP(rrDone, reqDone)
+				require.Equal(t, http.StatusSeeOther, rrDone.Code)
+				loc, err := url.Parse(rrDone.Header().Get("Location"))
+				require.NoError(t, err)
+				assert.Equal(t, "done", loc.Query().Get("status"))
+				assert.Equal(t, "st-done", loc.Query().Get("state"))
+
+				sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+				require.NoError(t, err)
+				assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash])
+			})
+		}
+	})
 }
 
 func TestUsernameOnlyMode_HubLabelAndEmailCardReachable(t *testing.T) {
@@ -1224,22 +1423,203 @@ func TestProfilePost_GenderAndSharedTimezoneCountryPreserved(t *testing.T) {
 }
 
 func TestRecoveryCodesFlash_ExpiredEntryPurgedFromSession(t *testing.T) {
-	h := newTestHarness(t)
-	settings := defaultSettings()
-	user := &record.User{ID: 15, Subject: "sub-15", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
-	us := freshSession(h.now, user)
-	h.stubLiveSession(us)
+	t.Run("expired entry purged on card revisit", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 15, Subject: "sub-15", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
 
-	require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user.ID, "", CardOTP, []string{"EXPIRED-1"}))
-	// Advance past 15-minute expiration.
-	h.now = h.now.Add(16 * time.Minute)
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"EXPIRED-1"}))
+		// Advance past 15-minute expiration.
+		h.now = h.now.Add(16 * time.Minute)
 
-	req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
-	rr := httptest.NewRecorder()
-	h.router.ServeHTTP(rr, req)
-	// Session is now >5m stale so step-up fires, AND the expired flash entry was purged!
-	assert.Equal(t, http.StatusFound, rr.Code)
-	sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
-	require.NoError(t, err)
-	assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "expired recovery codes flash must be purged from session storage")
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		// Session is now >5m stale so step-up fires, AND the expired flash entry was purged!
+		assert.Equal(t, http.StatusFound, rr.Code)
+		sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "expired recovery codes flash must be purged from session storage")
+	})
+
+	t.Run("slightly future CreatedAt from replica clock skew is not treated as expired", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 150, Subject: "sub-150", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		// Mint flash on a replica whose clock is 2s ahead of the replica handling the PRG GET.
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"SKEW-1111"}))
+		h.now = h.now.Add(-2 * time.Second)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, []string{"SKEW-1111"}, h.renderer.last.data["newRecoveryCodes"])
+	})
+
+	t.Run("expired entry lazily purged on Hub GET /account", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 151, Subject: "sub-151", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+		h.db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Once()
+
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"EXPIRED-HUB"}))
+		h.now = h.now.Add(16 * time.Minute)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "expired recovery codes flash must be purged lazily on Hub GET")
+	})
+
+	t.Run("mismatched session, user, generation, or missing level-2 purges flash", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			mutate func(u *record.User, us *record.UserSession)
+		}{
+			{"different session", func(_ *record.User, us *record.UserSession) { us.SessionIdentifier = "sess-other" }},
+			{"different user", func(u *record.User, us *record.UserSession) {
+				u.ID = 999
+				u.Subject = "sub-999"
+				us.UserID = 999
+				us.User = *u
+			}},
+			{"auth state generation advanced", func(u *record.User, us *record.UserSession) { u.AuthStateGeneration++; us.User = *u }},
+			{"level2 generation advanced", func(u *record.User, us *record.UserSession) { u.Level2Generation++; us.User = *u }},
+			{"OTP disabled", func(u *record.User, us *record.UserSession) { u.OTPEnabled = false; us.User = *u }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newTestHarness(t)
+				settings := defaultSettings()
+				origUser := &record.User{ID: 152, Subject: "sub-152", Enabled: true, Email: "ada@example.com", OTPEnabled: true, AuthStateGeneration: 1, Level2Generation: 2}
+				origSession := freshSession(h.now, origUser)
+				require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), origUser, origSession.SessionIdentifier, "", CardOTP, []string{"STALE-1"}))
+
+				curUser := *origUser
+				curSession := freshSession(h.now, &curUser)
+				curSession.AuthTime = h.now.Add(-7 * time.Minute)
+				curSession.Level1AuthTime = curSession.AuthTime
+				tc.mutate(&curUser, curSession)
+				h.stubLiveSession(curSession)
+
+				req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, curSession.SessionIdentifier)
+				rr := httptest.NewRecorder()
+				h.router.ServeHTTP(rr, req)
+				assert.Equal(t, http.StatusFound, rr.Code, "stale flash must not bypass freshness check")
+				sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+				require.NoError(t, err)
+				assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "mismatched recovery codes flash must be purged")
+			})
+		}
+	})
+
+	t.Run("visiting another card does not purge flash, and deleting recovery codes clears OTP flash", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 153, Subject: "sub-153", Enabled: true, Email: "ada@example.com", PasswordHash: "hash-1", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		// Flash set by OTP enable (CardOTP).
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"OTP-CODE-1"}))
+
+		// Opening /account/recovery-codes shows normal status (with delete form) without purging the OTP flash.
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("GetUserByIDForUpdate", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
+		h.db.On("CountUserRecoveryCodes", mock.Anything, mock.Anything, user.ID).Return(10, nil).Once()
+		h.db.On("CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, user.ID).Return(10, nil).Once()
+		reqRC := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/recovery-codes", nil), settings, us.SessionIdentifier)
+		rrRC := httptest.NewRecorder()
+		h.router.ServeHTTP(rrRC, reqRC)
+		require.Equal(t, http.StatusOK, rrRC.Code)
+		assert.Empty(t, h.renderer.last.data["newRecoveryCodes"])
+		sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.NotNil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "visiting another card must not purge active OTP flash")
+
+		// Deleting recovery codes (which does NOT advance Level2Generation) MUST clear the OTP flash.
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("GetUserByIDForUpdate", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
+		h.db.On("DeleteUserRecoveryCodes", mock.Anything, mock.Anything, user.ID).Return(true, nil).Once()
+		h.db.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, mock.Anything, user.ID).Return(nil).Once()
+		reqDel := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/recovery-codes", strings.NewReader("action=delete")), settings, us.SessionIdentifier)
+		reqDel.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrDel := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDel, reqDel)
+		require.Equal(t, http.StatusSeeOther, rrDel.Code)
+
+		sess, err = h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "deleting recovery codes must clear lingering OTP flash")
+
+		// Revisiting /account/otp no longer displays the deleted codes.
+		reqOTP := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/otp", nil), settings, us.SessionIdentifier)
+		rrOTP := httptest.NewRecorder()
+		h.router.ServeHTTP(rrOTP, reqOTP)
+		require.Equal(t, http.StatusOK, rrOTP.Code)
+		assert.Empty(t, h.renderer.last.data["newRecoveryCodes"])
+	})
+
+	t.Run("deleting recovery codes aborts before DB deletion if clearing flash fails", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 155, Subject: "sub-155", Enabled: true, Email: "ada@example.com", PasswordHash: "hash-1", OTPEnabled: true}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"OTP-CODE-1"}))
+		h.deps.SessionStore.(*memSessionStore).changeErr = errors.New("session store write failed")
+
+		reqDel := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/recovery-codes", strings.NewReader("action=delete")), settings, us.SessionIdentifier)
+		reqDel.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrDel := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDel, reqDel)
+		assert.Equal(t, http.StatusInternalServerError, rrDel.Code)
+		h.db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		h.db.AssertNotCalled(t, "DeleteUserRecoveryCodes", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("disabling OTP clears active recovery codes flash", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 154, Subject: "sub-154", Enabled: true, Email: "ada@example.com", OTPEnabled: true, Level2Generation: 1}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/recovery-codes", nil), user, us.SessionIdentifier, "", CardRecoveryCodes, []string{"RC-DEL-1"}))
+
+		disabledUser := *user
+		disabledUser.OTPEnabled = false
+		disabledUser.Level2Generation = 2
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("TryRemoveUserOTP", mock.Anything, mock.Anything, user.ID, user.Level2Generation).Return(true, nil).Once()
+		h.db.On("ResetUserOTPStep", mock.Anything, mock.Anything, user.ID).Return(nil).Once()
+		h.db.On("DeleteUserRecoveryCodes", mock.Anything, mock.Anything, user.ID).Return(true, nil).Once()
+		h.db.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, mock.Anything, user.ID).Return(nil).Once()
+		h.db.On("IncrementUserLevel2Generation", mock.Anything, mock.Anything, user.ID).Return(int64(2), nil).Once()
+		h.db.On("DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, user.ID).Return(int64(0), nil).Once()
+		h.db.On("LowerUserSessions", mock.Anything, mock.Anything, user.ID, mock.Anything, mock.Anything).Return(nil).Once()
+		h.db.On("GetUserByIDForUpdate", mock.Anything, mock.Anything, user.ID).Return(&disabledUser, nil).Once()
+		h.db.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(&disabledUser, nil).Once()
+
+		reqDisable := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/otp", strings.NewReader("action=disable")), settings, us.SessionIdentifier)
+		reqDisable.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrDisable := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDisable, reqDisable)
+		require.Equal(t, http.StatusSeeOther, rrDisable.Code)
+
+		sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.Nil(t, sess.Values[sessionkeys.AccountRecoveryCodesFlash], "disabling OTP must clear active recovery codes flash")
+	})
 }

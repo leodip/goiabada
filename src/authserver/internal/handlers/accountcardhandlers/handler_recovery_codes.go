@@ -58,13 +58,18 @@ func (d *Deps) handleRecoveryCodesPost() cardHandlerFunc {
 				d.Renderer.InternalServerError(w, r, err)
 				return
 			}
-			if err := d.setRecoveryCodesFlash(w, r, cc.user.ID, cc.flowID, CardRecoveryCodes, codes); err != nil {
+			if err := d.setRecoveryCodesFlash(w, r, cc.user, cc.currentSessionID(), cc.flowID, CardRecoveryCodes, codes); err != nil {
 				d.Renderer.InternalServerError(w, r, err)
 				return
 			}
 			http.Redirect(w, r, cardURL("/account/recovery-codes", cc.flowID), http.StatusSeeOther)
 
 		case "delete":
+			if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+				d.Renderer.InternalServerError(w, r, clearErr)
+				return
+			}
+
 			notices := deferNotices(r, d.AccountNotifier)
 			defer notices.Flush()
 
@@ -106,6 +111,9 @@ func (d *Deps) renderRecoveryCodesCard(w http.ResponseWriter, r *http.Request, c
 	bind["newRecoveryCodes"] = newCodes
 	if len(newCodes) > 0 {
 		bind["newRecoveryCodesText"] = strings.Join(newCodes, "\n")
+		if !cc.isClientLaunched() && cc.settings.AccountHubEnabled {
+			bind["doneAction"] = "/account/done"
+		}
 	}
 	if errMsg != "" {
 		bind["error"] = errMsg

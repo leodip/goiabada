@@ -2762,9 +2762,12 @@ password confirmation on the card itself.
     Unknown slugs answer `404`.
   - Cards & sub-actions:
     - `/account` (`GET`, Account Hub) and `/account/deleted` (`GET`, public static landing)
-    - `/account/cancel` (`POST`) and `/account/done` (`POST`): delete the launch and redirect
-      `303` to `BuildReturnURL` (`cancelled` / `done`) for client launches, or delete the Hub
-      marker and redirect `303` to `/account` (or `404` if Hub is off)
+    - `/account/cancel` (`POST`) and `/account/done` (`POST`): delete the launch, clear that
+      flow's recovery-codes flash (if any), and redirect `303` to `BuildReturnURL` (`cancelled` /
+      `done`) for client launches, or delete the Hub marker and redirect `303` to `/account` (or
+      `404` if Hub is off). Direct Hub `POST /account/done` (no `flow` parameter) clears any
+      Hub-scoped recovery-codes flash and redirects `303` to `/account` (or `404` if Hub is off;
+      `POST /account/cancel` without `flow` still returns `400`).
     - `/account/password` (`GET`, `POST`)
     - `/account/email` (`GET`, `POST`), `/account/email/username` (`POST`),
       `/account/email/remove` (`POST`), `/account/email/pending/cancel` (`POST`),
@@ -2821,9 +2824,17 @@ password confirmation on the card itself.
 - **OTP enrollment seed & PRG recovery-code survival:** `GET /account/otp` calls
   `accountops.GetOTPEnrollment`, which is idempotent for 15 minutes (reusing the pending secret
   while valid rather than rotating on reload). After first-time OTP enable or recovery-code
-  regeneration, the 10 one-time codes are flashed in `sessionkeys.AccountRecoveryCodesFlash` and
-  served once on the follow-up `GET` on the live session even if the 5-minute freshness window
-  elapsed while the user was saving/copying codes.
+  regeneration, the 10 one-time codes are flashed in `sessionkeys.AccountRecoveryCodesFlash`
+  (bound to user, session identifier, `AuthStateGeneration`, `Level2Generation`, flow, and card)
+  for up to 15 minutes and remain visible across reloads of `/account/otp` or
+  `/account/recovery-codes` on that live session even after the 5-minute freshness window elapses
+  (#1288). Clicking **Done** (`POST /account/done` or `POST /account/done?flow=...`) or **Cancel**
+  clears that flow's flash; disabling OTP, deleting recovery codes, ending the current session,
+  deleting the account, or signing out clears it unconditionally; expired or generation-mismatched
+  entries are lazily purged on revisit of `/account/otp`, `/account/recovery-codes`, `/account`
+  (Hub), or return handlers. After the 15-minute flash expires, reloading a client-launched card
+  falls back to its normal state (Cancel only), while clicking Done without reloading continues to
+  work for the 1-hour launch lifetime.
 - **Shared rate-limiter buckets:** Browser card mutations share the exact per-subject limiter
   instances with the Account API (`account_credential_change`, `account_email_change`,
   `email_verification_send`, `email_verification`, `account_export`) via fail-closed `500`

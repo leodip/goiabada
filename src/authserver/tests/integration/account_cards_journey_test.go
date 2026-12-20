@@ -5,12 +5,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -480,4 +482,113 @@ func TestAccountCardsJourney_WrongAccountLaunchShowsErrorWithRetryAndCancel(t *t
 	assert.Equal(t, "cancelled", finalLoc.Query().Get("status"))
 	assert.Equal(t, stateVal, finalLoc.Query().Get("state"))
 	assert.Len(t, finalLoc.Query(), 2, "cancel return must carry only coarse status and state")
+}
+
+var (
+	accountOTPSecretPattern        = regexp.MustCompile(`id="account-otp-secret"[^>]*>([^<]+)</code>`)
+	accountNewRecoveryCodesPattern = regexp.MustCompile(`id="new-recovery-codes"[^>]*>([^<]+)</pre>`)
+)
+
+func TestAccountCardsJourney_ClientLaunchedOTPRecoveryCodesSurviveReload(t *testing.T) {
+	restoreAccountCardSettings(t)
+
+	const returnURI = "https://portal.example/otp-return"
+	const password = "OTPReloadPassword123!"
+	const stateVal = "otp-state-88"
+
+	client := createAccountCardTestClient(t, returnURI)
+	user := createAccountCardTestUser(t, password)
+	browser := createHTTPClient(t)
+
+	// 1. Cross-site POST /account/launch/otp -> 303 -> GET -> 302 /account/otp?flow=...
+	idTokenHint := mintTestIDTokenHint(t, client, user)
+	launchResp := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/launch/otp", url.Values{
+		"client_id":     {client.ClientIdentifier},
+		"id_token_hint": {idTokenHint},
+		"return_to":     {returnURI},
+		"state":         {stateVal},
+	}, "https://portal.example")
+	require.Equal(t, http.StatusSeeOther, launchResp.StatusCode)
+	handleLoc := launchResp.Header.Get("Location")
+	_ = launchResp.Body.Close()
+
+	getLaunchResp := loadPage(t, browser, absURL(handleLoc))
+	require.Equal(t, http.StatusFound, getLaunchResp.StatusCode)
+	cardLoc := getLaunchResp.Header.Get("Location")
+	_ = getLaunchResp.Body.Close()
+	parsedCardLoc, err := url.Parse(cardLoc)
+	require.NoError(t, err)
+	require.Equal(t, "/account/otp", parsedCardLoc.Path)
+	flowID := parsedCardLoc.Query().Get("flow")
+	require.NotEmpty(t, flowID)
+
+	// 2. Step up and open GET /account/otp?flow=... to obtain the pending OTP secret.
+	cardResp := loadPage(t, browser, absURL(cardLoc))
+	level1Loc := assertRedirect(t, cardResp, "/auth/level1")
+	_ = cardResp.Body.Close()
+	returnedLoc := completeAccountCeremony(t, browser, level1Loc, user.Email, password)
+
+	enrollPage := loadPage(t, browser, absURL(returnedLoc))
+	require.Equal(t, http.StatusOK, enrollPage.StatusCode)
+	enrollBytes, err := io.ReadAll(enrollPage.Body)
+	require.NoError(t, err)
+	_ = enrollPage.Body.Close()
+	secretMatch := accountOTPSecretPattern.FindStringSubmatch(string(enrollBytes))
+	require.Len(t, secretMatch, 2, "expected enrollment secret key on /account/otp")
+	secret := strings.ReplaceAll(strings.TrimSpace(secretMatch[1]), " ", "")
+
+	// 3. Submit valid TOTP code -> 303 PRG redirect back to /account/otp?flow=...
+	otpCardURL := appConfig.AuthServer.BaseURL + "/account/otp?flow=" + url.QueryEscape(flowID)
+	enableResp := postCardForm(t, browser, otpCardURL, url.Values{
+		"action":  {"enable"},
+		"otpCode": {otptest.Code(t, secret, time.Now())},
+	}, "")
+	require.Equal(t, http.StatusSeeOther, enableResp.StatusCode)
+	prgLoc := enableResp.Header.Get("Location")
+	_ = enableResp.Body.Close()
+	require.Equal(t, "/account/otp?flow="+url.QueryEscape(flowID), prgLoc)
+
+	// 4. First PRG GET renders the 10 recovery codes and the Done form (verifies post-commit Level2Generation binding).
+	doneAction := `action="/account/done?flow=` + url.QueryEscape(flowID) + `"`
+	firstGet := loadPage(t, browser, absURL(prgLoc))
+	require.Equal(t, http.StatusOK, firstGet.StatusCode)
+	firstBytes, err := io.ReadAll(firstGet.Body)
+	require.NoError(t, err)
+	_ = firstGet.Body.Close()
+	firstHTML := string(firstBytes)
+	firstCodesMatch := accountNewRecoveryCodesPattern.FindStringSubmatch(firstHTML)
+	require.Len(t, firstCodesMatch, 2, "expected recovery codes on first PRG GET")
+	firstCodes := strings.TrimSpace(firstCodesMatch[1])
+	require.Len(t, strings.Split(firstCodes, "\n"), 10)
+	assert.Contains(t, firstHTML, doneAction)
+
+	// 5. Reloading GET /account/otp?flow=... before clicking Done preserves the exact same 10 codes and Done button (#1288).
+	reloadGet := loadPage(t, browser, absURL(prgLoc))
+	require.Equal(t, http.StatusOK, reloadGet.StatusCode)
+	reloadBytes, err := io.ReadAll(reloadGet.Body)
+	require.NoError(t, err)
+	_ = reloadGet.Body.Close()
+	reloadHTML := string(reloadBytes)
+	reloadCodesMatch := accountNewRecoveryCodesPattern.FindStringSubmatch(reloadHTML)
+	require.Len(t, reloadCodesMatch, 2, "expected recovery codes to survive reload before clicking Done")
+	assert.Equal(t, firstCodes, strings.TrimSpace(reloadCodesMatch[1]))
+	assert.Contains(t, reloadHTML, doneAction)
+
+	// 6. Clicking Done (same-origin POST /account/done?flow=...) returns status=done and state to the app.
+	doneResp := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/done?flow="+url.QueryEscape(flowID), url.Values{}, "")
+	require.Equal(t, http.StatusSeeOther, doneResp.StatusCode)
+	finalLoc, err := url.Parse(doneResp.Header.Get("Location"))
+	_ = doneResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, "https", finalLoc.Scheme)
+	assert.Equal(t, "portal.example", finalLoc.Host)
+	assert.Equal(t, "/otp-return", finalLoc.Path)
+	assert.Equal(t, "done", finalLoc.Query().Get("status"))
+	assert.Equal(t, stateVal, finalLoc.Query().Get("state"))
+	assert.Len(t, finalLoc.Query(), 2)
+
+	// 7. Replaying the completed flow returns 400 (launch deleted and flash cleared).
+	replayGet := loadPage(t, browser, absURL(prgLoc))
+	assert.Equal(t, http.StatusBadRequest, replayGet.StatusCode)
+	_ = replayGet.Body.Close()
 }

@@ -17,14 +17,18 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
 const (
-	freshAuthMaxAge     = 5 * time.Minute
-	freshAuthPostMaxAge = 15 * time.Minute // matches accountops.OTPEnrollmentLifetime (#1285)
-	cardFlashPRGGrace   = 1 * time.Minute
+	freshAuthMaxAge            = 5 * time.Minute
+	freshAuthPostMaxAge        = 15 * time.Minute // matches accountops.OTPEnrollmentLifetime (#1285)
+	cardFlashPRGGrace          = 1 * time.Minute
+	recoveryCodesFlashLifetime = 15 * time.Minute
 )
+
+var errRecoveryCodesFlashUnchanged = errors.New("recovery codes flash unchanged")
 
 // cardContext carries the verified session, user, settings, and launch context established by
 // wrapCardRoute into the card handler.
@@ -62,11 +66,14 @@ type cardFlashPayload struct {
 }
 
 type recoveryCodesFlashPayload struct {
-	UserID    int64     `json:"user_id"`
-	FlowID    string    `json:"flow_id,omitempty"`
-	Card      string    `json:"card"`
-	Codes     []string  `json:"codes"`
-	CreatedAt time.Time `json:"created_at"`
+	UserID              int64     `json:"user_id"`
+	SessionIdentifier   string    `json:"session_id,omitempty"`
+	AuthStateGeneration int64     `json:"auth_state_generation,omitempty"`
+	Level2Generation    int64     `json:"level2_generation,omitempty"`
+	FlowID              string    `json:"flow_id,omitempty"`
+	Card                string    `json:"card"`
+	Codes               []string  `json:"codes"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.Handler, handler cardHandlerFunc) http.Handler {
@@ -191,21 +198,18 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 		signedInAgain := accountlaunch.IsSignedInAgain(r.URL.Query())
 
 		// P11: on GET /account/otp or /account/recovery-codes, if the immediately preceding
-		// POST flashed newly minted one-time recovery codes for this user+flow, serve them on
-		// the live session without re-running the 5m freshness step-up so codes are never lost.
+		// POST flashed newly minted one-time recovery codes for this user+session+flow, serve them
+		// across reloads on the live session without re-running the 5m freshness step-up until the
+		// user clicks Done/Cancel, an invalidating change happens, or the flash expires (#1288).
 		if r.Method == http.MethodGet &&
 			(meta.Pattern == "/account/otp" || meta.Pattern == "/account/recovery-codes") &&
 			session != nil && user != nil && (expectedSub == "" || sessionSub == expectedSub) {
-			codes, found, flashErr := d.peekRecoveryCodesFlash(w, r, user.ID, cc.flowID, meta.Card)
+			codes, found, flashErr := d.peekRecoveryCodesFlash(w, r, user, session.SessionIdentifier, cc.flowID, meta.Card)
 			if flashErr != nil {
 				d.Renderer.InternalServerError(w, r, flashErr)
 				return
 			}
 			if found {
-				if err := d.clearRecoveryCodesFlash(w, r); err != nil {
-					d.Renderer.InternalServerError(w, r, err)
-					return
-				}
 				cc.session = session
 				cc.user = user
 				cc.recoveryCodes = codes
@@ -488,7 +492,7 @@ func (d *Deps) redirectClientReturn(w http.ResponseWriter, r *http.Request, cc *
 		d.Renderer.InternalServerError(w, r, err)
 		return
 	}
-	if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+	if clearErr := d.clearRecoveryCodesFlashForFlow(w, r, cc.flowID); clearErr != nil {
 		slog.ErrorContext(r.Context(), "unable to clear recovery codes flash on client return", "error", clearErr)
 	}
 	http.Redirect(w, r, returnURL, http.StatusSeeOther)
@@ -597,17 +601,20 @@ func (d *Deps) popCardFlash(w http.ResponseWriter, r *http.Request, card, flowID
 	return payload.Message, nil
 }
 
-func (d *Deps) setRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, userID int64, flowID, card string, codes []string) error {
+func (d *Deps) setRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, user *record.User, sessionID, flowID, card string, codes []string) error {
 	sess, err := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName)
 	if err != nil {
 		return err
 	}
 	encoded, err := json.Marshal(recoveryCodesFlashPayload{
-		UserID:    userID,
-		FlowID:    flowID,
-		Card:      card,
-		Codes:     codes,
-		CreatedAt: d.now(),
+		UserID:              user.ID,
+		SessionIdentifier:   sessionID,
+		AuthStateGeneration: user.AuthStateGeneration,
+		Level2Generation:    user.Level2Generation,
+		FlowID:              flowID,
+		Card:                card,
+		Codes:               codes,
+		CreatedAt:           d.now(),
 	})
 	if err != nil {
 		return err
@@ -618,7 +625,11 @@ func (d *Deps) setRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, use
 	})
 }
 
-func (d *Deps) peekRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, userID int64, flowID, card string) ([]string, bool, error) {
+func isRecoveryCodesFlashExpired(createdAt, now time.Time) bool {
+	return createdAt.IsZero() || now.Sub(createdAt) > recoveryCodesFlashLifetime
+}
+
+func (d *Deps) peekRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, user *record.User, sessionID, flowID, card string) ([]string, bool, error) {
 	sess, err := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName)
 	if err != nil {
 		return nil, false, err
@@ -629,33 +640,93 @@ func (d *Deps) peekRecoveryCodesFlash(w http.ResponseWriter, r *http.Request, us
 	}
 	var payload recoveryCodesFlashPayload
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+		if clearErr := d.deleteRecoveryCodesFlashIf(w, r, func(s string) bool { return s == raw }); clearErr != nil {
 			slog.ErrorContext(r.Context(), "unable to clear malformed recovery codes flash", "error", clearErr)
 		}
 		return nil, false, nil
 	}
-	if d.now().Sub(payload.CreatedAt) > 15*time.Minute {
+	if isRecoveryCodesFlashExpired(payload.CreatedAt, d.now()) {
 		// C11: purge expired plaintext recovery codes from server-side session storage immediately.
-		if clearErr := d.clearRecoveryCodesFlash(w, r); clearErr != nil {
+		if clearErr := d.purgeExpiredRecoveryCodesFlash(w, r); clearErr != nil {
 			return nil, false, clearErr
 		}
 		return nil, false, nil
 	}
-	if payload.UserID != userID || payload.FlowID != flowID || payload.Card != card || len(payload.Codes) == 0 {
+	if payload.UserID != user.ID ||
+		payload.SessionIdentifier == "" ||
+		payload.SessionIdentifier != sessionID ||
+		payload.AuthStateGeneration != user.AuthStateGeneration ||
+		payload.Level2Generation != user.Level2Generation ||
+		!signinmethods.Default().HoldsAnyRegisteredAtLevel(signinmethods.Level2, user) ||
+		len(payload.Codes) == 0 {
+		// Flash belongs to another user/session, predates a credential/2FA generation change, or is empty: purge it.
+		if clearErr := d.deleteRecoveryCodesFlashIf(w, r, func(s string) bool { return s == raw }); clearErr != nil {
+			return nil, false, clearErr
+		}
+		return nil, false, nil
+	}
+	if payload.FlowID != flowID || payload.Card != card {
 		return nil, false, nil
 	}
 	return payload.Codes, true, nil
 }
 
 func (d *Deps) clearRecoveryCodesFlash(w http.ResponseWriter, r *http.Request) error {
+	return d.deleteRecoveryCodesFlashIf(w, r, func(string) bool { return true })
+}
+
+func (d *Deps) clearRecoveryCodesFlashForFlow(w http.ResponseWriter, r *http.Request, flowID string) error {
+	now := d.now()
+	return d.deleteRecoveryCodesFlashIf(w, r, func(raw string) bool {
+		var payload recoveryCodesFlashPayload
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			return true
+		}
+		if isRecoveryCodesFlashExpired(payload.CreatedAt, now) {
+			return true
+		}
+		return payload.FlowID == flowID
+	})
+}
+
+func (d *Deps) purgeExpiredRecoveryCodesFlash(w http.ResponseWriter, r *http.Request) error {
+	now := d.now()
+	return d.deleteRecoveryCodesFlashIf(w, r, func(raw string) bool {
+		var payload recoveryCodesFlashPayload
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			return true
+		}
+		return isRecoveryCodesFlashExpired(payload.CreatedAt, now)
+	})
+}
+
+func (d *Deps) deleteRecoveryCodesFlashIf(w http.ResponseWriter, r *http.Request, shouldDelete func(raw string) bool) error {
 	sess, err := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName)
 	if err != nil {
 		return err
 	}
-	return d.SessionStore.ChangeAndSave(r, w, sess, func(values map[string]any) error {
+	raw, exists := sess.Values[sessionkeys.AccountRecoveryCodesFlash]
+	if !exists {
+		return nil
+	}
+	if s, ok := raw.(string); ok && !shouldDelete(s) {
+		return nil
+	}
+	err = d.SessionStore.ChangeAndSave(r, w, sess, func(values map[string]any) error {
+		cur, ok := values[sessionkeys.AccountRecoveryCodesFlash]
+		if !ok {
+			return errRecoveryCodesFlashUnchanged
+		}
+		if s, isStr := cur.(string); isStr && !shouldDelete(s) {
+			return errRecoveryCodesFlashUnchanged
+		}
 		delete(values, sessionkeys.AccountRecoveryCodesFlash)
 		return nil
 	})
+	if errors.Is(err, errRecoveryCodesFlashUnchanged) {
+		return nil
+	}
+	return err
 }
 
 func localizeDomainError(ctx context.Context, err error) (string, bool) {

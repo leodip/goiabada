@@ -1,6 +1,7 @@
 package accountcardhandlers
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
@@ -20,6 +21,9 @@ type hubCardLink struct {
 func (d *Deps) handleHubGet() cardHandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, cc *cardContext) {
 		ctx := r.Context()
+		if clearErr := d.purgeExpiredRecoveryCodesFlash(w, r); clearErr != nil {
+			slog.ErrorContext(ctx, "unable to purge expired recovery codes flash on hub", "error", clearErr)
+		}
 		user := cc.user
 		idPolicy := cc.settings.Identity()
 
