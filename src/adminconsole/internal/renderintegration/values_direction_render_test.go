@@ -108,14 +108,6 @@ func assertConsoleValueMarks(t *testing.T, out string, marks valueMarks) {
 	}
 }
 
-// fieldTagOf is the pattern of the opening tag of the input whose id is id.
-func fieldTagOf(id string) string {
-	return `<input [^>]*\bid="` + id + `"[^>]*>`
-}
-
-// hiddenIdentifierTag is the pattern of the hidden sign-in field kept for password managers.
-const hiddenIdentifierTag = `<input type="text"[^>]*autocomplete="username"[^>]*\bhidden>`
-
 var signedInAna = jwt.MapClaims{
 	"sub": "a5f0c6b4-0000-4000-8000-000000000001", "email": "ana@example.com",
 	"given_name": "Ana", "family_name": "Lima",

@@ -361,8 +361,6 @@ This is your email verification code:
 
 The code expires in 5 minutes.
 
-You can enter your code here: https://auth.example.com/reset-password?code=abc&email=ana%40example.com
-
 Best regards,
 Acme Portal
 `, textOf(t, renderEmail(t, "verification_code", false)))

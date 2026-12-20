@@ -243,14 +243,6 @@ func applicationRows(t *testing.T, out string) []string {
 	return regexp.MustCompile(`(?s)<tr>.*?</tr>`).FindAllString(body[1], -1)
 }
 
-func scopeHints(fragment string) []string {
-	var scopes []string
-	for _, m := range regexp.MustCompile(`<span class="code-hint" dir="ltr">([^<]*)</span>`).FindAllStringSubmatch(fragment, -1) {
-		scopes = append(scopes, m[1])
-	}
-	return scopes
-}
-
 func profileBind() map[string]interface{} {
 	return map[string]interface{}{
 		"user":              &api.UserResponse{ID: 7},

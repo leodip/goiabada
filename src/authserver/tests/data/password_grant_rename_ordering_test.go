@@ -54,7 +54,7 @@ func TestGetClientByIDForUpdate(t *testing.T) {
 // passwordGrantIssuerOn is the issuer the token endpoint answers a password grant with, over the
 // handle it is given.
 func passwordGrantIssuerOn(db data.Database) *issuance.TokenIssuer {
-	return issuance.NewTokenIssuer(db, implicitTestBaseURL, "http://localhost:9091", dataCipher, noBumps{})
+	return issuance.NewTokenIssuer(db, implicitTestBaseURL, dataCipher, noBumps{})
 }
 
 // passwordGrantInput is a password grant for this client, as the token endpoint loaded it, and user.

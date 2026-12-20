@@ -104,6 +104,7 @@ func HandleIndexGet(
 					if dest == "" {
 						dest = "/admin"
 					}
+					//nolint:gosec // G710: dest is validated by render.SafeReturnPath (bounded local relative path) or defaults to "/admin"
 					http.Redirect(w, r, dest, http.StatusFound)
 					return
 				}

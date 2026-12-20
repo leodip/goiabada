@@ -21,10 +21,6 @@ import (
 // sentence, or the console's own for too many attempts, never as the 500 page or a page with no
 // message (#562 decision 7).
 
-// tooManyRequests is the auth server's rate limiter's answer to an API caller, word for word.
-var tooManyRequests = &apiclient.APIError{Code: "TOO_MANY_REQUESTS",
-	Message: "Too many requests. Please wait and try again later.", StatusCode: http.StatusTooManyRequests}
-
 // ---- Settings > Email > Send test email ----
 
 // sendTestEmailAPI is the auth server as the send-test page reaches it: a send it refuses.
