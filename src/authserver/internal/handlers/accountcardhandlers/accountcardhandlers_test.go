@@ -474,6 +474,88 @@ func TestAccessControl_FreshnessAndNoRememberedBrowser(t *testing.T) {
 		assert.Equal(t, http.StatusFound, rr.Code)
 		assert.Contains(t, rr.Header().Get("Location"), "?ceremony=")
 	})
+
+	t.Run("Hub AccessFresh POST in minute 5-15 PRG GET renders flash once without step-up, then enforces 5m again", func(t *testing.T) {
+		th := newTestHarness(t)
+		st := defaultSettings()
+		u := &record.User{ID: 25, Subject: "sub-25", Enabled: true, Email: "ada@example.com"}
+		authAt := th.now.Add(-15 * time.Minute)
+		us := freshSession(th.now, u)
+		us.AuthTime = authAt
+		us.Level1AuthTime = authAt
+		th.stubLiveSession(us)
+
+		// Minute 15: Hub POST /account/email (unchanged email) calls finishMutation and redirects 303 to /account/email.
+		reqPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email", strings.NewReader("email=ada@example.com&confirmEmail=ada@example.com")), st, us.SessionIdentifier)
+		reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrPost := httptest.NewRecorder()
+		th.router.ServeHTTP(rrPost, reqPost)
+		require.Equal(t, http.StatusSeeOther, rrPost.Code)
+		assert.Equal(t, "/account/email", rrPost.Header().Get("Location"))
+
+		// 2 seconds later (minute 15m2s): immediate PRG GET renders the card with flashSuccess instead of stepping up.
+		th.now = th.now.Add(2 * time.Second)
+		reqGet := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), st, us.SessionIdentifier)
+		rrGet := httptest.NewRecorder()
+		th.router.ServeHTTP(rrGet, reqGet)
+		assert.Equal(t, http.StatusOK, rrGet.Code)
+		assert.Equal(t, "/account_email.html", th.renderer.last.template)
+		assert.NotEmpty(t, th.renderer.last.data["flashSuccess"])
+
+		// Subsequent GET after flash is consumed enforces the 5m GET window again.
+		reqGetAgain := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), st, us.SessionIdentifier)
+		rrGetAgain := httptest.NewRecorder()
+		th.router.ServeHTTP(rrGetAgain, reqGetAgain)
+		assert.Equal(t, http.StatusFound, rrGetAgain.Code)
+		assert.Contains(t, rrGetAgain.Header().Get("Location"), "?ceremony=")
+	})
+
+	t.Run("AccessFresh PRG GET rejects expired flash and non-AccessFresh flash", func(t *testing.T) {
+		th := newTestHarness(t)
+		st := defaultSettings()
+		st.SMTPEnabled = false
+		u := &record.User{
+			ID:                            26,
+			Subject:                       "sub-26",
+			Enabled:                       true,
+			Email:                         "ada@example.com",
+			PendingEmail:                  sql.NullString{String: "new@example.com", Valid: true},
+			EmailVerificationCodeIssuedAt: sql.NullTime{Time: th.now.Add(-2 * time.Minute), Valid: true},
+		}
+		us := freshSession(th.now, u)
+		us.AuthTime = th.now.Add(-7 * time.Minute)
+		us.Level1AuthTime = us.AuthTime
+		th.stubLiveSession(us)
+
+		// Non-AccessFresh POST (/account/email/pending/cancel, AccessNoRememberedBrowser) flashes
+		// CardEmail and redirects to /account/email when SMTP is off, but must NOT unlock GET /account/email.
+		th.db.On("TryCancelPendingEmailChange", mock.Anything, mock.Anything, u.ID, u.Email, "new@example.com", mock.Anything, mock.Anything).Return(true, th.now, nil).Once()
+		reqCancel := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email/pending/cancel", nil), st, us.SessionIdentifier)
+		rrCancel := httptest.NewRecorder()
+		th.router.ServeHTTP(rrCancel, reqCancel)
+		require.Equal(t, http.StatusSeeOther, rrCancel.Code)
+		assert.Equal(t, "/account/email", rrCancel.Header().Get("Location"))
+
+		reqGetFromNonFresh := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), st, us.SessionIdentifier)
+		rrGetFromNonFresh := httptest.NewRecorder()
+		th.router.ServeHTTP(rrGetFromNonFresh, reqGetFromNonFresh)
+		assert.Equal(t, http.StatusFound, rrGetFromNonFresh.Code)
+		assert.Contains(t, rrGetFromNonFresh.Header().Get("Location"), "?ceremony=")
+
+		// An AccessFresh PRG flash whose 1-minute grace has elapsed must not unlock GET /account/email either.
+		reqPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email", strings.NewReader("email=ada@example.com&confirmEmail=ada@example.com")), st, us.SessionIdentifier)
+		reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrPost := httptest.NewRecorder()
+		th.router.ServeHTTP(rrPost, reqPost)
+		require.Equal(t, http.StatusSeeOther, rrPost.Code)
+
+		th.now = th.now.Add(cardFlashPRGGrace + time.Second)
+		reqGetExpired := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), st, us.SessionIdentifier)
+		rrGetExpired := httptest.NewRecorder()
+		th.router.ServeHTTP(rrGetExpired, reqGetExpired)
+		assert.Equal(t, http.StatusFound, rrGetExpired.Code)
+		assert.Contains(t, rrGetExpired.Header().Get("Location"), "?ceremony=")
+	})
 }
 
 func TestDeleteFlow_HubMarkerSoleAdminOrderProofAndLoopStopCancel(t *testing.T) {

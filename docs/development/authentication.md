@@ -2790,7 +2790,11 @@ password confirmation on the card itself.
     `POST /account/email/verify/send`, `POST /account/email/pending/cancel` (no 5-minute window,
     steps up if `remembered_browser` is in `amr`).
   - `AccessFresh` (5-minute window on `GET`, 15-minute window on `POST`, non-remembered,
-    `level2_optional`): `password`, `email` (and `username`/`remove`), `otp`, `data`.
+    `level2_optional`): `password`, `email` (and `username`/`remove`), `otp`, `data`. On direct
+    Hub visits, the immediate one-time PRG `GET` carrying an `AccessFresh` `finishMutation` flash
+    (bound to user, session, card, path, and flow within a 1-minute grace) renders the flash
+    without re-running the 5-minute age cap while still enforcing `level2_optional` and
+    no-remembered-browser.
   - `AccessFreshStrict` (5-minute window on every method, non-remembered, `level2_optional`):
     `POST /account/recovery-codes`.
   - `AccessDeleteFlow`: `GET/POST /account/delete` (gated by `settings.AccountDeletionEnabled`;
