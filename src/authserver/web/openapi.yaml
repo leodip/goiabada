@@ -10722,6 +10722,7 @@ components:
           description: An entry's uniqueId from GET /api/v1/admin/phone-countries, e.g. USA_0
         phoneNumber:
           type: string
+          description: Digits with optional single spaces or hyphens, at most 15 digits in all including the country calling code (E.164). Empty string to clear.
         phoneNumberVerified:
           type: boolean
 
@@ -16461,7 +16462,7 @@ components:
             for Portugal and +351. Required when phoneNumber is not empty.
         phoneNumber:
           type: string
-          description: Empty string to clear
+          description: Digits with optional single spaces or hyphens, at most 15 digits in all including the country calling code (E.164). Empty string to clear.
 
     UpdateAccountPasswordRequest:
       type: object

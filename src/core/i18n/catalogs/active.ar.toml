@@ -2940,10 +2940,8 @@
 
 "validator.phone.country_invalid" = "دولة الهاتف غير صالحة."
 "validator.phone.number_required" = "يرجى إدخال رقم الهاتف. لإزالته، يرجى ضبط الدولة على \"غير محدد\"."
-"validator.phone.number_too_short" = "يجب ألا يقل عدد أرقام رقم الهاتف عن {{.min}}."
-"validator.phone.simple_pattern" = "يبدو أن رقم الهاتف نمط بسيط. يرجى إدخال رقم هاتف صالح."
 "validator.phone.invalid_format" = "يرجى إدخال رقم صالح. لا يمكن أن تحتوي أرقام الهواتف إلا على أرقام، ويمكن أن تتضمن مسافات مفردة أو شرطات كفواصل."
-"validator.phone.number_too_long" = "الحد الأقصى المسموح به لعدد أحرف رقم الهاتف هو {{.max}}."
+"validator.phone.too_many_digits" = "مع رمز الدولة {{.callingCode}}، يبلغ عدد أرقام هذا الرقم {{.digits}}، والحد الأقصى للرقم الدولي هو {{.max}}. يرجى التحقق من إدخاله كما يتم طلبه من بلد آخر."
 "validator.phone.country_required" = "يجب اختيار دولة لرقم هاتفك."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------

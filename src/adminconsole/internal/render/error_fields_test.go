@@ -35,7 +35,7 @@ func TestErrorField(t *testing.T) {
 			"a wrapped %s names the nickname too", code)
 	}
 	assert.Equal(t, "addressCountry", ErrorField(refusal(i18n.ErrCodeAddressCountryInvalid), AddressErrorFields))
-	assert.Equal(t, "phoneNumber", ErrorField(refusal(i18n.ErrCodePhoneNumberTooShort), PhoneErrorFields))
+	assert.Equal(t, "phoneNumber", ErrorField(refusal(i18n.ErrCodePhoneTooManyDigits), PhoneErrorFields))
 
 	assert.Empty(t, ErrorField(refusal(i18n.ErrCodeAddressAngleBrackets), AddressErrorFields),
 		"angle brackets are refused in whichever field holds them, so the refusal names none")

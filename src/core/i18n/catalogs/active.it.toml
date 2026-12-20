@@ -2770,10 +2770,8 @@
 
 "validator.phone.country_invalid" = "Paese del numero di telefono non valido."
 "validator.phone.number_required" = "Inserisci il numero di telefono. Per rimuoverlo, imposta il paese su Non specificato."
-"validator.phone.number_too_short" = "Il numero di telefono deve contenere almeno {{.min}} cifre."
-"validator.phone.simple_pattern" = "Il numero di telefono sembra una sequenza ripetitiva. Inserisci un numero di telefono valido."
 "validator.phone.invalid_format" = "Inserisci un numero valido. I numeri di telefono possono contenere solo cifre, con spazi singoli o trattini come separatori."
-"validator.phone.number_too_long" = "Il numero di telefono non può superare {{.max}} caratteri."
+"validator.phone.too_many_digits" = "Con {{.callingCode}}, questo numero ha {{.digits}} cifre; un numero internazionale ha al massimo {{.max}} cifre. Controlla che sia inserito come viene composto dall'estero."
 "validator.phone.country_required" = "Devi selezionare un paese per il numero di telefono."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------

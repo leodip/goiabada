@@ -88,9 +88,7 @@ var PhoneErrorFields = map[string]string{
 	i18n.ErrCodePhoneCountryInvalid:  "phoneCountryUniqueId",
 	i18n.ErrCodePhoneCountryRequired: "phoneCountryUniqueId",
 	i18n.ErrCodePhoneNumberRequired:  "phoneNumber",
-	i18n.ErrCodePhoneNumberTooShort:  "phoneNumber",
-	i18n.ErrCodePhoneNumberTooLong:   "phoneNumber",
-	i18n.ErrCodePhoneSimplePattern:   "phoneNumber",
+	i18n.ErrCodePhoneTooManyDigits:   "phoneNumber",
 	i18n.ErrCodePhoneInvalidFormat:   "phoneNumber",
 }
 

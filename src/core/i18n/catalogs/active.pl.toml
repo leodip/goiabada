@@ -2838,10 +2838,8 @@
 
 "validator.phone.country_invalid" = "Nieprawidłowy kraj numeru telefonu."
 "validator.phone.number_required" = "Wpisz numer telefonu. Aby go usunąć, ustaw kraj na „Nie ustawiono”."
-"validator.phone.number_too_short" = "Minimalna liczba cyfr numeru telefonu: {{.min}}."
-"validator.phone.simple_pattern" = "Ten numer telefonu wygląda na prosty wzorzec. Wpisz prawidłowy numer telefonu."
 "validator.phone.invalid_format" = "Wpisz prawidłowy numer. Numer telefonu może zawierać tylko cyfry, rozdzielone pojedynczymi spacjami lub myślnikami."
-"validator.phone.number_too_long" = "Maksymalna liczba znaków numeru telefonu: {{.max}}."
+"validator.phone.too_many_digits" = "Z kodem {{.callingCode}} liczba cyfr w tym numerze to {{.digits}}; maksymalna liczba cyfr numeru międzynarodowego to {{.max}}. Sprawdź, czy numer jest wpisany tak, jak wybiera się go z innego kraju."
 "validator.phone.country_required" = "Wybierz kraj numeru telefonu."
 
 # --- Browser-flow handler form errors (LocalizedError-backed) ----------------

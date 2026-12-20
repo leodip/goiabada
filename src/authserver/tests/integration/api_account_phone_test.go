@@ -104,21 +104,23 @@ func TestAPIAccountPhonePut_ValidationErrors(t *testing.T) {
 	_ = json.NewDecoder(resp2.Body).Decode(&err2)
 	assert.Equal(t, "Enter the phone number. To remove it, set the country to Not set.", err2.ErrorDescription)
 
-	// Too short
-	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPhoneRequest{PhoneCountryUniqueID: "USA_0", PhoneNumber: "123"})
+	// Too many digits (>15 with calling code, >30 local digits)
+	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPhoneRequest{PhoneCountryUniqueID: "USA_0", PhoneNumber: "1234567890123456789012345678901"})
 	defer func() { _ = resp3.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp3.StatusCode)
 	var err3 api.ErrorResponse
 	_ = json.NewDecoder(resp3.Body).Decode(&err3)
-	assert.Equal(t, "The phone number must be at least 6 digits long.", err3.ErrorDescription)
+	assert.Equal(t, "validator.phone.too_many_digits", err3.ErrorCode)
+	assert.Equal(t, "With +1, this number has 32 digits; an international number has at most 15. Check it's entered as dialled from another country.", err3.ErrorDescription)
 
-	// Too long (>30) with non-simple pattern
-	resp4 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPhoneRequest{PhoneCountryUniqueID: "USA_0", PhoneNumber: "1234567890123456789012345678901"})
+	// Too many digits for E.164 (Portugal +351 + 13 digits = 16)
+	resp4 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPhoneRequest{PhoneCountryUniqueID: "PRT_0", PhoneNumber: "9123 4567 89123"})
 	defer func() { _ = resp4.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp4.StatusCode)
 	var err4 api.ErrorResponse
 	_ = json.NewDecoder(resp4.Body).Decode(&err4)
-	assert.Equal(t, "The maximum allowed length for a phone number is 30 characters.", err4.ErrorDescription)
+	assert.Equal(t, "validator.phone.too_many_digits", err4.ErrorCode)
+	assert.Equal(t, "With +351, this number has 16 digits; an international number has at most 15. Check it's entered as dialled from another country.", err4.ErrorDescription)
 
 	// Invalid characters
 	resp5 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPhoneRequest{PhoneCountryUniqueID: "USA_0", PhoneNumber: "555-ABC-DEFG"})
