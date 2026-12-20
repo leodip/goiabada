@@ -20,7 +20,10 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-const freshAuthMaxAge = 5 * time.Minute
+const (
+	freshAuthMaxAge     = 5 * time.Minute
+	freshAuthPostMaxAge = 15 * time.Minute // matches accountops.OTPEnrollmentLifetime (#1285)
+)
 
 // cardContext carries the verified session, user, settings, and launch context established by
 // wrapCardRoute into the card handler.
@@ -228,6 +231,14 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 
 		case AccessFresh:
 			minACR = record.ACRLevel2Optional
+			maxAge := freshAuthMaxAge
+			if r.Method == http.MethodPost {
+				maxAge = freshAuthPostMaxAge
+			}
+			outcome = accountlaunch.EvaluateCardAccess(session, expectedSub, sessionSub, now, maxAge, record.ACRLevel2Optional, false, signedInAgain)
+
+		case AccessFreshStrict:
+			minACR = record.ACRLevel2Optional
 			outcome = accountlaunch.EvaluateCardAccess(session, expectedSub, sessionSub, now, freshAuthMaxAge, record.ACRLevel2Optional, false, signedInAgain)
 
 		case AccessDeleteFlow:
@@ -257,6 +268,9 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 			} else {
 				outcome = accountlaunch.EvaluateCardAccess(session, expectedSub, sessionSub, now, freshAuthMaxAge, record.ACRLevel2Optional, true, signedInAgain)
 			}
+
+		default:
+			panic("unknown account card access level: " + string(meta.AccessLevel))
 		}
 
 		switch outcome.Decision {

@@ -302,8 +302,15 @@ func TestAccessControl_FreshnessAndNoRememberedBrowser(t *testing.T) {
 	assert.Equal(t, http.StatusFound, rrPwd.Code)
 	assert.Contains(t, rrPwd.Header().Get("Location"), "?ceremony=")
 
-	// AccessFresh triggers step-up on POST too when >5m!
-	reqPwdPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader("newPassword=abc&confirmPassword=abc")), settings, staleNormal.SessionIdentifier)
+	// AccessFresh triggers step-up on POST once >15m!
+	pastPostLimit := freshSession(h.now, user)
+	pastPostLimit.SessionIdentifier = "sess-past-post-limit"
+	pastPostLimit.AuthTime = h.now.Add(-(15*time.Minute + time.Second))
+	pastPostLimit.Level1AuthTime = pastPostLimit.AuthTime
+	pastPostLimit.AuthMethods = "pwd"
+	h.stubLiveSession(pastPostLimit)
+
+	reqPwdPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader("newPassword=abc&confirmPassword=xyz")), settings, pastPostLimit.SessionIdentifier)
 	reqPwdPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rrPwdPost := httptest.NewRecorder()
 	h.router.ServeHTTP(rrPwdPost, reqPwdPost)
@@ -321,6 +328,152 @@ func TestAccessControl_FreshnessAndNoRememberedBrowser(t *testing.T) {
 	h.router.ServeHTTP(rrRem, reqRem)
 	assert.Equal(t, http.StatusFound, rrRem.Code)
 	assert.Contains(t, rrRem.Header().Get("Location"), "?ceremony=")
+
+	t.Run("AccessFresh GET at 4m allowed, POST at 6m and 15m allowed, GET at 6m and POST at 15m1s step up", func(t *testing.T) {
+		th := newTestHarness(t)
+		st := defaultSettings()
+		u := &record.User{ID: 21, Subject: "sub-21", Enabled: true, Email: "grace@example.com"}
+		authAt := th.now.Add(-4 * time.Minute)
+		us := freshSession(th.now, u)
+		us.AuthTime = authAt
+		us.Level1AuthTime = authAt
+		th.stubLiveSession(us)
+
+		// Minute 4: GET /account/password renders the card.
+		reqGet4 := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/password", nil), st, us.SessionIdentifier)
+		rrGet4 := httptest.NewRecorder()
+		th.router.ServeHTTP(rrGet4, reqGet4)
+		assert.Equal(t, http.StatusOK, rrGet4.Code)
+		assert.Equal(t, "/account_password.html", th.renderer.last.template)
+
+		// Advance 2 minutes -> minute 6 since sign-in.
+		th.now = authAt.Add(6 * time.Minute)
+
+		// Minute 6: GET /account/password steps up.
+		reqGet6 := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/password", nil), st, us.SessionIdentifier)
+		rrGet6 := httptest.NewRecorder()
+		th.router.ServeHTTP(rrGet6, reqGet6)
+		assert.Equal(t, http.StatusFound, rrGet6.Code)
+		assert.Contains(t, rrGet6.Header().Get("Location"), "?ceremony=")
+
+		// Minute 6: POST /account/password passes freshness guard (mismatched confirmPassword
+		// returns 400 from handlePasswordPost before ChangePassword, proving no step-up).
+		reqPost6 := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader("newPassword=abc&confirmPassword=xyz")), st, us.SessionIdentifier)
+		reqPost6.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrPost6 := httptest.NewRecorder()
+		th.router.ServeHTTP(rrPost6, reqPost6)
+		assert.Equal(t, http.StatusBadRequest, rrPost6.Code)
+		assert.Equal(t, "/account_password.html", th.renderer.last.template)
+		assert.Empty(t, rrPost6.Header().Get("Location"))
+
+		// Minute 15 (exact inclusive boundary): POST still passes guard.
+		th.now = authAt.Add(15 * time.Minute)
+		reqPost15 := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader("newPassword=abc&confirmPassword=xyz")), st, us.SessionIdentifier)
+		reqPost15.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrPost15 := httptest.NewRecorder()
+		th.router.ServeHTTP(rrPost15, reqPost15)
+		assert.Equal(t, http.StatusBadRequest, rrPost15.Code)
+		assert.Equal(t, "/account_password.html", th.renderer.last.template)
+		assert.Empty(t, rrPost15.Header().Get("Location"))
+
+		// Minute 15m1s: POST steps up.
+		th.now = authAt.Add(15*time.Minute + time.Second)
+		reqPostOver := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader("newPassword=abc&confirmPassword=xyz")), st, us.SessionIdentifier)
+		reqPostOver.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrPostOver := httptest.NewRecorder()
+		th.router.ServeHTTP(rrPostOver, reqPostOver)
+		assert.Equal(t, http.StatusFound, rrPostOver.Code)
+		assert.Contains(t, rrPostOver.Header().Get("Location"), "?ceremony=")
+	})
+
+	t.Run("AccessFresh POST within 15m still enforces ACR floor and no remembered browser", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			authMethods string
+			acr         record.ACRLevel
+		}{
+			{"remembered browser at 6m", "pwd remembered_browser", record.ACRLevel2Optional},
+			{"ACR below level2_optional at 6m", "pwd", record.ACRLevel1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				th := newTestHarness(t)
+				st := defaultSettings()
+				u := &record.User{ID: 22, Subject: "sub-22", Enabled: true, Email: "ada@example.com"}
+				us := freshSession(th.now, u)
+				us.AuthTime = th.now.Add(-6 * time.Minute)
+				us.Level1AuthTime = us.AuthTime
+				us.AuthMethods = tc.authMethods
+				us.ACRLevel = tc.acr
+				th.stubLiveSession(us)
+
+				req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/password", strings.NewReader("newPassword=abc&confirmPassword=xyz")), st, us.SessionIdentifier)
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				rr := httptest.NewRecorder()
+				th.router.ServeHTTP(rr, req)
+				assert.Equal(t, http.StatusFound, rr.Code)
+				assert.Contains(t, rr.Header().Get("Location"), "?ceremony=")
+			})
+		}
+	})
+
+	t.Run("AccessFreshStrict POST /account/recovery-codes stays at 5m", func(t *testing.T) {
+		th := newTestHarness(t)
+		st := defaultSettings()
+		u := &record.User{ID: 23, Subject: "sub-23", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(th.now, u)
+		us.AuthTime = th.now.Add(-6 * time.Minute)
+		us.Level1AuthTime = us.AuthTime
+		us.AuthMethods = "pwd"
+		us.ACRLevel = record.ACRLevel2Optional
+		th.stubLiveSession(us)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/recovery-codes", strings.NewReader("action=generate")), st, us.SessionIdentifier)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		th.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Contains(t, rr.Header().Get("Location"), "?ceremony=")
+	})
+
+	t.Run("AccessDeleteFlow POST stays at 5m even with valid unexpired deletion proof", func(t *testing.T) {
+		th := newTestHarness(t)
+		st := defaultSettings()
+		u := &record.User{ID: 24, Subject: "sub-24", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(th.now, u)
+		us.AuthTime = th.now.Add(-6 * time.Minute)
+		us.Level1AuthTime = us.AuthTime
+		us.AuthMethods = "pwd"
+		us.ACRLevel = record.ACRLevel2Optional
+		th.stubLiveSession(us)
+
+		datamocks.ExpectRunInTransaction(th.db, new(sql.Tx))
+		th.db.On("AcquireManagePermissionRow", mock.Anything, mock.Anything).Return(int64(100), nil)
+		th.db.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, mock.Anything, u.ID, int64(100)).Return(nil, nil)
+		th.db.On("GetUserRolesByUserID", mock.Anything, mock.Anything, u.ID).Return([]record.UserRole{}, nil)
+		th.db.On("GetUserGroupsByUserID", mock.Anything, mock.Anything, u.ID).Return([]record.UserGroup{}, nil)
+
+		flowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, th.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+			FlowID: flowID,
+			Card:   CardDelete,
+		}))
+		// Seed a valid, unexpired flow proof so only AccessDeleteFlow's 5m window decides.
+		require.NoError(t, th.launchStore.RecordDeletionProof(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.DeletionProof{
+			FlowID:              flowID,
+			UserID:              u.ID,
+			SessionIdentifier:   us.SessionIdentifier,
+			AuthStateGeneration: u.AuthStateGeneration,
+			VerifiedAt:          th.now.Add(-1 * time.Minute),
+			ExpiresAt:           th.now.Add(4 * time.Minute),
+		}))
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, nil), st, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		th.router.ServeHTTP(rr, req)
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Contains(t, rr.Header().Get("Location"), "?ceremony=")
+	})
 }
 
 func TestDeleteFlow_HubMarkerSoleAdminOrderProofAndLoopStopCancel(t *testing.T) {

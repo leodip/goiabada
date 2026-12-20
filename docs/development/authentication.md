@@ -2789,9 +2789,10 @@ password confirmation on the card itself.
   - `AccessNoRememberedBrowser`: `GET/POST /account/email/verify`,
     `POST /account/email/verify/send`, `POST /account/email/pending/cancel` (no 5-minute window,
     steps up if `remembered_browser` is in `amr`).
-  - `AccessFresh` (5-minute window, non-remembered, `level2_optional`, checked on both `GET` and
-    `POST`): `password`, `email` (and `username`/`remove`), `otp`, `POST /account/recovery-codes`,
-    `data`.
+  - `AccessFresh` (5-minute window on `GET`, 15-minute window on `POST`, non-remembered,
+    `level2_optional`): `password`, `email` (and `username`/`remove`), `otp`, `data`.
+  - `AccessFreshStrict` (5-minute window on every method, non-remembered, `level2_optional`):
+    `POST /account/recovery-codes`.
   - `AccessDeleteFlow`: `GET/POST /account/delete` (gated by `settings.AccountDeletionEnabled`;
     direct Hub `GET /account/delete` mints a Hub marker `StoredLaunch` with empty `ClientID` and
     `ReturnTo` and redirects `302` to `/account/delete?flow=<id>`; sole-administrator check runs
