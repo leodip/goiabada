@@ -121,21 +121,20 @@
     );
   }
 
-  function readSelection() {
-    if (!cropper || !drawn || !natural) {
+  function readSelection(box) {
+    if (!cropper || !drawn || !natural || !box || drawn.width <= 0 || drawn.height <= 0) {
       return;
     }
-    const sel = cropper.getCropperSelection();
-    if (!sel || drawn.width <= 0 || drawn.height <= 0) {
+    if (box.width <= 0 || box.height <= 0) {
       return;
     }
     const sx = natural.width / drawn.width;
     const sy = natural.height / drawn.height;
     const maxSide = Math.min(natural.width, natural.height);
     const minSide = Math.max(1, Math.min(maxSide, Math.round(maxSide * minShare)));
-    const side = clamp(Math.min(sel.width * sx, sel.height * sy), minSide, maxSide);
-    const x = clamp((sel.x - drawn.x) * sx, 0, natural.width - side);
-    const y = clamp((sel.y - drawn.y) * sy, 0, natural.height - side);
+    const side = clamp(Math.min(box.width * sx, box.height * sy), minSide, maxSide);
+    const x = clamp((box.x - drawn.x) * sx, 0, natural.width - side);
+    const y = clamp((box.y - drawn.y) * sy, 0, natural.height - side);
     crop = { x: x, y: y, size: side };
     syncSliders();
   }
@@ -186,6 +185,7 @@
     sel.movable = true;
     sel.resizable = true;
     sel.outlined = true;
+    sel.precise = true;
 
     cImage.$ready(function () {
       if (cropper !== opened) {
@@ -204,8 +204,8 @@
       setSlidersEnabled(true);
     });
 
-    sel.addEventListener("change", function () {
-      readSelection();
+    sel.addEventListener("change", function (event) {
+      readSelection(event.detail);
     });
   }
 

@@ -27,8 +27,9 @@ function flushMicrotasks() {
 }
 
 class FakeEvent {
-  constructor(type) {
+  constructor(type, detail) {
     this.type = type;
+    this.detail = detail;
     this.defaultPrevented = false;
   }
   preventDefault() { this.defaultPrevented = true; }
@@ -39,8 +40,8 @@ class Target {
   addEventListener(type, fn) {
     (this.listeners[type] = this.listeners[type] || []).push(fn);
   }
-  dispatch(type) {
-    const ev = new FakeEvent(type);
+  dispatch(type, detail) {
+    const ev = new FakeEvent(type, detail);
     const list = (this.listeners[type] || []).slice();
     for (let i = 0; i < list.length; i++) {
       list[i].call(this, ev);
@@ -52,9 +53,13 @@ class Target {
 function makeEnv(scriptSource, opts) {
   const options = opts || {};
   const submits = [];
+  const drawCalls = [];
   let cropperConstructed = 0;
   let destroyCount = 0;
   let pendingBlobCb = null;
+  let lastSelection = null;
+  const imgWidth = options.naturalWidth || 800;
+  const imgHeight = options.naturalHeight || 600;
 
   const doc = {
     activeElement: null,
@@ -66,8 +71,8 @@ function makeEnv(scriptSource, opts) {
           tagName: "IMG",
           alt: "",
           src: "",
-          naturalWidth: 800,
-          naturalHeight: 600,
+          naturalWidth: imgWidth,
+          naturalHeight: imgHeight,
           decode: function () { return Promise.resolve(); }
         };
       }
@@ -77,7 +82,13 @@ function makeEnv(scriptSource, opts) {
           width: 0,
           height: 0,
           getContext: function () {
-            return { fillStyle: "", fillRect: function () {}, drawImage: function () {} };
+            return {
+              fillStyle: "",
+              fillRect: function () {},
+              drawImage: function (_img, sx, sy, sw, sh, dx, dy, dw, dh) {
+                drawCalls.push({ sx: sx, sy: sy, sw: sw, sh: sh, dx: dx, dy: dy, dw: dw, dh: dh });
+              }
+            };
           },
           toBlob: function (cb) {
             if (options.deferToBlob) {
@@ -200,14 +211,21 @@ function makeEnv(scriptSource, opts) {
 
   // Model the real Cropper.js 2.x UMD bundle global: a module namespace object whose Cropper
   // property is the constructor class. Calling new Cropper(...) directly throws TypeError.
+  // Also model CropperSelection.$change's real event order: it starts with Cropper's default
+  // template box and emits "change" with event.detail BEFORE updating sel.x/y/width/height.
   const cropperNamespace = {
     Cropper: function () {
       cropperConstructed++;
+      const fitScale = Math.min(200 / imgWidth, 200 / imgHeight);
+      const drawnW = imgWidth * fitScale;
+      const drawnH = imgHeight * fitScale;
+      const drawnX = (200 - drawnW) / 2;
+      const drawnY = (200 - drawnH) / 2;
       const canvas = {
         getBoundingClientRect: function () { return { left: 0, top: 0, width: 200, height: 200 }; }
       };
       const cImage = {
-        getBoundingClientRect: function () { return { left: 0, top: 25, width: 200, height: 150 }; },
+        getBoundingClientRect: function () { return { left: drawnX, top: drawnY, width: drawnW, height: drawnH }; },
         $ready: function (cb) {
           const p = Promise.resolve(this);
           if (typeof cb === "function") {
@@ -217,11 +235,27 @@ function makeEnv(scriptSource, opts) {
         }
       };
       const sel = new Target();
-      sel.x = 0;
-      sel.y = 0;
-      sel.width = 0;
-      sel.height = 0;
-      sel.$change = function (x, y, w, h) { sel.x = x; sel.y = y; sel.width = w; sel.height = h; };
+      // Cropper.js default template initializes the selection to a centered half-size box.
+      sel.x = 50;
+      sel.y = 50;
+      sel.width = 100;
+      sel.height = 100;
+      sel.$change = function (x, y, w, h) {
+        if (!sel.precise) {
+          x = Math.round(x);
+          y = Math.round(y);
+          w = Math.round(w);
+          h = Math.round(h);
+        }
+        const ev = sel.dispatch("change", { x: x, y: y, width: w, height: h });
+        if (!ev.defaultPrevented) {
+          sel.x = x;
+          sel.y = y;
+          sel.width = w;
+          sel.height = h;
+        }
+      };
+      lastSelection = sel;
       this.getCropperCanvas = function () { return canvas; };
       this.getCropperImage = function () { return cImage; };
       this.getCropperSelection = function () { return sel; };
@@ -287,6 +321,9 @@ function makeEnv(scriptSource, opts) {
     pressEscape: pressEscape,
     clickCancel: function () { cancelBtn.dispatch("click"); },
     clickConfirm: function () { confirmBtn.dispatch("click"); },
+    setXSlider: function (v) { xSlider.value = String(v); xSlider.dispatch("input"); },
+    setZoomSlider: function (v) { zoomSlider.value = String(v); zoomSlider.dispatch("input"); },
+    dragSelection: function (x, y, w, h) { if (lastSelection) { lastSelection.$change(x, y, w, h); } },
     resolveBlob: function (blob) {
       const cb = pendingBlobCb;
       pendingBlobCb = null;
@@ -299,10 +336,14 @@ function makeEnv(scriptSource, opts) {
         fileCount: fileInput.files.length,
         confirmDisabled: confirmBtn.disabled,
         cancelDisabled: cancelBtn.disabled,
+        zoomValue: zoomSlider.value,
+        xValue: xSlider.value,
+        yValue: ySlider.value,
         cropperConstructed: cropperConstructed,
         destroyCount: destroyCount,
         cropAreaChildren: cropArea.children.length,
         submits: submits.slice(),
+        drawCalls: drawCalls.slice(),
         errorText: errorEl.textContent,
         errorHidden: errorEl.hidden,
         ariaInvalid: fileInput.getAttribute("aria-invalid"),
@@ -359,6 +400,31 @@ process.stdin.on("end", async function () {
     out.null_blob_after = env.snapshot();
   }
 
+  // 5. Untouched 640x640 crop exports the whole square (not Cropper's default half-size selection).
+  {
+    const env = makeEnv(req.script, { naturalWidth: 640, naturalHeight: 640 });
+    env.pickFile("square.png");
+    await flushMicrotasks();
+    env.clickConfirm();
+    out.untouched_square = env.snapshot();
+  }
+
+  // 6. Sliders and pointer drag update the exported crop instead of snapping back to the previous box.
+  {
+    const env = makeEnv(req.script, { naturalWidth: 900, naturalHeight: 300 });
+    env.pickFile("strip.png");
+    await flushMicrotasks();
+    env.setXSlider(0);
+    out.after_x_slider = env.snapshot();
+    env.setZoomSlider(100);
+    out.after_zoom_slider = env.snapshot();
+    // Simulate dragging a 300x300 box onto the right third (x=600..900 -> drawn x=133.333..200, w=66.667).
+    env.dragSelection(200 - (200 / 3), 200 / 3, 200 / 3, 200 / 3);
+    out.after_drag = env.snapshot();
+    env.clickConfirm();
+    out.after_drag_confirm = env.snapshot();
+  }
+
   process.stdout.write(JSON.stringify(out));
 });
 `
@@ -394,16 +460,28 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		Type string `json:"type"`
 		Size int    `json:"size"`
 	}
+	type drawCall struct {
+		SX float64 `json:"sx"`
+		SY float64 `json:"sy"`
+		SW float64 `json:"sw"`
+		SH float64 `json:"sh"`
+		DW float64 `json:"dw"`
+		DH float64 `json:"dh"`
+	}
 	type snap struct {
 		DialogOpen         bool              `json:"dialogOpen"`
 		FileValue          string            `json:"fileValue"`
 		FileCount          int               `json:"fileCount"`
 		ConfirmDisabled    bool              `json:"confirmDisabled"`
 		CancelDisabled     bool              `json:"cancelDisabled"`
+		ZoomValue          string            `json:"zoomValue"`
+		XValue             string            `json:"xValue"`
+		YValue             string            `json:"yValue"`
 		CropperConstructed int               `json:"cropperConstructed"`
 		DestroyCount       int               `json:"destroyCount"`
 		CropAreaChildren   int               `json:"cropAreaChildren"`
 		Submits            [][]submittedFile `json:"submits"`
+		DrawCalls          []drawCall        `json:"drawCalls"`
 		ErrorText          string            `json:"errorText"`
 		ErrorHidden        bool              `json:"errorHidden"`
 		AriaInvalid        *string           `json:"ariaInvalid"`
@@ -418,6 +496,11 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		SubmitWhilePending    snap `json:"submit_while_pending"`
 		SubmitAfterResolve    snap `json:"submit_after_resolve"`
 		NullBlobAfter         snap `json:"null_blob_after"`
+		UntouchedSquare       snap `json:"untouched_square"`
+		AfterXSlider          snap `json:"after_x_slider"`
+		AfterZoomSlider       snap `json:"after_zoom_slider"`
+		AfterDrag             snap `json:"after_drag"`
+		AfterDragConfirm      snap `json:"after_drag_confirm"`
 	}
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got), "raw: %s", stdout.String())
 
@@ -472,5 +555,29 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Equal(t, "true", *got.NullBlobAfter.AriaInvalid)
 		require.NotNil(t, got.NullBlobAfter.ActiveElementID)
 		assert.Equal(t, "pictureInput", *got.NullBlobAfter.ActiveElementID)
+	})
+
+	t.Run("untouched square exports whole image instead of stale default selection", func(t *testing.T) {
+		require.Len(t, got.UntouchedSquare.DrawCalls, 1)
+		dc := got.UntouchedSquare.DrawCalls[0]
+		assert.InDelta(t, 0, dc.SX, 1)
+		assert.InDelta(t, 0, dc.SY, 1)
+		assert.InDelta(t, 640, dc.SW, 1)
+		assert.InDelta(t, 640, dc.SH, 1)
+		assert.InDelta(t, 512, dc.DW, 0.1)
+		assert.InDelta(t, 512, dc.DH, 0.1)
+	})
+
+	t.Run("sliders and pointer drag read event.detail and export the framed square", func(t *testing.T) {
+		assert.Equal(t, "0", got.AfterXSlider.XValue)
+		assert.Equal(t, "100", got.AfterZoomSlider.ZoomValue)
+		assert.Equal(t, "0", got.AfterDrag.ZoomValue)
+		assert.Equal(t, "100", got.AfterDrag.XValue)
+		require.Len(t, got.AfterDragConfirm.DrawCalls, 1)
+		dc := got.AfterDragConfirm.DrawCalls[0]
+		assert.InDelta(t, 600, dc.SX, 1)
+		assert.InDelta(t, 0, dc.SY, 1)
+		assert.InDelta(t, 300, dc.SW, 1)
+		assert.InDelta(t, 300, dc.SH, 1)
 	})
 }
