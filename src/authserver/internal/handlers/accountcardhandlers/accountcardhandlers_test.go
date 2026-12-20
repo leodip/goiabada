@@ -19,7 +19,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/identity"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/routing"
 	"github.com/leodip/goiabada/core/sessionstore"
 	"github.com/stretchr/testify/assert"
@@ -112,6 +114,7 @@ type testHarness struct {
 	renderer      *stubRenderer
 	ceremonyStore *stubCeremonyStore
 	launchStore   *accountlaunch.Store
+	audit         *stubAuditLogger
 	deps          *Deps
 	router        *routing.Router
 	now           time.Time
@@ -132,6 +135,7 @@ func newTestHarness(t *testing.T) *testHarness {
 		renderer:      rend,
 		ceremonyStore: cs,
 		launchStore:   ls,
+		audit:         audit,
 		now:           now,
 	}
 	deps := &Deps{
@@ -637,14 +641,21 @@ func TestDeleteFlow_HubMarkerSoleAdminOrderProofAndLoopStopCancel(t *testing.T) 
 		assert.Equal(t, "/account_delete.html", h.renderer.last.template)
 		assert.Equal(t, true, h.renderer.last.data["soleAdmin"])
 
-		// POST refuses sole-admin WITHOUT consuming the deletion proof.
-		reqPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		// POST with the matching identifier (mixed case + spaces) still refuses sole-admin
+		// BEFORE confirmation handling or consuming the deletion proof (P6).
+		form := url.Values{"confirmIdentifier": {"  ADMIN@EXAMPLE.COM  "}}
+		reqPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+		reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rrPost := httptest.NewRecorder()
 		h.router.ServeHTTP(rrPost, reqPost)
 		assert.Equal(t, http.StatusBadRequest, rrPost.Code)
+		assert.Equal(t, true, h.renderer.last.data["soleAdmin"])
+		assert.Equal(t, i18n.T(context.Background(), "handler.account_deletion.last_administrator"), h.renderer.last.data["error"])
+		assert.Empty(t, h.renderer.last.data["errorField"])
 		stillValid, err := h.launchStore.HasValidDeletionProof(httptest.NewRequest(http.MethodGet, "/", nil), flowID, admin.ID, us.SessionIdentifier, admin.AuthStateGeneration, h.now)
 		require.NoError(t, err)
 		assert.True(t, stillValid, "sole-admin refusal on POST must not consume the deletion proof")
+		h.db.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("fresh 10s-old session without flow-scoped proof still requires step-up", func(t *testing.T) {
@@ -671,6 +682,199 @@ func TestDeleteFlow_HubMarkerSoleAdminOrderProofAndLoopStopCancel(t *testing.T) 
 		assert.Contains(t, rr.Header().Get("Location"), "?ceremony=")
 		require.Len(t, h.ceremonyStore.added, 1)
 		assert.Equal(t, flowID, h.ceremonyStore.added[0].Request().AccountFlowID)
+	})
+}
+
+func TestDeleteConfirmTarget(t *testing.T) {
+	tests := []struct {
+		name           string
+		mode           string
+		collection     string
+		user           *record.User
+		wantIdentifier string
+		wantIsEmail    bool
+	}{
+		{
+			name:           "Email mode uses email",
+			mode:           identity.Email,
+			collection:     identity.Required,
+			user:           &record.User{Email: "ada@example.com", Username: "ada", Subject: "sub-1"},
+			wantIdentifier: "ada@example.com",
+			wantIsEmail:    true,
+		},
+		{
+			name:           "Email mode falls back to username when email absent",
+			mode:           identity.Email,
+			collection:     identity.Required,
+			user:           &record.User{Username: "ada", Subject: "sub-2"},
+			wantIdentifier: "ada",
+			wantIsEmail:    false,
+		},
+		{
+			name:           "Username mode uses username even when email is present",
+			mode:           identity.Username,
+			collection:     identity.Optional,
+			user:           &record.User{Email: "ada@example.com", Username: "ada", Subject: "sub-3"},
+			wantIdentifier: "ada",
+			wantIsEmail:    false,
+		},
+		{
+			name:           "Mixed mode prefers username when set",
+			mode:           identity.Mixed,
+			collection:     identity.Optional,
+			user:           &record.User{Email: "ada@example.com", Username: "ada", Subject: "sub-4"},
+			wantIdentifier: "ada",
+			wantIsEmail:    false,
+		},
+		{
+			name:           "Mixed mode falls back to email when username is empty",
+			mode:           identity.Mixed,
+			collection:     identity.Optional,
+			user:           &record.User{Email: "ada@example.com", Subject: "sub-5"},
+			wantIdentifier: "ada@example.com",
+			wantIsEmail:    true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := defaultSettings()
+			settings.SignInIdentifier = tc.mode
+			settings.EmailCollection = tc.collection
+			gotID, gotIsEmail := deleteConfirmTarget(settings, tc.user)
+			assert.Equal(t, tc.wantIdentifier, gotID)
+			assert.Equal(t, tc.wantIsEmail, gotIsEmail)
+		})
+	}
+}
+
+func TestDeleteFlow_RequiresTypedIdentifierConfirmationWithoutConsumingProof(t *testing.T) {
+	setupDeleteFlow := func(t *testing.T, settings *record.Settings, user *record.User) (*testHarness, *record.UserSession, string) {
+		t.Helper()
+		h := newTestHarness(t)
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		h.db.On("AcquireManagePermissionRow", mock.Anything, mock.Anything).Return(int64(100), nil)
+		h.db.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, mock.Anything, user.ID, int64(100)).Return(nil, nil)
+		h.db.On("GetUserRolesByUserID", mock.Anything, mock.Anything, user.ID).Return([]record.UserRole{}, nil)
+		h.db.On("GetUserGroupsByUserID", mock.Anything, mock.Anything, user.ID).Return([]record.UserGroup{}, nil)
+
+		flowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+			FlowID: flowID,
+			Card:   CardDelete,
+		}))
+		require.NoError(t, h.launchStore.RecordDeletionProof(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.DeletionProof{
+			FlowID:              flowID,
+			UserID:              user.ID,
+			SessionIdentifier:   us.SessionIdentifier,
+			AuthStateGeneration: user.AuthStateGeneration,
+			VerifiedAt:          h.now,
+			ExpiresAt:           h.now.Add(5 * time.Minute),
+		}))
+		return h, us, flowID
+	}
+
+	t.Run("empty POST body returns 400 with field error and preserves deletion proof", func(t *testing.T) {
+		settings := defaultSettings()
+		user := &record.User{ID: 11, Subject: "sub-11", Enabled: true, Email: "eve@example.com"}
+		h, us, flowID := setupDeleteFlow(t, settings, user)
+
+		capture := logtest.CaptureSlog(t)
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/account_delete.html", h.renderer.last.template)
+		assert.Equal(t, "confirmIdentifier", h.renderer.last.data["errorField"])
+		assert.Equal(t, "eve@example.com", h.renderer.last.data["confirmIdentifier"])
+		assert.Equal(t, true, h.renderer.last.data["confirmIsEmail"])
+		assert.Empty(t, h.renderer.last.data["confirmValue"])
+		assert.Equal(t, i18n.T(context.Background(), "account.delete.error_confirm_email_required"), h.renderer.last.data["error"])
+
+		stillValid, err := h.launchStore.HasValidDeletionProof(httptest.NewRequest(http.MethodGet, "/", nil), flowID, user.ID, us.SessionIdentifier, user.AuthStateGeneration, h.now)
+		require.NoError(t, err)
+		assert.True(t, stillValid, "empty confirmation must not consume the deletion proof")
+		assert.Empty(t, h.audit.events)
+		assert.Empty(t, capture.Text())
+		h.db.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("mismatched POST returns 400, echoes trimmed input, preserves proof, logs no typed value", func(t *testing.T) {
+		settings := defaultSettings()
+		user := &record.User{ID: 12, Subject: "sub-12", Enabled: true, Email: "eve@example.com"}
+		h, us, flowID := setupDeleteFlow(t, settings, user)
+
+		capture := logtest.CaptureSlog(t)
+		typedRaw := "  wrong-secret-typing@example.com  "
+		form := url.Values{"confirmIdentifier": {typedRaw}}
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "confirmIdentifier", h.renderer.last.data["errorField"])
+		assert.Equal(t, "wrong-secret-typing@example.com", h.renderer.last.data["confirmValue"])
+		assert.Equal(t, i18n.T(context.Background(), "account.delete.error_confirm_email_mismatch"), h.renderer.last.data["error"])
+
+		stillValid, err := h.launchStore.HasValidDeletionProof(httptest.NewRequest(http.MethodGet, "/", nil), flowID, user.ID, us.SessionIdentifier, user.AuthStateGeneration, h.now)
+		require.NoError(t, err)
+		assert.True(t, stillValid, "mismatched confirmation must not consume the deletion proof")
+		assert.Empty(t, h.audit.events)
+		assert.NotContains(t, capture.Text(), "wrong-secret-typing@example.com")
+		h.db.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("query-string-only confirmIdentifier is ignored and refused", func(t *testing.T) {
+		settings := defaultSettings()
+		user := &record.User{ID: 13, Subject: "sub-13", Enabled: true, Email: "eve@example.com"}
+		h, us, flowID := setupDeleteFlow(t, settings, user)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID+"&confirmIdentifier=eve@example.com", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "confirmIdentifier", h.renderer.last.data["errorField"])
+		stillValid, err := h.launchStore.HasValidDeletionProof(httptest.NewRequest(http.MethodGet, "/", nil), flowID, user.ID, us.SessionIdentifier, user.AuthStateGeneration, h.now)
+		require.NoError(t, err)
+		assert.True(t, stillValid, "query-string confirmation must not consume the deletion proof")
+		h.db.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("Mixed mode with username expects username and refuses email", func(t *testing.T) {
+		settings := defaultSettings()
+		settings.SignInIdentifier = identity.Mixed
+		settings.EmailCollection = identity.Optional
+		user := &record.User{ID: 14, Subject: "sub-14", Enabled: true, Email: "eve@example.com", Username: "eve_user"}
+		h, us, flowID := setupDeleteFlow(t, settings, user)
+
+		// GET binds username as the expected identifier.
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		reqGet := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		rrGet := httptest.NewRecorder()
+		h.router.ServeHTTP(rrGet, reqGet)
+		require.Equal(t, http.StatusOK, rrGet.Code)
+		assert.Equal(t, "eve_user", h.renderer.last.data["confirmIdentifier"])
+		assert.Equal(t, false, h.renderer.last.data["confirmIsEmail"])
+
+		// POST with email instead of username is refused with username mismatch error.
+		form := url.Values{"confirmIdentifier": {"eve@example.com"}}
+		reqPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, strings.NewReader(form.Encode())), settings, us.SessionIdentifier)
+		reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrPost := httptest.NewRecorder()
+		h.router.ServeHTTP(rrPost, reqPost)
+		assert.Equal(t, http.StatusBadRequest, rrPost.Code)
+		assert.Equal(t, "confirmIdentifier", h.renderer.last.data["errorField"])
+		assert.Equal(t, i18n.T(context.Background(), "account.delete.error_confirm_username_mismatch"), h.renderer.last.data["error"])
+		stillValid, err := h.launchStore.HasValidDeletionProof(httptest.NewRequest(http.MethodGet, "/", nil), flowID, user.ID, us.SessionIdentifier, user.AuthStateGeneration, h.now)
+		require.NoError(t, err)
+		assert.True(t, stillValid)
+		h.db.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 

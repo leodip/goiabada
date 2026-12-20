@@ -196,11 +196,12 @@ test("Client-launched card returns coarse status and state on done and cancel, a
     expect(doneUrl.searchParams.get("status")).toBe("done");
     expect(doneUrl.searchParams.get("state")).toBe("done-99");
 
-    // Hub Delete Account demands flow-scoped re-auth and lands on public /account/deleted.
+    // Hub Delete Account demands flow-scoped re-auth and typed identifier confirmation before landing on public /account/deleted.
     await tab.goto(`${env.authUrl}/account/delete`);
     await submitPassword(tab, user.email, user.password);
     await declineKeepSignedInIfShown(tab);
     await expect(tab.locator('body[data-page="account-delete"]')).toBeVisible();
+    await tab.locator('input[name="confirmIdentifier"]').fill(user.email);
     await tab.locator('form[action^="/account/delete"] button[type="submit"]').click();
     await tab.waitForURL((url) => url.pathname === "/account/deleted");
     await expect(tab.locator('body[data-page="account-deleted"]')).toBeVisible();

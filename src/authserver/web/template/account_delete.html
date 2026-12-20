@@ -12,7 +12,7 @@
   <p>{{ T $.ctx "handler.account_deletion.last_administrator" }}</p>
 </div>
 {{- else }}
-{{- if .error }}
+{{- if and .error (not .errorField) }}
 <div class="notice notice-danger mt-4" role="alert">
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
   <p>{{ .error }}</p>
@@ -31,7 +31,18 @@
     <p class="field-hint mt-1">{{ T $.ctx "account.delete.kept_body" }}</p>
   </div>
 
-  <form method="post" action="{{ .formAction }}" data-submit-once>
+  <dl class="detail-list">
+    <dt>{{ if .confirmIsEmail }}{{ T $.ctx "common.field.email" }}{{ else }}{{ T $.ctx "common.field.username" }}{{ end }}</dt>
+    <dd><bdi dir="ltr">{{ .confirmIdentifier }}</bdi></dd>
+  </dl>
+
+  <form method="post" action="{{ .formAction }}" class="stacked" novalidate data-submit-once>
+    <div class="field">
+      <label class="field-label" for="confirmIdentifier">{{ if .confirmIsEmail }}{{ T $.ctx "account.delete.field_confirm_email" }}{{ else }}{{ T $.ctx "account.delete.field_confirm_username" }}{{ end }}</label>
+      <input class="control" id="confirmIdentifier" name="confirmIdentifier" type="{{ if .confirmIsEmail }}email{{ else }}text{{ end }}" dir="ltr" value="{{ .confirmValue }}" autocomplete="{{ if .confirmIsEmail }}email{{ else }}username{{ end }}" autocapitalize="none" spellcheck="false"
+        {{- if and .error (eq .errorField "confirmIdentifier") }} aria-invalid="true" aria-describedby="confirmIdentifier-error" autofocus{{ end }}>
+      {{- if and .error (eq .errorField "confirmIdentifier") }}<p class="field-error" id="confirmIdentifier-error">{{ .error }}</p>{{ end }}
+    </div>
     <button class="button button-danger button-block" type="submit">{{ T $.ctx "account.delete.confirm_button" }}</button>
   </form>
 </div>
