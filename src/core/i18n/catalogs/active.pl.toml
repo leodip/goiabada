@@ -3638,6 +3638,8 @@
 "account.error.reauth_required_body" = "Nie udało się potwierdzić niedawnego logowania dla tej czynności. Spróbuj ponownie."
 "account.error.reauth_required_title" = "Zaloguj się ponownie, aby kontynuować"
 "account.error.wrong_account_body" = "Zalogowano na inne konto niż to, o którego zarządzanie poprosiła aplikacja. Spróbuj ponownie na oczekiwanym koncie."
+"account.error.wrong_account_signin_body" = "Zalogowano na inne konto niż to, o którego zarządzanie poprosiła aplikacja. Spróbuj ponownie na oczekiwanym koncie."
+"account.error.wrong_account_signin_title" = "Inne konto"
 "account.error.wrong_account_title" = "Zalogowano na inne konto"
 "account.hub.card.data.description" = "Pobierz kopię danych przechowywanych dla Twojego konta."
 "account.hub.card.delete.description" = "Trwale usuń swoje konto i wyloguj się wszędzie."

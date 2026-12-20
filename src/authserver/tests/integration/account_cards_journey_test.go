@@ -114,9 +114,10 @@ func mintTestIDTokenHint(t *testing.T, client *record.Client, user *record.User)
 	}, "JWT")
 }
 
-// completeAccountCeremony walks an internal account step-up ceremony starting from a redirect
-// pointing at /auth/level1?ceremony=... and returns the final redirect Location back to the card.
-func completeAccountCeremony(t *testing.T, browser *http.Client, level1Loc, email, password string) string {
+// walkAccountCeremonyToCompleted walks an internal account step-up ceremony from
+// /auth/level1?ceremony=... through password submission to GET /auth/completed and returns the
+// /auth/completed response (caller must close Body).
+func walkAccountCeremonyToCompleted(t *testing.T, browser *http.Client, level1Loc, email, password string) *http.Response {
 	t.Helper()
 	resp := loadPage(t, browser, absURL(level1Loc))
 	pwdLoc := assertRedirect(t, resp, "/auth/pwd")
@@ -142,7 +143,14 @@ func completeAccountCeremony(t *testing.T, browser *http.Client, level1Loc, emai
 		_ = resp.Body.Close()
 	}
 
-	resp = loadPage(t, browser, absURL(nextLoc))
+	return loadPage(t, browser, absURL(nextLoc))
+}
+
+// completeAccountCeremony walks an internal account step-up ceremony starting from a redirect
+// pointing at /auth/level1?ceremony=... and returns the final redirect Location back to the card.
+func completeAccountCeremony(t *testing.T, browser *http.Client, level1Loc, email, password string) string {
+	t.Helper()
+	resp := walkAccountCeremonyToCompleted(t, browser, level1Loc, email, password)
 	require.Equal(t, http.StatusFound, resp.StatusCode)
 	finalLoc := resp.Header.Get("Location")
 	_ = resp.Body.Close()
@@ -378,4 +386,82 @@ func TestAccountCardsJourney_DirectHubDeleteAccountThroughMiddleware(t *testing.
 	afterHub := loadPage(t, browser, appConfig.AuthServer.BaseURL+"/account")
 	assertRedirect(t, afterHub, "/auth/level1")
 	_ = afterHub.Body.Close()
+}
+
+func TestAccountCardsJourney_WrongAccountLaunchShowsErrorWithRetryAndCancel(t *testing.T) {
+	restoreAccountCardSettings(t)
+
+	const returnURI = "https://portal.example/settings"
+	const password = "WrongAccountPassword123!"
+	const stateVal = "wrong-acct-state-1"
+
+	client := createAccountCardTestClient(t, returnURI)
+	expectedUser := createAccountCardTestUser(t, password)
+	wrongUser := createAccountCardTestUser(t, password)
+	browser := createHTTPClient(t)
+
+	// 1. Cross-site POST /account/launch/profile with expectedUser's id_token_hint.
+	idTokenHint := mintTestIDTokenHint(t, client, expectedUser)
+	launchResp := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/launch/profile", url.Values{
+		"client_id":     {client.ClientIdentifier},
+		"id_token_hint": {idTokenHint},
+		"return_to":     {returnURI},
+		"state":         {stateVal},
+	}, "https://portal.example")
+	require.Equal(t, http.StatusSeeOther, launchResp.StatusCode)
+	handleLoc := launchResp.Header.Get("Location")
+	_ = launchResp.Body.Close()
+
+	// 2. GET /account/launch/profile?request_handle=... -> 302 /account/profile?flow=<id>.
+	getLaunchResp := loadPage(t, browser, absURL(handleLoc))
+	require.Equal(t, http.StatusFound, getLaunchResp.StatusCode)
+	cardLoc := getLaunchResp.Header.Get("Location")
+	_ = getLaunchResp.Body.Close()
+	parsedCardLoc, err := url.Parse(cardLoc)
+	require.NoError(t, err)
+	require.Equal(t, "/account/profile", parsedCardLoc.Path)
+	flowID := parsedCardLoc.Query().Get("flow")
+	require.NotEmpty(t, flowID)
+
+	// 3. GET /account/profile?flow=<id> in a fresh browser starts an internal step-up ceremony.
+	cardResp := loadPage(t, browser, absURL(cardLoc))
+	level1Loc := assertRedirect(t, cardResp, "/auth/level1")
+	_ = cardResp.Body.Close()
+
+	// 4. Sign in with the wrong account -> GET /auth/completed renders 403 /auth_error.html (not /auth_redirect_blocked.html).
+	completedResp := walkAccountCeremonyToCompleted(t, browser, level1Loc, wrongUser.Email, password)
+	bodyBytes, err := io.ReadAll(completedResp.Body)
+	require.NoError(t, err)
+	_ = completedResp.Body.Close()
+	require.Equal(t, http.StatusForbidden, completedResp.StatusCode)
+	assert.Empty(t, completedResp.Header.Get("Location"))
+
+	body := string(bodyBytes)
+	retryHref := "/account/profile?flow=" + url.QueryEscape(flowID)
+	cancelAction := "/account/cancel?flow=" + url.QueryEscape(flowID)
+	assert.Contains(t, body, `data-page="sign-in-error"`)
+	assert.NotContains(t, body, `data-page="redirect-blocked"`)
+	assert.Contains(t, body, "Different account")
+	assert.Contains(t, body, "You signed in with a different account than the one the application asked to manage. Try again with the expected account.")
+	assert.Contains(t, body, `href="`+retryHref+`"`)
+	assert.NotContains(t, body, "signed_in_again")
+	assert.Contains(t, body, `action="`+cancelAction+`"`)
+
+	// 5. Clicking Retry starts a fresh step-up ceremony (launch survived refusal; no loop-stop).
+	retryResp := loadPage(t, browser, absURL(retryHref))
+	assertRedirect(t, retryResp, "/auth/level1")
+	_ = retryResp.Body.Close()
+
+	// 6. Submitting Cancel and return redirects 303 to return_to with coarse status=cancelled & state only.
+	cancelResp := postCardForm(t, browser, absURL(cancelAction), url.Values{}, "")
+	require.Equal(t, http.StatusSeeOther, cancelResp.StatusCode)
+	finalLoc, err := url.Parse(cancelResp.Header.Get("Location"))
+	_ = cancelResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, "https", finalLoc.Scheme)
+	assert.Equal(t, "portal.example", finalLoc.Host)
+	assert.Equal(t, "/settings", finalLoc.Path)
+	assert.Equal(t, "cancelled", finalLoc.Query().Get("status"))
+	assert.Equal(t, stateVal, finalLoc.Query().Get("state"))
+	assert.Len(t, finalLoc.Query(), 2, "cancel return must carry only coarse status and state")
 }

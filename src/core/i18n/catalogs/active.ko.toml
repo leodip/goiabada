@@ -3571,6 +3571,8 @@
 "account.error.reauth_required_body" = "이 작업에 필요한 최근 로그인을 확인할 수 없습니다. 다시 시도하세요."
 "account.error.reauth_required_title" = "계속하려면 다시 로그인하세요"
 "account.error.wrong_account_body" = "애플리케이션이 관리를 요청한 계정과 다른 계정으로 로그인되어 있습니다. 해당 계정으로 다시 시도하세요."
+"account.error.wrong_account_signin_body" = "애플리케이션이 관리를 요청한 계정과 다른 계정으로 로그인했습니다. 해당 계정으로 다시 시도하세요."
+"account.error.wrong_account_signin_title" = "다른 계정"
 "account.error.wrong_account_title" = "다른 계정으로 로그인되어 있습니다"
 "account.hub.card.data.description" = "계정에 저장된 데이터의 사본을 다운로드합니다."
 "account.hub.card.delete.description" = "계정을 영구적으로 삭제하고 모든 곳에서 로그아웃합니다."

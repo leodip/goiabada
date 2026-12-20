@@ -21,8 +21,9 @@ type deletionProofRecorder interface {
 // /auth/consent or /auth/issue once the ceremony is bound to a session; a local redirect to the
 // account return path (recording any Delete Account confirmation proof) for an internal account
 // step-up ceremony; an error to the client, access_denied or the hint's login_required (rendered
-// locally for internal account ceremonies); or the "no longer active" page for a bind a newer
-// sign-in made stale (#538) or a ceremony the browser session no longer holds (#579).
+// locally via /auth_error.html with retry/cancel actions for internal account ceremonies, #1287);
+// or the "no longer active" page for a bind a newer sign-in made stale (#538) or a ceremony the
+// browser session no longer holds (#579).
 //
 // deviceCookie is the device cookie the per-request adapter reads the browser's device from and
 // writes once the create arm has bound a new session to the browser session.

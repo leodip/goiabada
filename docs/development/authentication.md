@@ -839,8 +839,9 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 Every step handler takes the route boundary, `handlers.CeremonyBoundary` (`auth_ceremony.go`), and
 every handler that answers a client with an error the client-error responder,
 `handlers.ClientErrorResponder` (`client_error_responder.go`), which holds the emission gates, the
-query, fragment and `form_post` encodings, the refusal interstitial and the `server_error` fallback
-and clears nothing; the route table builds one of each. Every step but `/auth/authorize` begins with
+query, fragment and `form_post` encodings, the refusal interstitial, the `server_error` fallback
+and — for internal account step-up ceremonies — the localized `/auth_error.html` refusal page
+(`renderInternalAccountError`, #1287), and clears nothing; the route table builds one of each. Every step but `/auth/authorize` begins with
 the boundary's `beginStep`, which reads the request's settings before anything else (a request
 without them is the 500 page carrying `reqctx.ErrNoSettings`, as it is at `/auth/authorize`, which
 reads them first too), then loads the ceremony and gates its state as below. It first reads, in the
@@ -2734,9 +2735,15 @@ or direct `GET`) or directly from the authserver Account Hub (with no `client_id
   `replaceAuthentication = false` (preserving `keep_signed_in`, updating `Level1AuthTime` and
   clearing `remembered_browser` / `remembered_browser_management_id` on fresh level 1 without
   logout tokens), omits `client_id` from session audits for direct Hub (recording the referring
-  client's row ID for client-launched cards), renders local refusals on `ExpectedSubject` mismatch
-  or disabled account, mints `AccountDeletionProof` when `AccountFlowID != ""`, clears the
-  ceremony, and redirects to `AccountReturnPath`.
+  client's row ID for client-launched cards), renders localized HTTP 403 `/auth_error.html`
+  refusals inside `/layouts/auth_layout.html` via `ClientErrorResponder.renderInternalAccountError`
+  on `ExpectedSubject` mismatch (`account.error.wrong_account_signin_title` /
+  `account.error.wrong_account_signin_body`, with `retryURL` stripped of `signed_in_again` and
+  client `cancelAction` back to `/account/cancel?flow=...`, whereas `renderLoopStopped` on live
+  wrong-user sessions keeps `account.error.wrong_account_title` /
+  `account.error.wrong_account_body`) or disabled account (`handler.login.account_disabled`)
+  instead of OAuth's `/auth_redirect_blocked.html` (#1287), mints `AccountDeletionProof` when
+  `AccountFlowID != ""`, clears the ceremony, and redirects to `AccountReturnPath`.
 
 ## Authserver Single-Card Account Screens and Account Hub (#1276)
 

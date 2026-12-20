@@ -524,4 +524,33 @@ func TestEvaluateCardAccess_FreshnessAndLoopGuard(t *testing.T) {
 		_, err = AppendSignedInAgain("//evil.example/account/password")
 		require.Error(t, err)
 	})
+
+	t.Run("StripSignedInAgain removes loop marker while keeping flow and refuses non-account paths", func(t *testing.T) {
+		got, err := StripSignedInAgain("/account/profile?flow=abc&signed_in_again=1")
+		require.NoError(t, err)
+		assert.Equal(t, "/account/profile?flow=abc", got)
+
+		got, err = StripSignedInAgain("/account/password?signed_in_again=1")
+		require.NoError(t, err)
+		assert.Equal(t, "/account/password", got)
+
+		got, err = StripSignedInAgain("/account/profile?flow=abc")
+		require.NoError(t, err)
+		assert.Equal(t, "/account/profile?flow=abc", got)
+
+		_, err = StripSignedInAgain("https://evil.example/account/profile?signed_in_again=1")
+		require.Error(t, err)
+		_, err = StripSignedInAgain("//evil.example/account/profile?signed_in_again=1")
+		require.Error(t, err)
+	})
+
+	t.Run("FlowIDFromAccountPath extracts well-formed flow ID and ignores malformed or non-account paths", func(t *testing.T) {
+		validFlowID, err := NewFlowID()
+		require.NoError(t, err)
+
+		assert.Equal(t, validFlowID, FlowIDFromAccountPath("/account/profile?flow="+validFlowID+"&signed_in_again=1"))
+		assert.Empty(t, FlowIDFromAccountPath("/account/profile?signed_in_again=1"))
+		assert.Empty(t, FlowIDFromAccountPath("/account/profile?flow=short-not-valid&signed_in_again=1"))
+		assert.Empty(t, FlowIDFromAccountPath("https://evil.example/account/profile?flow="+validFlowID))
+	})
 }

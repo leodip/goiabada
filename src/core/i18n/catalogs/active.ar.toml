@@ -3747,6 +3747,8 @@
 "account.error.reauth_required_body" = "تعذر تأكيد تسجيل دخول حديث لهذا الإجراء. يرجى المحاولة مرة أخرى."
 "account.error.reauth_required_title" = "سجل الدخول مرة أخرى للمتابعة"
 "account.error.wrong_account_body" = "تم تسجيل الدخول بحساب مختلف عن الحساب الذي طلب التطبيق إدارته. يرجى المحاولة مرة أخرى بالحساب المطلوب."
+"account.error.wrong_account_signin_body" = "تم تسجيل الدخول بحساب مختلف عن الحساب الذي طلب التطبيق إدارته. يرجى المحاولة مرة أخرى بالحساب المطلوب."
+"account.error.wrong_account_signin_title" = "حساب مختلف"
 "account.error.wrong_account_title" = "تم تسجيل الدخول بحساب مختلف"
 "account.hub.card.data.description" = "تنزيل نسخة من البيانات المحفوظة لحسابك."
 "account.hub.card.delete.description" = "حذف حسابك نهائيًا وتسجيل الخروج من كل مكان."

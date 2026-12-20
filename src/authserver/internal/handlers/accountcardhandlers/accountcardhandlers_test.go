@@ -119,7 +119,7 @@ type testHarness struct {
 
 func newTestHarness(t *testing.T) *testHarness {
 	t.Helper()
-	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	db := datamocks.NewDatabase(t)
 	ss := newMemSessionStore()
 	cs := &stubCeremonyStore{}

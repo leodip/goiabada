@@ -3610,6 +3610,8 @@
 "account.error.reauth_required_body" = "इस कार्य के लिए हाल के लॉग इन की पुष्टि नहीं की जा सकी। फिर से प्रयास करें।"
 "account.error.reauth_required_title" = "जारी रखने के लिए फिर से लॉग इन करें"
 "account.error.wrong_account_body" = "इस समय उस खाते से भिन्न खाते में लॉग इन है जिसे ऐप ने प्रबंधित करने के लिए कहा था। अपेक्षित खाते के साथ फिर से प्रयास करें।"
+"account.error.wrong_account_signin_body" = "आपने उस खाते से भिन्न खाते से लॉग इन किया जिसे ऐप्लिकेशन ने प्रबंधित करने के लिए कहा था। अपेक्षित खाते के साथ फिर से प्रयास करें।"
+"account.error.wrong_account_signin_title" = "अलग खाता"
 "account.error.wrong_account_title" = "किसी अलग खाते से लॉग इन है"
 "account.hub.card.data.description" = "अपने खाते के लिए सेव किए गए डेटा की एक प्रति डाउनलोड करें।"
 "account.hub.card.delete.description" = "अपना खाता स्थायी रूप से हटाएं और हर जगह से लॉग आउट करें।"
