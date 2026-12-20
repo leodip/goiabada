@@ -118,16 +118,26 @@ test("Profile picture card crops progressively with cropperjs and removes pictur
     await expect(cropDialog).toBeHidden();
 
     // Selecting a valid image clears the inline error and opens the progressive crop dialog.
-    await pictureInput.setInputFiles({
+    const avatar = {
       name: "avatar.png",
       mimeType: "image/png",
       buffer: solidPng(640, 640, [32, 110, 210]),
-    });
+    };
+    await pictureInput.setInputFiles(avatar);
     await expect(pictureError).toBeHidden();
     await expect(pictureError).toHaveText("");
     await expect(pictureInput).not.toHaveAttribute("aria-invalid", /.+/);
     await expect(pictureInput).toHaveAttribute("aria-describedby", "pictureHint");
     await expect(pictureAlert).toHaveText("");
+    await expect(cropDialog).toBeVisible();
+
+    // Pressing Escape dismisses the crop dialog and clears #pictureInput so the uncropped file is not left selected (#1307).
+    await tab.keyboard.press("Escape");
+    await expect(cropDialog).toBeHidden();
+    await expect(pictureInput).toHaveValue("");
+
+    // Re-selecting the image reopens the crop dialog and confirms the cropped upload.
+    await pictureInput.setInputFiles(avatar);
     await expect(cropDialog).toBeVisible();
     await cropDialog.locator("#confirmCropBtn").click();
     await expect(tab.locator('[role="status"]')).toBeVisible();

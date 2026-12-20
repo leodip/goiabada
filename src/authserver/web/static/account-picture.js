@@ -16,7 +16,7 @@
   const zoomSlider = document.getElementById("cropZoom");
   const xSlider = document.getElementById("cropX");
   const ySlider = document.getElementById("cropY");
-  if (!form || !fileInput || !cropDialog || !cropArea || !cancelBtn || !confirmBtn || typeof Cropper === "undefined") {
+  if (!form || !fileInput || !cropDialog || !cropArea || !cancelBtn || !confirmBtn || typeof Cropper === "undefined" || typeof Cropper.Cropper !== "function") {
     return;
   }
 
@@ -170,10 +170,12 @@
       cropDialog.showModal();
     }
 
-    cropper = new Cropper(img, { container: cropArea });
-    const canvas = cropper.getCropperCanvas();
-    const cImage = cropper.getCropperImage();
-    const sel = cropper.getCropperSelection();
+    // The bundle's global, Cropper, is its module: the class is its Cropper.
+    const opened = new Cropper.Cropper(img, { container: cropArea });
+    cropper = opened;
+    const canvas = opened.getCropperCanvas();
+    const cImage = opened.getCropperImage();
+    const sel = opened.getCropperSelection();
     if (!canvas || !cImage || !sel) {
       teardown();
       cropDialog.close();
@@ -186,6 +188,9 @@
     sel.outlined = true;
 
     cImage.$ready(function () {
+      if (cropper !== opened) {
+        return;
+      }
       const cRect = canvas.getBoundingClientRect();
       const iRect = cImage.getBoundingClientRect();
       drawn = {
@@ -238,14 +243,31 @@
     });
   }
 
+  function failConfirm() {
+    submitting = false;
+    cancelBtn.disabled = false;
+    fileInput.value = "";
+    teardown();
+    if (cropDialog.open) {
+      cropDialog.close();
+    }
+    showError(form.dataset.errUnreadable);
+  }
+
   cancelBtn.addEventListener("click", function () {
     if (submitting) { return; }
-    fileInput.value = "";
     cropDialog.close();
+  });
+
+  cropDialog.addEventListener("cancel", function (event) {
+    if (submitting) {
+      event.preventDefault();
+    }
   });
 
   cropDialog.addEventListener("close", function () {
     if (!submitting) {
+      fileInput.value = "";
       teardown();
     }
   });
@@ -264,10 +286,7 @@
     outCanvas.height = side;
     const ctx = outCanvas.getContext("2d");
     if (!ctx) {
-      submitting = false;
-      cancelBtn.disabled = false;
-      cropDialog.close();
-      showError(form.dataset.errUnreadable);
+      failConfirm();
       return;
     }
     ctx.fillStyle = "#ffffff";
@@ -275,10 +294,7 @@
     ctx.drawImage(source, crop.x, crop.y, crop.size, crop.size, 0, 0, side, side);
     outCanvas.toBlob(function (blob) {
       if (!blob) {
-        submitting = false;
-        cancelBtn.disabled = false;
-        cropDialog.close();
-        showError(form.dataset.errUnreadable);
+        failConfirm();
         return;
       }
       try {
@@ -288,10 +304,7 @@
         cropDialog.close();
         form.submit();
       } catch (_err) {
-        submitting = false;
-        cancelBtn.disabled = false;
-        cropDialog.close();
-        showError(form.dataset.errUnreadable);
+        failConfirm();
       }
     }, "image/jpeg", 0.9);
   });
