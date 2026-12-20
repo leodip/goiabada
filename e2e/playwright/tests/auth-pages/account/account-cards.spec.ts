@@ -83,6 +83,7 @@ test("Profile picture card crops progressively with cropperjs and removes pictur
     await expect(pictureInput).toBeFocused();
     await expect(tab.locator(".notice-danger")).toHaveCount(0);
     await expect(pictureAlert).toHaveText("");
+    await tab.waitForLoadState();
 
     // Unsupported file type replaces the server error in the same inline slot and announces via alert.
     await pictureInput.setInputFiles({
