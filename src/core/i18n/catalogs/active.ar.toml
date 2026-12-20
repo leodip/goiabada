@@ -3632,6 +3632,7 @@
 "account.phone.country_none" = "غير محدد"
 "account.phone.field_country" = "البلد"
 "account.phone.field_number" = "رقم الهاتف"
+"account.phone.field_number_hint" = "يرجى إدخال الرقم كما يتم طلبه من بلد آخر، بعد رمز البلد."
 "account.phone.lead" = "رقم هاتفك، الذي يمكن للتطبيقات التي سمحت لها قراءته."
 "account.phone.page_title" = "الهاتف"
 "account.phone.save_button" = "حفظ"

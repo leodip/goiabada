@@ -3485,6 +3485,7 @@
 "account.phone.country_none" = "Haijawekwa"
 "account.phone.field_country" = "Nchi"
 "account.phone.field_number" = "Nambari ya simu"
+"account.phone.field_number_hint" = "Ingiza nambari kama inavyopigwa kutoka nchi nyingine, baada ya msimbo wa nchi."
 "account.phone.lead" = "Nambari yako ya simu, ambayo programu unazoruhusu zinaweza kusoma."
 "account.phone.page_title" = "Simu"
 "account.phone.save_button" = "Hifadhi"

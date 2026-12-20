@@ -3525,6 +3525,7 @@
 "account.phone.country_none" = "Nie ustawiono"
 "account.phone.field_country" = "Kraj"
 "account.phone.field_number" = "Numer telefonu"
+"account.phone.field_number_hint" = "Wpisz numer tak, jak wybiera się go z innego kraju, po numerze kierunkowym kraju."
 "account.phone.lead" = "Twój numer telefonu, który mogą odczytać aplikacje, którym na to pozwolisz."
 "account.phone.page_title" = "Telefon"
 "account.phone.save_button" = "Zapisz"

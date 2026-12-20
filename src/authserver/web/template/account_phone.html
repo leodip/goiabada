@@ -32,9 +32,10 @@
 
   <div class="field">
     <label class="field-label" for="phoneNumber">{{ T $.ctx "account.phone.field_number" }}</label>
-    <input class="control" id="phoneNumber" type="tel" dir="ltr" name="phoneNumber" value="{{ .phoneNumber }}" autocomplete="tel-national"
-      {{- if and .error (eq .errorField "phoneNumber") }} aria-invalid="true" aria-describedby="phoneNumber-error" autofocus{{ end }}>
+    <input class="control" id="phoneNumber" type="tel" dir="ltr" name="phoneNumber" value="{{ .phoneNumber }}" autocomplete="tel-national" aria-describedby="{{ if and .error (eq .errorField "phoneNumber") }}phoneNumber-error {{ end }}phoneNumberHint"
+      {{- if and .error (eq .errorField "phoneNumber") }} aria-invalid="true" autofocus{{ end }}>
     {{- if and .error (eq .errorField "phoneNumber") }}<p class="field-error" id="phoneNumber-error">{{ .error }}</p>{{ end }}
+    <p class="field-hint" id="phoneNumberHint">{{ T $.ctx "account.phone.field_number_hint" }}</p>
   </div>
 
   <button class="button button-primary button-block" type="submit">{{ T $.ctx "account.phone.save_button" }}</button>

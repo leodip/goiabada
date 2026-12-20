@@ -3449,6 +3449,7 @@
 "account.phone.country_none" = "Nicht angegeben"
 "account.phone.field_country" = "Land"
 "account.phone.field_number" = "Telefonnummer"
+"account.phone.field_number_hint" = "Geben Sie die Nummer nach der Ländervorwahl so ein, wie sie aus dem Ausland gewählt wird."
 "account.phone.lead" = "Ihre Telefonnummer, die Anwendungen mit Ihrer Zustimmung lesen können."
 "account.phone.page_title" = "Telefon"
 "account.phone.save_button" = "Speichern"

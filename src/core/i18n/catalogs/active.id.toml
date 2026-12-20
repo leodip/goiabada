@@ -3428,6 +3428,7 @@
 "account.phone.country_none" = "Belum diatur"
 "account.phone.field_country" = "Negara"
 "account.phone.field_number" = "Nomor telepon"
+"account.phone.field_number_hint" = "Masukkan nomor seperti saat dihubungi dari negara lain, setelah kode negara."
 "account.phone.lead" = "Nomor telepon Anda, yang dapat dibaca oleh aplikasi yang Anda izinkan."
 "account.phone.page_title" = "Telepon"
 "account.phone.save_button" = "Simpan"

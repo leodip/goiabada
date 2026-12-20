@@ -3461,6 +3461,7 @@
 "account.phone.country_none" = "설정 안 함"
 "account.phone.field_country" = "국가"
 "account.phone.field_number" = "전화번호"
+"account.phone.field_number_hint" = "다른 국가에서 걸 때처럼 국가 번호 다음에 오는 번호를 입력하세요."
 "account.phone.lead" = "허용한 애플리케이션이 읽을 수 있는 전화번호입니다."
 "account.phone.page_title" = "전화번호"
 "account.phone.save_button" = "저장"

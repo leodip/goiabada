@@ -3449,6 +3449,7 @@
 "account.phone.country_none" = "Sin especificar"
 "account.phone.field_country" = "País"
 "account.phone.field_number" = "Número de teléfono"
+"account.phone.field_number_hint" = "Escribe el número tal como se marca desde otro país, sin el prefijo de país."
 "account.phone.lead" = "Tu número de teléfono, que pueden leer las aplicaciones a las que des permiso."
 "account.phone.page_title" = "Teléfono"
 "account.phone.save_button" = "Guardar"

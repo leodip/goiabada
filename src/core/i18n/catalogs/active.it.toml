@@ -3453,6 +3453,7 @@
 "account.phone.country_none" = "Non specificato"
 "account.phone.field_country" = "Paese"
 "account.phone.field_number" = "Numero di telefono"
+"account.phone.field_number_hint" = "Inserisci il numero come viene composto dall'estero, dopo il prefisso internazionale."
 "account.phone.lead" = "Il tuo numero di telefono, che le applicazioni da te autorizzate possono leggere."
 "account.phone.page_title" = "Telefono"
 "account.phone.save_button" = "Salva"

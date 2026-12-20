@@ -3447,6 +3447,7 @@
 "account.phone.country_none" = "未设置"
 "account.phone.field_country" = "国家/地区"
 "account.phone.field_number" = "电话号码"
+"account.phone.field_number_hint" = "请输入从其他国家拨打时在国家代码之后拨打的号码。"
 "account.phone.lead" = "您的电话号码，您允许的应用可以读取。"
 "account.phone.page_title" = "电话"
 "account.phone.save_button" = "保存"

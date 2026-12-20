@@ -3450,6 +3450,7 @@
 "account.phone.country_none" = "Non renseigné"
 "account.phone.field_country" = "Pays"
 "account.phone.field_number" = "Numéro de téléphone"
+"account.phone.field_number_hint" = "Saisissez le numéro tel qu’il est composé depuis l’étranger, après l’indicatif du pays."
 "account.phone.lead" = "Votre numéro de téléphone, que les applications autorisées peuvent lire."
 "account.phone.page_title" = "Téléphone"
 "account.phone.save_button" = "Enregistrer"

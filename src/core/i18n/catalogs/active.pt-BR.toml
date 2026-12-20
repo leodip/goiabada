@@ -3343,6 +3343,7 @@
 "account.phone.country_none" = "Não definido"
 "account.phone.field_country" = "País"
 "account.phone.field_number" = "Número de telefone"
+"account.phone.field_number_hint" = "Digite o número como é discado de outro país, depois do código do país."
 "account.phone.lead" = "Seu número de telefone, que os aplicativos que você autorizar podem ler."
 "account.phone.page_title" = "Telefone"
 "account.phone.save_button" = "Salvar"

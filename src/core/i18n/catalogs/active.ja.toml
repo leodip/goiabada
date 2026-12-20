@@ -3438,6 +3438,7 @@
 "account.phone.country_none" = "未設定"
 "account.phone.field_country" = "国"
 "account.phone.field_number" = "電話番号"
+"account.phone.field_number_hint" = "国番号に続けて、海外からダイヤルするときの形式で番号を入力してください。"
 "account.phone.lead" = "あなたの電話番号です。許可したアプリケーションが読み取れます。"
 "account.phone.page_title" = "電話番号"
 "account.phone.save_button" = "保存"

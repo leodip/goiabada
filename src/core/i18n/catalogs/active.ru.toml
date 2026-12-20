@@ -3533,6 +3533,7 @@
 "account.phone.country_none" = "Не указана"
 "account.phone.field_country" = "Страна"
 "account.phone.field_number" = "Номер телефона"
+"account.phone.field_number_hint" = "Введите номер так, как его набирают из другой страны, после кода страны."
 "account.phone.lead" = "Ваш номер телефона, который могут читать разрешенные вами приложения."
 "account.phone.page_title" = "Телефон"
 "account.phone.save_button" = "Сохранить"

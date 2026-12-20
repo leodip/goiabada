@@ -3499,6 +3499,7 @@
 "account.phone.country_none" = "सेट नहीं"
 "account.phone.field_country" = "देश"
 "account.phone.field_number" = "फ़ोन नंबर"
+"account.phone.field_number_hint" = "नंबर वैसे दर्ज करें, जैसे वह किसी दूसरे देश से डायल किया जाता है, देश के कोड के बाद।"
 "account.phone.lead" = "आपका फ़ोन नंबर, जिसे वे ऐप्लिकेशन पढ़ सकते हैं जिन्हें आपने अनुमति दी है।"
 "account.phone.page_title" = "फ़ोन"
 "account.phone.save_button" = "सेव करें"
