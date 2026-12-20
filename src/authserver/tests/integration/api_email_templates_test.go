@@ -235,7 +235,7 @@ func TestAPIEmailTemplates_ARefusalNamesThePlaceholderInTheCallersLanguage(t *te
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "handler.email_template.unknown_placeholder", answer["error_code"])
 	assert.Equal(t, "/body", answer["error_field"])
-	assert.Equal(t, "This email does not offer {{otp}}. It offers {{app_name}}, {{name}}, {{code}}, {{link}}, {{expiry}}.",
+	assert.Equal(t, "This email does not offer {{otp}}. It offers {{app_name}}, {{name}}, {{code}}, {{expiry}}.",
 		answer["error_description"])
 
 	encoded, err := json.Marshal(body)
@@ -252,7 +252,7 @@ func TestAPIEmailTemplates_ARefusalNamesThePlaceholderInTheCallersLanguage(t *te
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&translated))
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.Equal(t, "handler.email_template.unknown_placeholder", translated["error_code"])
-	assert.Equal(t, "Este e-mail não oferece {{otp}}. Ele oferece {{app_name}}, {{name}}, {{code}}, {{link}}, {{expiry}}.",
+	assert.Equal(t, "Este e-mail não oferece {{otp}}. Ele oferece {{app_name}}, {{name}}, {{code}}, {{expiry}}.",
 		translated["error_description"])
 
 	edit, err := database.GetEmailTemplate(context.Background(), nil, "verification_code", "de")
