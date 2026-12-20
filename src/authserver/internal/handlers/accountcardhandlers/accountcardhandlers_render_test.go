@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/identity"
 	"github.com/leodip/goiabada/core/routing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -233,7 +234,21 @@ func TestAccountCardHandlers_RenderRealTemplatesThroughHandlers(t *testing.T) {
 			path:           "/account/delete",
 			dataPage:       "account-delete",
 			withDeleteFlow: true,
-			mustNotContain: []string{"/account/cancel"},
+			mustContain: []string{
+				`<dl class="detail-list">`,
+				`<bdi dir="ltr">ada@example.com</bdi>`,
+				`<div class="field">`,
+				`novalidate`,
+				`id="confirmIdentifier"`,
+				`name="confirmIdentifier"`,
+				`type="email"`,
+				`dir="ltr"`,
+				`value=""`,
+				`autocomplete="email"`,
+				`autocapitalize="none"`,
+				`spellcheck="false"`,
+			},
+			mustNotContain: []string{"/account/cancel", ` required`, `role="alert"`},
 		},
 		{
 			name:        "sessions",
@@ -438,5 +453,80 @@ func TestEmailVerifyCard_VerifiedLeadAndAlertWithoutCodeField(t *testing.T) {
 		html := rr.Body.String()
 		assert.Contains(t, html, `role="alert"`)
 		assert.Contains(t, html, "Email is not set.")
+	})
+}
+
+func TestDeleteCard_RenderVariants(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	rend := render.New(web.TemplateFS(), web.StaticFS(), nil)
+
+	newDeps := func(t *testing.T) *Deps {
+		t.Helper()
+		db := datamocks.NewDatabase(t)
+		ss := newMemSessionStore()
+		return &Deps{
+			Database:         db,
+			Renderer:         rend,
+			SessionStore:     ss,
+			LaunchStore:      accountlaunch.NewStore(ss, sessionkeys.AuthServerSessionName),
+			SessionValidator: stubSessionValidator{valid: true},
+			Now:              func() time.Time { return now },
+		}
+	}
+
+	t.Run("username mode renders selectable username and username autocomplete", func(t *testing.T) {
+		deps := newDeps(t)
+		settings := defaultSettings()
+		settings.SignInIdentifier = identity.Username
+		settings.EmailCollection = identity.Optional
+		user := &record.User{ID: 80, Subject: "sub-80", Enabled: true, Email: "ada@example.com", Username: "ada_user"}
+		us := freshSession(now, user)
+		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete?flow=f1", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+
+		deps.renderDeleteCard(rr, req, &cardContext{settings: settings, flowID: "f1", session: us, user: user}, "", "", "")
+		require.Equal(t, http.StatusOK, rr.Code)
+		html := rr.Body.String()
+		assert.Contains(t, html, `<bdi dir="ltr">ada_user</bdi>`)
+		assert.Contains(t, html, `type="text"`)
+		assert.Contains(t, html, `autocomplete="username"`)
+		assert.Contains(t, html, `dir="ltr"`)
+		assert.NotContains(t, html, `role="alert"`)
+	})
+
+	t.Run("field error renders inline error with aria-invalid, aria-describedby, autofocus and no top alert", func(t *testing.T) {
+		deps := newDeps(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 81, Subject: "sub-81", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(now, user)
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow=f2", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+
+		deps.renderDeleteCard(rr, req, &cardContext{settings: settings, flowID: "f2", session: us, user: user}, "wrong@example.com", "That isn't your email. Type it as shown above.", "confirmIdentifier")
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		html := rr.Body.String()
+		assert.Contains(t, html, `value="wrong@example.com"`)
+		assert.Contains(t, html, `aria-invalid="true"`)
+		assert.Contains(t, html, `aria-describedby="confirmIdentifier-error"`)
+		assert.Contains(t, html, `autofocus`)
+		assert.Contains(t, html, `<p class="field-error" id="confirmIdentifier-error">That isn&#39;t your email. Type it as shown above.</p>`)
+		assert.NotContains(t, html, `role="alert"`)
+	})
+
+	t.Run("non-field error renders top alert and leaves input valid", func(t *testing.T) {
+		deps := newDeps(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 82, Subject: "sub-82", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(now, user)
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow=f3", nil), settings, us.SessionIdentifier)
+		rr := httptest.NewRecorder()
+
+		deps.renderDeleteCard(rr, req, &cardContext{settings: settings, flowID: "f3", session: us, user: user}, "", "Your confirmation expired.", "")
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		html := rr.Body.String()
+		assert.Contains(t, html, `role="alert"`)
+		assert.Contains(t, html, "Your confirmation expired.")
+		assert.NotContains(t, html, `aria-invalid="true"`)
+		assert.NotContains(t, html, `id="confirmIdentifier-error"`)
 	})
 }

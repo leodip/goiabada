@@ -285,9 +285,20 @@ func TestAccountCardsJourney_ClientLaunchedDeleteAccount(t *testing.T) {
 	require.NoError(t, err)
 	_ = confirmPage.Body.Close()
 	assert.Contains(t, string(confirmBytes), `data-page="account-delete"`)
+	assert.Contains(t, string(confirmBytes), user.Email)
 
-	// First confirming POST deletes the user and returns status=deleted.
-	postDel := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{}, "")
+	// Empty POST is refused with 400 and keeps both the account and the deletion proof intact (#1290).
+	emptyDel := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{}, "")
+	require.Equal(t, http.StatusBadRequest, emptyDel.StatusCode)
+	_ = emptyDel.Body.Close()
+	stillPresent, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stillPresent, "empty confirmation POST must not delete the user")
+
+	// First confirming POST (mixed case + surrounding spaces) deletes the user and returns status=deleted.
+	postDel := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{
+		"confirmIdentifier": {"  " + strings.ToUpper(user.Email) + " "},
+	}, "")
 	require.Equal(t, http.StatusSeeOther, postDel.StatusCode)
 	finalLoc, err := url.Parse(postDel.Header.Get("Location"))
 	_ = postDel.Body.Close()
@@ -302,7 +313,9 @@ func TestAccountCardsJourney_ClientLaunchedDeleteAccount(t *testing.T) {
 	assert.Nil(t, deletedUser)
 
 	// Replaying the confirming POST is refused (flow/proof already consumed).
-	replayResp := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{}, "")
+	replayResp := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{
+		"confirmIdentifier": {user.Email},
+	}, "")
 	assert.Equal(t, http.StatusBadRequest, replayResp.StatusCode)
 	_ = replayResp.Body.Close()
 }
@@ -354,10 +367,13 @@ func TestAccountCardsJourney_DirectHubDeleteAccountThroughMiddleware(t *testing.
 	_ = confirmPage.Body.Close()
 	confirmHTML := string(confirmBytes)
 	assert.Contains(t, confirmHTML, `data-page="account-delete"`)
+	assert.Contains(t, confirmHTML, user.Email)
 	assert.NotContains(t, confirmHTML, `/account/cancel`, "Hub delete confirmation must not render a client Cancel form")
 
 	// 5. Confirming POST deletes account, clears session, and redirects to /account/deleted.
-	postDel := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{}, "")
+	postDel := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{
+		"confirmIdentifier": {user.Email},
+	}, "")
 	require.Equal(t, http.StatusSeeOther, postDel.StatusCode)
 	assert.Equal(t, "/account/deleted", postDel.Header.Get("Location"))
 	_ = postDel.Body.Close()

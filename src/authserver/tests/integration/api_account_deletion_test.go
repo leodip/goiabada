@@ -94,7 +94,9 @@ func deleteOwnAccountViaCard(t *testing.T, user *record.User, password string) {
 	require.Equal(t, http.StatusOK, confirmPage.StatusCode)
 	_ = confirmPage.Body.Close()
 
-	postDel := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{}, "")
+	postDel := postCardForm(t, browser, appConfig.AuthServer.BaseURL+"/account/delete?flow="+url.QueryEscape(flowID), url.Values{
+		"confirmIdentifier": {user.Email},
+	}, "")
 	require.Equal(t, http.StatusSeeOther, postDel.StatusCode)
 	assert.Equal(t, "/account/deleted", postDel.Header.Get("Location"))
 	_ = postDel.Body.Close()

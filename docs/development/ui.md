@@ -682,9 +682,14 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `data-shown-status` and `data-hidden-status` carry the words the script writes into the
   `role="status"` region it adds beside the field. The name changes with the state, so the button
   has no `aria-pressed`. `ui.css` hides Edge's own reveal control beside a shown button.
-  For form refusals, the auth server's cards keep a `notice-danger` (`role="alert"`) above their
-  fields, with a refused field marked `aria-invalid="true"` and naming the notice in its
-  `aria-describedby` under the same `{{if .error}}` the notice renders under (#845 decision 2).
+  For form refusals, the auth server's sign-in and registration cards keep a `notice-danger`
+  (`role="alert"`) above their fields, with a refused field marked `aria-invalid="true"` and
+  naming the notice in its `aria-describedby` under the same `{{if .error}}` the notice renders
+  under (#845 decision 2); the `#1281` self-service account cards (`account_password.html`,
+  `account_email.html`, `account_email_verification.html`, `account_delete.html`, and the other
+  account forms) draw a refusal about a field inline as a `field-error` directly under that field
+  (`aria-invalid="true"`, `aria-describedby="<field>-error"`) and reserve the top `notice-danger`
+  (`role="alert"`) for refusals that name no field.
   In the admin console, a refusal about a field is drawn
   once, directly under that field (or its options or upload row) with class `field-error` and
   `id="<field>-error"` (leaving the element type to the surrounding markup — for example, `<p>`
@@ -809,9 +814,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `panel`, its sections `panel-body`s under a `panel-title`, its yes or no settings a `check-list`
   whose rows say what each does, and Save in the `panel-footer`. A create form
   (`admin_clients_new.html`): the same back link, title and lead, one `panel`, and Cancel beside the
-  create action. A delete confirmation page (`admin_clients_delete.html`): a lead saying what the
-  deletion takes with it, the record in a `detail-list`, its identifier typed to confirm, and Cancel
-  beside the action in `button-danger`. A list edited in the page and saved whole
+  create action. A delete confirmation page (`admin_clients_delete.html`, and `account_delete.html`
+  on the auth server): a lead saying what the deletion takes with it, the record or account
+  identifier in a `detail-list`, its identifier typed to confirm, and Cancel beside the action in
+  `button-danger`. A list edited in the page and saved whole
   (`admin_clients_redirect_uris.html`): a field and its Add in an `input-row`, refused at the field,
   the rows drawn as stored, each with a Remove naming its row, a change announced, and Save sending
   the list beside the list as drawn; where a row's Edit loads it into those fields

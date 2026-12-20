@@ -2800,9 +2800,13 @@ password confirmation on the card itself.
   - `AccessDeleteFlow`: `GET/POST /account/delete` (gated by `settings.AccountDeletionEnabled`;
     direct Hub `GET /account/delete` mints a Hub marker `StoredLaunch` with empty `ClientID` and
     `ReturnTo` and redirects `302` to `/account/delete?flow=<id>`; sole-administrator check runs
-    via `accountops.CheckSoleAdministrator` before step-up on `GET` and before consuming the
-    single-use 5-minute flow-scoped deletion proof on `POST`; `accountops.DeleteAccount` runs with
-    `CeremonyVerified: true` and keeps all in-lock account/session/admin checks).
+    via `accountops.CheckSoleAdministrator` before step-up on `GET` and before checking typed
+    confirmation or consuming the single-use 5-minute flow-scoped deletion proof on `POST`; `POST`
+    requires typing the user's sign-in identifier from `signinmethods.AccountLabel` via
+    `r.PostFormValue("confirmIdentifier")`, trimmed and matched case-insensitively before consuming
+    the proof, returning `400` with an inline field error and keeping the proof intact on empty or
+    mismatched input; `accountops.DeleteAccount` runs with `CeremonyVerified: true` and keeps all
+    in-lock account/session/admin checks).
   - An explicit `flow` query parameter whose `StoredLaunch` is absent or expired renders a
     localized `400` expired-launch refusal and never silently falls back to the Hub. Loop-stopped
     refusals show the client `Cancel` form only when `ClientID != ""` (Hub markers show the Hub
