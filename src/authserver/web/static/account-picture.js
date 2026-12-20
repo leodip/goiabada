@@ -127,6 +127,7 @@
       return;
     }
     if (box.width <= 0 || box.height <= 0) {
+      event.preventDefault();
       return;
     }
     const sx = natural.width / drawn.width;

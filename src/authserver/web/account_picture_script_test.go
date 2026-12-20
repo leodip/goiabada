@@ -446,6 +446,11 @@ process.stdin.on("end", async function () {
     out.oob_resize_prevented = Boolean(resizeEv && resizeEv.defaultPrevented);
     await flushMicrotasks();
     out.oob_after_resize = env.snapshot();
+    // Collapse selection to 0x0 (dragging NW handle onto SE corner) must also be prevented.
+    const zeroEv = env.dragSelection(0, 200 / 3, 0, 0);
+    out.oob_zero_prevented = Boolean(zeroEv && zeroEv.defaultPrevented);
+    await flushMicrotasks();
+    out.oob_after_zero = env.snapshot();
   }
 
   process.stdout.write(JSON.stringify(out));
@@ -536,6 +541,8 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		OOBAfterMove          snap `json:"oob_after_move"`
 		OOBResizePrevented    bool `json:"oob_resize_prevented"`
 		OOBAfterResize        snap `json:"oob_after_resize"`
+		OOBZeroPrevented      bool `json:"oob_zero_prevented"`
+		OOBAfterZero          snap `json:"oob_after_zero"`
 	}
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got), "raw: %s", stdout.String())
 
@@ -633,5 +640,9 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.True(t, got.OOBResizePrevented)
 		require.NotNil(t, got.OOBAfterResize.Selection)
 		assert.InDelta(t, 200.0/3.0, got.OOBAfterResize.Selection.Width, 0.5)
+
+		assert.True(t, got.OOBZeroPrevented)
+		require.NotNil(t, got.OOBAfterZero.Selection)
+		assert.InDelta(t, 200.0/3.0, got.OOBAfterZero.Selection.Width, 0.5)
 	})
 }
