@@ -83,7 +83,7 @@ Besides its public page, a document in effect shows to users here, and nowhere u
 |---|---|
 | The registration form, beside the fields it asks for | Those for all apps, plus the client's own when the user came from that client's sign-in page. |
 | The acceptance page, at sign-in | The **Users must accept** documents the user hasn't accepted. See [Accepting documents at sign-in](#accepting-documents-at-sign-in). |
-| **Account**, **Legal documents**, in the admin console | The versions the user accepted. See [What users accepted](#what-users-accepted). |
+| The auth server's **Legal documents** page (`/account/legal-documents`) | The versions the user accepted. See [What users accepted](#what-users-accepted). |
 
 ## Accepting documents at sign-in
 
@@ -103,11 +103,11 @@ Where the page can't be shown:
 | A [refresh token](/concepts/refresh-tokens/) | Keeps working. An offline refresh token keeps refreshing for up to its lifetime without the new version accepted. |
 | The [client credentials](/guides/protect-an-api/#let-a-service-call-your-api) grant | Unaffected: there's no user. |
 
-The admin console's own sign-in never asks, so users can always reach their **Account** pages. The [audit log](/concepts/audit-log/) records each acceptance as `accepted_legal_document`, and each decline as `declined_legal_documents`.
+The admin console's own sign-in and the auth server's account pages never ask, so users and administrators can always reach them. The [audit log](/concepts/audit-log/) records each acceptance as `accepted_legal_document`, and each decline as `declined_legal_documents`.
 
 ## What users accepted
 
-Each user sees the documents they accepted under **Account**, **Legal documents**: each document's title, the version they accepted and when, linked to that version's public page. A retired document shows **No longer in effect** instead of a link.
+Each user sees the documents they accepted on the auth server's **Legal documents** page (`/account/legal-documents`): each document's title, the version they accepted and when, linked to that version's public page. A retired document shows **No longer in effect** instead of a link.
 
 On a user's page in the admin console, the **Legal documents** tab lists the same. Click **View text** to read the exact version the user accepted, a retired document's included.
 

@@ -828,7 +828,7 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | | `authflow.KeepSignedInSubmission` | valid `yes` or `no` answer recorded on the post-authentication question (`RecordKeepSignedInAnswer`, #1167) |
 | `requires_keep_signed_in` | `authflow.Completion` | before binding a session, when `Settings.KeepSignedIn` is `ask` (Let each user choose), the ceremony proved level 1 itself with any method (`Level1AuthCompleted`), `AuthContext.KeepSignedIn` is still `nil`, and the user holds no administrative permission (#1167) |
 | `requires_legal_acceptance` | `authflow.Completion` | the user holds a requested scope other than `offline_access` and owes a legal document for the client: a must-accept document in effect for all apps or for the client whose current version the user has not accepted (`legaldocuments.Reader.Owed`); the admin console's client owes none (#622, #903) |
-| `requires_consent` | `authflow.Completion` | `prompt=consent`, or `client.ConsentRequired`, or `offline_access` in scope, or `authserver:manage-account` still in scope, the client not the admin console's, and no stored consent covering it (`userconsent.AlwaysOwed`, #509) or a client not remembering consent (`record.Client.RemembersConsent`, a public client with Remember consent off, whose stored consent is then not read, #711) |
+| `requires_consent` | `authflow.Completion` | `prompt=consent`, or `client.ConsentRequired`, or `offline_access` in scope, or `authserver:manage-account` still in scope, the client neither the admin console's nor a confidential Trusted First-Party client with `ConsentRequired` off, and no stored consent covering it (`userconsent.AlwaysOwed`, #509, #1278) or a client not remembering consent (`record.Client.RemembersConsent`, a public client with Remember consent off, whose stored consent is then not read, #711) |
 | | `authflow.LegalAcceptance` | the same, decided once nothing is owed |
 | `ready_to_issue_code` | `authflow.SilentAuthentication` | every silent check passed, skipping every hop between |
 | | `authflow.Completion` | no consent needed |
@@ -2194,9 +2194,9 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
 - **Owner-scoped routes (`handler_api_remembered_browsers.go`, `routes.go`):**
   - Account API: `GET /api/v1/account/remembered-browsers`,
     `DELETE /api/v1/account/remembered-browsers/{managementId}`, and
-    `POST /api/v1/account/remembered-browsers/forget-all` (live user-bound token with
-    `authserver:manage-account` from any permitted client, resolving only its verified owner even
-    for administrators).
+    `POST /api/v1/account/remembered-browsers/forget-all` (Tier 2a: live user-bound token with
+    `authserver:manage-account` issued to a Trusted First-Party client for a non-administrator
+    account, resolving only its verified owner).
   - Admin API: `GET /api/v1/admin/users/{id}/remembered-browsers` (`abilities.UsersSessionsRead`,
     admitting administrator targets for readers),
     `DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}` and
@@ -2345,21 +2345,20 @@ nothing. At the sign-in form and the password grant alike a failure is a wrong p
 address with no account or an account with no password yet; a password grant refused after a right
 password (a disabled user, two-factor authentication, a legal document owed) spends none of
 `pwd_account`, `pwd_account_net` or `ropc_ip`, though, while `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` is on, every grant spends
-`ropc_ip_requests` (#908). Two tiers count every request beside a credential check: the email change's, since past
-the password it mails a verification code to whatever address the user asks for, whatever the resend cooldown (#683, #947 decision 7), and
-`account_credential_change`, 10 an hour per account shared by the Account API's password change,
-sign-in username change, optional email removal, two-factor change and recovery code creation, replacement and deletion,
-mounted ahead of `account_password` so it counts
-refused requests too. Without it nothing bounds how often one account succeeds at those changes,
-and each sends a security notice (#724 decision 3). Account deletion is on `account_password`
-alone, without `account_credential_change`: a wrong password, authenticator code or recovery code
-each spends it, an empty password or a missing code spends nothing of the password-failure budget, and the last administrator is
-refused before any credential is checked (#783 decision 4). The account's own data download counts
-every request on `account_export`, mounted after its client and step-up guards (#782 decision 5).
+`ropc_ip_requests` (#908). Two tiers count every request on Tier-2b mutations: `account_email_change`,
+since it mails a verification code to whatever address the user asks for, whatever the resend
+cooldown (#683, #947 decision 7), and `account_credential_change`, 10 an hour per account shared
+by password change, sign-in username change, optional email removal, two-factor change and
+recovery code creation, replacement and deletion, because each sends a security notice (#724
+decision 3). Both tiers, along with `account_export` (5 an hour per token user, every request
+counted), are mounted after `RequireTrustedFirstPartyClient`, `RefuseAdministratorAccountAPI` and
+`RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, so requests refused by the
+client, administrator or step-up guards spend no quota (#782 decision 5, #1278). Account deletion
+is card-only (no Account API route), and the `account_password` limiter is retired (#1278).
 The limits counted by a user or by a
 sign-in name apply whatever
 `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED` says: those counted by a user something has already
-authenticated, the signing-in user or a token's subject (OTP, account password, credential change,
+authenticated, the signing-in user or a token's subject (OTP, credential change,
 email change, email verification and its resend, data download), since no stranger can spend them (#542), and those counted by a sign-in name anyone can
 type (wrong passwords per account, 100 an hour shared by the sign-in form and the password grant,
 and reset mails and registration notices per sign-in name), since only Goiabada can count them (#503).
@@ -2606,63 +2605,53 @@ have plain names, which section 2.2.2 allows.
     not count). Bringing the count from above zero to zero rolls back the transaction and answers
     `409 LAST_ADMINISTRATOR` with nothing audited (#402 decisions 10 to 12, #1116 decision 14,
     #1274).
-- `/api/v1/account/*` - User self-service API (requires `authserver:manage-account` permission).
+- `/api/v1/account/*` - User self-service API (base chain: `RequireValidSession`,
+  `RequireUserBoundToken`, `RequireBearerTokenScopeAnyOf(authserver:manage-account)`).
   All self-service business logic (except the OAuth-specific `POST /api/v1/account/logout-request`)
   lives in plain-value operations under `internal/accountops/` so `/api/v1/account/*` handlers and
   browser-session account cards share one implementation of validation, row locks, last-administrator
   checks, session revocation, Level 2 credential changes, audits, and post-commit notices; pure
   freshness, ACR, and AMR step-up checks live in `internal/authproof/` and are shared by
   `middleware.RequireRecentAuthentication`, `middleware.RequireNoRememberedBrowser`,
-  `middleware.RequireAdminVerification`, and `middleware.AdminVerificationDue` (#1274).
-  - `POST /api/v1/account/deletion` also requires a token issued to `admin-console-client`:
-    `RequireAdminConsoleClient` answers any other client 403 `CLIENT_NOT_ALLOWED` with the
-    `insufficient_scope` challenge, and is the route guard to reuse for another console-only
-    route. It takes the password and, while two-factor authentication is on, an authenticator code
-    or a recovery code. `DeleteUser` runs under the administrators' lock, which refuses the last
-    enabled holder of `authserver:manage` there and in an earlier check made before the
-    credentials. The credentials are checked against the first read of the user, so the row read
-    under the deletion's lock must still hold the same password hash and, while two-factor is on,
-    the authenticator generation the code was accepted for; the deletion verifies a recovery code with
-    `recoverycode.UseRecoveryCodeTx` under that same lock. A refusal commits just the failure
-    count shared with sign-in. Only the transition to 100 audits `recovery_codes_disabled`
-    and sends the lockout notice. A successful claim rolls back if deletion fails (#783, #1262). `RequireNoRememberedBrowser` sits behind
-    `RequireAdminConsoleClient` and `LimitAccountPassword` so `CLIENT_NOT_ALLOWED` and 429
-    precedence stay intact while a remembered-browser or malformed-`amr` grant is challenged before
-    reading credentials, claiming recovery codes or deleting the account (#1171 decision 3).
-  - The account email lifecycle (`PUT /api/v1/account/email`, `DELETE /api/v1/account/email/pending`,
-    `POST /api/v1/account/email/verification/send`, and `POST /api/v1/account/email/verification`)
-    also mounts `RequireNoRememberedBrowser` behind each route's existing limiters
-    (`LimitAccountEmailChange` + `LimitAccountPassword`, `LimitEmailVerificationSend`,
-    `LimitEmailVerification`) so all-request charges and 429 precedence stay intact while marked
-    grants are challenged before verifying passwords or codes, charging failure buckets, writing
-    pending changes, sending mail or auditing (#1171 decision 3).
-  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient` then
-    `RequireNoRememberedBrowser`, and `PUT /api/v1/account/otp` runs `RequireAdminConsoleClient`
-    from its handler over an enable alone once the body parses, followed immediately by
-    `RequireNoRememberedBrowser` over every parsed request (enable or disable), ahead of the
-    `secretKey` refusal, the user read, the password check and password failure charges. A disable
-    stays open to any client that sends the password with an unmarked grant. Wrong enable codes stay
-    uncounted, since only the console's token, which is handed the setup key, reaches them (#943,
-    #1171 decision 3).
-  - `PUT /api/v1/account/password`, `PUT /api/v1/account/username`, `DELETE /api/v1/account/email` and
-    `POST` and `DELETE /api/v1/account/recovery-codes` mount `RequireNoRememberedBrowser` behind
-    `LimitAccountCredentialChange` and `LimitAccountPassword`,
-    so existing all-request charges and 429 precedence stay intact while a remembered-browser or
-    malformed-`amr` grant is challenged before body parsing, user lookup, password verification or
-    password failure charges. Only the console client can receive plaintext recovery codes.
-    POST puts `RequireAdminConsoleClient` before both limiters. DELETE remains available to
-    any account client with the password. Both mutations recheck the verified password hash
-    under the user lock. A concurrent password change returns `AUTHENTICATION_FAILED`
-    without charging a failed guess. GET returns eligibility, total, unused count and
-    lockout status even on a remembered grant (#1171 decision 3, #1262).
-  - In the admin console, retired `/account/*` pages were removed in #1277; guarded admin routes
-    and scripted admin actions still check `render.IsStepUpRequired` before the API error classifier
-    and hand off to `render.HandleStepUpRedirect` or `render.HandleStepUpJSON` (#1171 decisions 5, 6
-    and 9).
-  - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
-    `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
-    tier (5 an hour per token user, every request counted), so a request either guard refuses
-    spends nothing. The step-up guard is RFC 9470 section 3: it refuses a token whose `auth_time`
+  `middleware.RequireAdminVerification`, and `middleware.AdminVerificationDue` (#1274, #1278).
+  - **Tier 1 (10 routes, any client with `authserver:manage-account`, administrators allowed):**
+    `GET`/`PUT /profile`, `GET`/`POST`/`DELETE /profile-picture`, `PUT /phone`, `PUT /address`,
+    `GET /legal-document-acceptances`, `GET /recovery-codes` (status only), and
+    `POST /logout-request`.
+  - **Tier 2 guards:** Every Tier 2 route mounts `RequireTrustedFirstPartyClient` (checking
+    `Client.TrustedFirstParty && !Client.IsSystemLevelClient()`, answering `403 CLIENT_NOT_ALLOWED`
+    with `insufficient_scope`) followed by `RefuseAdministratorAccountAPI` (reading
+    `reqctx.TokenHoldsAdministrativePermissionFrom`, populated by `RequireValidSession` from
+    `liveness.Verdict.HoldsAdministrativePermission` on live `permissionAccessToken` reads, failing
+    closed with `500` if absent, and answering `403 ADMIN_ACCOUNT_NOT_ALLOWED` with
+    `insufficient_scope` for any user holding any of the 17 administrative permissions directly,
+    via a role, or via a group). `PUT /api/v1/admin/clients/{id}/trusted-first-party` toggles
+    `TrustedFirstParty` (`abilities.ClientsTrustedFirstPartyWrite` -> `authserver:manage`, refuses
+    `admin-console-client` with `400`, logs `updated_client_trusted_first_party`). A client with
+    `TrustedFirstParty == true` is also treated as an administrator client by the `manage-clients`
+    target ceiling (`isAdministratorClient`).
+  - **Tier 2a plain (9 routes, no step-up):** `GET`/`DELETE /sessions{,/{id}}`,
+    `GET`/`DELETE /remembered-browsers{,/{managementId}}`, `POST /remembered-browsers/forget-all`,
+    `GET`/`DELETE /connected-clients{,/{clientId}}`, `GET`/`DELETE /consents{,/{id}}`.
+  - **Tier 2a no-remembered-browser (3 routes):** `DELETE /email/pending`,
+    `POST /email/verification/send`, and `POST /email/verification`. Each runs
+    `RequireTrustedFirstPartyClient` → `RefuseAdministratorAccountAPI`, then its per-subject
+    limiter (`LimitEmailVerificationSend` or `LimitEmailVerification`) ahead of
+    `RequireNoRememberedBrowser` so 429 precedence stays intact on the verification follow-ups.
+  - **Tier 2b fresh sign-in confirmation (9 routes):** `PUT /email`, `DELETE /email`,
+    `PUT /username`, `PUT /password`, `GET /otp/enrollment` (no limiter), `PUT /otp`,
+    `POST /recovery-codes`, `DELETE /recovery-codes`, and `GET /export`. Each runs
+    `RequireTrustedFirstPartyClient` → `RefuseAdministratorAccountAPI` →
+    `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)` → its per-subject limiter
+    (`LimitAccountEmailChange`, `LimitAccountCredentialChange`, or `LimitAccountExport`), matching
+    `GET /export` (#782 decision 5) so requests refused by the client, administrator or step-up
+    guard spend no quota.
+  - **No request-body passwords & retired deletion:** None of the Tier 2b mutation endpoints accept
+    confirmation passwords (`decodeAccountMutationBody` rejects top-level `password` or
+    `currentPassword` matched case-insensitively with `400 PASSWORD_FIELD_NOT_ACCEPTED`, and
+    `PUT /otp` still rejects `secretKey` with `400 INVALID_REQUEST`). `POST /api/v1/account/deletion`
+    is retired (`404`); account deletion is exclusively browser-card driven on the auth server.
+  - **RFC 9470 step-up semantics:** `RequireRecentAuthentication` refuses a token whose `auth_time`
     is older than the maximum age, whose `acr` ranks below the minimum, whose `amr` contains the
     exact case-sensitive element `oidc.AMRRememberedBrowser` (`"remembered_browser"`, even beside
     `otp` or `mfa`), or whose present `amr` is null, non-array, or contains any non-string member;
@@ -2674,20 +2663,19 @@ have plain names, which section 2.2.2 allows.
     imposing an age limit or ACR floor) and emits the same 401 challenge with
     `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` (#1171 decision 2). A refresh
     keeps the original grant's `auth_time`, `acr`, and `amr`, so refreshing a marked grant never
-    satisfies the challenge. The answer is the admin export's builder and writer, and
-    `exported_own_user_data` is written after it (#782). In the console, `render.IsStepUpRequired`
-    recognises that 401 by its exact status and code and `render.IsSessionEnded` leaves it out,
-    since the token and its session are still good. A page in front of a guarded operation checks
-    `IsStepUpRequired` before the API error classifier and hands off to
+    satisfies the challenge. `GET /api/v1/account/export` uses the admin export's builder and
+    writer and audits `exported_own_user_data` after it (#782). In the admin console, retired
+    `/account/*` pages were removed in #1277; guarded admin routes and scripted admin actions check
+    `render.IsStepUpRequired` (recognising `401 INSUFFICIENT_USER_AUTHENTICATION` while
+    `render.IsSessionEnded` leaves it out) before the API error classifier and hand off to
     `render.HandleStepUpRedirect` (`render.PrepareStepUp` + `oauthclient.AuthHelper.PrepareSignIn`),
-    which binds the sealed handshake cookie to the verified ID token's subject
-    (`sessionkeys.ExpectedSubject`), validates a canonical local GET destination within
-    `render.MaxReturnPathLen` (512 bytes) carrying `?signed_in_again=1`, and offers Continue or Cancel.
-    Continue requests `acr_values=urn:goiabada:level2_optional`, excluding remembered skips.
-    A recent skipped password can use SSO for just the missing code. Other challenges and the
-    personal data download request `prompt=login`. None set `max_age`, which could replace the
-    session. The
-    ordinary sign-in omits `prompt`, `acr_values`, and `ExpectedSubject`. On return,
+    or `render.HandleStepUpJSON`. `PrepareStepUp` binds the sealed handshake cookie to the verified
+    ID token's subject (`sessionkeys.ExpectedSubject`), validates a canonical local GET destination
+    within `render.MaxReturnPathLen` (512 bytes) carrying `?signed_in_again=1`, and offers Continue
+    or Cancel. Continue requests `acr_values=urn:goiabada:level2_optional`, excluding remembered
+    skips. A recent skipped password can use SSO for just the missing code. Other challenges request
+    `prompt=login`. None set `max_age`, which could replace the session. The ordinary sign-in omits
+    `prompt`, `acr_values`, and `ExpectedSubject`. On return,
     `HandleAuthCallbackPost` rejects a missing or different verified subject with a localized 400
     refusal leaving the console session untouched, keeps unrelated role-permission confirmation
     drafts only when the prior session verifies as the same subject (clearing them otherwise, while
@@ -2819,7 +2807,6 @@ password confirmation on the card itself.
   instances with the Account API (`account_credential_change`, `account_email_change`,
   `email_verification_send`, `email_verification`, `account_export`) via fail-closed `500`
   browser wrappers keyed from `reqctx.AccountCardSubjectFrom`, returning browser `429` responses.
-  Browser cards never attach `account_password` (no password field on cards).
 - **Retirement of console My Account, Hub-gated links/claims, and code-only verification (#1277):**
   - `(*record.Settings).AccountURL(baseURL, path)` returns `""` when `AccountHubEnabled` is false
     and `<trimmed baseURL><path>` when true. Auth server links on register/activate/forgot/reset

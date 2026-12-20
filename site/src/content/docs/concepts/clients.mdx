@@ -170,7 +170,7 @@ Turn **Ask users for consent** on when users should approve what a client can ac
 
 You usually don't need it for your own clients. Turn it on for third-party ones, so users can see who's asking for their data. Users see the consent screen anyway when a client asks for `offline_access` or sends `prompt=consent`.
 
-They also see it when a client asks for `authserver:manage-account`, unless they've approved that scope for the client before and it has **Remember consent** on. That scope lets a client call the [Account API](/reference/api/scopes/#the-account-api-scope) for the user: change their profile, end their sessions, view and forget their remembered browsers and disconnect their applications. Every user holds it, so without the screen any client could get it for whoever is signed in. The admin console's own client is the one exception: it signs users in without the screen, so their **Account** pages work as they always do.
+They also see it when a client asks for `authserver:manage-account`, unless they've approved that scope for the client before and it has **Remember consent** on. That scope lets a client call the [Account API](/reference/api/scopes/#the-account-api-scope) for the user. Every user holds it, so without the screen any client could get it for whoever is signed in. The admin console's client—and any confidential [**Trusted First-Party**](#trusted-first-party) client with **Ask users for consent** off—are the exceptions: they sign users in without the screen. A public Trusted First-Party client still shows it, because it can't authenticate at the token endpoint.
 
 Clients you create start with consent off. Clients that register themselves start with it on, since nobody has reviewed them yet.
 
@@ -196,9 +196,9 @@ Whether a sign-in shows the consent screen depends on the two settings, the requ
 | Either | Either | Yes | Either | Either | Either | Shown |
 | Either | Either | Either | Yes | Either | Either | Shown |
 
-`authserver:manage-account` counts here only when a client other than the admin console's asks for it.
+`authserver:manage-account` counts here for every client except the admin console's client and a confidential **Trusted First-Party** client with **Ask users for consent** off.
 
-The scopes are the ones left once the auth server has dropped those the user doesn't hold, as [Tokens](/concepts/tokens/#which-scopes-a-token-gets) describes. On the screen the user can untick scopes, and the tokens carry only those they approved. Their answer is kept, and the table above says when it skips the screen. A user withdraws it by [disconnecting](/concepts/ending-sessions/#disconnect-a-client) the client under **Account**, **Applications**, which also revokes the refresh tokens they hold with it. A user who unticks `authserver:manage-account` is asked for it again at the client's next sign-in that asks for it.
+The scopes are the ones left once the auth server has dropped those the user doesn't hold, as [Tokens](/concepts/tokens/#which-scopes-a-token-gets) describes. On the screen the user can untick scopes, and the tokens carry only those they approved. Their answer is kept, and the table above says when it skips the screen. A user withdraws it by [disconnecting](/concepts/ending-sessions/#disconnect-a-client) the client on their account's **Applications** page, which also revokes the refresh tokens they hold with it. A user who unticks `authserver:manage-account` is asked for it again at the client's next sign-in that asks for it.
 
 Choosing **Don't allow**, or approving with no scope ticked, with only `offline_access` ticked, or with `openid` unticked on an [implicit flow](/legacy-flows/implicit/) request asking for an ID token (`id_token` or `id_token token`), ends the sign-in and saves no consent. A client you created gets `access_denied`, "The user did not provide consent", at its redirect URI. A client that [registered itself](#self-registered-clients) gets nothing: the user sees a page naming the app and the address it asked to send them to, and the request stops there. So does a client whose redirect URI has been removed since the request began.
 
@@ -256,6 +256,22 @@ Allowing a client changes nothing else. A token still carries only the scopes th
 </Aside>
 
 Each switch leaves an `updated_client_administrative_scopes` event in the [audit log](/concepts/audit-log/#events-to-alert-on), and each refusal reaching a signed-in user or an authenticated client leaves an `administrative_scope_refused` event.
+
+## Trusted First-Party
+
+Mark a client **Trusted First-Party** only when it's your own application building custom self-service account screens on top of the Tier 2 [Account API](/reference/api/authentication/#which-tokens-each-api-accepts). For most apps, launch the auth server's [account cards](/guides/let-users-manage-their-account/) instead—no switch or scope is required.
+
+Turn on **Trusted First-Party** on the client's **Settings** tab, click **Save**, and confirm with **Save**, or call [`PUT /api/v1/admin/clients/{id}/trusted-first-party`](/reference/api/admin/operations/updateclienttrustedfirstparty/). Only an administrator with `authserver:manage` can switch it, on or off.
+
+- **New clients start off**, including self-registered clients. The admin console's own client (`admin-console-client`) can never be marked Trusted First-Party.
+- **Tier 2 Account API access.** A Trusted First-Party client can call Tier 2 Account API routes for non-administrator accounts (administrator accounts are refused with `403 ADMIN_ACCOUNT_NOT_ALLOWED`). Switching it off takes effect immediately on already-issued access tokens.
+- **Consent exemption for confidential clients.** When a confidential Trusted First-Party client has **Ask users for consent** off, requesting `authserver:manage-account` doesn't show the consent screen. A public Trusted First-Party client still triggers the mandatory `authserver:manage-account` consent screen. Switching Trusted First-Party off causes refreshes renewing `authserver:manage-account` without stored consent to fail with `invalid_grant` until the user consents once.
+
+<Aside type="danger">
+**A Trusted First-Party client is a privileged target.** Changing its settings, reading its secret or deleting it requires `authserver:manage`. Enable this only for first-party apps you control.
+</Aside>
+
+Each switch leaves an `updated_client_trusted_first_party` event in the [audit log](/concepts/audit-log/#events-to-alert-on).
 
 ## Permissions
 

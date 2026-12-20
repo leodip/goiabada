@@ -48,7 +48,7 @@ Now give the group what its members need: permissions on its **Permissions** tab
 
 Each user has a **subject**, a random identifier the auth server assigns when it creates the account. Apps should key accounts by `iss` and `sub` rather than `email` or `preferred_username`: see [The ID token](/concepts/tokens/#the-id-token).
 
-Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages, plus any roles and groups selected under **Admin**, **General**, **New users**. Both default lists start empty, so without them a new user holds no other permission, has no role and is in no group.
+Every new user gets the `authserver:manage-account` permission, which lets them call the [Account API](/reference/api/scopes/#the-account-api-scope) through an authorized app (self-service account pages live on the auth server at `/account`), plus any roles and groups selected under **Admin**, **General**, **New users**. Both default lists start empty, so without them a new user holds no other permission, has no role and is in no group.
 
 Your [administrative permissions](/reference/api/scopes/) determine which tabs and actions you see. The profile, email, phone and address are what a client reads through [scopes](/concepts/scopes/). **Show audit events** opens the [audit log](/concepts/audit-log/#see-what-happened) filtered to events about the user and ones they made. **Download data** saves [the user's data](#a-request-for-a-persons-data) as one file.
 
@@ -66,7 +66,7 @@ Open **Admin**, **Sign-in methods** and choose **Sign in with**. The setting app
 
 Each username has 2 to 24 characters. Start with an English letter, then use English letters, digits or underscores. `Ana23` and `ana23` are the same name. The spelling Ana chose is what people see. Each email address belongs to one user and is stored in lowercase. It can have up to 254 characters, including at most 64 before the @.
 
-To switch to **Username (no email collection)**, first choose **Username (email optional)**. Remove other users' addresses on each user's **Email** tab (including disabled users), and remove your own under **Account**, **Email**. Wait for any remaining pending email changes and email registrations to finish or expire, or have users cancel pending changes under **Account**, **Email**. A disabled user left without either name can still be found by subject.
+To switch to **Username (no email collection)**, first choose **Username (email optional)**. Remove other users' addresses on each user's **Email** tab (including disabled users), and remove your own on your account's **Email** page on the auth server (`/account/email`). Wait for any remaining pending email changes and email registrations to finish or expire, or have users cancel pending changes on their **Email** page. A disabled user left without either name can still be found by subject.
 
 ### New-user defaults
 
@@ -90,7 +90,7 @@ To remove a user for good, delete them: see [Deleting users](#deleting-users).
 
 You delete a user from the **Users** list, with the user's **Delete** link, typing the sign-in name shown to confirm, or the subject if both names are absent.
 
-Users can also delete their own account, under **Delete account** in the admin console's **Account** pages. They confirm with their password and, while two-factor authentication is on, a code from their authenticator or an unused [recovery code](/guides/require-two-factor-authentication/#recovery-codes) from an active set. The account is deleted at once.
+Users can also delete their own account on the auth server's **Delete account** page (`/account/delete`, or launched from your app). They sign in again with their password and, while two-factor authentication is on, a code from their authenticator or an unused [recovery code](/guides/require-two-factor-authentication/#recovery-codes) from an active set, then confirm. The account is deleted at once.
 
 Whether users can do this is **Let users delete their own account**, under **Admin**, **General**, **Account deletion**. It's on by default. Turned off, the **Delete account** page is gone and only an administrator can delete users. It never limits what you can delete.
 
@@ -140,7 +140,7 @@ An entry an administrator made about the person says an administrator did it, wi
 
 Each download is recorded in the audit log as `exported_user_data`, under the user and under you.
 
-People can also download the same file themselves, with **Download my data** under **Your data** in the admin console's **Account** pages. If their [sign-in doesn't meet the download requirements](/reference/api/authentication/#a-recent-sign-in), they're asked to sign in again with the same account. Then they click **Download my data** again. Their own download is recorded as `exported_own_user_data`.
+People can also download the same file themselves, with **Download my data** on the auth server's **Your data** page (`/account/data`, or launched from your app). If their [sign-in doesn't meet the download requirements](/reference/api/authentication/#a-recent-sign-in), they're asked to sign in again with the same account. Then they click **Download my data** again. Their own download is recorded as `exported_own_user_data`.
 
 The file doesn't hold:
 
@@ -159,7 +159,7 @@ Every password set here, by you or by the user, must meet the [password policy](
 
 A user who forgot their password can ask for a reset link from the sign-in page: see [Password recovery](/concepts/password-recovery/). The link you email a new user to set up their password is the same kind of link.
 
-The **Authentication** tab also shows whether the user has two-factor authentication, and lets you turn it off for a user who lost their authenticator. They can set it up again under **Account**. If the device could be in someone else's hands, end their sessions too: see [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
+The **Authentication** tab also shows whether the user has two-factor authentication, and lets you turn it off for a user who lost their authenticator. They can set it up again on the auth server's **Two-factor authentication** page (`/account/otp`). If the device could be in someone else's hands, end their sessions too: see [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
 
 ## Groups
 

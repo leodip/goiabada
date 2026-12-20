@@ -51,11 +51,10 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `VALUE_TOO_LONG` | `400` | A user attribute's value is longer than 250 characters. |
 | `FILE_TOO_LARGE` | `400` | The profile picture or client logo is over the size limit, or an upload's body isn't a multipart form. A brand's file over its limit answers `validator.image.too_large` or `validator.font.too_large`. |
 | `NO_FILE` | `400` | A profile picture or client logo upload has no `picture` field, or a brand's file upload has no `file` field. |
-| `AUTHENTICATION_FAILED` | `400` | The password is wrong when confirming a change to the password, email address, sign-in username, two-factor authentication or recovery codes, or when deleting the account. A missing password also gives this error for two-factor authentication, recovery code changes and account deletion. |
-| `OTP_CODE_REQUIRED` | `400` | Two-factor authentication was turned on without a code, or an account with two-factor authentication on was deleted without an authenticator code or a recovery code. |
+| `PASSWORD_FIELD_NOT_ACCEPTED` | `400` | A Tier 2b Account API request sent a `password` or `currentPassword` field. These endpoints confirm identity with a recent sign-in instead of a confirmation password. |
+| `OTP_CODE_REQUIRED` | `400` | Two-factor authentication was turned on without a code. |
 | `INVALID_OTP_CODE` | `400` | The code isn't six digits, or it doesn't match the authenticator. |
 | `OTP_CLOCK_AHEAD` | `400` | On `PUT /api/v1/account/otp` while turning two-factor authentication on: the code matches the next 30-second step, because the device's clock runs ahead. Nothing is used up; ask the user to check their device's time and send the code it shows. |
-| `INVALID_RECOVERY_CODE` | `400` | The recovery code sent to delete the account is wrong, already used or disabled. Nothing was deleted and no code was spent. After 100 consecutive failures even an unused code fails. Check `lockedOut` with `GET /api/v1/account/recovery-codes`. If true, ask the user to generate a new set with their password under **Account**, **Recovery codes**. |
 | `OTP_ENROLLMENT_NOT_PENDING` | `400` | No enrollment is pending, or it expired. Start a new one with `GET /api/v1/account/otp/enrollment`. |
 | `SECRET_KEY_NOT_ACCEPTED` | `400` | The request sent a `secretKey`. Start an enrollment and send only the code from the authenticator. |
 | `OTP_ALREADY_ENABLED` | `400` | Two-factor authentication is already on. |
@@ -72,16 +71,16 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `INVALID_SESSION` | `401` | On `POST /api/v1/account/logout-request`: the token carries no session id (`sid`), its session is gone, or the token's client isn't part of that session. |
 | `INSUFFICIENT_SCOPE` | `403` | The token holds no complete alternative of the scopes the operation accepts (for example, only one half of a required pair), or lacks a scope the request itself needs (such as annotating a user search, or `authserver:manage-clients` when changing permissions or roles on, or deleting, an ordinary group with client members). The `WWW-Authenticate` header says `error="insufficient_scope"` (and names `scope="authserver:manage-clients"` for the client-members requirement). |
 | `USER_CONTEXT_REQUIRED` | `403` | An Account API call was made with a token that wasn't issued for a user, such as one from the client credentials flow, carrying `authserver:manage-account`. Without it, the answer is `INSUFFICIENT_SCOPE`. |
-| `CLIENT_NOT_ALLOWED` | `403` | The token was issued to a client other than the admin console's own, for a call only that client may make, whatever its scopes: deleting the account, downloading its data, starting an authenticator's enrollment, generating recovery codes (`POST /api/v1/account/recovery-codes`), or turning two-factor authentication on. Turning it off is open to any client. The `WWW-Authenticate` header says `error="insufficient_scope"`. |
-| `ACCOUNT_DELETION_DISABLED` | `403` | The account can't be deleted by its user, because an administrator turned that off. An administrator can still delete it. |
+| `CLIENT_NOT_ALLOWED` | `403` | The token was issued to a client that isn't marked **Trusted First-Party**, for a Tier 2 Account API call. The `WWW-Authenticate` header says `error="insufficient_scope"`. |
+| `ADMIN_ACCOUNT_NOT_ALLOWED` | `403` | The token belongs to an administrator account, which can't call Tier 2 Account API endpoints. Administrators manage their own sensitive settings directly on the auth server. The `WWW-Authenticate` header says `error="insufficient_scope"`. |
 | `FORBIDDEN` | `403` | The token is valid, but the consent or session it names belongs to another user. |
 | `MANAGE_SCOPE_REQUIRED` | `403` | The request attempts an operation reserved to `authserver:manage`. See [Administrators](/reference/api/administrators/). |
-| `SELF_CHANGE_REQUIRES_ACCOUNT` | `403` | Use Account to change your own sign-in username, email address, password, two-factor authentication or recovery codes. |
+| `SELF_CHANGE_REQUIRES_ACCOUNT` | `403` | Use the auth server's account pages to change your own sign-in username, email address, password, two-factor authentication or recovery codes. |
 | `NOT_FOUND` | `404` | Nothing has that id. |
 | `CONCURRENT_UPDATE` | `409` | Another request changed what yours was based on. Nothing was saved: read it again and retry. |
 | `USERNAME_ALREADY_EXISTS` | `409` | Another user has this username, possibly with different capitalization. |
 | `EMAIL_ALREADY_EXISTS` | `409` | Another user already has that email address. |
-| `LAST_ADMINISTRATOR` | `409` | The change would leave no enabled user holding `authserver:manage`, a user deleting their own account included. Grant it to another user first. |
+| `LAST_ADMINISTRATOR` | `409` | The change would leave no enabled user holding `authserver:manage`. Grant it to another user first. |
 | `ROLE_HOLDERS_CHANGED` | `409` | The role's direct holder counts changed after you loaded them. Nothing was saved or deleted; `userCount`, `groupCount` and `clientCount` carry the current counts. |
 | `ROLE_REACH_CHANGED` | `409` | Who the role reaches changed after you loaded its reach fingerprint, while adding an administrative permission. Nothing was saved; read `GET /api/v1/admin/roles/{id}/reach` again and retry. |
 | `ROTATION_IN_PROGRESS` | `409` | Another signing key rotation won the race, and this call rotated nothing. Don't retry: the rotation it ran into already happened. |

@@ -377,8 +377,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `internal/authflow.AccountCeremony` (#1276)
 - `internal/handlers/apihandlers/` - Admin and Account API HTTP adapters. Self-service
   `/api/v1/account/*` handlers (except the OAuth-specific `POST /api/v1/account/logout-request`)
-  are thin HTTP adapters delegating domain logic to `internal/accountops`, keeping API-edge
-  password confirmation and response/error formatting here (#1274)
+  are thin HTTP adapters delegating domain logic to `internal/accountops`, keeping API-edge body
+  validation (`decodeAccountMutationBody`) and response/error formatting here (#1274, #1278)
 - `internal/authproof/` - Pure authentication freshness, ACR, and AMR evaluation predicates over
   plain values (`Proof`, `ParseAMRClaim`, `CheckAMR`, `CheckAMRClaim`,
   `SatisfiesNoRememberedBrowser`, `EvaluateRecentAuthentication`, `SatisfiesRecentAuthentication`).
@@ -592,16 +592,18 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   client's visibility (`VisibleToAllClients` or membership in `VisibleClientIDs`), independent of
   the global or per-client OIDC profile switches, deduplicating case-sensitively, sorting, and
   omitting `roles` when empty. The two places `/userinfo` and
-  issuance disagree — the base URLs, the auth server's that `picture` is built on and the admin
-  console's that `profile` is (#527), and which include flag filters groups, attributes and roles —
+  issuance disagree — the auth server's base URL that `picture` and `profile` are built on (#527,
+  #1277), and which include flag filters groups, attributes and roles —
   stay as inputs rather than merged away. `updated_at` was a third until it turned out to be a defect: it
   rides with the `profile` scope at every site now, which is what OIDC Core 5.4 and this
   repository's own docs site both say it is, where issuance used to emit it for any scope beyond a
   lone `openid` and, in an access token, for a lone `openid` too, because the audience loop extends
   the scope slice before the claim block reads it (#387, #422)
-- `internal/userconsent/` - The stored consent a user gives a client: `Record` reads the row and
-  creates or rewrites it with the scope the consent screen granted, replacing it whole. The handler
-  parses, decides and answers (#437)
+- `internal/userconsent/` - The stored consent a user gives a client: `AlwaysOwed` decides when
+  mandatory `authserver:manage-account` consent is owed (exempting `admin-console-client` and a
+  confidential Trusted First-Party client when `ConsentRequired` is off, #509, #1278), and `Record`
+  reads the row and creates or rewrites it with the scope the consent screen granted, replacing it
+  whole. The handler parses, decides and answers (#437)
 - `internal/parkedrequest/` - A request a POST parks in `parked_requests` for the GET it is
   answered with, scoped to the endpoint that issued the handle (`authorize` or `logout`): `Park`
   stores it under a one-time handle (only its digest is kept), `Consume` takes it once for its

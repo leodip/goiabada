@@ -13,7 +13,7 @@ A [session](/concepts/sessions/) can end before it expires — for example, when
 
 <Steps>
 
-1. Find the session. A user sees their own under **Account**, **Sessions** in the admin console. An administrator sees a user's on the user's **Sessions** tab, and every session signed in to a client on the client's **Sessions** tab.
+1. Find the session. A user sees their own on the auth server's **Sessions** page (`/account/sessions`). An administrator sees a user's on the user's **Sessions** tab, and every session signed in to a client on the client's **Sessions** tab.
 
 2. Choose **End session** beside it, and confirm.
 
@@ -41,7 +41,7 @@ Each one leaves two entries in the [audit log](/concepts/audit-log/): `terminate
 
 <Steps>
 
-1. Open **Account**, **Sessions** (or the user's **Sessions** tab in the admin console) and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
+1. Open **Sessions** on the auth server (`/account/sessions`, or the user's **Sessions** tab in the admin console) and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
 
 2. Choose **Forget** beside one browser, or **Forget all**, and confirm. Browser and operating system labels are approximate, so use the remembered date to tell similar entries apart.
 
@@ -59,7 +59,7 @@ Disconnecting a client cuts one app off from one user, on every device, and leav
 
 <Steps>
 
-1. Find the client. A user sees the apps that can use their account under **Account**, **Applications** in the admin console. An administrator sees a user's on the user's **Connected clients** tab. Each lists every client the user gave consent to or holds a refresh token with, and what it can access.
+1. Find the client. A user sees the apps that can use their account on the auth server's **Applications** page (`/account/applications`). An administrator sees a user's on the user's **Connected clients** tab. Each lists every client the user gave consent to or holds a refresh token with, and what it can access.
 
 2. Choose **Disconnect** beside it, and confirm. Your own row for the admin console has no **Disconnect**: you'd only be signed straight back in.
 

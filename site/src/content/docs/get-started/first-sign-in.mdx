@@ -35,7 +35,7 @@ This page walks you through your first sign-in to the admin console, and the thr
 
 ### Turn on two-factor authentication
 
-Your account can manage everything, so give it a second factor. Under **Account**, open **Two-factor authentication**, scan the QR code with an authenticator app, and enter your password and the app's code.
+Your account can manage everything, so give it a second factor. Open **Two-factor authentication** from your user menu in the admin console (or `/account/otp` on the auth server), scan the QR code with an authenticator app, and enter the app's code.
 
 The page then shows ten recovery codes, once. Save them somewhere safe, such as a password manager: if you lose your phone, each one can replace the second step once. See [Recovery codes](/guides/require-two-factor-authentication/#recovery-codes).
 
@@ -55,11 +55,11 @@ Goiabada sends email to verify addresses, to reset passwords, and to tell users 
 
 The admin console is a client of the auth server, like the apps you'll connect later. Clicking **Administration** starts a standard OpenID Connect sign-in: the browser goes to the auth server, you sign in there, and the auth server sends you back to the admin console with an authorization code.
 
-To open the **Admin** pages, a user needs any of the sixteen administrative permissions that open the [Admin API](/reference/api/scopes/#the-admin-api-scopes). Each administrator sees only the pages and controls their permissions open. The first administrator holds `authserver:manage`, which opens everything, along with `authserver:manage-account`, which opens a user's own **Account** pages and which every new user gets.
+To open the **Admin** pages, a user needs any of the sixteen administrative permissions that open the [Admin API](/reference/api/scopes/#the-admin-api-scopes). Each administrator sees only the pages and controls their permissions open. The first administrator holds `authserver:manage`, which opens everything, along with `authserver:manage-account`, which every new user gets for calling the [Account API](/reference/api/scopes/#the-account-api-scope) through an authorized client. Self-service account pages live on the auth server under `/account`.
 
 The admin console's client starts at **Level 2** with **Allow remembering a browser** on. To require a code for everyone who signs in to the console, see [Require a code for administrators](/guides/require-two-factor-authentication/#require-a-code-for-administrators).
 
-The auth server seeds the account from `GOIABADA_ADMIN_EMAIL`, `GOIABADA_ADMIN_USERNAME` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. Changing them later does nothing, so change your password under **Account**, **Change password**. Changed them and can't sign in? See [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/).
+The auth server seeds the account from `GOIABADA_ADMIN_EMAIL`, `GOIABADA_ADMIN_USERNAME` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. Changing them later does nothing, so change your password on the auth server's **Password** page (`/account/password`). Changed them and can't sign in? See [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/).
 
 The admin console's home page also links to the auth server's discovery document, at `/.well-known/openid-configuration` on the auth server, such as `http://localhost:9090/.well-known/openid-configuration`. It lists the auth server's endpoints, scopes and claims, and every OpenID Connect library can configure itself from it.
 

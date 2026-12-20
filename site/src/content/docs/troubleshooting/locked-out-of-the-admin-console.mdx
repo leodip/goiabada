@@ -48,7 +48,7 @@ The auth server and every other client keep working.
 
 The auth server reads `GOIABADA_ADMIN_EMAIL` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. On every later start they do nothing, so the password you set there is refused at sign-in with "Authentication failed.", and the old one still works.
 
-Sign in with the password the administrator had, and change it under **Account**, **Change password**. If nobody knows it any more, see the next section.
+Sign in with the password the administrator had, and change it on the auth server's **Password** page (`/account/password`). If nobody knows it any more, see the next section.
 
 ## The last administrator can't sign in
 
@@ -56,7 +56,7 @@ If you lost your authenticator, choose **Use a recovery code instead** when you'
 
 So the only administrator is stuck when they forget their password, or lose their authenticator without a usable recovery code. When nobody can let them back in, the auth server's `recover` command can.
 
-An authenticator that refuses every code, the right one included, was disabled after 100 wrong codes in a row, and the [audit log](/concepts/audit-log/) records `otp_authenticator_disabled`. An active set of recovery codes still works for sign-in and step-up. If the audit log shows `recovery_codes_disabled`, that set is locked too. Treat the password as compromised. Set a new password first and then turn off two-factor authentication. An administrator who signed in with a recovery code does both under **Account** from that session—changing the password first under **Account**, **Change password**, then turning off two-factor authentication and setting up a replacement under **Account**, **Two-factor authentication**. Otherwise, in the admin console, one save on the user's **Authentication** tab does both in that order. With `recover`, it's one run with both `--password-stdin` and `--remove-otp`. The administrator then signs in with the new password and sets up a new authenticator. See [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
+An authenticator that refuses every code, the right one included, was disabled after 100 wrong codes in a row, and the [audit log](/concepts/audit-log/) records `otp_authenticator_disabled`. An active set of recovery codes still works for sign-in and step-up. If the audit log shows `recovery_codes_disabled`, that set is locked too. Treat the password as compromised. Set a new password first and then turn off two-factor authentication. An administrator who signed in with a recovery code does both on the auth server's account pages from that session—changing the password first on `/account/password`, then turning off two-factor authentication and setting up a replacement on `/account/otp`. Otherwise, in the admin console, one save on the user's **Authentication** tab does both in that order. With `recover`, it's one run with both `--password-stdin` and `--remove-otp`. The administrator then signs in with the new password and sets up a new authenticator. See [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
 
 **Another administrator can let them back in.** Any user with `authserver:manage` can open **Admin**, **Users**, the user, and their **Authentication** tab, then type a new password in **New password**, or turn off **Enabled** under **Two-factor authentication**, and click **Save**. So the best fix comes before the problem: give `authserver:manage` to a second person.
 
@@ -110,7 +110,7 @@ One run can combine several flags. Type the new password at the first line, wher
 When you don't need a new password, leave out the first line, the pipe and `--password-stdin`.
 
 <Aside type="danger">
-**Don't give the password with `--password` on a server.** A password on the command line is kept in the shell's history and shown in the process list while the command runs. `sudo` writes its whole command line to the system log, and with an audit policy, the Kubernetes API server writes a `kubectl exec` command to its audit log. Keep `--password` for a script that has no other way to pass it, and when it was used, change the password under **Account**, **Change password** once the administrator is back in.
+**Don't give the password with `--password` on a server.** A password on the command line is kept in the shell's history and shown in the process list while the command runs. `sudo` writes its whole command line to the system log, and with an audit policy, the Kubernetes API server writes a `kubectl exec` command to its audit log. Keep `--password` for a script that has no other way to pass it, and when it was used, change the password on the auth server's **Password** page (`/account/password`) once the administrator is back in.
 </Aside>
 
 The recovery doesn't reset the limits on wrong passwords. If the sign-in page then says "Too many attempts", first stop whatever is still making attempts. [Too many attempts or 429](/troubleshooting/too-many-attempts-or-429/) says which limits a restart of the auth server resets and which only time does.

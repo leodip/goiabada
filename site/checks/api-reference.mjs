@@ -40,7 +40,6 @@ const accountResources = new Map([
 	['remembered-browsers', 'Remembered browsers'],
 	['logout-request', 'Sign-out'],
 	['export', 'Data download'],
-	['deletion', 'Account deletion'],
 ]);
 
 const methods = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];

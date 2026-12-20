@@ -1,0 +1,134 @@
+---
+title: Let users manage their account
+description: Launch auth server account cards from your app, link to the Account Hub, or build your own forms with the Account API.
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+
+This guide helps you let signed-in users change their profile, password, email address, two-factor authentication, sessions and connected applications, download their data, or delete their account.
+
+Goiabada offers three ways to do it, and you can combine them:
+
+| Option | Best for | Scope needed | Works for administrators |
+|---|---|---|---|
+| **Single-card launch** | Linking from your app's own settings menu to a focused auth server page (such as **Change password**, **Two-factor authentication** or **Delete your account**) and returning to your app | None | Yes |
+| **Account Hub** | Letting users reach all self-service pages at `/account` on the auth server, including from off-the-shelf OpenID Connect apps | None | Yes |
+| **Account API** | Building your own account screens inside your app: Tier 1 for profile data (any client), Tier 2 for security-sensitive actions ([Trusted First-Party](/concepts/clients/#trusted-first-party) clients only) | `authserver:manage-account` | Tier 1 only (Tier 2 refuses administrators) |
+
+For security-sensitive changes, launching a single card on the auth server is the simplest option: the auth server handles fresh authentication, step-up codes, branding and return navigation itself, and your app never handles credentials or needs `authserver:manage-account`. Account deletion is available only through the auth server's card (and the Account Hub), never through the Account API.
+
+## Launch an account card
+
+A card launch sends the browser to one focused page on the auth server—drawn in your client's [brand](/concepts/clients/#brand)—and brings the user back to your app when they finish or cancel.
+
+<Steps>
+
+1. In the admin console, open **Admin**, **Clients**, your client, and its **Account return URIs** tab. Add the exact URL where the user should return, such as `https://app.example.com/settings`, and click **Save**. Your client must use a browser sign-in flow (authorization code or implicit), and the auth server matches `return_to` byte for byte against this tab alone—redirect URIs and sign-out redirect URIs don't count.
+
+2. When the user clicks a button in your app (such as **Change password** or **Two-factor authentication**), submit a top-level `POST` form to `/account/launch/{card}` on the auth server, sending your `client_id`, the user's ID token as `id_token_hint`, your registered `return_to`, a fresh random `state`, and optionally `ui_locales`:
+
+   ```http
+   POST /account/launch/password HTTP/1.1
+   Host: auth.example.com
+   Content-Type: application/x-www-form-urlencoded
+
+   client_id=my-app&id_token_hint=eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiJ9...&return_to=https%3A%2F%2Fapp.example.com%2Fsettings&state=af0ifjsldkj&ui_locales=en
+   ```
+
+   The auth server parks the request and answers `303 See Other` to `GET /account/launch/{card}?request_handle=…`, keeping the ID token out of browser history and proxy access logs.
+
+3. If the card requires a recent sign-in (or the browser is signed in as another user), the auth server walks the user through fresh authentication first, then shows the card.
+
+4. When the user finishes, cancels, or deletes their account, the auth server sends the browser back to your `return_to` with a coarse `status` and your `state`:
+
+   ```http
+   HTTP/1.1 302 Found
+   Location: https://app.example.com/settings?status=done&state=af0ifjsldkj
+   ```
+
+   Check that `state` matches what you sent. `status` is always one of `done`, `cancelled` or `deleted`—the return URL never carries profile details or sensitive values. On `deleted`, end your app's own session for the user.
+
+</Steps>
+
+### GET fallback and encrypted hints
+
+If your app can't submit a top-level form, you can send the same parameters on `GET /account/launch/{card}`. The auth server redirects immediately to the card with an opaque `flow` parameter so the ID token stays off the card's URL, though a GET launch still leaves `id_token_hint` in browser history and proxy logs.
+
+An expired ID token still works as `id_token_hint` (its signature, issuer and audience are checked, and `aud` must match `client_id`). A confidential client can also encrypt `id_token_hint` with a key derived from its client secret, using the same scheme as [encrypting the logout hint](/reference/endpoints/logout/#encrypting-the-hint).
+
+### Available cards
+
+| Card slug | Page | Fresh sign-in required |
+|---|---|---|
+| `profile` | Profile | Live session |
+| `picture` | Picture | Live session |
+| `phone` | Phone | Live session |
+| `address` | Address | Live session |
+| `legal-documents` | Legal documents | Live session |
+| `sessions` | Sessions and remembered browsers | Live session |
+| `applications` | Connected applications | Live session |
+| `recovery-codes` | Recovery codes | Live session to view status; fresh sign-in to generate or delete |
+| `email` | Email and sign-in username | Fresh sign-in (5 minutes, no remembered browser); verification codes require no remembered browser |
+| `password` | Change password | Fresh sign-in (5 minutes, no remembered browser) |
+| `otp` | Two-factor authentication | Fresh sign-in (5 minutes, no remembered browser) |
+| `data` | Download your data | Fresh sign-in (5 minutes, no remembered browser) |
+| `delete` | Delete your account | Fresh sign-in started for this launch (no remembered browser) |
+
+## Link to the Account Hub
+
+The auth server serves a full self-service Account Hub at `/account` (such as `https://auth.example.com/account`), with direct links to all thirteen pages above. Anyone can open it directly—and the `profile` OpenID Connect claim points straight to `/account/profile` on the auth server.
+
+**Enable Account Hub** under **Admin**, **General** is on by default. Turn it off only when every app launches individual cards itself; off-the-shelf OpenID Connect apps can't launch cards, so turning the Hub off leaves their users with no way to reach their account settings or replace lost recovery codes.
+
+## Build your own UI with the Account API
+
+If you want account screens inside your own app, ask for `authserver:manage-account` when the user signs in and call the [Account API](/reference/api/authentication/#call-the-account-api). The API is split into two tiers:
+
+- **Tier 1** works for any client, and for administrators too: profile, profile picture, phone, address, legal-document acceptances, recovery-code status and sign-out preparation.
+- **Tier 2** requires your client to have [**Trusted First-Party**](/concepts/clients/#trusted-first-party) turned on under **Admin**, **Clients**, **Settings** (settable only by a full administrator holding `authserver:manage`), and refuses administrator accounts with `403 ADMIN_ACCOUNT_NOT_ALLOWED`.
+  - **Tier 2a** covers sessions, remembered browsers, connected applications, consents, and email-verification follow-ups (the email follow-ups also refuse tokens issued via a remembered browser).
+  - **Tier 2b** covers email address, sign-in username, password, two-factor authentication, recovery-code generation/deletion, and personal-data export.
+
+<Aside type="note">
+Account deletion isn't exposed on the Account API. Even in a Trusted First-Party app, launch `/account/launch/delete` to let users delete their account.
+</Aside>
+
+### Fresh sign-in confirmation for Tier 2b
+
+Tier 2b operations accept no confirmation password in the request body—sending `password` or `currentPassword` (in any letter case) is refused with `400 PASSWORD_FIELD_NOT_ACCEPTED`. Instead, they require a token from a recent sign-in (`auth_time` within 5 minutes), at least `urn:goiabada:level2_optional`, and without `remembered_browser` in `amr`.
+
+When a token doesn't satisfy those checks, the auth server answers `401 Unauthorized` with an [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470.html) `WWW-Authenticate` challenge:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer realm="goiabada", error="insufficient_user_authentication", error_description="This endpoint requires a more recent sign-in, or a stronger one.", acr_values="urn:goiabada:level2_optional", max_age="300", DPoP realm="goiabada", algs="ES256 ES384 ES512 PS256 PS384 PS512 RS256 RS384 RS512 Ed25519 EdDSA"
+Content-Type: application/json
+
+{"error_code":"INSUFFICIENT_USER_AUTHENTICATION","error_description":"This endpoint requires a more recent sign-in, or a stronger one."}
+```
+
+<Steps>
+
+1. Before showing a Tier 2b form—or when an API call returns `401` with `error="insufficient_user_authentication"`—check the user's `auth_time`, `acr` and `amr` from their ID token.
+
+2. If the sign-in is older than 5 minutes, below `urn:goiabada:level2_optional`, or carries `remembered_browser` in `amr`, send the browser to `/auth/authorize` with `max_age=300` and `acr_values=urn:goiabada:level2_optional` (and `prompt=login` if you want to prompt unconditionally):
+
+   ```http
+   GET /auth/authorize?client_id=my-app&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&response_type=code&scope=openid%20authserver%3Amanage-account&acr_values=urn%3Agoiabada%3Alevel2_optional&max_age=300&code_challenge=...&code_challenge_method=S256&state=... HTTP/1.1
+   Host: auth.example.com
+   ```
+
+3. Redeem the new authorization code for a fresh access token, and call the Tier 2b endpoint with it.
+
+</Steps>
+
+Checking `auth_time`, `acr` and `amr` before rendering a sensitive form saves the user from filling it out only to be sent through step-up on submit.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="API authentication" description="How tokens authenticate to the Admin and Account APIs, and the full Tier 1 and Tier 2 lists." href="/reference/api/authentication/" />
+  <LinkCard title="Clients" description="Configure Account return URIs, Trusted First-Party, and consent." href="/concepts/clients/" />
+  <LinkCard title="API scopes" description="What authserver:manage-account grants and when consent is asked." href="/reference/api/scopes/" />
+  <LinkCard title="API errors" description="Error codes including ADMIN_ACCOUNT_NOT_ALLOWED and PASSWORD_FIELD_NOT_ACCEPTED." href="/reference/api/errors/" />
+</CardGrid>
