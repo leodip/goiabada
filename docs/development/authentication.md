@@ -2605,8 +2605,9 @@ have plain names, which section 2.2.2 allows.
     not count). Bringing the count from above zero to zero rolls back the transaction and answers
     `409 LAST_ADMINISTRATOR` with nothing audited (#402 decisions 10 to 12, #1116 decision 14,
     #1274).
-- `/api/v1/account/*` - User self-service API (base chain: `RequireValidSession`,
-  `RequireUserBoundToken`, `RequireBearerTokenScopeAnyOf(authserver:manage-account)`).
+- `/api/v1/account/*` - User self-service API (base chain in `routes.go`: `APIDebug` →
+  `JWTAuthorizationHeaderToContext` → `RequireBearerTokenScope(authserver:manage-account)` →
+  `RequireUserBoundToken` → `RequireValidSession` → `TokenPageClient`).
   All self-service business logic (except the OAuth-specific `POST /api/v1/account/logout-request`)
   lives in plain-value operations under `internal/accountops/` so `/api/v1/account/*` handlers and
   browser-session account cards share one implementation of validation, row locks, last-administrator
@@ -2619,17 +2620,21 @@ have plain names, which section 2.2.2 allows.
     `GET /legal-document-acceptances`, `GET /recovery-codes` (status only), and
     `POST /logout-request`.
   - **Tier 2 guards:** Every Tier 2 route mounts `RequireTrustedFirstPartyClient` (checking
-    `Client.TrustedFirstParty && !Client.IsSystemLevelClient()`, answering `403 CLIENT_NOT_ALLOWED`
-    with `insufficient_scope`) followed by `RefuseAdministratorAccountAPI` (reading
-    `reqctx.TokenHoldsAdministrativePermissionFrom`, populated by `RequireValidSession` from
-    `liveness.Verdict.HoldsAdministrativePermission` on live `permissionAccessToken` reads, failing
-    closed with `500` if absent, and answering `403 ADMIN_ACCOUNT_NOT_ALLOWED` with
-    `insufficient_scope` for any user holding any of the 17 administrative permissions directly,
-    via a role, or via a group). `PUT /api/v1/admin/clients/{id}/trusted-first-party` toggles
-    `TrustedFirstParty` (`abilities.ClientsTrustedFirstPartyWrite` -> `authserver:manage`, refuses
-    `admin-console-client` with `400`, logs `updated_client_trusted_first_party`). A client with
-    `TrustedFirstParty == true` is also treated as an administrator client by the `manage-clients`
-    target ceiling (`isAdministratorClient`).
+    `Client.IsTrustedFirstParty()`, i.e. `Client.TrustedFirstParty && !Client.IsSystemLevelClient()`,
+    answering `403 CLIENT_NOT_ALLOWED` with `insufficient_scope`) followed by
+    `RefuseAdministratorAccountAPI` (reading `reqctx.ActingUserIsAdministratorFrom`, populated by
+    `RequireValidSession` via `reqctx.WithActingUserIsAdministrator` from
+    `liveness.Verdict.UserIsAdministrator` when `liveness.Verdict.UserPermissionScopesLoaded` is
+    true on live `permissionAccessToken` reads, failing closed with `500` if absent, and answering
+    `403 ADMIN_ACCOUNT_NOT_ALLOWED` with `insufficient_scope` for any user holding any of the 17
+    administrative permissions directly, via a role, or via a group).
+    `PUT /api/v1/admin/clients/{id}/trusted-first-party` toggles `TrustedFirstParty` (mounted under
+    `abilities.ClientsWrite` with `withCeilings(ceilingTarget)` and gated inside the handler on
+    `callerHoldsManage` so only `authserver:manage` may call it, refusing `admin-console-client`
+    with `400`, logging `updated_client_trusted_first_party`). A client with
+    `TrustedFirstParty == true` is also reserved for `authserver:manage` by the client target
+    ceiling (`clientTargetCeilingStatus`), without marking it an administrator in
+    `clientAdministrativeStatus` / role-reach reporting.
   - **Tier 2a plain (9 routes, no step-up):** `GET`/`DELETE /sessions{,/{id}}`,
     `GET`/`DELETE /remembered-browsers{,/{managementId}}`, `POST /remembered-browsers/forget-all`,
     `GET`/`DELETE /connected-clients{,/{clientId}}`, `GET`/`DELETE /consents{,/{id}}`.
@@ -2649,7 +2654,7 @@ have plain names, which section 2.2.2 allows.
   - **No request-body passwords & retired deletion:** None of the Tier 2b mutation endpoints accept
     confirmation passwords (`decodeAccountMutationBody` rejects top-level `password` or
     `currentPassword` matched case-insensitively with `400 PASSWORD_FIELD_NOT_ACCEPTED`, and
-    `PUT /otp` still rejects `secretKey` with `400 INVALID_REQUEST`). `POST /api/v1/account/deletion`
+    `PUT /otp` still rejects `secretKey` with `400 SECRET_KEY_NOT_ACCEPTED`). `POST /api/v1/account/deletion`
     is retired (`404`); account deletion is exclusively browser-card driven on the auth server.
   - **RFC 9470 step-up semantics:** `RequireRecentAuthentication` refuses a token whose `auth_time`
     is older than the maximum age, whose `acr` ranks below the minimum, whose `amr` contains the

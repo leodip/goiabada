@@ -246,7 +246,8 @@
 "consent.scope.roles.description" = "您拥有的且允许此应用查看的角色"
 "consent.scope.offline_access.description" = "在您离开期间保持访问，无需再次询问您"
 "consent.scope.permission_template" = "资源 {{.resource}} 上的权限 {{.permission}}"
-"consent.scope.authserver_manage_account.description" = "代您管理账户：更改您的个人资料、电话、地址和头像，查看您的会话并将其退出登录，查看并忘记您已记住的浏览器，查看与您账户连接的应用并断开连接。更改电子邮件地址、密码或双因素认证仍需要您的密码。"
+"consent.scope.authserver_manage_account.description" = "代您管理个人资料：更改您的个人资料、电话、地址和头像，查看您已接受的法律文档，并检查您是否拥有恢复代码。"
+"consent.scope.authserver_manage_account.trusted_first_party_description" = "代您管理账户：更改您的个人资料、电话、地址和头像，查看您的会话并将其退出登录，查看并忘记您已记住的浏览器，查看与您账户连接的应用并断开连接。近期重新登录后，它还可以更改您的电子邮件地址、登录名、密码、双因素认证和恢复代码，并下载您的账户数据。"
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 

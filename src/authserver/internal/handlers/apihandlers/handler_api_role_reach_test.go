@@ -41,10 +41,12 @@ func TestHandleRoleReachGet(t *testing.T) {
 
 		database.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{20, 21}).Return([]record.Client{
 			{ID: 20, ClientIdentifier: "allowed-app", AdministrativeScopesAllowed: true},
-			{ID: 21, ClientIdentifier: "plain-svc"},
+			{ID: 21, ClientIdentifier: "trusted-first-party-svc", TrustedFirstParty: true},
 		}, nil).Once()
 		// Client 20 has AdministrativeScopesAllowed -> administrator without extra reads.
-		// Client 21 has no grants/roles/groups -> ordinary.
+		// Client 21 is Trusted First-Party without administrative permissions -> NOT an administrator
+		// for role-reach reporting (so adding an administrative permission to this role still warns
+		// that this client will become an administrator; #1278).
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientRole{}, nil).Once()
 		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientGroup{}, nil).Once()

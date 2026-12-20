@@ -317,12 +317,12 @@ func TestConsentScreenOwed(t *testing.T) {
 
 func TestBuildScopeInfoArray(t *testing.T) {
 	t.Run("Empty scope", func(t *testing.T) {
-		result := buildScopeInfoArray(context.Background(), "", nil)
+		result := buildScopeInfoArray(context.Background(), "", nil, false)
 		assert.Empty(t, result)
 	})
 
 	t.Run("Single ID token scope", func(t *testing.T) {
-		result := buildScopeInfoArray(context.Background(), "openid", nil)
+		result := buildScopeInfoArray(context.Background(), "openid", nil, false)
 		assert.Len(t, result, 1)
 		assert.Equal(t, ScopeInfo{
 			Scope:            "openid",
@@ -332,7 +332,7 @@ func TestBuildScopeInfoArray(t *testing.T) {
 	})
 
 	t.Run("Multiple ID token scopes", func(t *testing.T) {
-		result := buildScopeInfoArray(context.Background(), "openid profile email", nil)
+		result := buildScopeInfoArray(context.Background(), "openid profile email", nil, false)
 		assert.Len(t, result, 3)
 		assert.Equal(t, ScopeInfo{
 			Scope:            "openid",
@@ -352,7 +352,7 @@ func TestBuildScopeInfoArray(t *testing.T) {
 	})
 
 	t.Run("Offline access scope", func(t *testing.T) {
-		result := buildScopeInfoArray(context.Background(), "openid offline_access", nil)
+		result := buildScopeInfoArray(context.Background(), "openid offline_access", nil, false)
 		assert.Len(t, result, 2)
 		assert.Equal(t, ScopeInfo{
 			Scope:            "offline_access",
@@ -366,7 +366,7 @@ func TestBuildScopeInfoArray(t *testing.T) {
 		wantDesc := i18n.T(ctx, "consent.scope.roles.description")
 		assert.NotEqual(t, "consent.scope.roles.description", wantDesc)
 
-		result := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid"})
+		result := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid"}, false)
 		assert.Len(t, result, 2)
 		assert.True(t, result[0].AlreadyConsented)
 		assert.Equal(t, ScopeInfo{
@@ -375,13 +375,29 @@ func TestBuildScopeInfoArray(t *testing.T) {
 			AlreadyConsented: false,
 		}, result[1])
 
-		consented := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid roles"})
+		consented := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid roles"}, false)
 		assert.Len(t, consented, 2)
 		assert.True(t, consented[1].AlreadyConsented)
 	})
 
+	t.Run("Manage account scope distinguishes ordinary and Trusted First-Party clients", func(t *testing.T) {
+		ctx := context.Background()
+		ordinary := buildScopeInfoArray(ctx, "openid authserver:manage-account", nil, false)
+		assert.Len(t, ordinary, 2)
+		assert.Equal(t, i18n.T(ctx, "consent.scope.authserver_manage_account.description"), ordinary[1].Description)
+		assert.NotContains(t, ordinary[1].Description, "sessions")
+		assert.NotContains(t, ordinary[1].Description, "password")
+
+		tfp := buildScopeInfoArray(ctx, "openid authserver:manage-account", nil, true)
+		assert.Len(t, tfp, 2)
+		assert.Equal(t, i18n.T(ctx, "consent.scope.authserver_manage_account.trusted_first_party_description"), tfp[1].Description)
+		assert.Contains(t, tfp[1].Description, "recent sign-in")
+		assert.NotContains(t, tfp[1].Description, "still needs your password")
+		assert.NotEqual(t, ordinary[1].Description, tfp[1].Description)
+	})
+
 	t.Run("Custom scope", func(t *testing.T) {
-		result := buildScopeInfoArray(context.Background(), "openid custom:read", nil)
+		result := buildScopeInfoArray(context.Background(), "openid custom:read", nil, false)
 		assert.Len(t, result, 2)
 		assert.Equal(t, ScopeInfo{
 			Scope:            "custom:read",
@@ -394,7 +410,7 @@ func TestBuildScopeInfoArray(t *testing.T) {
 		consent := &record.UserConsent{
 			Scope: "openid profile",
 		}
-		result := buildScopeInfoArray(context.Background(), "openid profile email", consent)
+		result := buildScopeInfoArray(context.Background(), "openid profile email", consent, false)
 		assert.Len(t, result, 3)
 		assert.True(t, result[0].AlreadyConsented)
 		assert.True(t, result[1].AlreadyConsented)
@@ -405,7 +421,7 @@ func TestBuildScopeInfoArray(t *testing.T) {
 		consent := &record.UserConsent{
 			Scope: "openid custom:read",
 		}
-		result := buildScopeInfoArray(context.Background(), "openid profile custom:read custom:write", consent)
+		result := buildScopeInfoArray(context.Background(), "openid profile custom:read custom:write", consent, false)
 		assert.Len(t, result, 4)
 		assert.True(t, result[0].AlreadyConsented)
 		assert.False(t, result[1].AlreadyConsented)
@@ -420,7 +436,7 @@ func TestBuildScopeInfoArray(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/auth/consent", nil)
 		req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
 
-		result := buildScopeInfoArray(req.Context(), "openid offline_access custom:read", nil)
+		result := buildScopeInfoArray(req.Context(), "openid offline_access custom:read", nil, false)
 		assert.Len(t, result, 3)
 		assert.Equal(t, "Identificar você por um ID exclusivo da sua conta", result[0].Description)
 		assert.Equal(t, "Manter o acesso enquanto você estiver ausente, sem pedir de novo", result[1].Description)

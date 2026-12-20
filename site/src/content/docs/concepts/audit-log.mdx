@@ -383,13 +383,13 @@ Remembered-browser events record committed changes without storing browser manag
 
 ### A user's own account
 
-These come from the Account API, which users reach through the admin console's account pages.
+These come from the auth server's account pages and from the Account API.
 
 | Event | Meaning |
 |---|---|
-| `updated_own_username` | A user confirmed their password and changed their own sign-in username. |
+| `updated_own_username` | A user changed their own sign-in username, from their account pages or through a Trusted First-Party Account API call with a recent sign-in. |
 | `updated_own_profile` | A user saved their own profile: names, nickname, username, website, gender, birth date, time zone, locale or page language. |
-| `requested_own_email_change` | A user asked to change their own email address, after confirming their password. The new address is stored as pending until verified, and recorded only as `email_digest`. |
+| `requested_own_email_change` | A user asked to change their own email address, from their account pages or through a Trusted First-Party Account API call with a recent sign-in. The new address is stored as pending until verified, and recorded only as `email_digest`. |
 | `cancelled_own_email_change` | A user cancelled a pending change to their own email address. |
 | `updated_own_email` | A user removed an optional email address (`removed` is true) or verified a pending address. On verification, the event records the new address as `email_digest` alongside `verified_email`. |
 | `sent_email_verification_message` | An email verification code was sent to a user's current or pending email address, recorded only as `email_digest`. |
@@ -399,7 +399,7 @@ These come from the Account API, which users reach through the admin console's a
 | `updated_own_address` | A user saved their own address. |
 | `updated_own_profile_picture` | A user uploaded or replaced their own profile picture. |
 | `deleted_own_profile_picture` | A user removed their own profile picture. |
-| `changed_password` | A user changed their own password, after confirming the current one. |
+| `changed_password` | A user changed their own password, from their account pages or through a Trusted First-Party Account API call with a recent sign-in. |
 | `enabled_otp` | A user set up an authenticator for two-factor authentication, on their account page or when a sign-in required it. |
 | `disabled_otp` | A user's authenticator was removed, by the user, by an administrator or by the `recover` command. If it was the user's last level 2 method, any recovery codes were deleted too. |
 | `recovery_codes_deleted` | The user, an administrator or the `recover` command removed the set, directly or by removing the last level 2 method. |

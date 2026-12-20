@@ -233,7 +233,8 @@
 "consent.scope.roles.description" = "Tutti i ruoli che hai e che questa applicazione può vedere"
 "consent.scope.offline_access.description" = "Mantenere l'accesso quando non sei presente, senza chiederti di nuovo il consenso"
 "consent.scope.permission_template" = "Permesso {{.permission}} sulla risorsa {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Gestire il tuo account per te: modificare profilo, telefono, indirizzo e immagine, vedere e chiudere le tue sessioni, vedere e dimenticare i tuoi browser ricordati, e vedere e disconnettere le applicazioni connesse al tuo account. Per cambiare email, password o autenticazione a due fattori serve comunque la tua password."
+"consent.scope.authserver_manage_account.description" = "Gestire il tuo profilo per te: modificare profilo, telefono, indirizzo e immagine, vedere i documenti legali che hai accettato e controllare se hai codici di recupero."
+"consent.scope.authserver_manage_account.trusted_first_party_description" = "Gestire il tuo account per te: modificare profilo, telefono, indirizzo e immagine, vedere e chiudere le tue sessioni, vedere e dimenticare i tuoi browser ricordati, e vedere e disconnettere le applicazioni connesse al tuo account. Con un accesso recente può anche cambiare email, nome di accesso, password, autenticazione a due fattori e codici di recupero, e scaricare i dati del tuo account."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 

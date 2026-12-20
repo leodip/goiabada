@@ -229,7 +229,8 @@
 "consent.scope.roles.description" = "Alle Rollen, die Sie haben und die diese Anwendung sehen darf"
 "consent.scope.offline_access.description" = "Den Zugriff auch in Ihrer Abwesenheit behalten, ohne Sie erneut zu fragen"
 "consent.scope.permission_template" = "Berechtigung {{.permission}} für Ressource {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Ihr Konto für Sie verwalten: Profil, Telefonnummer, Adresse und Bild ändern, Ihre Sitzungen anzeigen und beenden, Ihre gemerkten Browser anzeigen und vergessen sowie die mit Ihrem Konto verbundenen Anwendungen anzeigen und trennen. Änderungen an Ihrer E-Mail-Adresse, Ihrem Passwort oder Ihrer Zwei-Faktor-Authentifizierung erfordern weiterhin Ihr Passwort."
+"consent.scope.authserver_manage_account.description" = "Ihr Profil für Sie verwalten: Profil, Telefonnummer, Adresse und Bild ändern, Ihre akzeptierten rechtlichen Dokumente anzeigen und prüfen, ob Sie Wiederherstellungscodes haben."
+"consent.scope.authserver_manage_account.trusted_first_party_description" = "Ihr Konto für Sie verwalten: Profil, Telefonnummer, Adresse und Bild ändern, Ihre Sitzungen anzeigen und beenden, Ihre gemerkten Browser anzeigen und vergessen sowie die mit Ihrem Konto verbundenen Anwendungen anzeigen und trennen. Bei einer kürzlichen Anmeldung kann es außerdem Ihre E-Mail-Adresse, Ihren Anmeldenamen, Ihr Passwort, Ihre Zwei-Faktor-Authentifizierung und Ihre Wiederherstellungscodes ändern sowie Ihre Kontodaten herunterladen."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 

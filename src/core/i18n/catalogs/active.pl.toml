@@ -263,7 +263,8 @@
 "consent.scope.roles.description" = "Role, które posiadasz i które ta aplikacja może zobaczyć"
 "consent.scope.offline_access.description" = "Utrzymywanie dostępu pod twoją nieobecność, bez ponownego pytania"
 "consent.scope.permission_template" = "Uprawnienie {{.permission}} do zasobu {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Zarządzanie twoim kontem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie i wylogowywanie sesji, przeglądanie i usuwanie zapamiętanych przeglądarek oraz przeglądanie i odłączanie aplikacji połączonych z twoim kontem. Zmiana adresu e-mail, hasła lub uwierzytelniania dwuskładnikowego nadal wymaga twojego hasła."
+"consent.scope.authserver_manage_account.description" = "Zarządzanie twoim profilem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie zaakceptowanych dokumentów prawnych oraz sprawdzanie, czy masz kody zapasowe."
+"consent.scope.authserver_manage_account.trusted_first_party_description" = "Zarządzanie twoim kontem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie i wylogowywanie sesji, przeglądanie i usuwanie zapamiętanych przeglądarek oraz przeglądanie i odłączanie aplikacji połączonych z twoim kontem. Po niedawnym logowaniu aplikacja może też zmienić twój adres e-mail, nazwę logowania, hasło, uwierzytelnianie dwuskładnikowe i kody zapasowe oraz pobrać dane twojego konta."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 

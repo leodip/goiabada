@@ -50,7 +50,11 @@ func TestDisplayFmt_SessionRememberedBrowserAndScopes(t *testing.T) {
 	assert.Equal(t, "Chrome (macOS)", displayfmt.RememberedBrowserLabel(en, "Chrome", "macOS"))
 	assert.Equal(t, []displayfmt.ScopeWord{
 		{Scope: "openid", Description: i18n.T(en, "consent.scope.openid.description")},
+		{Scope: "authserver:manage-account", Description: i18n.T(en, "consent.scope.authserver_manage_account.description")},
 		{Scope: "billing:read", Description: "Permission read on resource billing"},
 		{Scope: "custom", Description: ""},
-	}, displayfmt.ScopeList(en, "openid billing:read custom"))
+	}, displayfmt.ScopeList(en, "openid authserver:manage-account billing:read custom"))
+	assert.Equal(t, []displayfmt.ScopeWord{
+		{Scope: "authserver:manage-account", Description: i18n.T(en, "consent.scope.authserver_manage_account.trusted_first_party_description")},
+	}, displayfmt.ScopeList(en, "authserver:manage-account", true))
 }

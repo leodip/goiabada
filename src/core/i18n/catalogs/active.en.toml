@@ -234,7 +234,8 @@
 "consent.scope.roles.description" = "Any roles you have that this application is allowed to see"
 "consent.scope.offline_access.description" = "Keep access while you're away, without asking you again"
 "consent.scope.permission_template" = "Permission {{.permission}} on resource {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, view and forget your remembered browsers, and see and disconnect the applications connected to your account. Changing your email, password or two-factor authentication still needs your password."
+"consent.scope.authserver_manage_account.description" = "Manage your profile for you: change your profile, phone, address and picture, see the legal documents you accepted, and check whether you have recovery codes."
+"consent.scope.authserver_manage_account.trusted_first_party_description" = "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, view and forget your remembered browsers, and see and disconnect the applications connected to your account. With a recent sign-in, it can also change your email, sign-in name, password, two-factor authentication and recovery codes, and download your account data."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 

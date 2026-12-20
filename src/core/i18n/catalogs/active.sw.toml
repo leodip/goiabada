@@ -260,7 +260,8 @@
 "consent.scope.roles.description" = "Majukumu yoyote uliyo nayo ambayo programu hii inaruhusiwa kuona"
 "consent.scope.offline_access.description" = "Endelea kuwa na ufikiaji ukiwa haupo, bila kukuuliza tena"
 "consent.scope.permission_template" = "Ruhusa {{.permission}} kwenye rasilimali {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Kudhibiti akaunti yako kwa niaba yako: kubadilisha wasifu wako, simu, anwani na picha, kuona na kumaliza vipindi vyako, kuona na kusahau vivinjari vyako vilivyokumbukwa, na kuona na kutenganisha programu zilizounganishwa na akaunti yako. Kubadilisha barua pepe yako, nenosiri au uthibitishaji wa hatua mbili bado kunahitaji nenosiri lako."
+"consent.scope.authserver_manage_account.description" = "Kudhibiti wasifu wako kwa niaba yako: kubadilisha wasifu wako, simu, anwani na picha, kuona nyaraka za kisheria ulizokubali, na kuangalia kama una misimbo ya kurejesha akaunti."
+"consent.scope.authserver_manage_account.trusted_first_party_description" = "Kudhibiti akaunti yako kwa niaba yako: kubadilisha wasifu wako, simu, anwani na picha, kuona na kumaliza vipindi vyako, kuona na kusahau vivinjari vyako vilivyokumbukwa, na kuona na kutenganisha programu zilizounganishwa na akaunti yako. Kwa kuingia hivi karibuni, inaweza pia kubadilisha barua pepe yako, jina la kuingia, nenosiri, uthibitishaji wa hatua mbili na misimbo ya kurejesha akaunti, na kupakua data ya akaunti yako."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 

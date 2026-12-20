@@ -37,7 +37,7 @@
         <p class="field-hint mt-1">{{ T $.ctx "account.applications.granted_label" }} <bdi dir="ltr">{{ DateTime $.ctx .Consent.GrantedAt }}</bdi></p>
         {{- end }}
         {{- $scopeStr := .GrantScope }}{{ if and (not $scopeStr) .Consent }}{{ $scopeStr = .Consent.Scope }}{{ end }}
-        {{- $words := ScopeList $.ctx $scopeStr }}
+        {{- $words := ScopeList $.ctx $scopeStr .TrustedFirstParty }}
         {{- if $words }}
         <ul class="mt-2 grid gap-1 text-sm text-ink-muted">
           {{- range $words }}

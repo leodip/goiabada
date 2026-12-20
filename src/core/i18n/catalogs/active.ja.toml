@@ -241,7 +241,8 @@
 "consent.scope.roles.description" = "あなたが持つロールのうち、このアプリケーションに閲覧が許可されているもの"
 "consent.scope.offline_access.description" = "あなたが利用していない間も、再確認せずにアクセスを維持"
 "consent.scope.permission_template" = "リソース {{.resource}} に対する権限 {{.permission}}"
-"consent.scope.authserver_manage_account.description" = "あなたに代わってアカウントを管理：プロフィール、電話番号、住所、画像の変更、セッションの確認とログアウト、記憶されたブラウザーの確認と忘却、アカウントに接続されたアプリケーションの確認と接続解除。メールアドレス、パスワード、二要素認証の変更には、引き続きパスワードが必要です。"
+"consent.scope.authserver_manage_account.description" = "あなたに代わってプロフィールを管理：プロフィール、電話番号、住所、画像の変更、同意済みの法的文書の確認、リカバリーコードの有無の確認。"
+"consent.scope.authserver_manage_account.trusted_first_party_description" = "あなたに代わってアカウントを管理：プロフィール、電話番号、住所、画像の変更、セッションの確認とログアウト、記憶されたブラウザーの確認と忘却、アカウントに接続されたアプリケーションの確認と接続解除。直近のログインがあれば、メールアドレス、ログイン名、パスワード、二要素認証、リカバリーコードの変更やアカウントデータのダウンロードも行えます。"
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 

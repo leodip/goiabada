@@ -301,7 +301,7 @@ test("Trusted First-Party asks first when turning on, saves, unticks without ask
   const editor = await signInToConsole(browser, editorUser, `/admin/clients/${client.id}/settings`);
   try {
     await expect(editor.page.locator("#btnSave")).toHaveCount(0);
-    await expect(detail(editor.page, "Trusted First-Party")).toHaveText("Yes");
+    await expect(detail(editor.page, "Trusted first-party client")).toHaveText("Yes");
   } finally {
     await editor.context.close();
   }

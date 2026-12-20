@@ -28,9 +28,10 @@ type ScopeInfo struct {
 
 // buildScopeInfoArray is the consent screen's rows for scope, in its order, each marked consented
 // when consent holds it (consent may be nil). A claim scope and offline_access are described by
-// their own message, authserver:manage-account in plain words, and every other resource permission
-// by the generic template.
-func buildScopeInfoArray(ctx context.Context, scope string, consent *record.UserConsent) []ScopeInfo {
+// their own message, authserver:manage-account in plain words (distinguishing ordinary Tier-1
+// clients from Trusted First-Party clients that also hold Tier-2 access), and every other resource
+// permission by the generic template.
+func buildScopeInfoArray(ctx context.Context, scope string, consent *record.UserConsent, trustedFirstParty bool) []ScopeInfo {
 	scopeInfoArr := []ScopeInfo{}
 
 	if len(scope) == 0 {
@@ -48,10 +49,14 @@ func buildScopeInfoArray(ctx context.Context, scope string, consent *record.User
 			})
 		case scope == manageAccountScope:
 			// A client asking for this scope asks to edit the user's account through the Account API,
-			// which the generic template would not say (#509 decision 4).
+			// which the generic template would not say (#509 decision 4, #1278).
+			descKey := "consent.scope.authserver_manage_account.description"
+			if trustedFirstParty {
+				descKey = "consent.scope.authserver_manage_account.trusted_first_party_description"
+			}
 			scopeInfoArr = append(scopeInfoArr, ScopeInfo{
 				Scope:            scope,
-				Description:      i18n.T(ctx, "consent.scope.authserver_manage_account.description"),
+				Description:      i18n.T(ctx, descKey),
 				AlreadyConsented: consent != nil && consent.HasScope(scope),
 			})
 		default:
