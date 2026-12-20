@@ -769,7 +769,7 @@ function makePasswordToggle(button) {
 // and its aria-invalid, aria-describedby and autofocus.
 //
 // The field also takes the select's autocomplete token, off where it declares none (WCAG 2.2 SC
-// 1.3.5), which the HTML Standard allows on a text input for each purpose the account pages use
+// 1.3.5), which the HTML Standard allows on a text input for each searchable user-field purpose
 // (4.10.19.7.1, Autofill: country, language and tel-country-code are in its Text control group).
 // A browser's autofill then fills the field, not the hidden select, so a fill commits the option it
 // names (filledOption) to the select, whose change fires, and the field shows the choice. A fill

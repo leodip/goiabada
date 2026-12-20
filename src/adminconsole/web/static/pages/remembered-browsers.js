@@ -1,5 +1,5 @@
 // remembered-browsers.js handles forgetting one or all remembered browsers and retrying a failed
-// remembered-browser load on the Account Sessions page and a selected user's Sessions tab (#1170
+// remembered-browser load on a selected user's Sessions tab (#1170
 // decision 7). Each destructive action confirms in its standard accessible dialog first, prevents
 // double submission while a request is in flight, removes affected rows and switches to the
 // server-rendered empty state on success, preserves controls for retry on failure, manages focus

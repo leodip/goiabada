@@ -1,7 +1,7 @@
 {{define "remembered_browsers_section"}}
-{{- /* (args ctx browsers loadError canForget keyPrefix forgetURL forgetAllURL): shared
-     server-rendered Remembered browsers section for Account → Sessions and a selected user's
-     Sessions tab (#1170 decision 7). Browser and OS labels are approximate user-agent-derived
+{{- /* (args ctx browsers loadError canForget keyPrefix forgetURL forgetAllURL):
+     server-rendered Remembered browsers section for a selected user's Sessions tab
+     (#1170 decision 7). Browser and OS labels are approximate user-agent-derived
      text; html/template escapes them and <bdi> isolates their direction. */ -}}
 {{- $ctx := index . 0 }}
 {{- $browsers := index . 1 }}

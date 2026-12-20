@@ -80,7 +80,7 @@ var jsI18nBlockRe = regexp.MustCompile(`<script type="application/json" id="js-i
 
 // menuLabelRe captures the user menu button's label in menu_layout.html: the name and email in the
 // header's button. That is what a signed-in administrator reads at the top right of every admin
-// and account page, and reading it back off a rendered page is the only way to see it, because the
+// page, and reading it back off a rendered page is the only way to see it, because the
 // layout is a file no handler test ever executes.
 var menuLabelRe = regexp.MustCompile(`(?s)<span class="user-menu-who">(.*?)</span>\s*<span class="sr-only">`)
 

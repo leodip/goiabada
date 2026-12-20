@@ -58,7 +58,7 @@ type searchableOption struct {
 	CallingCode string `json:"callingCode"`
 }
 
-// The lists the cases search, written as the account pages draw them: a country by its flag and
+// The lists the cases search, written as the admin user pages draw them: a country by its flag and
 // name, a language by its tag and name, a phone country by its flag, a dash, its name and calling
 // code. The UK and its three Crown Dependencies share +44, and the United States and Canada +1.
 // The right-to-left lists are drawn from a right-to-left catalog, whose labels isolate a calling

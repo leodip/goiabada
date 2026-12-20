@@ -78,10 +78,8 @@ func (c *userSessionsAPIClient) ForgetAllUserRememberedBrowsers(_ context.Contex
 	return c.forgetAllErr
 }
 
-// The admin-side twin of the account page's case. The mapping is render.SessionInfos,
-// shared with the account page and tested there (#440); this case pins that this page's rows still
-// come through it. A guard added at one call site and absent from its sibling is exactly the shape
-// a change like this ships with (#281 decision 6).
+// Pins that this page's session rows come through render.SessionInfos (#440) and carry the raw
+// User-Agent header to the template (#281 decision 6).
 func TestHandleSessionsGet_BindsTheRawUserAgent(t *testing.T) {
 	const header = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15`
 
@@ -111,9 +109,8 @@ func TestHandleSessionsGet_BindsTheRawUserAgent(t *testing.T) {
 	assert.Equal(t, header, sessions[0].UserAgent)
 }
 
-// The admin-side twin of the account page's instants case, for the same reason the user-agent case
-// is written on every session page: an instant dropped on the way to the bind is invisible to
-// every render case (#373).
+// Pins that this page binds the session instants: an instant dropped on the way to the bind is
+// invisible to every render case (#373).
 func TestHandleSessionsGet_BindsTheSessionInstants(t *testing.T) {
 	started := time.Date(2026, 9, 14, 21, 3, 0, 0, time.UTC)
 	lastAccessed := time.Date(2026, 9, 17, 8, 45, 0, 0, time.UTC)
@@ -180,10 +177,9 @@ func TestHandleSessionsGet_BindsIsCurrentFromTheResponse(t *testing.T) {
 	assert.False(t, sessions[1].IsCurrent)
 }
 
-// The admin-side twin of the account page's case, written here for the reason every case in this
-// trio is written three times: the comparison is made by hand in three files, and a case in two of
-// them cannot see the third going wrong. An administrator viewing their own user row can delete
-// their own session from this page, which is the outcome the answer below turns on (#373).
+// Pins that this handler computes IsCurrentSession from the deleted row: an administrator viewing
+// their own user row can delete their own session from this page, which is the outcome the answer
+// below turns on (#373).
 func TestHandleSessionsPost_TheAnswerFollowsIsCurrentOnTheRow(t *testing.T) {
 	const deleting = 5
 

@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Every value the console's layouts, shared partials, card pages and Account pages show or take is
+// Every value the console's layouts, shared partials, and card pages show or take is
 // classified by its direction (#936 decisions 3 and 4): a value left to right by nature, an
 // address, a URL, an identifier, a code, a key, a version, an IP address or a formatted date, reads
 // left to right in a field marked dir="ltr", in a monospace element marked so, or in an inline
@@ -176,7 +176,7 @@ func TestRender_SettingsUnavailableShowsTheRequestIdLeftToRight(t *testing.T) {
 }
 
 // The brand's footer shows its links' labels as free text, and its support address and number left
-// to right, on a card page and on an Account page.
+// to right, on a card page.
 func TestRender_TheConsolesFooterValuesAreMarkedByTheirDirection(t *testing.T) {
 	brand := footerBrand(footerLinks[1:2], "help@acme.example", "", "+442079460958")
 	for _, p := range []consolePage{homeConsolePage} {
@@ -250,10 +250,10 @@ func TestRender_TheBrandSampleMarksItsValuesByTheirDirection(t *testing.T) {
 	}
 }
 
-// consoleCardAndAccountPages are the pages this classification covers that the console draws in a
+// consoleCardPages are the pages this classification covers that the console draws in a
 // layout: every template but the admin pages, the layouts and the partials, and the settings
 // unavailable page, which is parsed alone and names no application.
-func consoleCardAndAccountPages(t *testing.T) []string {
+func consoleCardPages(t *testing.T) []string {
 	t.Helper()
 	entries, err := fs.ReadDir(web.TemplateFS(), ".")
 	require.NoError(t, err)
@@ -284,7 +284,7 @@ func layoutOf(page string) string {
 	return "/layouts/menu_layout.html"
 }
 
-// Every card and Account page's <title> ends with the app's name, isolated in a right-to-left page
+// Every card page's <title> ends with the app's name, isolated in a right-to-left page
 // so a name like "Acme Portal!" keeps its punctuation at its own end, and written as it is in every
 // built-in language but Arabic, which isolates it too. A name in a right-to-left script is isolated
 // by its first strong letter.
@@ -297,7 +297,7 @@ func TestRender_EveryConsolePagesTitleIsolatesTheAppsName(t *testing.T) {
 		}
 		return drawConsoleValues(t, language, "/", layoutOf(page), page, bind, nil, &api.PublicSettingsResponse{AppName: appName})
 	}
-	for _, page := range consoleCardAndAccountPages(t) {
+	for _, page := range consoleCardPages(t) {
 		t.Run(page, func(t *testing.T) {
 			assert.Regexp(t, "<title>[^<]* – "+consoleFSI+"متجر"+consolePDI+"</title>",
 				draw(t, inLanguage("ar"), "متجر", page))

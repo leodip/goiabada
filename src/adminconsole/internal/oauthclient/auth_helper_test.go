@@ -426,13 +426,12 @@ func TestRedirToAuthorize_TheOrdinarySignInSendsNoPromptAndNoACRValues(t *testin
 	}
 }
 
-// The sign-in the Your data page sends the browser through after the Account API's step-up
-// challenge asks for a fresh sign-in at the level the challenge names: prompt=login and
-// acr_values, and still no max_age, which would replace the user's session (#782 decision 1). The
-// rest of the request and its handshake are the ordinary sign-in's.
+// A step-up sign-in after a step-up challenge asks for a fresh sign-in at the level the challenge
+// names: prompt=login and acr_values, and still no max_age, which would replace the user's session
+// (#782 decision 1). The rest of the request and its handshake are the ordinary sign-in's.
 func TestRedirToAuthorizeWith_SendsPromptAndACRValuesWhenAsked(t *testing.T) {
 	query, handshake := authorizeQuery(t, func(h *oauthclient.AuthHelper, w http.ResponseWriter, r *http.Request) error {
-		return h.RedirToAuthorizeWith(w, r, helperClientID, helperScope, "https://console.example/account/data",
+		return h.RedirToAuthorizeWith(w, r, helperClientID, helperScope, "https://console.example/admin/users/7/details",
 			oauthclient.SignInOptions{Prompt: "login", ACRValues: "urn:goiabada:level2_optional"})
 	})
 
@@ -448,7 +447,7 @@ func TestRedirToAuthorizeWith_SendsPromptAndACRValuesWhenAsked(t *testing.T) {
 	assert.Equal(t, "S256", query.Get("code_challenge_method"))
 	assert.Len(t, handshake, 6, "the six values the callback reads, and nothing else")
 	assert.Equal(t, handshake[sessionkeys.State], query.Get("state"))
-	assert.Equal(t, "https://console.example/account/data", handshake[sessionkeys.RedirectBack])
+	assert.Equal(t, "https://console.example/admin/users/7/details", handshake[sessionkeys.RedirectBack])
 }
 
 // Only the options that are set are sent: an empty option is no parameter at all, not an empty one.
@@ -512,4 +511,3 @@ func TestIsAuthenticated(t *testing.T) {
 		})
 	}
 }
-

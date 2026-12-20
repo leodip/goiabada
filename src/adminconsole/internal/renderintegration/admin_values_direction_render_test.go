@@ -41,8 +41,8 @@ func drawAdminValues(t *testing.T, language func(context.Context) context.Contex
 	return w.Body.String()
 }
 
-// The console's admin pages classify every value they show or take by its direction, as its
-// Account pages do (#936 decisions 3, 4 and 6): an identifier, an email, a username, a subject, an
+// The console's admin pages classify every value they show or take by its direction, as its card
+// pages do (#936 decisions 3, 4 and 6): an identifier, an email, a username, a subject, an
 // IP address, a key, an event name or a formatted date reads left to right in an inline
 // <bdi dir="ltr">, so its cell or line stays aligned with the page; a name, a description or a
 // title is isolated in a <bdi> of its own; a value in a <title>, a tooltip or an option goes

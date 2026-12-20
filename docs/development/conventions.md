@@ -111,8 +111,8 @@ for HTTP 403 + `error="step_up_required"`, navigates the full page once to the v
 `redirectUrl` via `goToStepUp` (suppressing success callbacks and replays), and fails visibly on
 unusable answers (#1171 decision 6). Which of the two kinds of writer a
 handler picks is the only decision it makes about an `apiClient` failure — except on step-up-guarded
-operations (account security/export writes and reads, all Admin API writes, `GetClientSecret`, and
-`GetUserExport`), which check `render.IsStepUpRequired` first and delegate to
+operations (all Admin API writes, `GetClientSecret`, and `GetUserExport`), which check
+`render.IsStepUpRequired` first and delegate to
 `render.HandleStepUpRedirect` (for navigations, form posts, and downloads) or
 `render.HandleStepUpJSON` (for scripted JSON and upload routes, answering 403 JSON with
 `error="step_up_required"`, localized `error_description`, and `redirectUrl`) before calling a

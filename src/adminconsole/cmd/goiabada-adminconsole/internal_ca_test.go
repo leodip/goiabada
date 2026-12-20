@@ -279,9 +279,9 @@ func TestMain_HandsTheInternalRootsToEveryClientItBuilds(t *testing.T) {
 // NewServer, which the route table builds the admin API client from. Only a signed-in page calls
 // the admin API, so the auth server here keeps the console's browser sessions for real, in memory,
 // and the test seals a signed-in administrator's session into it under the child's own session
-// keys, as the console would have after a sign-in. The child then serves /account/sessions to that
+// keys, as the console would have after a sign-in. The child then serves /admin/clients to that
 // session: the JWT middleware verifies the session's ID token against the JWKS it fetches, and the
-// page asks the admin API for the account's sessions. Both must reach the auth server, which only
+// page asks the admin API for /api/v1/admin/clients. Both must reach the auth server, which only
 // the CA GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE names signed, and the page must render. A main
 // handing NewServer nil leaves the admin API client on the system roots alone: the page answers
 // 500 and the admin API request never arrives.
@@ -320,7 +320,7 @@ func TestMain_HandsTheInternalRootsToTheServer(t *testing.T) {
 	}))
 
 	// The session a sign-in leaves: a signed ID token for the console's client and a token set
-	// granting the account scope, sealed under the keys the child is started with.
+	// granting authserver:manage, sealed under the keys the child is started with.
 	authenticationKey, err := hex.DecodeString(strings.Repeat("b1", 64))
 	require.NoError(t, err)
 	encryptionKey, err := hex.DecodeString(strings.Repeat("b2", 32))

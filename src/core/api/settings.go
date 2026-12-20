@@ -40,10 +40,10 @@ type PublicSettingsResponse struct {
 	// pages automatic, in the built-in colors.
 	Brand *PublicBrandResponse `json:"brand,omitempty"`
 
-	// AccountDeletionEnabled is whether users may delete their own account, which the admin
-	// console's account menu and page read, as SMTPEnabled gates Email verification. It is a
-	// policy, not data about anyone, so an anonymous caller learning it is harmless (#783
-	// decision 6).
+	// AccountDeletionEnabled is whether users may delete their own account. The admin console's
+	// user menu reads it to decide whether to show the Delete account launcher, while self-service
+	// deletion itself runs on the auth server. It is a policy, not data about anyone, so an
+	// anonymous caller learning it is harmless (#783 decision 6).
 	AccountDeletionEnabled bool `json:"accountDeletionEnabled"`
 
 	// AccountHubEnabled is whether authserver's /account Account Hub is enabled (#1276).

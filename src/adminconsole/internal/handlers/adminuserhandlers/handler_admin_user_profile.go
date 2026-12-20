@@ -202,8 +202,8 @@ func HandleProfilePost(
 		pagePath := fmt.Sprintf("/admin/users/%v/profile", user.ID)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		// An administrator who saved their own profile sees the page language the API stored on the
-		// next page, as a save in Account > Profile does; an edit of another user leaves the console's
-		// copy alone (#631 decision 7).
+		// next page, as returning from the auth server's profile card does; an edit of another user
+		// leaves the console's copy alone (#631 decision 7).
 		if signedInSubject(jwtInfo.IDToken) == user.Subject && user.Subject != "" {
 			sess.Values[sessionkeys.PageLanguage] = user.PageLanguage
 		}

@@ -52,8 +52,8 @@ func TestHandlers_NoCredentialQueryFallback(t *testing.T) {
 		`"secretKey"`,
 		`"base64Image"`,
 		`"verificationCode"`,
-		// A recovery code stands in for the one-time code on the Delete account page
-		// (#783 decision 2).
+		// Kept guarded as a credential field name (#783 decision 2) so no handler reads a
+		// recovery code through FormValue.
 		`"recoveryCode"`,
 		`"clientSecret"`,
 		// The four form_post arrivals at /auth/callback. The authorization code is a

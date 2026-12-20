@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// An Account page and a card carry their data-page value on <body>, the value the styling
-// contract lists for them, in both layouts; an admin page, outside the contract, carries none
+// End-user card pages carry their data-page value on <body>, the value the styling
+// contract lists for them; an admin page, outside the contract, carries none
 // (#816 decisions 6 and 7).
 
 var bodyTagRe = regexp.MustCompile(`<body[^>]*>`)

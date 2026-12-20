@@ -53,9 +53,8 @@ func NewAuthHelper(sealer handshakeSealer, baseURL, authServerBaseURL string, sa
 }
 
 // SignInOptions are the authorize request's optional parameters a sign-in may add. The ordinary
-// sign-in, RedirToAuthorize, sends neither; a page that needs a fresh, stronger sign-in than the
-// session's, as the Your data page does after the Account API's step-up challenge, asks for one
-// (#782 decision 1).
+// sign-in, RedirToAuthorize, sends neither; a step-up challenge for a protected admin operation
+// asks for a fresh, stronger sign-in than the session's (#782 decision 1).
 type SignInOptions struct {
 	// Prompt is OpenID Connect Core 1.0 section 3.1.2.1's prompt, such as "login", which asks the
 	// auth server to authenticate the user again even while their session is live.

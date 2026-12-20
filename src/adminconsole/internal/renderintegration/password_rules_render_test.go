@@ -1,7 +1,7 @@
 package renderintegration
 
-// The console's three pages that set a password, Account > Change password, Admin > Users > New
-// user and a user's Authentication tab, show under the new password's field the hint the auth
+// The console's two pages that set a password, Admin > Users > New user and a user's
+// Authentication tab, show under the new password's field the hint the auth
 // server's registration, activation and reset forms show for the stored policy, built from the rules
 // the public settings carry, on the first draw and on a refused one alike (#550 decision 11).
 
@@ -39,13 +39,9 @@ var nistRules = api.PasswordRulesResponse{MinLength: 15, RefusesCommon: true, Re
 var tooCommon = &apiclient.APIError{Code: "validator.password.too_common", Message: "Choose another.",
 	StatusCode: http.StatusBadRequest}
 
-// passwordPage is the auth server as the three pages reach it: the user being edited, and every
+// passwordPage is the auth server as the two pages reach it: the user being edited, and every
 // password write refused as common.
 type passwordPage struct{}
-
-func (passwordPage) UpdateAccountPassword(context.Context, string, *api.UpdateAccountPasswordRequest) (*api.UserResponse, error) {
-	return nil, tooCommon
-}
 
 func (passwordPage) CreateUserAdmin(context.Context, string, *api.CreateUserAdminRequest) (*api.CreateUserResponse, error) {
 	return nil, tooCommon
@@ -66,7 +62,7 @@ func (passwordPage) UpdateUserPassword(context.Context, string, int64, *api.Upda
 	return nil, tooCommon
 }
 
-// passwordPageCase is one draw of one of the three pages: the handler, the request and the
+// passwordPageCase is one draw of one of the two pages: the handler, the request and the
 // password input the hint belongs under.
 type passwordPageCase struct {
 	name    string
@@ -100,7 +96,7 @@ func passwordPageCases() []passwordPageCase {
 	}
 }
 
-// servePasswordPage draws one of the three pages in English, the stored policy's rules on the
+// servePasswordPage draws one of the two pages in English, the stored policy's rules on the
 // public settings, and returns the page.
 func servePasswordPage(t *testing.T, tc passwordPageCase, rules api.PasswordRulesResponse) string {
 	t.Helper()

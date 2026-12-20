@@ -483,9 +483,10 @@ A client ends one of its grants by sending a token of it.
 
 ### Disconnect
 A user, or an administrator acting for them, ends everything the user holds with one client.
-- Entry: `DELETE /api/v1/account/connected-clients/{clientId}` and
-  `DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}`, from the console's Account,
-  Applications page and a user's Connected clients tab; withdrawing a consent,
+- Entry: `POST /account/applications/disconnect` on the auth server's Applications card (via
+  `accountops`), `DELETE /api/v1/account/connected-clients/{clientId}` (Account API), and
+  `DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}` (from a user's Connected clients
+  tab in the admin console); withdrawing a consent,
   `DELETE /api/v1/account/consents/{id}` and `DELETE /api/v1/admin/user-consents/{id}`, is a
   disconnect of the consent's client (#135 decisions 1 and 2). The two `GET .../connected-clients`
   list the clients a user holds a stored consent or a live refresh token with (decision 4)

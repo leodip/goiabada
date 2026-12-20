@@ -20,13 +20,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The three console forms that ask for a name draw the family name first, then the given name, then
+// The two console forms that ask for a name draw the family name first, then the given name, then
 // the middle name, on a Japanese, Korean or Simplified Chinese page, and the given, middle and family
 // names in that order on every other; the order drawn is the tab order, and a refused name is the field
 // that takes the focus whichever order it is drawn in. The fields keep their names, so what is
 // posted does not change (#662 decision 11, #663 decision 2, #664 decision 2).
 
-// nameFormAPI is the auth server as the three name forms reach it: the user named 山田 太郎 as
+// nameFormAPI is the auth server as the two name forms reach it: the user named 山田 太郎 as
 // stored, and every save refused with the refusal of one name field.
 type nameFormAPI struct {
 	refusal error
@@ -44,19 +44,11 @@ func (a *nameFormAPI) UpdateUserProfile(context.Context, string, int64, *api.Upd
 	return nil, a.refusal
 }
 
-func (a *nameFormAPI) GetAccountProfile(context.Context, string) (*api.UserResponse, error) {
-	return a.stored(), nil
-}
-
-func (a *nameFormAPI) UpdateAccountProfile(context.Context, string, *api.UpdateUserProfileRequest) (*api.UserResponse, error) {
-	return nil, a.refusal
-}
-
 func (a *nameFormAPI) CreateUserAdmin(context.Context, string, *api.CreateUserAdminRequest) (*api.CreateUserResponse, error) {
 	return nil, a.refusal
 }
 
-// nameForm is one of the three forms: its page drawn fresh and its page drawn again for a refusal.
+// nameForm is one of the two forms: its page drawn fresh and its page drawn again for a refusal.
 type nameForm struct {
 	name    string
 	target  string
