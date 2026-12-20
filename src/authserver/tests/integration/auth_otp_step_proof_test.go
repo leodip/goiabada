@@ -131,9 +131,7 @@ func TestAuthOTPSetup_SessionEndedWhileWaitingRestartsAndEnrolsNothing(t *testin
 // the user changes their password via the account page meanwhile. Submitting a right code for the
 // shown key restarts from the password and stores no authenticator or recovery codes.
 func TestAuthOTPSetup_PasswordChangedWhileWaitingRestartsAndEnrolsNothing(t *testing.T) {
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
-	currentPassword := fake.Password(12)
-	setUserPassword(t, user, currentPassword)
+	accessToken, user, currentPassword := createTrustedFirstPartyUserAndToken(t)
 
 	client, redirectURI := createPublicClientAt(t, record.ACRLevel2Mandatory)
 
@@ -148,8 +146,7 @@ func TestAuthOTPSetup_PasswordChangedWhileWaitingRestartsAndEnrolsNothing(t *tes
 	// User changes their password as the account page changes it.
 	changeResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password",
 		accessToken, api.UpdateAccountPasswordRequest{
-			CurrentPassword: currentPassword,
-			NewPassword:     fake.Password(20),
+			NewPassword: fake.Password(20),
 		})
 	defer func() { _ = changeResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, changeResp.StatusCode)

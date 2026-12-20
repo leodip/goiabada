@@ -449,6 +449,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		clientA, secretA, redirectA := createIsolatedOptionalClient(t, true)
 		clientB, secretB, redirectB := createIsolatedOptionalClient(t, true)
 		accountClient, accountSecret, accountRedirect := createIsolatedOptionalClient(t, false)
+		require.NoError(t, database.SetClientTrustedFirstParty(context.Background(), nil, accountClient.ID, true))
 		level1Client, level1Secret, level1Redirect := createIsolatedClientAtACR(t, record.ACRLevel1, false)
 
 		user, password, otpSecret := createIsolatedOTPEnrolledUser(t)

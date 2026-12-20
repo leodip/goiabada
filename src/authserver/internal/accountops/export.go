@@ -3,6 +3,7 @@ package accountops
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -59,7 +60,7 @@ func PrepareAccountExport(
 
 	document, err := userexport.Load(ctx, database, user, in.Settings, in.BaseURL, exportedAt)
 	if err != nil {
-		if isErrorIs(err, rememberedbrowser.ErrOwnerNotFound) {
+		if errors.Is(err, rememberedbrowser.ErrOwnerNotFound) {
 			return AccountExportResult{UserID: user.ID}, ErrUserNotFound
 		}
 		return AccountExportResult{UserID: user.ID}, err

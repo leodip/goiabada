@@ -29,15 +29,142 @@ func createUserAccessTokenWithScope(t *testing.T, scope string) (string, *record
 	return accessToken, &code.User
 }
 
-// consoleAccessToken signs user in with password through the admin console's own client, as the
-// console does, and answers the Account API access token it is issued. createUserAccessTokenWithScope
-// signs in through a client it creates, and the Account API operations only the console's own client
-// may call refuse that token: deleting the account (#783), downloading its data (#782), and being
-// handed a setup key and turning two-factor authentication on (#943).
-func consoleAccessToken(t *testing.T, user *record.User, password string) string {
+// createTrustedFirstPartyClient creates an enabled authorization-code client marked Trusted
+// First-Party with DefaultACRLevel=level2_optional and ConsentRequired=false, plus one redirect
+// URI. For confidential clients (isPublic=false), clientSecret is non-empty.
+func createTrustedFirstPartyClient(t *testing.T, isPublic bool) (*record.Client, string, string) {
 	t.Helper()
-	return consoleAccessTokenWithScope(t, user, password,
+	ctx := context.Background()
+	var clientSecret string
+	var clientSecretEncrypted []byte
+	if !isPublic {
+		clientSecret = fake.LetterN(32)
+		var err error
+		clientSecretEncrypted, err = dataCipher.Encrypt(clientSecret)
+		require.NoError(t, err)
+	}
+	client := &record.Client{
+		ClientIdentifier:         "tfp-client-" + fake.LetterN(10),
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		IsPublic:                 isPublic,
+		ConsentRequired:          false,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		ClientSecretEncrypted:    clientSecretEncrypted,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, client))
+	require.NoError(t, database.SetClientTrustedFirstParty(ctx, nil, client.ID, true))
+	client.TrustedFirstParty = true
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+	redirectURI := &record.RedirectURI{ClientID: client.ID, URI: fake.URL()}
+	require.NoError(t, database.CreateRedirectURI(ctx, nil, redirectURI))
+	return client, clientSecret, redirectURI.URI
+}
+
+// trustedFirstPartyAccountToken signs user in with password through a fresh confidential Trusted
+// First-Party client at urn:goiabada:level2_optional for authserver:manage-account and returns
+// the issued access token.
+func trustedFirstPartyAccountToken(t *testing.T, user *record.User, password string) string {
+	t.Helper()
+	client, secret, redirectURI := createTrustedFirstPartyClient(t, false)
+	return trustedFirstPartyAccountTokenWithClient(t, client, secret, redirectURI, user, password,
 		"openid "+builtin.AuthServerResourceIdentifier+":"+builtin.ManageAccountPermissionIdentifier)
+}
+
+// trustedFirstPartyAccountTokenWithClient signs user in with password through client for scope
+// and returns the issued access token.
+func trustedFirstPartyAccountTokenWithClient(t *testing.T, client *record.Client, clientSecret, redirectURI string, user *record.User, password, scope string) string {
+	t.Helper()
+	tokens := trustedFirstPartyAccountTokenResponseWithClient(t, client, clientSecret, redirectURI, user, password, scope)
+	accessToken, ok := tokens["access_token"].(string)
+	require.True(t, ok, "trusted first-party client is issued an access token: %v", tokens)
+	return accessToken
+}
+
+// trustedFirstPartyAccountTokenResponseWithClient signs user in with password through client for
+// scope and returns the full token endpoint JSON response.
+func trustedFirstPartyAccountTokenResponseWithClient(t *testing.T, client *record.Client, clientSecret, redirectURI string, user *record.User, password, scope string) map[string]interface{} {
+	t.Helper()
+	state := fake.LetterN(16)
+	browser := createHTTPClient(t)
+	resp, err := browser.Get(appConfig.AuthServer.BaseURL + "/auth/authorize?" + url.Values{
+		"client_id":             {client.ClientIdentifier},
+		"redirect_uri":          {redirectURI},
+		"response_type":         {"code"},
+		"code_challenge_method": {"S256"},
+		"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+		"state":                 {state},
+		"nonce":                 {fake.LetterN(16)},
+		"scope":                 {scope},
+	}.Encode())
+	require.NoError(t, err)
+	location := assertRedirect(t, resp, "/auth/level1")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	location = assertRedirect(t, resp, "/auth/pwd")
+	_ = resp.Body.Close()
+	pwdPage := loadPage(t, browser, location)
+	resp = authenticateWithPassword(t, browser, location, pwdPage, user.Email, password)
+	_ = pwdPage.Body.Close()
+	location = assertRedirect(t, resp, "/auth/level1completed")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	for strings.Contains(resp.Header.Get("Location"), "/auth/level2") {
+		location = resp.Header.Get("Location")
+		_ = resp.Body.Close()
+		resp = loadPage(t, browser, location)
+	}
+	location = assertRedirect(t, resp, "/auth/completed")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	location = assertRedirect(t, resp, "/auth/issue")
+	_ = resp.Body.Close()
+	resp = loadPage(t, browser, location)
+	defer func() { _ = resp.Body.Close() }()
+	code, returnedState := getCodeAndStateFromURL(t, resp)
+	require.Equal(t, state, returnedState)
+
+	form := url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {client.ClientIdentifier},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {testCodeVerifier},
+	}
+	if !client.IsPublic {
+		form.Set("client_secret", clientSecret)
+	}
+	return postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token/", form)
+}
+
+// createTrustedFirstPartyUserAndToken creates a fresh non-admin user with authserver:manage-account
+// and signs them in through a confidential Trusted First-Party client at urn:goiabada:level2_optional.
+func createTrustedFirstPartyUserAndToken(t *testing.T) (string, *record.User, string) {
+	t.Helper()
+	return createTrustedFirstPartyUserAndTokenWithScope(t,
+		"openid profile email "+builtin.AuthServerResourceIdentifier+":"+builtin.ManageAccountPermissionIdentifier)
+}
+
+// createTrustedFirstPartyUserAndTokenWithScope creates a fresh non-admin user with
+// authserver:manage-account and signs them in through a confidential Trusted First-Party client
+// for scope.
+func createTrustedFirstPartyUserAndTokenWithScope(t *testing.T, scope string) (string, *record.User, string) {
+	t.Helper()
+	password := fake.Password(12) + "A1!"
+	user := &record.User{
+		Subject:       fake.UUID(),
+		Enabled:       true,
+		Email:         fake.Email(),
+		EmailVerified: true,
+		PasswordHash:  hashTestPassword(t, password),
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+	assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier))
+	client, secret, redirectURI := createTrustedFirstPartyClient(t, false)
+	token := trustedFirstPartyAccountTokenWithClient(t, client, secret, redirectURI, user, password, scope)
+	return token, user, password
 }
 
 // consoleAccessTokenWithScope signs user in with password through the admin console's own client

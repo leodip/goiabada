@@ -93,6 +93,10 @@ func (f *clientSettingsRecoveryFakeAPI) UpdateClientAdministrativeScopes(_ conte
 	return &f.getResponses[0].Client, nil
 }
 
+func (f *clientSettingsRecoveryFakeAPI) UpdateClientTrustedFirstParty(_ context.Context, _ string, _ int64, _ *api.UpdateClientTrustedFirstPartyRequest) (*api.ClientResponse, error) {
+	return &f.getResponses[0].Client, nil
+}
+
 func (f *clientSettingsRecoveryFakeAPI) UpdateClientBrand(_ context.Context, _ string, _ int64, _ *api.UpdateClientBrandRequest) (*api.ClientResponse, error) {
 	f.brandCalls++
 	if f.brandErr != nil {

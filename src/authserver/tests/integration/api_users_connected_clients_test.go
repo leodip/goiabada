@@ -74,8 +74,9 @@ func disconnectUser(t *testing.T, accessToken string, userID, clientID any) (int
 func TestAPIUserConnectedClients_ListsEveryClientOfTheUser(t *testing.T) {
 	c := newConnectedUser(t)
 	adminToken, _ := createAdminClientWithToken(t)
-	console, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
+	tfpClient, err := database.GetClientByClientIdentifier(context.Background(), nil, c.tfpClient.identifier)
 	require.NoError(t, err)
+	require.NotNil(t, tfpClient)
 
 	hidden := &record.Client{
 		ClientIdentifier: "connected-hidden-" + fake.LetterN(8),
@@ -93,8 +94,8 @@ func TestAPIUserConnectedClients_ListsEveryClientOfTheUser(t *testing.T) {
 
 	rows, raw := listUserConnectedClients(t, adminToken, c.user.ID)
 	want := map[int64]api.ConnectedClientResponse{
-		console.ID: {ClientID: console.ID, ClientIdentifier: builtin.AdminConsoleClientIdentifier,
-			GrantScope: "openid authserver:manage-account"},
+		tfpClient.ID: {ClientID: tfpClient.ID, ClientIdentifier: tfpClient.ClientIdentifier,
+			ClientName: tfpClient.ClientIdentifier, GrantScope: "openid authserver:manage-account"},
 		c.x.client.ID: {ClientID: c.x.client.ID, ClientIdentifier: c.x.client.ClientIdentifier,
 			ClientName: c.x.client.ClientIdentifier, GrantScope: "openid profile"},
 		c.y.client.ID: {ClientID: c.y.client.ID, ClientIdentifier: c.y.client.ClientIdentifier,
@@ -107,12 +108,6 @@ func TestAPIUserConnectedClients_ListsEveryClientOfTheUser(t *testing.T) {
 	}
 	require.ElementsMatch(t, clientIDsOf(want), clientIDsOf(rows))
 	for id, row := range rows {
-		if id == console.ID {
-			// The console's name is whatever its seeded row shows; the rest is asserted.
-			row.ClientName = ""
-			row.ClientNameUnverified = false
-			row.ClientDescription = ""
-		}
 		assert.Equal(t, want[id], row, "client %s", row.ClientIdentifier)
 	}
 	assert.Contains(t, raw, `"consent":null`)

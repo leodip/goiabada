@@ -36,9 +36,17 @@ type DisconnectConnectedClientInput struct {
 	Settings *record.Settings
 }
 
+// ConnectedClientRow is a connected client entry with its live TrustedFirstParty
+// flag so server-rendered account cards can word authserver:manage-account
+// accurately without changing api.ConnectedClientResponse's wire shape.
+type ConnectedClientRow struct {
+	api.ConnectedClientResponse
+	TrustedFirstParty bool
+}
+
 // ListConnectedClients lists the caller's connected clients (those with stored
 // consents or live refresh tokens), marking CallerClientID as current.
-func ListConnectedClients(ctx context.Context, database ConnectedClientsDatabase, in ListConnectedClientsInput) ([]api.ConnectedClientResponse, error) {
+func ListConnectedClients(ctx context.Context, database ConnectedClientsDatabase, in ListConnectedClientsInput) ([]ConnectedClientRow, error) {
 	user, err := database.GetUserBySubject(ctx, nil, in.Subject)
 	if err != nil {
 		return nil, err
@@ -57,10 +65,13 @@ func ListConnectedClients(ctx context.Context, database ConnectedClientsDatabase
 		return nil, err
 	}
 
-	rows := make([]api.ConnectedClientResponse, 0, len(connected))
+	rows := make([]ConnectedClientRow, 0, len(connected))
 	for _, c := range connected {
 		isCurrent := in.CallerClientID != "" && c.Client.ClientIdentifier == in.CallerClientID
-		rows = append(rows, apimapping.ToAccountConnectedClientResponse(c.Client, c.Consent, c.GrantScope, isCurrent))
+		rows = append(rows, ConnectedClientRow{
+			ConnectedClientResponse: apimapping.ToAccountConnectedClientResponse(c.Client, c.Consent, c.GrantScope, isCurrent),
+			TrustedFirstParty:       c.Client.IsTrustedFirstParty(),
+		})
 	}
 	return rows, nil
 }

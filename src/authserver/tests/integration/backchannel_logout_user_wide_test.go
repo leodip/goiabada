@@ -208,17 +208,14 @@ func TestBackchannelLogout_DeletingAUserTellsEveryAppThatKnewThem(t *testing.T) 
 }
 
 // TestBackchannelLogout_DeletingTheirOwnAccountTellsEveryAppThatKnewThem: the user deletes their own
-// account from the admin console, which tells the same apps as an administrator's deletion. The
-// console's own session tells nothing: its client has no back-channel logout URI.
+// account through the Delete Account card, which tells the same apps as an administrator's deletion.
 func TestBackchannelLogout_DeletingTheirOwnAccountTellsEveryAppThatKnewThem(t *testing.T) {
 	holdOffCleanupSweep(t)
 	waitInParallel(t)
 	user := consoleSignInUser(t, "en")
-	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	a := newUserWideApps(t, user)
 
-	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
-	require.Equal(t, http.StatusOK, status, "body: %v", body)
+	deleteOwnAccountViaCard(t, user, deletionUserPassword)
 
 	// The user is gone, so the audit rows are not checked by user.
 	a.assertToldEverywhere(t, "")
@@ -264,9 +261,7 @@ func TestBackchannelLogout_APasswordResetTellsEveryAppThatKnewTheUser(t *testing
 func TestBackchannelLogout_TheUsersOwnPasswordChangeTellsTheOtherSessionsApps(t *testing.T) {
 	holdOffCleanupSweep(t)
 	waitInParallel(t)
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
-	current := "Curr3ntP4ss!"
-	setUserPassword(t, user, current)
+	accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 	kept, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, extractSidClaim(t, accessToken))
 	require.NoError(t, err)
 	require.NotNil(t, kept, "the caller's token names its session")
@@ -276,7 +271,7 @@ func TestBackchannelLogout_TheUsersOwnPasswordChangeTellsTheOtherSessionsApps(t 
 	onSession(t, kept, backchannelClient(t, a.adminToken, onKept.uri()))
 
 	resp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password", accessToken,
-		api.UpdateAccountPasswordRequest{CurrentPassword: current, NewPassword: fake.Password(20)})
+		api.UpdateAccountPasswordRequest{NewPassword: fake.Password(20)})
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", body)

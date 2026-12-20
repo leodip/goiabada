@@ -2057,46 +2057,41 @@ func TestLimitEmailVerificationSend_PerSubject(t *testing.T) {
 	})
 }
 
-// runAccountEmailChange drives one request through the email change's chain as routes.go mounts
-// it, LimitAccountEmailChange before LimitAccountPassword, and reports the status, whether the
-// handler ran, and the response. email is the address the body asks for, and failed is whether
-// the handler found the password wrong. A blank subject carries no token.
-func runAccountEmailChange(m *RateLimiter, subject, email string, failed bool) (int, bool, *httptest.ResponseRecorder) {
+// runAccountEmailChange drives one request through LimitAccountEmailChange and reports the status,
+// whether the handler ran, and the response. A blank subject carries no token.
+func runAccountEmailChange(m *RateLimiter, subject, email string) (int, bool, *httptest.ResponseRecorder) {
 	req := limiterRequest(http.MethodPut, "/api/v1/account/email",
-		strings.NewReader(fmt.Sprintf(`{"email":%q,"currentPassword":"pw"}`, email)))
+		strings.NewReader(fmt.Sprintf(`{"email":%q}`, email)))
 	if subject != "" {
 		req = req.WithContext(reqctx.WithValidatedToken(req.Context(), oauth.JWTToken{Claims: map[string]interface{}{"sub": subject}}))
 	}
 	rr := httptest.NewRecorder()
 	reached := false
-	m.LimitAccountEmailChange(m.LimitAccountPassword(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	m.LimitAccountEmailChange(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached = true
-		if failed {
-			m.RecordCredentialFailure(r)
-		}
 		w.WriteHeader(http.StatusTeapot)
-	}))).ServeHTTP(rr, req)
+	})).ServeHTTP(rr, req)
 	return rr.Code, reached, rr
 }
 
 // TestLimitAccountEmailChange_PerSubject is the email change's own tier. Asking for a change
 // mails a verification code to the requested address (uniqueness is checked only on confirmation
-// under #947 decision 6), so every request counts against the account, whatever the address and
-// whether the password was right: 5 per hour, refused in the API's own envelope with the window
-// as Retry-After, and audited once with the subject.
+// under #947 decision 6), so every request counts against the account, whatever the address:
+// 5 per hour, refused in the API's own envelope with the window as Retry-After, and audited once
+// with the subject.
 func TestLimitAccountEmailChange_PerSubject(t *testing.T) {
 	const budget = 5
 	const subject = "66666666-6666-6666-6666-666666666666"
 
-	t.Run("the sixth change is refused, each to a new address with the right password", func(t *testing.T) {
+	t.Run("the sixth change is refused, each to a new address", func(t *testing.T) {
 		m, auditLog := newAuditedTestMiddleware(nil, true)
 		for i := 0; i < budget; i++ {
-			if code, reached, _ := runAccountEmailChange(m, subject, fmt.Sprintf("probe%d@example.com", i), false); code != http.StatusTeapot || !reached {
+			if code, reached, _ := runAccountEmailChange(m, subject, fmt.Sprintf("probe%d@example.com", i)); code != http.StatusTeapot || !reached {
 				t.Fatalf("change %d: got code %d, handler reached %v; want %d and true",
 					i+1, code, reached, http.StatusTeapot)
 			}
 		}
-		code, reached, rr := runAccountEmailChange(m, subject, "probe-last@example.com", false)
+		code, reached, rr := runAccountEmailChange(m, subject, "probe-last@example.com")
 		if code != http.StatusTooManyRequests || reached {
 			t.Fatalf("change %d: got code %d, handler reached %v; want %d and false",
 				budget+1, code, reached, http.StatusTooManyRequests)
@@ -2116,35 +2111,15 @@ func TestLimitAccountEmailChange_PerSubject(t *testing.T) {
 		}
 	})
 
-	// A wrong password spends account_password too, which would refuse the sixth on its own, so
-	// the mix stays under that budget: four right, one wrong, and the sixth is still this tier's.
-	t.Run("a wrong password counts as a change too, and this tier refuses first", func(t *testing.T) {
-		m, auditLog := newAuditedTestMiddleware(nil, true)
-		for i := 0; i < budget; i++ {
-			runAccountEmailChange(m, subject, "same@example.com", i == 0)
-		}
-		if code, reached, _ := runAccountEmailChange(m, subject, "same@example.com", false); code != http.StatusTooManyRequests || reached {
-			t.Fatalf("change %d: got code %d, handler reached %v; want %d and false",
-				budget+1, code, reached, http.StatusTooManyRequests)
-		}
-		if len(auditLog.events) != 1 || auditLog.events[0].details["limiter"] != "account_email_change" {
-			t.Errorf("audit events = %v, want one refusal by account_email_change", auditLog.events)
-		}
-		if code, reached, _ := runAccountPassword(m, accountPasswordRoute, subject, false); code != http.StatusTeapot || !reached {
-			t.Errorf("the password change got code %d, handler reached %v, with only one failure spent",
-				code, reached)
-		}
-	})
-
 	t.Run("each subject has its own budget", func(t *testing.T) {
 		m := newTestMiddleware(nil, true)
 		for i := 0; i < budget; i++ {
-			runAccountEmailChange(m, subject, fmt.Sprintf("probe%d@example.com", i), false)
+			runAccountEmailChange(m, subject, fmt.Sprintf("probe%d@example.com", i))
 		}
-		if code, _, _ := runAccountEmailChange(m, subject, "probe@example.com", false); code != http.StatusTooManyRequests {
+		if code, _, _ := runAccountEmailChange(m, subject, "probe@example.com"); code != http.StatusTooManyRequests {
 			t.Fatalf("the exhausted subject got code %d, want %d", code, http.StatusTooManyRequests)
 		}
-		if code, reached, _ := runAccountEmailChange(m, "77777777-7777-7777-7777-777777777777", "probe@example.com", false); code != http.StatusTeapot || !reached {
+		if code, reached, _ := runAccountEmailChange(m, "77777777-7777-7777-7777-777777777777", "probe@example.com"); code != http.StatusTeapot || !reached {
 			t.Errorf("second subject: got code %d, handler reached %v; want %d and true",
 				code, reached, http.StatusTeapot)
 		}
@@ -2153,7 +2128,7 @@ func TestLimitAccountEmailChange_PerSubject(t *testing.T) {
 	t.Run("a request carrying no token reaches the handler", func(t *testing.T) {
 		m := newTestMiddleware(nil, true)
 		for i := 0; i < budget*4; i++ {
-			if code, reached, _ := runAccountEmailChange(m, "", "probe@example.com", false); code != http.StatusTeapot || !reached {
+			if code, reached, _ := runAccountEmailChange(m, "", "probe@example.com"); code != http.StatusTeapot || !reached {
 				t.Fatalf("attempt %d: got code %d, handler reached %v; want %d and true",
 					i+1, code, reached, http.StatusTeapot)
 			}
@@ -2165,32 +2140,27 @@ func TestLimitAccountEmailChange_PerSubject(t *testing.T) {
 	t.Run("the limiter switched off still limits email changes", func(t *testing.T) {
 		m := newTestMiddleware(nil, false)
 		for i := 0; i < budget; i++ {
-			if code, reached, _ := runAccountEmailChange(m, subject, fmt.Sprintf("probe%d@example.com", i), false); code != http.StatusTeapot || !reached {
+			if code, reached, _ := runAccountEmailChange(m, subject, fmt.Sprintf("probe%d@example.com", i)); code != http.StatusTeapot || !reached {
 				t.Fatalf("change %d of a budget of %d with the limiter off: got code %d, handler reached %v",
 					i+1, budget, code, reached)
 			}
 		}
-		if code, reached, _ := runAccountEmailChange(m, subject, "probe@example.com", false); code != http.StatusTooManyRequests || reached {
+		if code, reached, _ := runAccountEmailChange(m, subject, "probe@example.com"); code != http.StatusTooManyRequests || reached {
 			t.Fatalf("change %d with the limiter off: got code %d, handler reached %v; want %d and false",
 				budget+1, code, reached, http.StatusTooManyRequests)
 		}
 	})
 }
 
-// runAccountCredentialChange drives one request through a credential change's chain as routes.go
-// mounts it, LimitAccountCredentialChange before LimitAccountPassword, and reports the status,
-// whether the handler ran, and the response. target is the route, and failed is whether the
-// handler found the password wrong. A blank subject carries no token.
-func runAccountCredentialChange(m *RateLimiter, target, subject string, failed bool) (int, bool, *httptest.ResponseRecorder) {
+// runAccountCredentialChange drives one request through LimitAccountCredentialChange and reports
+// the status, whether the handler ran, and the response. A blank subject carries no token.
+func runAccountCredentialChange(m *RateLimiter, target, subject string) (int, bool, *httptest.ResponseRecorder) {
 	rr := httptest.NewRecorder()
 	reached := false
-	m.LimitAccountCredentialChange(m.LimitAccountPassword(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	m.LimitAccountCredentialChange(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached = true
-		if failed {
-			m.RecordCredentialFailure(r)
-		}
 		w.WriteHeader(http.StatusTeapot)
-	}))).ServeHTTP(rr, accountPasswordRequest(target, subject))
+	})).ServeHTTP(rr, accountPasswordRequest(target, subject))
 	return rr.Code, reached, rr
 }
 
@@ -2210,17 +2180,17 @@ func TestLimitAccountCredentialChange_PerSubject(t *testing.T) {
 	const budget = 10
 	const subject = "88888888-8888-8888-8888-888888888888"
 
-	t.Run("the eleventh change is refused, taking turns over the three routes with the right password", func(t *testing.T) {
+	t.Run("the eleventh change is refused, taking turns over the three routes", func(t *testing.T) {
 		m, auditLog := newAuditedTestMiddleware(nil, true)
 		for i := 0; i < budget; i++ {
 			route := credentialChangeRoutes[i%len(credentialChangeRoutes)]
-			if code, reached, _ := runAccountCredentialChange(m, route, subject, false); code != http.StatusTeapot || !reached {
+			if code, reached, _ := runAccountCredentialChange(m, route, subject); code != http.StatusTeapot || !reached {
 				t.Fatalf("change %d at %s: got code %d, handler reached %v; want %d and true",
 					i+1, route, code, reached, http.StatusTeapot)
 			}
 		}
 		for _, route := range credentialChangeRoutes {
-			code, reached, rr := runAccountCredentialChange(m, route, subject, false)
+			code, reached, rr := runAccountCredentialChange(m, route, subject)
 			if code != http.StatusTooManyRequests || reached {
 				t.Fatalf("change past the budget at %s: got code %d, handler reached %v; want %d and false",
 					route, code, reached, http.StatusTooManyRequests)
@@ -2241,50 +2211,15 @@ func TestLimitAccountCredentialChange_PerSubject(t *testing.T) {
 		}
 	})
 
-	// Mounted ahead of account_password, so a change that tier refuses is still counted here. Five
-	// wrong passwords spend account_password, which refuses the sixth to the tenth with its own
-	// quarter hour; the eleventh is this tier's, with its hour.
-	t.Run("a change account_password refuses is counted too, and this tier is ahead of it", func(t *testing.T) {
-		m, auditLog := newAuditedTestMiddleware(nil, true)
-		for i := 0; i < 5; i++ {
-			if code, reached, _ := runAccountCredentialChange(m, accountPasswordRoute, subject, true); code != http.StatusTeapot || !reached {
-				t.Fatalf("wrong password %d: got code %d, handler reached %v; want %d and true",
-					i+1, code, reached, http.StatusTeapot)
-			}
-		}
-		for i := 5; i < budget; i++ {
-			code, reached, rr := runAccountCredentialChange(m, accountPasswordRoute, subject, false)
-			if code != http.StatusTooManyRequests || reached || rr.Header().Get("Retry-After") != "900" {
-				t.Fatalf("change %d: got code %d, handler reached %v, Retry-After %q; want account_password's %d with 900",
-					i+1, code, reached, rr.Header().Get("Retry-After"), http.StatusTooManyRequests)
-			}
-		}
-		code, reached, rr := runAccountCredentialChange(m, accountPasswordRoute, subject, false)
-		if code != http.StatusTooManyRequests || reached {
-			t.Fatalf("change %d: got code %d, handler reached %v; want %d and false",
-				budget+1, code, reached, http.StatusTooManyRequests)
-		}
-		if got := rr.Header().Get("Retry-After"); got != "3600" {
-			t.Errorf("Retry-After = %q, want this tier's hour, not account_password's quarter", got)
-		}
-		var limiters []interface{}
-		for _, e := range auditLog.events {
-			limiters = append(limiters, e.details["limiter"])
-		}
-		if !reflect.DeepEqual(limiters, []interface{}{"account_password", "account_credential_change"}) {
-			t.Errorf("audited limiters = %v, want account_password then account_credential_change", limiters)
-		}
-	})
-
 	t.Run("each subject has its own budget", func(t *testing.T) {
 		m := newTestMiddleware(nil, true)
 		for i := 0; i < budget; i++ {
-			runAccountCredentialChange(m, accountPasswordRoute, subject, false)
+			runAccountCredentialChange(m, accountPasswordRoute, subject)
 		}
-		if code, _, _ := runAccountCredentialChange(m, accountPasswordRoute, subject, false); code != http.StatusTooManyRequests {
+		if code, _, _ := runAccountCredentialChange(m, accountPasswordRoute, subject); code != http.StatusTooManyRequests {
 			t.Fatalf("the exhausted subject got code %d, want %d", code, http.StatusTooManyRequests)
 		}
-		if code, reached, _ := runAccountCredentialChange(m, accountPasswordRoute, "99999999-9999-9999-9999-999999999999", false); code != http.StatusTeapot || !reached {
+		if code, reached, _ := runAccountCredentialChange(m, accountPasswordRoute, "99999999-9999-9999-9999-999999999999"); code != http.StatusTeapot || !reached {
 			t.Errorf("second subject: got code %d, handler reached %v; want %d and true",
 				code, reached, http.StatusTeapot)
 		}
@@ -2293,7 +2228,7 @@ func TestLimitAccountCredentialChange_PerSubject(t *testing.T) {
 	t.Run("a request carrying no token reaches the handler", func(t *testing.T) {
 		m := newTestMiddleware(nil, true)
 		for i := 0; i < budget*3; i++ {
-			if code, reached, _ := runAccountCredentialChange(m, accountPasswordRoute, "", false); code != http.StatusTeapot || !reached {
+			if code, reached, _ := runAccountCredentialChange(m, accountPasswordRoute, ""); code != http.StatusTeapot || !reached {
 				t.Fatalf("attempt %d: got code %d, handler reached %v; want %d and true",
 					i+1, code, reached, http.StatusTeapot)
 			}
@@ -2305,12 +2240,12 @@ func TestLimitAccountCredentialChange_PerSubject(t *testing.T) {
 	t.Run("the limiter switched off still limits credential changes", func(t *testing.T) {
 		m := newTestMiddleware(nil, false)
 		for i := 0; i < budget; i++ {
-			if code, reached, _ := runAccountCredentialChange(m, accountOTPRoute, subject, false); code != http.StatusTeapot || !reached {
+			if code, reached, _ := runAccountCredentialChange(m, accountOTPRoute, subject); code != http.StatusTeapot || !reached {
 				t.Fatalf("change %d of a budget of %d with the limiter off: got code %d, handler reached %v",
 					i+1, budget, code, reached)
 			}
 		}
-		if code, reached, _ := runAccountCredentialChange(m, accountOTPRoute, subject, false); code != http.StatusTooManyRequests || reached {
+		if code, reached, _ := runAccountCredentialChange(m, accountOTPRoute, subject); code != http.StatusTooManyRequests || reached {
 			t.Fatalf("change %d with the limiter off: got code %d, handler reached %v; want %d and false",
 				budget+1, code, reached, http.StatusTooManyRequests)
 		}
@@ -2429,176 +2364,10 @@ func accountPasswordRequest(target, subject string) *http.Request {
 	return req.WithContext(reqctx.WithValidatedToken(req.Context(), oauth.JWTToken{Claims: map[string]interface{}{"sub": subject}}))
 }
 
-// runAccountPassword drives one request through LimitAccountPassword and reports the status,
-// whether the handler ran, and the response. failed is what the handler found when it
-// verified the password, which is the only thing that spends this budget.
-func runAccountPassword(m *RateLimiter, target, subject string, failed bool) (int, bool, *httptest.ResponseRecorder) {
-	rr := httptest.NewRecorder()
-	reached := false
-	m.LimitAccountPassword(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reached = true
-		if failed {
-			m.RecordCredentialFailure(r)
-		}
-		w.WriteHeader(http.StatusTeapot)
-	})).ServeHTTP(rr, accountPasswordRequest(target, subject))
-	return rr.Code, reached, rr
-}
-
 const (
 	accountPasswordRoute = "/api/v1/account/password"
 	accountOTPRoute      = "/api/v1/account/otp"
 )
-
-// TestLimitAccountPassword_PerSubject is seam 1 for the account password check, which both
-// routes performed with an unbounded bcrypt and no failure counter (#113, #219).
-//
-// The budget is asserted exactly, on both sides, because it is published policy in the
-// reference documentation.
-func TestLimitAccountPassword_PerSubject(t *testing.T) {
-	const budget = 5
-	const subject = "44444444-4444-4444-4444-444444444444"
-
-	t.Run("the budget is exactly 5 failures", func(t *testing.T) {
-		m := newTestMiddleware(nil, true)
-		for i := 0; i < budget; i++ {
-			if code, reached, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTeapot || !reached {
-				t.Fatalf("failure %d: got code %d, handler reached %v; want %d and true",
-					i+1, code, reached, http.StatusTeapot)
-			}
-		}
-		if code, reached, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTooManyRequests || reached {
-			t.Errorf("failure %d: got code %d, handler reached %v; want %d and false",
-				budget+1, code, reached, http.StatusTooManyRequests)
-		}
-	})
-
-	t.Run("the route in the path does not key anything", func(t *testing.T) {
-		m := newTestMiddleware(nil, true)
-		// Split across the two routes this middleware covers. One bucket is the whole point:
-		// they verify the same secret, so a key carrying the path would hand an attacker ten
-		// guesses by alternating between them.
-		for i := 0; i < budget; i++ {
-			target := accountPasswordRoute
-			if i%2 == 1 {
-				target = accountOTPRoute
-			}
-			if code, _, _ := runAccountPassword(m, target, subject, true); code != http.StatusTeapot {
-				t.Fatalf("failure %d at %s: got code %d, want %d", i+1, target, code, http.StatusTeapot)
-			}
-		}
-		if code, _, _ := runAccountPassword(m, accountOTPRoute, subject, true); code != http.StatusTooManyRequests {
-			t.Errorf("the OTP route after %d failures split across both: got code %d, want %d",
-				budget, code, http.StatusTooManyRequests)
-		}
-		if code, _, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTooManyRequests {
-			t.Errorf("the password route after %d failures split across both: got code %d, want %d",
-				budget, code, http.StatusTooManyRequests)
-		}
-	})
-
-	t.Run("a correct password spends nothing, and hands its slot back", func(t *testing.T) {
-		m := newTestMiddleware(nil, true)
-		// Well past the budget, every one of them verified. A tier that counted every request
-		// would refuse the sixth, which is a user locked out of changing their own password
-		// by having changed it.
-		for i := 0; i < budget*4; i++ {
-			if code, reached, _ := runAccountPassword(m, accountPasswordRoute, subject, false); code != http.StatusTeapot || !reached {
-				t.Fatalf("attempt %d: got code %d, handler reached %v; want %d and true",
-					i+1, code, reached, http.StatusTeapot)
-			}
-		}
-		// And the full budget is still there, which a leaked reservation would have shrunk.
-		for i := 0; i < budget; i++ {
-			if code, _, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTeapot {
-				t.Fatalf("failure %d after the successful run: got code %d, want %d",
-					i+1, code, http.StatusTeapot)
-			}
-		}
-		if code, _, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTooManyRequests {
-			t.Errorf("failure %d: got code %d, want %d", budget+1, code, http.StatusTooManyRequests)
-		}
-	})
-
-	t.Run("each subject has its own budget", func(t *testing.T) {
-		m := newTestMiddleware(nil, true)
-		for i := 0; i < budget+1; i++ {
-			runAccountPassword(m, accountPasswordRoute, subject, true)
-		}
-		if code, _, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTooManyRequests {
-			t.Fatalf("the exhausted subject got code %d, want %d", code, http.StatusTooManyRequests)
-		}
-		// Same middleware instance, a different account: a global key would refuse this.
-		if code, reached, _ := runAccountPassword(m, accountPasswordRoute, "55555555-5555-5555-5555-555555555555", true); code != http.StatusTeapot || !reached {
-			t.Errorf("second subject: got code %d, handler reached %v; want %d and true",
-				code, reached, http.StatusTeapot)
-		}
-	})
-
-	t.Run("a request carrying no token reaches the handler", func(t *testing.T) {
-		m := newTestMiddleware(nil, true)
-		// With no subject there is no bucket, and the handler answers 500 before it
-		// verifies anything, so the skipped limit costs nothing. Returning here instead
-		// would write no response at all.
-		for i := 0; i < budget*4; i++ {
-			if code, reached, _ := runAccountPassword(m, accountPasswordRoute, "", true); code != http.StatusTeapot || !reached {
-				t.Fatalf("attempt %d: got code %d, handler reached %v; want %d and true",
-					i+1, code, reached, http.StatusTeapot)
-			}
-		}
-	})
-
-	t.Run("a token whose subject is blank reaches the handler", func(t *testing.T) {
-		m := newTestMiddleware(nil, true)
-		for i := 0; i < budget*4; i++ {
-			if code, reached, _ := runAccountPassword(m, accountOTPRoute, "   ", true); code != http.StatusTeapot || !reached {
-				t.Fatalf("attempt %d: got code %d, handler reached %v; want %d and true",
-					i+1, code, reached, http.StatusTeapot)
-			}
-		}
-	})
-
-	t.Run("the refusal is the api shape, with Retry-After and no rate-limit headers", func(t *testing.T) {
-		m := newTestMiddleware(nil, true)
-		var rr *httptest.ResponseRecorder
-		for i := 0; i < budget+1; i++ {
-			_, _, rr = runAccountPassword(m, accountOTPRoute, subject, true)
-		}
-		if rr.Code != http.StatusTooManyRequests {
-			t.Fatalf("got code %d, want %d", rr.Code, http.StatusTooManyRequests)
-		}
-		var body struct {
-			ErrorCode string `json:"error_code"`
-		}
-		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-			t.Fatalf("the body is not the API error envelope: %v (%q)", err, rr.Body.String())
-		}
-		if body.ErrorCode != "TOO_MANY_REQUESTS" {
-			t.Errorf("error_code = %q, want TOO_MANY_REQUESTS", body.ErrorCode)
-		}
-		if got := rr.Header().Get("Retry-After"); got != "900" {
-			t.Errorf("Retry-After = %q, want 900, the 15 minute window in seconds", got)
-		}
-		assertNoRateLimitHeaders(t, rr, "the account password refusal")
-	})
-
-	// The switch governs the tiers keyed on an address or an email anyone can send; this one
-	// counts a user already authenticated, whom no stranger can spend it for, so it holds with
-	// the limiter off too (#542).
-	t.Run("the limiter switched off still limits account password checks", func(t *testing.T) {
-		m := newTestMiddleware(nil, false)
-		for i := 0; i < budget; i++ {
-			if code, reached, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTeapot || !reached {
-				t.Fatalf("attempt %d of a budget of %d with the limiter off: got code %d, handler reached %v",
-					i+1, budget, code, reached)
-			}
-		}
-		if code, reached, _ := runAccountPassword(m, accountPasswordRoute, subject, true); code != http.StatusTooManyRequests || reached {
-			t.Fatalf("attempt %d with the limiter off: got code %d, handler reached %v; want %d and false",
-				budget+1, code, reached, http.StatusTooManyRequests)
-		}
-	})
-}
 
 // -----------------------------------------------------------------------------
 // Seam 1, stage 2: what a rejection looks like, and that it leaves a trace.
@@ -3029,16 +2798,6 @@ func builtLimiters() []builtLimiter {
 			warned:    subjectWarned("email_verification"),
 			noSubject: noToken("/api/v1/account/email/verification"),
 		},
-		{
-			name: "LimitAccountPassword", limit: func(m *RateLimiter) func(http.Handler) http.Handler { return m.LimitAccountPassword },
-			alwaysOn: true,
-			request:  func() *http.Request { return accountPasswordRequest(accountPasswordRoute, subject) },
-			failures: true, budget: 5,
-			contentType: "application/json", retryAfter: "900",
-			audited:   map[string]interface{}{"limiter": "account_password", "logged_in_user": subject},
-			warned:    subjectWarned("account_password"),
-			noSubject: noToken(accountOTPRoute),
-		},
 	}
 }
 
@@ -3213,8 +2972,8 @@ func TestRateLimiter_EveryTierLogsUnderAConventionalKey(t *testing.T) {
 	// empty set exactly as it passes over a conformant one. It counts instances rather than
 	// distinct names, so a second tier carrying a name an earlier one already used is a
 	// new tier here.
-	if len(tiers) != 24 {
-		t.Fatalf("walked %d tiers, expected the 24 the constructor builds: %v", len(tiers), tiers)
+	if len(tiers) != 23 {
+		t.Fatalf("walked %d tiers, expected the 23 the constructor builds: %v", len(tiers), tiers)
 	}
 	for _, found := range tiers {
 		if found.keyField == "" {

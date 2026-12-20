@@ -39,12 +39,9 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 		"HandleAccountConsentDelete": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountConsentDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &recordingLogoutTokens{})
 		},
-		"HandleAccountDeletionPost": func(t *testing.T) http.HandlerFunc {
-			return HandleAccountDeletionPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
-		},
 		"HandleAccountEmailPut": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), datamocks.NewDatabase(t), nil,
-				accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher)
+				accounthandlersmocks.NewEmailSender(t), handlersmocks.NewAuditLogger(t), testDataCipher)
 		},
 		"HandleAccountEmailPendingDelete": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountEmailPendingDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t))
@@ -69,10 +66,10 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 			return HandleAccountOTPEnrollmentGet(datamocks.NewDatabase(t), nil, testDataCipher)
 		},
 		"HandleAccountOTPPut": func(t *testing.T) http.HandlerFunc {
-			return HandleAccountOTPPut(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient)
+			return HandleAccountOTPPut(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), testDataCipher, heldNotifier(t, &heldJobs{}))
 		},
 		"HandleAccountPasswordPut": func(t *testing.T) http.HandlerFunc {
-			return HandleAccountPasswordPut(datamocks.NewDatabase(t), nil, handlersmocks.NewAuditLogger(t), nil, nil, &recordingLogoutTokens{})
+			return HandleAccountPasswordPut(datamocks.NewDatabase(t), nil, handlersmocks.NewAuditLogger(t), nil, &recordingLogoutTokens{})
 		},
 		"HandleAccountPhonePut": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountPhonePut(datamocks.NewDatabase(t), nil, handlersmocks.NewAuditLogger(t))
@@ -96,7 +93,7 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 			return HandleAccountRecoveryCodesGet(datamocks.NewDatabase(t))
 		},
 		"HandleAccountRecoveryCodesPost": func(t *testing.T) http.HandlerFunc {
-			return HandleAccountRecoveryCodesPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), nil, heldNotifier(t, &heldJobs{}))
+			return HandleAccountRecoveryCodesPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), heldNotifier(t, &heldJobs{}))
 		},
 		"HandleAccountSessionsGet": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountSessionsGet(datamocks.NewDatabase(t))
@@ -105,8 +102,8 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 			return HandleAccountSessionDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), &recordingLogoutTokens{})
 		},
 	}
-	// The account API is these twenty-six handlers, one per route in routes.go's /api/v1/account group.
-	require.Len(t, handlers, 26)
+	// The account API handlers covered by this guard check (POST /api/v1/account/deletion retired in #1278).
+	require.Len(t, handlers, 25)
 
 	callers := map[string]func(r *http.Request) *http.Request{
 		"no validated token": func(r *http.Request) *http.Request { return r },

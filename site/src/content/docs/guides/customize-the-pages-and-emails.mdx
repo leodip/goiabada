@@ -312,7 +312,7 @@ body[data-page="sign-in"] .auth-card {
 }
 ```
 
-The CSS goes after the brand's own styles, so a rule of yours wins over a built-in one of the same [specificity](https://developer.mozilla.org/en-US/docs/Web/CSS/Specificity). It's on every page of the auth server, and on the admin console's Account pages, its home page, and its verification, error and sign-out pages. It's never on the console's admin pages.
+The CSS goes after the brand's own styles, so a rule of yours wins over a built-in one of the same [specificity](https://developer.mozilla.org/en-US/docs/Web/CSS/Specificity). It's on every page of the auth server, and on the admin console's home page and its verification, error and sign-out pages. It's never on the console's admin pages.
 
 Arabic pages read right to left and mirror the layout: see [Right-to-left pages](/reference/styling-contract/#right-to-left-pages) in the styling contract to write rules that follow the page's direction.
 
@@ -400,7 +400,7 @@ You can also turn it on:
 
 The pages come in English, Portuguese (Brazil), Spanish, French, Italian, German, Indonesian, Polish, Russian, Swahili, Hindi, Arabic, Japanese, Korean and Simplified Chinese. On the auth server's pages and in the admin console, the language is the first of these that names one:
 
-1. The user's **Page language**, which they choose under **Account**, **Profile** in the admin console. An administrator can set it too, on the user's **Profile** page.
+1. The user's **Page language**, which they choose on the auth server's **Profile** page (`/account/profile`). An administrator can set it too, on the user's **Profile** page.
 2. A `ui_locales` parameter: one or more language tags in order of preference, separated by single spaces, such as `ui_locales=es pt-BR`. On the auth server, it's the authorization request's or the [sign-out](/reference/endpoints/logout/)'s. It's kept for the rest of that sign-in, and applies to the error page the auth server shows when it refuses the request outright. In the admin console, it's `?ui_locales=` in the page's address.
 3. The browser's `Accept-Language` header.
 4. English.

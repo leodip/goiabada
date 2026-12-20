@@ -54,6 +54,10 @@ type silentAuthenticationFacts struct {
 	ConsentRequired bool
 	// ClientIdentifier is the client's ClientIdentifier.
 	ClientIdentifier string
+	// IsPublic is whether the client is a public client.
+	IsPublic bool
+	// TrustedFirstParty is whether the client is opted in as a Trusted First-Party client (#1278).
+	TrustedFirstParty bool
 	// RemembersConsent is the client's RemembersConsent: whether the user's stored consent may answer
 	// for them.
 	RemembersConsent bool
@@ -196,7 +200,7 @@ func decideSilentAuthentication(f silentAuthenticationFacts) (silentAuthenticati
 	// The scopes a stored consent must cover: every one when the client requires consent or
 	// offline_access is asked for, and otherwise those owed a consent whatever the client says
 	// (#509 decision 3).
-	mustCover := userconsent.AlwaysOwed(f.ClientIdentifier, *f.EffectiveScope)
+	mustCover := userconsent.AlwaysOwed(f.ClientIdentifier, f.IsPublic, f.TrustedFirstParty, *f.EffectiveScope)
 	if f.ConsentRequired || oidc.HasOfflineAccessScope(*f.EffectiveScope) {
 		mustCover = oidc.SplitScope(*f.EffectiveScope)
 	}

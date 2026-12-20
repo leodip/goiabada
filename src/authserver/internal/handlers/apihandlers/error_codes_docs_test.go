@@ -34,21 +34,18 @@ var apiErrorCodes = map[string]string{
 	"INVALID_REQUEST_BODY": "category: a body that will not parse, 400.",
 	"NOT_FOUND":            "category: an absent entity, 404.",
 
-	// Codes the admin console's Go code routes on, beyond VALIDATION_ERROR above.
-	// isHandledAccountOTPError in adminconsole/.../handler_account_otp.go holds the first eight.
-	"AUTHENTICATION_FAILED":                "adminconsole: isHandledAccountOTPError redraws the OTP form with the API's sentence.",
-	"INVALID_OTP_CODE":                     "adminconsole: isHandledAccountOTPError.",
-	"OTP_CODE_REQUIRED":                    "adminconsole: isHandledAccountOTPError.",
-	"OTP_ENROLLMENT_NOT_PENDING":           "adminconsole: isHandledAccountOTPError.",
-	"OTP_CLOCK_AHEAD":                      "adminconsole: isHandledAccountOTPError shows it on the code field (#142).",
-	"SECRET_KEY_NOT_ACCEPTED":              "adminconsole: isHandledAccountOTPError.",
-	"OTP_ALREADY_ENABLED":                  "adminconsole: handler_account_otp.go reloads the page on it, from the enable and from the enrolment fetch.",
-	"TWO_FACTOR_NOT_ENABLED":               "adminconsole: the Recovery codes page reloads if the last second factor is gone.",
-	"OTP_NOT_ENABLED":                      "adminconsole: handler_account_otp.go reloads the page on it, from the disable.",
-	"RECOVERY_CODES_NOT_FOUND":             "adminconsole: the Account recovery codes page and the admin user authentication page reload after a stale removal.",
-	"INVALID_RECOVERY_CODE":                "400 on the account's own deletion: the recovery code sent in place of an authenticator code is wrong or already used, the sign-in page's answer to both (#783).",
-	"ACCOUNT_DELETION_DISABLED":            "403 on the account's own deletion: an administrator turned it off, so only an administrator can delete the account (#783).",
-	"INVALID_OR_EXPIRED_VERIFICATION_CODE": "adminconsole: handler_account_email_verification.go:139.",
+	// Codes a Trusted First-Party Account API integrator routes on, beyond VALIDATION_ERROR above.
+	"PASSWORD_FIELD_NOT_ACCEPTED":          "400 on Tier-2b Account API mutations: the request sent password or currentPassword (even null), which these endpoints no longer accept now that confirmation uses RFC 9470 fresh sign-in (#1278).",
+	"INVALID_OTP_CODE":                     "400 on PUT /api/v1/account/otp: the authenticator code is malformed or does not match the pending enrollment.",
+	"OTP_CODE_REQUIRED":                    "400 on PUT /api/v1/account/otp: enabling two-factor authentication requires an authenticator code.",
+	"OTP_ENROLLMENT_NOT_PENDING":           "400 on PUT /api/v1/account/otp: no pending authenticator enrollment exists or it expired.",
+	"OTP_CLOCK_AHEAD":                      "400 on PUT /api/v1/account/otp: the submitted setup code matches the next 30-second step (#142).",
+	"SECRET_KEY_NOT_ACCEPTED":              "400 on PUT /api/v1/account/otp: secretKey is not accepted; fetch a server-issued enrollment first (#247).",
+	"OTP_ALREADY_ENABLED":                  "400 on GET /api/v1/account/otp/enrollment and PUT /api/v1/account/otp: two-factor authentication is already enabled.",
+	"TWO_FACTOR_NOT_ENABLED":               "400 on POST /api/v1/account/recovery-codes: two-factor authentication must be enabled before generating recovery codes.",
+	"OTP_NOT_ENABLED":                      "400 on PUT /api/v1/account/otp and PUT /api/v1/admin/users/{id}/otp: two-factor authentication is not enabled.",
+	"RECOVERY_CODES_NOT_FOUND":             "400 on DELETE /api/v1/account/recovery-codes and DELETE /api/v1/admin/users/{id}/recovery-codes: no recovery codes exist to remove.",
+	"INVALID_OR_EXPIRED_VERIFICATION_CODE": "400 on POST /api/v1/account/email/verification: the email verification code is wrong or expired.",
 
 	// Conditions an integrator can act on, distinguishable from a plain rejected value. #279 kept
 	// these codes live for that reason, and they are documented in openapi.yaml.
@@ -80,7 +77,8 @@ var apiErrorCodes = map[string]string{
 	"INVALID_SESSION":                  "401: the session behind the token is gone.",
 	"USER_CONTEXT_REQUIRED":            "403: the endpoint needs a user, and the token carries none.",
 	"INSUFFICIENT_SCOPE":               "403: the token's scopes do not cover the route.",
-	"CLIENT_NOT_ALLOWED":               "403 from RequireAdminConsoleClient: the console-only Account API routes (including POST /api/v1/account/recovery-codes) answer only tokens issued to the admin console's own client, whatever the token's scopes (#783), and PUT /api/v1/account/otp's handler runs the same guard over an enable alone, a disable staying open to any client (#943).",
+	"CLIENT_NOT_ALLOWED":               "403 from RequireTrustedFirstPartyClient (Tier-2 Account API routes, #1278) or RequireAdminConsoleClient (POST /api/v1/sessions/verification-policy): the token's client is not permitted to call this endpoint.",
+	"ADMIN_ACCOUNT_NOT_ALLOWED":        "403 from RefuseAdministratorAccountAPI on Tier-2 Account API routes: the acting user holds an administrative permission and must manage these settings directly on authserver (#1278).",
 	"INSUFFICIENT_USER_AUTHENTICATION": "401 from RequireRecentAuthentication or RequireNoRememberedBrowser, RFC 9470 section 3's step-up refusal: the token's sign-in is too old, below the route's level, marked remembered_browser in amr, or carries malformed amr, so the caller obtains a new grant with the challenge's acr_values and max_age (#782, #1171).",
 	"FORBIDDEN":                        "403: the caller may not act on this resource.",
 	"MANAGE_SCOPE_REQUIRED":            "403 from the administrative policy: the request acts on an administrator or an administrative permission, which only authserver:manage may do, so no granular scope will ever be enough (#402).",

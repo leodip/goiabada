@@ -37,6 +37,8 @@ const (
 	pageClientKey
 	brandSafeModeKey
 	validatedClientIDKey
+	validatedClientTrustedFirstPartyKey
+	actingUserIsAdministratorKey
 	actingUserOTPKey
 	resetAllowanceKey
 	accountCardSubjectKey
@@ -298,6 +300,32 @@ func WithValidatedClientID(ctx context.Context, clientID int64) context.Context 
 func ValidatedClientIDFrom(ctx context.Context) (int64, bool) {
 	clientID, ok := ctx.Value(validatedClientIDKey).(int64)
 	return clientID, ok
+}
+
+// WithValidatedClientTrustedFirstParty records whether the live client whose access token the
+// session guard found valid has TrustedFirstParty enabled (#1278).
+func WithValidatedClientTrustedFirstParty(ctx context.Context, trusted bool) context.Context {
+	return context.WithValue(ctx, validatedClientTrustedFirstPartyKey, trusted)
+}
+
+// ValidatedClientTrustedFirstPartyFrom answers whether the validated token's live client has
+// TrustedFirstParty enabled, or false when the session guard did not populate it.
+func ValidatedClientTrustedFirstPartyFrom(ctx context.Context) (bool, bool) {
+	trusted, ok := ctx.Value(validatedClientTrustedFirstPartyKey).(bool)
+	return trusted, ok
+}
+
+// WithActingUserIsAdministrator records whether the acting user holds any administrative
+// permission, established from the live permission scopes read by liveness.AccessToken (#1278).
+func WithActingUserIsAdministrator(ctx context.Context, isAdmin bool) context.Context {
+	return context.WithValue(ctx, actingUserIsAdministratorKey, isAdmin)
+}
+
+// ActingUserIsAdministratorFrom answers whether the acting user holds any administrative
+// permission, and ok=true when liveness populated the flag for this request.
+func ActingUserIsAdministratorFrom(ctx context.Context) (bool, bool) {
+	isAdmin, ok := ctx.Value(actingUserIsAdministratorKey).(bool)
+	return isAdmin, ok
 }
 
 // WithBrandSafeMode draws every page of ctx in safe mode: the operator's switch,

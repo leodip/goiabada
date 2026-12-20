@@ -137,14 +137,14 @@ func TestAPIAccountOTPPut_Enable_AFullWidthCodeEnables(t *testing.T) {
 	// A space around the code is refused by the six-digit check before the comparison, as it is
 	// for an ASCII code, and claims nothing.
 	status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: "Correct1!", OTPCode: " " + inFullWidth(code),
+		Enabled: true, OTPCode: " " + inFullWidth(code),
 	})
 	require.Equal(t, http.StatusBadRequest, status, body)
 	assert.Contains(t, body, "INVALID_OTP_CODE")
 	assert.Contains(t, body, "The code is 6 digits. Enter the one your authenticator app shows.")
 
 	status, body = putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: "Correct1!", OTPCode: inFullWidth(code),
+		Enabled: true, OTPCode: inFullWidth(code),
 	})
 	require.Equal(t, http.StatusOK, status, body)
 	stored, err := database.GetUserByID(context.Background(), nil, userID)

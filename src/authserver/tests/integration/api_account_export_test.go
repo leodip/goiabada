@@ -79,6 +79,19 @@ func consoleSignInClient(t *testing.T) signInClient {
 	}
 }
 
+// trustedFirstPartySignInClient creates a confidential Trusted First-Party client asking for
+// authserver:manage-account, for Tier-2 Account API tests (#1278).
+func trustedFirstPartySignInClient(t *testing.T) signInClient {
+	t.Helper()
+	client, secret, redirectURI := createTrustedFirstPartyClient(t, false)
+	return signInClient{
+		identifier:  client.ClientIdentifier,
+		redirectURI: redirectURI,
+		secret:      secret,
+		scope:       "openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier,
+	}
+}
+
 // signIn is what one authorization on a browser asked for and was issued.
 type signIn struct {
 	tokens        map[string]interface{}
@@ -336,7 +349,7 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
 	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: groupRole.ID}))
 	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: user.ID, GroupID: group.ID}))
-	signedIn := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, func() string { return otptest.Code(t, otpSecret, time.Now()) }, nil)
+	signedIn := signInOn(t, createHTTPClient(t), trustedFirstPartySignInClient(t), user, func() string { return otptest.Code(t, otpSecret, time.Now()) }, nil)
 	require.True(t, signedIn.askedPassword)
 	require.True(t, signedIn.askedCode)
 
@@ -539,19 +552,19 @@ func TestAPIAccountExport_AnotherClientsTokenIsRefused(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		answer := getAccountExport(t, accessToken, "")
 		require.Equal(t, http.StatusForbidden, answer.status, "%s", answer.raw)
-		assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to the admin console's own client."`,
+		assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to a trusted first-party client."`,
 			answer.header.Get("WWW-Authenticate"))
 		assertExportErrorCode(t, answer, "CLIENT_NOT_ALLOWED")
 	}
 
-	console := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, nil, nil)
-	answer := getAccountExport(t, console.accessToken(t), "")
+	tfp := signInOn(t, createHTTPClient(t), trustedFirstPartySignInClient(t), user, nil, nil)
+	answer := getAccountExport(t, tfp.accessToken(t), "")
 	require.Equal(t, http.StatusOK, answer.status, "the refusals spent none of the user's downloads: %s", answer.raw)
 	assertOwnExportEvents(t, user.ID, 1)
 }
 
 // An old sign-in is refused with RFC 9470's challenge: the session's sign-in is moved an hour back,
-// and a console token is taken through the session without a password. The refusals write no audit
+// and a Trusted First-Party token is taken through the session without a password. The refusals write no audit
 // row and spend none of the tier. A prompt=login sign-in with the challenge's acr_values then asks
 // for the password, and the code of a user with an authenticator, and its token downloads, five
 // times.
@@ -560,19 +573,20 @@ func TestAPIAccountExport_AnOldSignInSignsInAgainWithTheCode(t *testing.T) {
 	user := consoleSignInUser(t, "en")
 	secret := giveAuthenticator(t, user)
 	browser := createHTTPClient(t)
-	first := signInOn(t, browser, consoleSignInClient(t), user, func() string { return otptest.PreviousStepCode(t, secret) }, nil)
-	require.True(t, first.askedPassword && first.askedCode, "a sign-in at the console asks for the code of a user with one")
+	tfp := trustedFirstPartySignInClient(t)
+	first := signInOn(t, browser, tfp, user, func() string { return otptest.PreviousStepCode(t, secret) }, nil)
+	require.True(t, first.askedPassword && first.askedCode, "a sign-in at a level2_optional client asks for the code of a user with one")
 	ageSignIn(t, user.ID)
 
-	old := signInOn(t, browser, consoleSignInClient(t), user, nil, nil)
-	require.False(t, old.askedPassword || old.askedCode, "the session signs the console in again with nothing asked")
+	old := signInOn(t, browser, tfp, user, nil, nil)
+	require.False(t, old.askedPassword || old.askedCode, "the session signs the client in again with nothing asked")
 	assert.WithinDuration(t, time.Now().Add(-time.Hour), authTimeOf(t, old.accessToken(t)), time.Minute,
 		"the token carries the session's sign-in time")
 	for i := 0; i < 6; i++ {
 		assertStepUpRefusal(t, getAccountExport(t, old.accessToken(t), "gzip"))
 	}
 
-	again := signInOn(t, browser, consoleSignInClient(t), user, func() string { return otptest.Code(t, secret, time.Now()) }, signInAgain)
+	again := signInOn(t, browser, tfp, user, func() string { return otptest.Code(t, secret, time.Now()) }, signInAgain)
 	assert.True(t, again.askedPassword, "prompt=login asks for the password")
 	assert.True(t, again.askedCode, "acr_values=urn:goiabada:level2_optional asks for the code of a user with an authenticator")
 	assert.WithinDuration(t, time.Now(), authTimeOf(t, again.accessToken(t)), time.Minute)
@@ -583,10 +597,7 @@ func TestAPIAccountExport_AnOldSignInSignsInAgainWithTheCode(t *testing.T) {
 	assertOwnExportEvents(t, user.ID, 5)
 }
 
-// The console's prompt=login sign-in keeps the user's other apps signed in. Another client signed in
-// through the same session holds a session-bound refresh token and an access token; after the
-// console signs in again the session row is the same one, with a fresh sign-in time, that client's
-// refresh succeeds, its access token is still accepted, and no back-channel logout reaches it.
+// A Trusted First-Party client's prompt=login sign-in keeps the user's other apps signed in.
 func TestAPIAccountExport_SigningInAgainKeepsTheOtherAppsSignedIn(t *testing.T) {
 	waitInParallel(t)
 	adminToken, _ := createAdminClientWithToken(t)
@@ -601,7 +612,8 @@ func TestAPIAccountExport_SigningInAgainKeepsTheOtherAppsSignedIn(t *testing.T) 
 
 	user := consoleSignInUser(t, "en")
 	browser := createHTTPClient(t)
-	signInOn(t, browser, consoleSignInClient(t), user, nil, nil)
+	tfp := trustedFirstPartySignInClient(t)
+	signInOn(t, browser, tfp, user, nil, nil)
 	otherSignIn := signInOn(t, browser, other, user, nil, nil)
 	require.False(t, otherSignIn.askedPassword, "the other app signs in through the session")
 	otherRefresh, ok := otherSignIn.tokens["refresh_token"].(string)
@@ -609,9 +621,9 @@ func TestAPIAccountExport_SigningInAgainKeepsTheOtherAppsSignedIn(t *testing.T) 
 	otherAccess := otherSignIn.accessToken(t)
 	before := ageSignIn(t, user.ID)
 
-	old := signInOn(t, browser, consoleSignInClient(t), user, nil, nil)
+	old := signInOn(t, browser, tfp, user, nil, nil)
 	assertStepUpRefusal(t, getAccountExport(t, old.accessToken(t), ""))
-	again := signInOn(t, browser, consoleSignInClient(t), user, nil, signInAgain)
+	again := signInOn(t, browser, tfp, user, nil, signInAgain)
 	require.True(t, again.askedPassword)
 	require.Equal(t, http.StatusOK, getAccountExport(t, again.accessToken(t), "").status)
 
@@ -634,56 +646,54 @@ func TestAPIAccountExport_SigningInAgainKeepsTheOtherAppsSignedIn(t *testing.T) 
 		"no back-channel logout is sent to the other app")
 }
 
-// With the console client set to urn:goiabada:level1, a fresh sign-in of a user with an
+// With a Trusted First-Party client set to urn:goiabada:level1, a fresh sign-in of a user with an
 // authenticator asks for the password alone, and its token is refused: the download asks for the
-// code whatever level the console is set to. The acr_values sign-in then asks for the code, and
-// its token downloads. The console's level is put back afterwards.
+// code whatever level the client is set to. The acr_values sign-in then asks for the code, and
+// its token downloads.
 func TestAPIAccountExport_AConsoleAtLevel1StillAsksForTheCode(t *testing.T) {
 	ctx := context.Background()
-	console, err := database.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
-	require.NoError(t, err)
-	configured := console.DefaultACRLevel
-	t.Cleanup(func() {
-		restored, err := database.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
-		require.NoError(t, err)
-		restored.DefaultACRLevel = configured
-		require.NoError(t, database.UpdateClient(ctx, nil, restored))
-	})
-	console.DefaultACRLevel = record.ACRLevel1
-	require.NoError(t, database.UpdateClient(ctx, nil, console))
+	tfpClient, secretVal, redirectURI := createTrustedFirstPartyClient(t, false)
+	tfpClient.DefaultACRLevel = record.ACRLevel1
+	require.NoError(t, database.UpdateClient(ctx, nil, tfpClient))
+	tfp := signInClient{
+		identifier:  tfpClient.ClientIdentifier,
+		redirectURI: redirectURI,
+		secret:      secretVal,
+		scope:       "openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier,
+	}
 
 	user := consoleSignInUser(t, "en")
 	secret := giveAuthenticator(t, user)
 	browser := createHTTPClient(t)
-	weak := signInOn(t, browser, consoleSignInClient(t), user, nil, nil)
+	weak := signInOn(t, browser, tfp, user, nil, nil)
 	require.True(t, weak.askedPassword)
-	require.False(t, weak.askedCode, "a level 1 console asks for the password alone")
+	require.False(t, weak.askedCode, "a level 1 client asks for the password alone")
 	assert.Equal(t, "urn:goiabada:level1", claimString(t, weak.accessToken(t), "acr"))
 	assertStepUpRefusal(t, getAccountExport(t, weak.accessToken(t), ""))
 
-	again := signInOn(t, browser, consoleSignInClient(t), user, func() string { return otptest.Code(t, secret, time.Now()) }, signInAgain)
+	again := signInOn(t, browser, tfp, user, func() string { return otptest.Code(t, secret, time.Now()) }, signInAgain)
 	assert.True(t, again.askedPassword)
-	assert.True(t, again.askedCode, "acr_values raises the console's level, so the code is asked for")
+	assert.True(t, again.askedCode, "acr_values raises the client's level, so the code is asked for")
 	assert.Equal(t, "urn:goiabada:level2_optional", claimString(t, again.accessToken(t), "acr"))
 	assert.Equal(t, http.StatusOK, getAccountExport(t, again.accessToken(t), "").status)
 }
 
-// A refreshed console token keeps its sign-in's age: the token refreshed from an old sign-in's is
-// still refused.
+// A refreshed Trusted First-Party token keeps its sign-in's age: the token refreshed from an old
+// sign-in's is still refused.
 func TestAPIAccountExport_ARefreshedTokenKeepsItsSignInsAge(t *testing.T) {
 	user := consoleSignInUser(t, "en")
 	browser := createHTTPClient(t)
-	signInOn(t, browser, consoleSignInClient(t), user, nil, nil)
+	tfp := trustedFirstPartySignInClient(t)
+	signInOn(t, browser, tfp, user, nil, nil)
 	ageSignIn(t, user.ID)
-	old := signInOn(t, browser, consoleSignInClient(t), user, nil, nil)
+	old := signInOn(t, browser, tfp, user, nil, nil)
 	refreshToken, ok := old.tokens["refresh_token"].(string)
-	require.True(t, ok, "the console holds a refresh token: %v", old.tokens)
-	console := consoleSignInClient(t)
+	require.True(t, ok, "the client holds a refresh token: %v", old.tokens)
 
 	refreshed := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
 		"grant_type":    {"refresh_token"},
-		"client_id":     {console.identifier},
-		"client_secret": {console.secret},
+		"client_id":     {tfp.identifier},
+		"client_secret": {tfp.secret},
 		"refresh_token": {refreshToken},
 	})
 	accessToken, ok := refreshed["access_token"].(string)
@@ -698,7 +708,7 @@ func TestAPIAccountExport_ARefreshedTokenKeepsItsSignInsAge(t *testing.T) {
 func TestAPIAccountExport_TheSixthDownloadInAnHourIsRefused(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	user := consoleSignInUser(t, "en")
-	accessToken := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, nil, nil).accessToken(t)
+	accessToken := signInOn(t, createHTTPClient(t), trustedFirstPartySignInClient(t), user, nil, nil).accessToken(t)
 
 	for i := 0; i < 5; i++ {
 		answer := getAccountExport(t, accessToken, "")
@@ -730,7 +740,7 @@ func TestAPIAccountExport_RememberedBrowserGrantChallengedEvenWhenFreshAndAfterR
 	user := consoleSignInUser(t, "en")
 	secret := giveAuthenticator(t, user)
 	browser := createHTTPClient(t)
-	console := consoleSignInClient(t)
+	console := trustedFirstPartySignInClient(t)
 
 	// Run a real authorization up to the code, then rewrite the unredeemed code row to represent a
 	// fresh remembered-browser skip before the real token endpoint exchanges and signs it.

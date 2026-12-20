@@ -309,6 +309,10 @@ type afterBindingFacts struct {
 	ConsentRequired bool
 	// ClientIdentifier is the client's ClientIdentifier.
 	ClientIdentifier string
+	// IsPublic is whether the client is a public client.
+	IsPublic bool
+	// TrustedFirstParty is whether the client is opted in as a Trusted First-Party client (#1278).
+	TrustedFirstParty bool
 	// RemembersConsent is the client's RemembersConsent: whether the user's stored consent may stand
 	// in for the consent screen.
 	RemembersConsent bool
@@ -347,7 +351,7 @@ func decideAfterBinding(f afterBindingFacts) (afterBindingAnswer, afterBindingFa
 	if f.PromptConsent || f.ConsentRequired || oidc.HasOfflineAccessScope(*f.EffectiveScope) {
 		return afterBindingConsent, afterBindingFactNone
 	}
-	if owed := userconsent.AlwaysOwed(f.ClientIdentifier, *f.EffectiveScope); len(owed) > 0 {
+	if owed := userconsent.AlwaysOwed(f.ClientIdentifier, f.IsPublic, f.TrustedFirstParty, *f.EffectiveScope); len(owed) > 0 {
 		if !f.RemembersConsent {
 			return afterBindingConsent, afterBindingFactNone
 		}

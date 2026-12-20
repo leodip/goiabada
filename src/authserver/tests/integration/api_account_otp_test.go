@@ -149,15 +149,13 @@ func getOTPEnrollment(t *testing.T, accessToken string) api.AccountOTPEnrollment
 	return enrollment
 }
 
-// consoleAccountUser is a new user, given password, holding an Account API token issued to the
-// admin console's own client: the only client handed a setup key and allowed to turn two-factor
-// authentication on (#943 decisions 1 and 2). Every case that enrols through the API signs in this
-// way, as the user of the Account page does.
+// consoleAccountUser is a new user, given password, holding a Tier-2b Account API token issued to a
+// Trusted First-Party client (#1278).
 func consoleAccountUser(t *testing.T, password string) (string, *record.User) {
 	t.Helper()
 	_, user := getUserAccessTokenWithAccountScope(t)
 	givePassword(t, user, password)
-	return consoleAccessToken(t, user, password), user
+	return trustedFirstPartyAccountToken(t, user, password), user
 }
 
 // resetOTPStateForTest returns the account user to "not enrolled, nothing pending". The cases share
@@ -310,38 +308,38 @@ func requireSetupKeyRefused(t *testing.T, accessToken string) string {
 	require.NoError(t, err)
 
 	require.Equal(t, http.StatusForbidden, resp.StatusCode, "body: %s", raw)
-	assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to the admin console's own client."`,
+	assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to a trusted first-party client."`,
 		resp.Header.Get("WWW-Authenticate"))
 	var refusal api.ErrorResponse
 	require.NoError(t, json.Unmarshal(raw, &refusal), "body: %s", raw)
 	assert.Equal(t, "CLIENT_NOT_ALLOWED", refusal.ErrorCode)
-	assert.Equal(t, "This endpoint accepts only access tokens issued to the admin console's own client.", refusal.ErrorDescription)
+	assert.Equal(t, "This endpoint accepts only access tokens issued to a trusted first-party client.", refusal.ErrorDescription)
 	assert.NotContains(t, string(raw), "secretKey")
 	assert.NotContains(t, string(raw), "base64Image")
 	return string(raw)
 }
 
 // Another client's token is refused the setup key the user's Account page holds, and the user's own
-// enrolment is untouched: the console is handed the same key before and after, and enrols it.
+// enrolment is untouched: the Trusted First-Party client is handed the same key before and after, and enrols it.
 func TestAPIAccountOTPEnrollmentGet_RefusesAnotherClientsToken(t *testing.T) {
 	otherToken, user := getUserAccessTokenWithAccountScope(t)
 	givePassword(t, user, "Correct1!")
 	resetOTPStateForTest(t, user.ID)
-	consoleToken := consoleAccessToken(t, user, "Correct1!")
+	tfpToken := trustedFirstPartyAccountToken(t, user, "Correct1!")
 
-	// Asked before the console has an enrolment pending, and again while one is.
+	// Asked before the Trusted First-Party client has an enrolment pending, and again while one is.
 	requireSetupKeyRefused(t, otherToken)
-	before := getOTPEnrollment(t, consoleToken)
+	before := getOTPEnrollment(t, tfpToken)
 	require.NotEmpty(t, before.SecretKey)
 	body := requireSetupKeyRefused(t, otherToken)
 	assert.NotContains(t, body, before.SecretKey, "the refusal carries no part of the pending key")
 
-	after := getOTPEnrollment(t, consoleToken)
+	after := getOTPEnrollment(t, tfpToken)
 	assert.Equal(t, before.SecretKey, after.SecretKey, "the QR code the user scanned is still the one pending")
 	assert.Equal(t, before.Base64Image, after.Base64Image)
 
-	status, answer := putAccountOTP(t, consoleToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: "Correct1!", OTPCode: otptest.Code(t, before.SecretKey, time.Now()),
+	status, answer := putAccountOTP(t, tfpToken, api.UpdateAccountOTPRequest{
+		Enabled: true, OTPCode: otptest.Code(t, before.SecretKey, time.Now()),
 	})
 	require.Equal(t, http.StatusOK, status, answer)
 	enrolled, err := database.GetUserByID(context.Background(), nil, user.ID)
@@ -349,15 +347,15 @@ func TestAPIAccountOTPEnrollmentGet_RefusesAnotherClientsToken(t *testing.T) {
 	assert.True(t, enrolled.OTPEnabled)
 	decrypted, err := dataCipher.Decrypt(enrolled.OTPSecretEncrypted)
 	require.NoError(t, err)
-	assert.Equal(t, strings.ToUpper(before.SecretKey), decrypted, "the console enrols the key it was handed")
+	assert.Equal(t, strings.ToUpper(before.SecretKey), decrypted, "the Trusted First-Party client enrols the key it was handed")
 }
 
 // The refusal comes before the account is read: a user with two-factor authentication on is
-// answered CLIENT_NOT_ALLOWED, not the "already enabled" the console's token is answered.
+// answered CLIENT_NOT_ALLOWED, not the "already enabled" a Trusted First-Party token is answered.
 func TestAPIAccountOTPEnrollmentGet_RefusesAnotherClientBeforeReadingTheAccount(t *testing.T) {
 	otherToken, user := getUserAccessTokenWithAccountScope(t)
 	givePassword(t, user, "Correct1!")
-	consoleToken := consoleAccessToken(t, user, "Correct1!")
+	tfpToken := trustedFirstPartyAccountToken(t, user, "Correct1!")
 	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	stored.OTPEnabled = true
@@ -366,17 +364,15 @@ func TestAPIAccountOTPEnrollmentGet_RefusesAnotherClientBeforeReadingTheAccount(
 
 	requireSetupKeyRefused(t, otherToken)
 
-	resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/otp/enrollment", consoleToken, nil)
+	resp := makeAPIRequest(t, "GET", appConfig.AuthServer.BaseURL+"/api/v1/account/otp/enrollment", tfpToken, nil)
 	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "the console's token reaches the account and is told it is enrolled")
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "the Trusted First-Party token reaches the account and is told it is enrolled")
 }
 
-// Turning two-factor authentication on is the console's alone too (#943 decision 2): another
-// client's enable is answered as the setup key is, so no other application can finish an enrolment
-// the user began on the Account page and be answered its recovery codes. Its disable is not.
+// Turning two-factor authentication on or off is Tier 2b (Trusted First-Party only, #1278).
 
-// requireEnableRefused sends an enable with accessToken and requires the console-client refusal:
-// 403, CLIENT_NOT_ALLOWED and the insufficient_scope challenge, with no recovery codes in the answer.
+// requireEnableRefused sends an OTP change with accessToken and requires the Trusted First-Party
+// refusal: 403, CLIENT_NOT_ALLOWED and the insufficient_scope challenge, with no recovery codes.
 func requireEnableRefused(t *testing.T, accessToken string, reqBody interface{}) {
 	t.Helper()
 
@@ -386,32 +382,29 @@ func requireEnableRefused(t *testing.T, accessToken string, reqBody interface{})
 	require.NoError(t, err)
 
 	require.Equal(t, http.StatusForbidden, resp.StatusCode, "body: %s", raw)
-	assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to the admin console's own client."`,
+	assert.Equal(t, `Bearer realm="goiabada", error="insufficient_scope", error_description="This endpoint accepts only access tokens issued to a trusted first-party client."`,
 		resp.Header.Get("WWW-Authenticate"))
 	var refusal api.ErrorResponse
 	require.NoError(t, json.Unmarshal(raw, &refusal), "body: %s", raw)
 	assert.Equal(t, "CLIENT_NOT_ALLOWED", refusal.ErrorCode)
-	assert.Equal(t, "This endpoint accepts only access tokens issued to the admin console's own client.", refusal.ErrorDescription)
+	assert.Equal(t, "This endpoint accepts only access tokens issued to a trusted first-party client.", refusal.ErrorDescription)
 	assert.NotContains(t, string(raw), "recoveryCodes")
 }
 
-// Another client's enable, sent while the console has an enrolment pending, with the right password
-// and a right code, is refused and leaves two-factor authentication off. It looked at no code: the
-// console then enables with that same code. Another client's disable still goes through with the
-// password.
+// Another client's enable or disable is refused at Tier 2 without reading or spending a code.
 func TestAPIAccountOTPPut_RefusesAnotherClientsEnable(t *testing.T) {
 	otherToken, user := getUserAccessTokenWithAccountScope(t)
 	givePassword(t, user, "Correct1!")
 	resetOTPStateForTest(t, user.ID)
-	consoleToken := consoleAccessToken(t, user, "Correct1!")
+	tfpToken := trustedFirstPartyAccountToken(t, user, "Correct1!")
 
-	secret := getOTPEnrollment(t, consoleToken).SecretKey
+	secret := getOTPEnrollment(t, tfpToken).SecretKey
 	code := otptest.Code(t, secret, time.Now())
 
-	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: code})
+	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, OTPCode: code})
 	// Ahead of the secretKey refusal too: the call is not the application's to make.
 	requireEnableRefused(t, otherToken, map[string]interface{}{
-		"enabled": true, "password": "Correct1!", "otpCode": code, "secretKey": secret,
+		"enabled": true, "otpCode": code, "secretKey": secret,
 	})
 	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
@@ -419,40 +412,44 @@ func TestAPIAccountOTPPut_RefusesAnotherClientsEnable(t *testing.T) {
 	assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
 
 	skipIfOTPCodeOutsideWindow(t, secret, code)
-	status, answer := putAccountOTP(t, consoleToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: code})
-	require.Equal(t, http.StatusOK, status, "the console enables with the code the refused request carried: %s", answer)
+	status, answer := putAccountOTP(t, tfpToken, api.UpdateAccountOTPRequest{Enabled: true, OTPCode: code})
+	require.Equal(t, http.StatusOK, status, "the Trusted First-Party client enables with the code the refused request carried: %s", answer)
 	enrolled, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	decrypted, err := dataCipher.Decrypt(enrolled.OTPSecretEncrypted)
 	require.NoError(t, err)
-	assert.Equal(t, strings.ToUpper(secret), decrypted, "the console enrols the key it was handed")
+	assert.Equal(t, strings.ToUpper(secret), decrypted, "the Trusted First-Party client enrols the key it was handed")
 
-	status, answer = putAccountOTP(t, otherToken, api.UpdateAccountOTPRequest{Enabled: false, Password: "Correct1!"})
-	require.Equal(t, http.StatusOK, status, "another client turns two-factor authentication off with the password: %s", answer)
+	// Disable is also Tier 2b, so another client is refused too.
+	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: false})
+	stillEnrolled, err := database.GetUserByID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.True(t, stillEnrolled.OTPEnabled)
+
+	status, answer = putAccountOTP(t, tfpToken, api.UpdateAccountOTPRequest{Enabled: false})
+	require.Equal(t, http.StatusOK, status, "the Trusted First-Party client disables: %s", answer)
 	disabled, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	assert.False(t, disabled.OTPEnabled)
 }
 
 // The refusal comes before the account is read: a user with two-factor authentication on is
-// answered CLIENT_NOT_ALLOWED, not the "already enabled" the console's token is answered, and a
-// wrong password is not checked.
+// answered CLIENT_NOT_ALLOWED, not the "already enabled" a Trusted First-Party token is answered.
 func TestAPIAccountOTPPut_RefusesAnotherClientsEnableBeforeReadingTheAccount(t *testing.T) {
 	otherToken, user := getUserAccessTokenWithAccountScope(t)
 	givePassword(t, user, "Correct1!")
-	consoleToken := consoleAccessToken(t, user, "Correct1!")
+	tfpToken := trustedFirstPartyAccountToken(t, user, "Correct1!")
 	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	stored.OTPEnabled = true
 	stored.OTPSecretEncrypted = encryptOTPSecretForTest(t, newOTPSecretForTest(t, user.Email))
 	require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
 
-	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: "123456"})
-	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "wrong", OTPCode: "123456"})
+	requireEnableRefused(t, otherToken, api.UpdateAccountOTPRequest{Enabled: true, OTPCode: "123456"})
 
-	status, answer := putAccountOTP(t, consoleToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: "123456"})
+	status, answer := putAccountOTP(t, tfpToken, api.UpdateAccountOTPRequest{Enabled: true, OTPCode: "123456"})
 	assert.Equal(t, http.StatusBadRequest, status)
-	assert.Contains(t, answer, "OTP_ALREADY_ENABLED", "the console's token reaches the account and is told it is enrolled")
+	assert.Contains(t, answer, "OTP_ALREADY_ENABLED", "the Trusted First-Party token reaches the account and is told it is enrolled")
 }
 
 func TestAPIAccountOTPPut_Enable_Success(t *testing.T) {
@@ -470,9 +467,8 @@ func TestAPIAccountOTPPut_Enable_Success(t *testing.T) {
 	code := otptest.Code(t, secret, time.Now())
 
 	reqBody := api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: "Correct1!",
-		OTPCode:  code,
+		Enabled: true,
+		OTPCode: code,
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
@@ -531,34 +527,29 @@ func seedRecoveryCodesForTest(t *testing.T, userID int64) {
 	require.Equal(t, 10, unusedRecoveryCodesForTest(t, userID))
 }
 
-func TestAPIAccountOTPPut_Enable_AuthFailed(t *testing.T) {
+func TestAPIAccountOTPPut_Enable_RefusesPasswordField(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
-	userID := getAccountUserID(t, accessToken)
-	setUserPasswordForOTP(t, userID, "Correct1!")
 
-	reqBody := api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: "WrongPwd!",
-		OTPCode:  "000000",
-	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
+	resp := makeAPIRequest(t, "PUT", url, accessToken, map[string]any{
+		"enabled":  true,
+		"password": "Correct1!",
+		"otpCode":  "000000",
+	})
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	var errResp api.ErrorResponse
-	_ = json.NewDecoder(resp.Body).Decode(&errResp)
-	assert.Equal(t, "That password isn't right. Try again.", errResp.ErrorDescription)
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+	assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
 }
 
 func TestAPIAccountOTPPut_Enable_InvalidFormats(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
-	userID := getAccountUserID(t, accessToken)
-	setUserPasswordForOTP(t, userID, "Correct1!")
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 
 	// Invalid code format (non-digits)
-	resp1 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: "aaaaa"})
+	resp1 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountOTPRequest{Enabled: true, OTPCode: "aaaaa"})
 	defer func() { _ = resp1.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp1.StatusCode)
 	var err1 api.ErrorResponse
@@ -574,12 +565,11 @@ func TestAPIAccountOTPPut_Enable_InvalidFormats(t *testing.T) {
 func TestAPIAccountOTPPut_Enable_WrongCode(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
-	setUserPasswordForOTP(t, userID, "Correct1!")
 
 	// A well-formed code that the matcher refuses for the seed the server just issued.
 	resetOTPStateForTest(t, userID)
 	secret := getOTPEnrollment(t, accessToken).SecretKey
-	reqBody := api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: wrongOTPCodeFor(t, secret)}
+	reqBody := api.UpdateAccountOTPRequest{Enabled: true, OTPCode: wrongOTPCodeFor(t, secret)}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -593,9 +583,8 @@ func TestAPIAccountOTPPut_Enable_WrongCode(t *testing.T) {
 }
 
 func TestAPIAccountOTPPut_Disable_Success(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
-	setUserPasswordForOTP(t, userID, "Correct1!")
 
 	// Pre-enable OTP directly on the account user
 	u, _ := database.GetUserByID(context.Background(), nil, userID)
@@ -604,7 +593,7 @@ func TestAPIAccountOTPPut_Disable_Success(t *testing.T) {
 	_ = database.UpdateUser(context.Background(), nil, u)
 	seedRecoveryCodesForTest(t, userID)
 
-	reqBody := api.UpdateAccountOTPRequest{Enabled: false, Password: "Correct1!"}
+	reqBody := api.UpdateAccountOTPRequest{Enabled: false}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -647,9 +636,8 @@ func TestAPIAccountOTPPut_Disable_ResetsConsumedStep(t *testing.T) {
 	code := otptest.Code(t, secret, time.Now())
 
 	enable := api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: "Correct1!",
-		OTPCode:  code,
+		Enabled: true,
+		OTPCode: code,
 	}
 
 	installPendingEnrollmentForTest(t, userID, keyURL, time.Now().UTC())
@@ -658,7 +646,7 @@ func TestAPIAccountOTPPut_Disable_ResetsConsumedStep(t *testing.T) {
 		t.Fatalf("expected the first enable to succeed, got %d. body: %s", status, body)
 	}
 
-	status, body = putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{Password: "Correct1!"})
+	status, body = putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{Enabled: false})
 	if status != http.StatusOK {
 		t.Fatalf("expected the disable to succeed, got %d. body: %s", status, body)
 	}
@@ -765,7 +753,7 @@ func TestAPIAccountOTPPut_Enable_AdvancesOTPConfigGeneration(t *testing.T) {
 	require.NoError(t, database.ClearPendingOTPEnrollment(context.Background(), nil, userID))
 	secret := getOTPEnrollment(t, accessToken).SecretKey
 	code := otptest.Code(t, secret, time.Now())
-	reqBody := api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: code}
+	reqBody := api.UpdateAccountOTPRequest{Enabled: true, OTPCode: code}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -794,9 +782,8 @@ func TestAPIAccountOTPPut_Enable_AdvancesOTPConfigGeneration(t *testing.T) {
 // direction, where the stale assertion is the more dangerous one: a session whose amr still reads
 // ["pwd","otp"] is naming an authenticator the user has removed.
 func TestAPIAccountOTPPut_Disable_AdvancesOTPConfigGeneration(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
-	setUserPasswordForOTP(t, userID, "Correct1!")
 
 	// Pre-enable OTP directly on this account user
 	u, _ := database.GetUserByID(context.Background(), nil, userID)
@@ -808,7 +795,7 @@ func TestAPIAccountOTPPut_Disable_AdvancesOTPConfigGeneration(t *testing.T) {
 	require.NoError(t, err)
 	extra := seedExtraSessionForOTPTest(t, userID)
 
-	reqBody := api.UpdateAccountOTPRequest{Enabled: false, Password: "Correct1!"}
+	reqBody := api.UpdateAccountOTPRequest{Enabled: false}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -831,16 +818,15 @@ func TestAPIAccountOTPPut_Disable_AdvancesOTPConfigGeneration(t *testing.T) {
 }
 
 func TestAPIAccountOTPPut_Disable_NotEnabled(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
-	setUserPasswordForOTP(t, userID, "Correct1!")
 
 	// Ensure disabled on the account user
 	u, _ := database.GetUserByID(context.Background(), nil, userID)
 	u.OTPEnabled = false
 	_ = database.UpdateUser(context.Background(), nil, u)
 
-	reqBody := api.UpdateAccountOTPRequest{Enabled: false, Password: "Correct1!"}
+	reqBody := api.UpdateAccountOTPRequest{Enabled: false}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -863,7 +849,7 @@ func TestAPIAccountOTPPut_UnauthorizedAndScope(t *testing.T) {
 
 	// Insufficient scope
 	tok := createClientCredentialsTokenWithoutRouteScope(t)
-	resp2 := makeAPIRequest(t, "PUT", url, tok, api.UpdateAccountOTPRequest{Enabled: false, Password: "x"})
+	resp2 := makeAPIRequest(t, "PUT", url, tok, api.UpdateAccountOTPRequest{Enabled: false})
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusForbidden, resp2.StatusCode)
 	body2, _ := io.ReadAll(resp2.Body)
@@ -931,7 +917,6 @@ func TestAPIAccountOTPPut_Enable_RefusesACallerSuppliedSecret(t *testing.T) {
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 	resp := makeAPIRequest(t, "PUT", url, accessToken, map[string]interface{}{
 		"enabled":   true,
-		"password":  "Correct1!",
 		"otpCode":   code,
 		"secretKey": issued.SecretKey,
 	})
@@ -967,7 +952,7 @@ func TestAPIAccountOTPPut_Enable_RefusedWithNoPendingEnrollment(t *testing.T) {
 	code := otptest.Code(t, strangerSecret, time.Now())
 
 	status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: "Correct1!", OTPCode: code,
+		Enabled: true, OTPCode: code,
 	})
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Contains(t, body, "OTP_ENROLLMENT_NOT_PENDING")
@@ -992,7 +977,7 @@ func TestAPIAccountOTPPut_Enable_RefusedWithAnExpiredEnrollment(t *testing.T) {
 	code := otptest.Code(t, secret, time.Now())
 
 	status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: "Correct1!", OTPCode: code,
+		Enabled: true, OTPCode: code,
 	})
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Contains(t, body, "OTP_ENROLLMENT_NOT_PENDING")
@@ -1023,7 +1008,7 @@ func TestAPIAccountOTPPut_Enable_EnrolsTheIssuedSeedAndClearsThePending(t *testi
 	code := otptest.PreviousStepCode(t, issued.SecretKey)
 
 	status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: "Correct1!", OTPCode: code,
+		Enabled: true, OTPCode: code,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("expected the enrollment to succeed, got %d. body: %s", status, body)
@@ -1080,14 +1065,14 @@ func TestAPIOTPPut_EachChangeMatchesTheAuthenticatorItRead(t *testing.T) {
 		secret := getOTPEnrollment(t, accessToken).SecretKey
 		code := otptest.Code(t, secret, time.Now())
 		status, body := putAccountOTP(t, accessToken,
-			api.UpdateAccountOTPRequest{Enabled: true, Password: "Correct1!", OTPCode: code})
+			api.UpdateAccountOTPRequest{Enabled: true, OTPCode: code})
 		if status != http.StatusOK {
 			t.Fatalf("%s: expected 200, got %d. body: %s", step, status, body)
 		}
 	}
 	disable := func(step string) {
 		t.Helper()
-		status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{Enabled: false, Password: "Correct1!"})
+		status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{Enabled: false})
 		if status != http.StatusOK {
 			t.Fatalf("%s: expected 200, got %d. body: %s", step, status, body)
 		}

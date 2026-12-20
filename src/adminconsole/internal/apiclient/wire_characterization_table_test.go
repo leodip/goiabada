@@ -597,6 +597,19 @@ func wireCharacterization() []wireCase {
 			reply: `{"client":{"id":3,"administrativeScopesAllowed":true}}`, want: true,
 		},
 		{
+			name: "UpdateClientTrustedFirstParty",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.UpdateClientTrustedFirstParty(ctx, charAccessToken, 3, &api.UpdateClientTrustedFirstPartyRequest{TrustedFirstParty: &charAllowed})
+				if err != nil {
+					return nil, err
+				}
+				return got.TrustedFirstParty, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/clients/3/trusted-first-party", contentType: charJSON,
+			body: `{"trustedFirstParty":true}`, successStatus: 200,
+			reply: `{"client":{"id":3,"trustedFirstParty":true}}`, want: true,
+		},
+		{
 			name: "UpdateClientDPoP",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				got, err := c.UpdateClientDPoP(ctx, charAccessToken, 3, charUpdateClientDPoP)

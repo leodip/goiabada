@@ -69,7 +69,7 @@ func TestBackchannelLogout_ASelfRegisteredClientIsNotSentToAnInternalAddress(t *
 				require.Equal(t, http.StatusOK, status, "%v", body)
 			}
 
-			accessToken, user := getUserAccessTokenWithAccountScope(t)
+			accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 			session := createTestUserSession(t, user.ID, fake.UUID())
 			onSession(t, session, client)
 			blockedBefore := sampleValue(t, scrapeMetrics(t), `goiabada_backchannel_logout_deliveries_total{outcome="blocked"}`)

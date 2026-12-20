@@ -75,9 +75,10 @@ func (m *BearerToken) RequireNoRememberedBrowser() func(http.Handler) http.Handl
 // signs in once and meets both.
 //
 // It reads the token JWTAuthorizationHeaderToContext stored, after RequireValidSession has judged
-// it live, and is mounted after RequireAdminConsoleClient on the download, so another client's
-// token is told the client check's answer and is never asked to sign the user in again. now is the
-// clock, read on every request. The sentence is English, as every bearer refusal is.
+// it live, and is mounted after RequireTrustedFirstPartyClient and RefuseAdministratorAccountAPI
+// on Tier-2b Account API routes, so another client's or an administrator's token gets the client
+// or administrator refusal and is never asked to sign the user in again. now is the clock, read
+// on every request. The sentence is English, as every bearer refusal is.
 func (m *BearerToken) RequireRecentAuthentication(maxAge time.Duration, minimum record.ACRLevel,
 	now func() time.Time) func(http.Handler) http.Handler {
 

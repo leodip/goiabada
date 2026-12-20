@@ -493,6 +493,7 @@ func TestHandleClientGet_CallerCan(t *testing.T) {
 		"readOrReplaceSecret",
 		"setBackchannelLogoutUri",
 		"switchAdministrativeScopes",
+		"switchTrustedFirstParty",
 	}
 
 	makeClientGetReq := func(scope string) *http.Request {
@@ -518,6 +519,7 @@ func TestHandleClientGet_CallerCan(t *testing.T) {
 			"change":                       true,
 			"readOrReplaceSecret":          true,
 			"switchAdministrativeScopes":   true,
+			"switchTrustedFirstParty":      true,
 			"setBackchannelLogoutUri":      true,
 			"addAuthServerToIntrospection": true,
 		}, got)
@@ -592,6 +594,12 @@ func TestHandleClientGet_CallerCan(t *testing.T) {
 			wantReadOrReplace: false,
 		},
 		{
+			name:              "trusted first-party client",
+			holding:           theTrustedFirstPartyClient,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
 			name:              "public client allowed to request administrative scopes",
 			holding:           publicAllowedClient,
 			wantChange:        false,
@@ -660,6 +668,7 @@ func TestHandleClientGet_CallerCan(t *testing.T) {
 				"change":                       tc.wantChange,
 				"readOrReplaceSecret":          tc.wantReadOrReplace,
 				"switchAdministrativeScopes":   false,
+				"switchTrustedFirstParty":      false,
 				"setBackchannelLogoutUri":      false,
 				"addAuthServerToIntrospection": false,
 			}, got)

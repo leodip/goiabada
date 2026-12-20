@@ -24,79 +24,56 @@ func setUserPassword(t *testing.T, user *record.User, newPassword string) {
 }
 
 func TestAPIAccountPasswordPut_Success(t *testing.T) {
-	// Acquire access token with account scope and the user entity
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
+	accessToken, u, _ := createTrustedFirstPartyUserAndToken(t)
 
-	// Set a known current password for the user
-	current := "OldPass1!"
-	setUserPassword(t, u, current)
-
-	// Prepare request
 	reqBody := api.UpdateAccountPasswordRequest{
-		CurrentPassword: current,
-		NewPassword:     fake.Password(20),
+		NewPassword: fake.Password(20),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/password"
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
 
-	// Expect success
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("expected 200, got %d. body: %s", resp.StatusCode, string(body))
 	}
 	assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
 
-	// Parse response
 	var updateResp api.UpdateUserResponse
 	err := json.NewDecoder(resp.Body).Decode(&updateResp)
 	require.NoError(t, err)
 	assert.Equal(t, u.ID, updateResp.User.ID)
 
-	// Verify password updated in DB and matches
 	updatedUser, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
 	assert.True(t, passwordhash.Verify(updatedUser.PasswordHash, reqBody.NewPassword))
 }
 
-func TestAPIAccountPasswordPut_WrongCurrentPassword(t *testing.T) {
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
-
-	setUserPassword(t, u, "Correct1!")
-
-	reqBody := api.UpdateAccountPasswordRequest{
-		CurrentPassword: "WrongPwd1!",
-		NewPassword:     fake.Password(20),
-	}
+func TestAPIAccountPasswordPut_RefusesCurrentPasswordField(t *testing.T) {
+	accessToken, _, current := createTrustedFirstPartyUserAndToken(t)
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/password"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
+	resp := makeAPIRequest(t, "PUT", url, accessToken, map[string]any{
+		"currentPassword": current,
+		"newPassword":     fake.Password(20),
+	})
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
 	var errResp api.ErrorResponse
-	_ = json.NewDecoder(resp.Body).Decode(&errResp)
-	assert.Equal(t, "That password isn't right. Try again.", errResp.ErrorDescription)
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+	assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
 }
 
 func TestAPIAccountPasswordPut_ValidationErrors(t *testing.T) {
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
-	setUserPassword(t, u, "Correct1!")
+	accessToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/password"
 
-	// Missing current password
-	resp1 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPasswordRequest{CurrentPassword: "", NewPassword: fake.Password(20)})
-	defer func() { _ = resp1.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp1.StatusCode)
-	var err1 api.ErrorResponse
-	_ = json.NewDecoder(resp1.Body).Decode(&err1)
-	assert.Equal(t, "Current password is required.", err1.ErrorDescription)
-
 	// Missing new password
-	resp2 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPasswordRequest{CurrentPassword: "Correct1!", NewPassword: ""})
+	resp2 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPasswordRequest{NewPassword: ""})
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp2.StatusCode)
 	var err2 api.ErrorResponse
@@ -104,7 +81,7 @@ func TestAPIAccountPasswordPut_ValidationErrors(t *testing.T) {
 	assert.Equal(t, "New password is required.", err2.ErrorDescription)
 
 	// Too short for the policy a new installation seeds (nist => min 15)
-	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPasswordRequest{CurrentPassword: "Correct1!", NewPassword: "123"})
+	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountPasswordRequest{NewPassword: "123"})
 	defer func() { _ = resp3.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp3.StatusCode)
 	var err3 api.ErrorResponse
@@ -128,7 +105,7 @@ func TestAPIAccountPasswordPut_UnauthorizedAndScope(t *testing.T) {
 	assert.Contains(t, string(body1), "Access token required.")
 
 	// Invalid token
-	resp2 := makeAPIRequest(t, "PUT", url, "invalid-token", api.UpdateAccountPasswordRequest{CurrentPassword: "a", NewPassword: "b"})
+	resp2 := makeAPIRequest(t, "PUT", url, "invalid-token", api.UpdateAccountPasswordRequest{NewPassword: "b"})
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusUnauthorized, resp2.StatusCode)
 	body2, _ := io.ReadAll(resp2.Body)
@@ -136,7 +113,7 @@ func TestAPIAccountPasswordPut_UnauthorizedAndScope(t *testing.T) {
 
 	// Insufficient scope: a client-credentials token whose scope no route grants
 	tok := createClientCredentialsTokenWithoutRouteScope(t)
-	resp3 := makeAPIRequest(t, "PUT", url, tok, api.UpdateAccountPasswordRequest{CurrentPassword: "a", NewPassword: "b"})
+	resp3 := makeAPIRequest(t, "PUT", url, tok, api.UpdateAccountPasswordRequest{NewPassword: "b"})
 	defer func() { _ = resp3.Body.Close() }()
 	assert.Equal(t, http.StatusForbidden, resp3.StatusCode)
 	body3, _ := io.ReadAll(resp3.Body)
@@ -144,7 +121,7 @@ func TestAPIAccountPasswordPut_UnauthorizedAndScope(t *testing.T) {
 }
 
 func TestAPIAccountPasswordPut_InvalidRequestBody(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/password"
 
 	// No JSON body

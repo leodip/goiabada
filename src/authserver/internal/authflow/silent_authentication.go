@@ -142,15 +142,17 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 
 	requestedMaxAge := authContext.RequestedMaxAge()
 	facts := silentAuthenticationFacts{
-		PolicyUnusable:   !resolvedPolicy.IsUsable(),
-		Registry:         registry,
-		Policy:           &usablePolicy,
-		MaxAgeRequested:  requestedMaxAge != nil,
-		HintSubject:      authContext.Request().IDTokenHintSub,
-		Target:           authContext.GetTargetACRLevel(client.DefaultACRLevel),
-		ConsentRequired:  client.ConsentRequired,
-		ClientIdentifier: client.ClientIdentifier,
-		RemembersConsent: client.RemembersConsent(),
+		PolicyUnusable:    !resolvedPolicy.IsUsable(),
+		Registry:          registry,
+		Policy:            &usablePolicy,
+		MaxAgeRequested:   requestedMaxAge != nil,
+		HintSubject:       authContext.Request().IDTokenHintSub,
+		Target:            authContext.GetTargetACRLevel(client.DefaultACRLevel),
+		ConsentRequired:   client.ConsentRequired,
+		ClientIdentifier:  client.ClientIdentifier,
+		IsPublic:          client.IsPublic,
+		TrustedFirstParty: client.TrustedFirstParty,
+		RemembersConsent:  client.RemembersConsent(),
 	}
 
 	var (

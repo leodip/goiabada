@@ -48,12 +48,17 @@ type stubAdministrativeScopesAPIClient struct {
 	updateErr   error
 
 	// sentSettings is what the settings' write was last sent.
-	sentSettings    *api.UpdateClientSettingsRequest
-	sentAllowance   *api.UpdateClientAdministrativeScopesRequest
-	sentAllowanceTo int64
-	sentAllowanceAs string
-	allowanceWrites int
-	settingsWrites  int
+	sentSettings            *api.UpdateClientSettingsRequest
+	sentAllowance           *api.UpdateClientAdministrativeScopesRequest
+	sentAllowanceTo         int64
+	sentAllowanceAs         string
+	allowanceWrites         int
+	sentTrustedFirstParty   *api.UpdateClientTrustedFirstPartyRequest
+	sentTrustedFirstPartyTo int64
+	sentTrustedFirstPartyAs string
+	trustedFirstPartyWrites int
+	trustedFirstPartyErr    error
+	settingsWrites          int
 }
 
 func (s *stubAdministrativeScopesAPIClient) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
@@ -66,6 +71,7 @@ func (s *stubAdministrativeScopesAPIClient) GetClient(_ context.Context, _ strin
 		CallerCan: api.ClientCallerCanResponse{
 			Change:                     true,
 			SwitchAdministrativeScopes: true,
+			SwitchTrustedFirstParty:    true,
 		},
 	}, nil
 }
@@ -93,6 +99,19 @@ func (s *stubAdministrativeScopesAPIClient) UpdateClientAdministrativeScopes(_ c
 	s.sentAllowanceAs = accessToken
 	if s.updateErr != nil {
 		return nil, s.updateErr
+	}
+	return s.client, nil
+}
+
+func (s *stubAdministrativeScopesAPIClient) UpdateClientTrustedFirstParty(_ context.Context, accessToken string,
+	clientID int64, request *api.UpdateClientTrustedFirstPartyRequest) (*api.ClientResponse, error) {
+	s.trustedFirstPartyWrites++
+	s.writes = append(s.writes, "trustedFirstParty")
+	s.sentTrustedFirstParty = request
+	s.sentTrustedFirstPartyTo = clientID
+	s.sentTrustedFirstPartyAs = accessToken
+	if s.trustedFirstPartyErr != nil {
+		return nil, s.trustedFirstPartyErr
 	}
 	return s.client, nil
 }
@@ -1952,5 +1971,62 @@ func TestHandleSettingsGetAndPost_MultilineDisplayName(t *testing.T) {
 				assert.Equal(t, tc.storedName, decoded.DisplayName)
 			})
 		}
+	})
+}
+
+func TestAdminClientSettings_TrustedFirstParty(t *testing.T) {
+	t.Run("toggling on calls UpdateClientTrustedFirstParty after UpdateClient", func(t *testing.T) {
+		apiClient := &stubAdministrativeScopesAPIClient{
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "first-party-web", TrustedFirstParty: false},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		postSettings(t, apiClient, httpHelper, url.Values{
+			"clientIdentifier":  {"first-party-web"},
+			"trustedFirstParty": {"on"},
+		}, "")
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, []string{"settings", "trustedFirstParty"}, apiClient.writes)
+		require.NotNil(t, apiClient.sentTrustedFirstParty)
+		require.NotNil(t, apiClient.sentTrustedFirstParty.TrustedFirstParty)
+		assert.True(t, *apiClient.sentTrustedFirstParty.TrustedFirstParty)
+		assert.Equal(t, int64(7), apiClient.sentTrustedFirstPartyTo)
+		assert.Equal(t, handlertest.AccessToken, apiClient.sentTrustedFirstPartyAs)
+	})
+
+	t.Run("non-manage caller cannot toggle trustedFirstParty", func(t *testing.T) {
+		apiClient := &stubAdministrativeScopesAPIClient{
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "first-party-web", TrustedFirstParty: false},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		postSettings(t, apiClient, httpHelper, url.Values{
+			"clientIdentifier":  {"first-party-web"},
+			"trustedFirstParty": {"on"},
+		}, "", "openid authserver:manage-clients")
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, []string{"settings"}, apiClient.writes)
+		assert.Zero(t, apiClient.trustedFirstPartyWrites)
+	})
+
+	t.Run("API failure redraws form with trustedFirstPartyError and stored value", func(t *testing.T) {
+		apiClient := &stubAdministrativeScopesAPIClient{
+			client:               &api.ClientResponse{ID: 7, ClientIdentifier: "first-party-web", TrustedFirstParty: false},
+			trustedFirstPartyErr: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		postSettings(t, apiClient, httpHelper, url.Values{
+			"clientIdentifier":  {"first-party-web"},
+			"trustedFirstParty": {"on"},
+		}, "")
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, "refused", httpHelper.bind["trustedFirstPartyError"])
+		assert.Equal(t, true, httpHelper.bind["savedSuccessfully"])
+		assert.False(t, reflect.ValueOf(httpHelper.bind["client"]).FieldByName("TrustedFirstParty").Bool())
+		assert.False(t, reflect.ValueOf(httpHelper.bind["storedClient"]).FieldByName("TrustedFirstParty").Bool())
 	})
 }

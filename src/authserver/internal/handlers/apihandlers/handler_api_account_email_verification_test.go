@@ -34,6 +34,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type unlimitedCredentials struct{}
+
+func (unlimitedCredentials) RecordCredentialFailure(*http.Request) {}
+
 // unusedRenderer satisfies the ErrorRenderer the limiter's constructor takes. The API reject
 // class writes JSON and never renders, so a call here is a wiring defect rather than an
 // outcome to assert on.

@@ -49,6 +49,7 @@ func renderClientSettingsWithScope(t *testing.T, client adminclienthandlers.Clie
 		"callerCan": api.ClientCallerCanResponse{
 			Change:                     true,
 			SwitchAdministrativeScopes: isManage,
+			SwitchTrustedFirstParty:    isManage,
 		},
 	}
 	for k, v := range extra {
@@ -275,6 +276,12 @@ func (s *settingsTabAPI) UpdateClientAdministrativeScopes(_ context.Context, _ s
 	return nil, &apiclient.APIError{Code: "UNEXPECTED", Message: "the allowance was written after a refused save", StatusCode: http.StatusInternalServerError}
 }
 
+// UpdateClientTrustedFirstParty is never reached: the settings' write before it is refused.
+func (s *settingsTabAPI) UpdateClientTrustedFirstParty(_ context.Context, _ string, _ int64,
+	_ *api.UpdateClientTrustedFirstPartyRequest) (*api.ClientResponse, error) {
+	return nil, &apiclient.APIError{Code: "UNEXPECTED", Message: "trustedFirstParty was written after a refused save", StatusCode: http.StatusInternalServerError}
+}
+
 // postClientSettings drives the Settings tab's save through the real renderer, in pt-BR, and
 // returns the page it answers with.
 func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values) string {
@@ -308,6 +315,7 @@ func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values
 					AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
 				},
 				AdministrativeScopesAllowed: c.AdministrativeScopesAllowed,
+				TrustedFirstParty:           c.TrustedFirstParty,
 				BrandID:                     c.BrandID,
 			})
 			require.NoError(t, err)
@@ -423,7 +431,7 @@ func TestRender_AdminClientSettings_TheConsentTooltipSaysWhenUsersAreAskedRegard
 	//nolint:misspell // the pt-BR catalog's text: "Eles" is Portuguese, not a misspelling of "Eels"
 	assert.Equal(t, "Depois de entrar, os usuários escolhem quais dos scopes solicitados o cliente recebe. Eles são "+
 		"consultados de qualquer forma quando um cliente solicita offline_access ou envia prompt=consent, e quando "+
-		"um cliente que não seja o do console de administração solicita authserver:manage-account.", html.UnescapeString(m[1]))
+		"um cliente que não seja o do console de administração nem um cliente primário confiável confidencial solicita authserver:manage-account.", html.UnescapeString(m[1]))
 }
 
 // A refusal the auth server answers by its key draws a field-error directly under the field it is
@@ -593,7 +601,7 @@ func TestRender_AdminClientSettings_ARefusedBrandIsShownOnTheSelect(t *testing.T
 func TestRender_AdminClientSettings_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
 	const consentRequiredHint = "After signing in, users choose which of the requested scopes the client gets. " +
 		"Users are asked anyway when a client requests offline_access or sends prompt=consent, and when a client " +
-		"other than the admin console's requests authserver:manage-account."
+		"other than the admin console's or a confidential trusted first-party client requests authserver:manage-account."
 
 	t.Run("initial checked states", func(t *testing.T) {
 		client := adminclienthandlers.ClientSettings{

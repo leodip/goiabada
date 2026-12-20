@@ -30,10 +30,12 @@ func routeBoundCeremony(ctx context.Context, database consentReader, scopes scop
 	authContext *ceremony.AuthContext, client *record.Client, user *record.User) (afterBindingAnswer, error) {
 
 	facts := afterBindingFacts{
-		PromptConsent:    authContext.HasPromptValue("consent"),
-		ConsentRequired:  client.ConsentRequired,
-		ClientIdentifier: client.ClientIdentifier,
-		RemembersConsent: client.RemembersConsent(),
+		PromptConsent:     authContext.HasPromptValue("consent"),
+		ConsentRequired:   client.ConsentRequired,
+		ClientIdentifier:  client.ClientIdentifier,
+		IsPublic:          client.IsPublic,
+		TrustedFirstParty: client.TrustedFirstParty,
+		RemembersConsent:  client.RemembersConsent(),
 	}
 	answer, need := decideAfterBinding(facts)
 	for need != afterBindingFactNone {

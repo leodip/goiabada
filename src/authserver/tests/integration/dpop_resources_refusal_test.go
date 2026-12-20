@@ -96,23 +96,23 @@ func TestDPoPResources_AHandlersSessionRefusalSpendsTheProof(t *testing.T) {
 	assert.Equal(t, 1, proofRecords(t, path, proof), "the refused request spent its proof")
 }
 
-// A wrong current password is refused 400 AUTHENTICATION_FAILED by the handler, and the proof is
-// spent. The same proof sent again with the right password is refused as used, before the handler
-// runs, so the password is not changed; a new proof with the right password changes it.
+// A validation error is refused 400 VALIDATION_ERROR by the handler, and the proof is spent. The
+// same proof sent again with a valid body is refused as used, before the handler runs, so the
+// profile is not changed; a new proof with the valid body changes it.
 func TestDPoPResources_AProofTheHandlerRefusedCannotCarryAnotherBody(t *testing.T) {
 	u := createDPoPUser(t)
 	key := dpoptest.RFC7517Key(t)
 	token := u.boundToken(t, key)
-	const path = "/api/v1/account/password"
+	const path = "/api/v1/account/profile"
 	proof := key.ResourceProof(t, http.MethodPut, resourceURL(path), time.Now(), token)
-	body := api.UpdateAccountPasswordRequest{CurrentPassword: "not-the-current-password", NewPassword: "An0ther-long-DPoP-passphrase!x41"}
+	body := api.UpdateUserProfileRequest{Website: "not-a-valid-url"}
 
 	refused := sendJSONWithProof(t, http.MethodPut, path, token, proof, body)
 	require.Equal(t, http.StatusBadRequest, refused.status, "%v", refused.body)
-	assert.Equal(t, "AUTHENTICATION_FAILED", refused.body["error_code"])
+	assert.Equal(t, "validator.profile.website_invalid", refused.body["error_code"])
 	assert.Equal(t, 1, proofRecords(t, path, proof), "the refused request spent its proof")
 
-	body.CurrentPassword = u.password
+	body.Website = "https://dpop.example.com"
 	replayed := sendJSONWithProof(t, http.MethodPut, path, token, proof, body)
 	require.Equal(t, http.StatusUnauthorized, replayed.status, "%v", replayed.body)
 	assert.Equal(t, "INVALID_DPOP_PROOF", replayed.body["error_code"])
@@ -122,6 +122,6 @@ func TestDPoPResources_AProofTheHandlerRefusedCannotCarryAnotherBody(t *testing.
 	fresh := key.ResourceProof(t, http.MethodPut, resourceURL(path), time.Now(), token)
 	corrected := sendJSONWithProof(t, http.MethodPut, path, token, fresh, body)
 	require.Equal(t, http.StatusOK, corrected.status,
-		"a new proof changes the password, so the replay had left it unchanged: %v", corrected.body)
+		"a new proof updates the profile, so the replay had left it unchanged: %v", corrected.body)
 	assert.Equal(t, 1, proofRecords(t, path, fresh))
 }

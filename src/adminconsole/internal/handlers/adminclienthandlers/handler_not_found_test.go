@@ -59,6 +59,10 @@ func (*notFoundClientAPIClient) UpdateClientAdministrativeScopes(context.Context
 	panic("UpdateClientAdministrativeScopes is not part of this test")
 }
 
+func (*notFoundClientAPIClient) UpdateClientTrustedFirstParty(context.Context, string, int64, *api.UpdateClientTrustedFirstPartyRequest) (*api.ClientResponse, error) {
+	panic("UpdateClientTrustedFirstParty is not part of this test")
+}
+
 func TestClient_StaleOrMalformedURLAnswers404(t *testing.T) {
 	const pathValueName = "clientId"
 

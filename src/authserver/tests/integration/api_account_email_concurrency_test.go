@@ -145,7 +145,7 @@ func TestAPIAccountEmailPut_ConcurrentChangeRequestsStorePendingAddressAndMailOn
 	results := sendConcurrently(t, changes, http.MethodPut,
 		appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
 		func(i int) any {
-			return api.UpdateAccountEmailRequest{Email: newEmails[i], CurrentPassword: accountEmailPassword}
+			return api.UpdateAccountEmailRequest{Email: newEmails[i]}
 		})
 
 	changed := 0

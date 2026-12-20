@@ -94,8 +94,7 @@ func TestToken_Refresh_PasswordGrant_RefusedWhileUserHasAuthenticator(t *testing
 
 	// Once the authenticator is removed, the unrevoked password-grant token refreshes again.
 	disableStatus, disableBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-		Enabled:  false,
-		Password: password,
+		Enabled: false,
 	})
 	require.Equal(t, http.StatusOK, disableStatus, "removing the authenticator must succeed: %s", disableBody)
 
@@ -167,8 +166,7 @@ func TestToken_Refresh_PasswordGrant_ReplayStillContainsFamilyWhileUserHasAuthen
 
 	// Even after removing the authenticator, the contained successor stays permanently revoked.
 	disableStatus, disableBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-		Enabled:  false,
-		Password: password,
+		Enabled: false,
 	})
 	require.Equal(t, http.StatusOK, disableStatus, "removing the authenticator must succeed: %s", disableBody)
 

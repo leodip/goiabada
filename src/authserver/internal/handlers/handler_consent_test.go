@@ -2642,32 +2642,55 @@ func TestHandleConsentPost(t *testing.T) {
 // included, keeps the generic template (decision 4).
 func TestHandleConsentGet_DescribesManageAccountInPlainWords(t *testing.T) {
 	testCases := []struct {
-		locale        string
-		manageAccount string
-		manageUsers   string
-		customRead    string
+		name              string
+		locale            string
+		trustedFirstParty bool
+		manageAccount     string
+		manageUsers       string
+		customRead        string
 	}{
 		{
+			name:   "en/ordinary",
 			locale: "en",
-			manageAccount: "Manage your account for you: change your profile, phone, address and picture, " +
-				"see and sign out your sessions, view and forget your remembered browsers, and see and disconnect " +
-				"the applications connected to your account. Changing your email, password or two-factor authentication " +
-				"still needs your password.",
+			manageAccount: "Manage your profile for you: change your profile, phone, address and picture, " +
+				"see the legal documents you accepted, and check whether you have recovery codes.",
 			manageUsers: "Permission manage-users on resource authserver",
 			customRead:  "Permission read on resource custom",
 		},
 		{
+			name:              "en/trusted-first-party",
+			locale:            "en",
+			trustedFirstParty: true,
+			manageAccount: "Manage your account for you: change your profile, phone, address and picture, " +
+				"see and sign out your sessions, view and forget your remembered browsers, and see and disconnect " +
+				"the applications connected to your account. With a recent sign-in, it can also change your email, " +
+				"sign-in name, password, two-factor authentication and recovery codes, and download your account data.",
+			manageUsers: "Permission manage-users on resource authserver",
+			customRead:  "Permission read on resource custom",
+		},
+		{
+			name:   "pt-BR/ordinary",
 			locale: "pt-BR",
+			manageAccount: "Gerenciar seu perfil por você: alterar seu perfil, telefone, endereço e foto, " +
+				"ver os documentos legais que você aceitou e verificar se você tem códigos de recuperação.",
+			manageUsers: "Permissão manage-users no recurso authserver",
+			customRead:  "Permissão read no recurso custom",
+		},
+		{
+			name:              "pt-BR/trusted-first-party",
+			locale:            "pt-BR",
+			trustedFirstParty: true,
 			manageAccount: "Gerenciar sua conta por você: alterar seu perfil, telefone, endereço e foto, ver e " +
 				"encerrar suas sessões, ver e esquecer seus navegadores lembrados, e ver e desconectar os aplicativos " +
-				"conectados à sua conta. Alterar seu e-mail, senha ou autenticação de dois fatores ainda exige sua senha.",
+				"conectados à sua conta. Com um login recente, também pode alterar seu e-mail, nome de usuário, senha, " +
+				"autenticação de dois fatores e códigos de recuperação, além de baixar os dados da sua conta.",
 			manageUsers: "Permissão manage-users no recurso authserver",
 			customRead:  "Permissão read no recurso custom",
 		},
 	}
 
 	for _, tc := range testCases {
-		t.Run(tc.locale, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
 			userSessionManager := handlersmocks.NewUserSessionManager(t)
@@ -2697,7 +2720,7 @@ func TestHandleConsentGet_DescribesManageAccountInPlainWords(t *testing.T) {
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "portal").
-				Return(&record.Client{ID: 3, ClientIdentifier: "portal"}, nil)
+				Return(&record.Client{ID: 3, ClientIdentifier: "portal", TrustedFirstParty: tc.trustedFirstParty}, nil)
 			database.On("GetConsentByUserIDAndClientID", mock.Anything, mock.Anything, int64(1), int64(3)).Return(nil, nil)
 
 			var rendered map[string]interface{}

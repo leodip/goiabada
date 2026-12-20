@@ -39,6 +39,13 @@ type Client struct {
 	// its dedicated setter writes it, keeping this authserver:manage-only column out of
 	// manage-clients section saves.
 	AdministrativeScopesAllowed bool `db:"administrative_scopes_allowed" fieldtag:"dont-update"`
+	// TrustedFirstParty marks a client opted in to Tier-2 Account API routes for non-administrator
+	// users and, when confidential, exempt from mandatory authserver:manage-account consent
+	// (userconsent.AlwaysOwed) when ConsentRequired is off (#1278). Off by default on every client
+	// including admin-console-client. Tagged dont-update so the whole-row UpdateClient never writes
+	// it: only CreateClient and SetClientTrustedFirstParty write it, keeping this
+	// authserver:manage-only column out of manage-clients section saves.
+	TrustedFirstParty bool `db:"trusted_first_party" fieldtag:"dont-update"`
 	// RememberConsent is the stored half of whether a user's earlier approval may skip the consent
 	// screen for this client (#711). A decision goes through RemembersConsent rather than this field:
 	// a confidential client remembers consent whatever this holds. Every writer still keeps a
@@ -138,6 +145,13 @@ func (c *Client) IsSystemLevelClient() bool {
 // console shows agree with what the server does.
 func (c *Client) MayRequestAdministrativeScopes() bool {
 	return c.ClientIdentifier == builtin.AdminConsoleClientIdentifier || c.AdministrativeScopesAllowed
+}
+
+// IsTrustedFirstParty reports whether this client is opted in as a Trusted First-Party client
+// (#1278). The admin console's built-in client is never Trusted First-Party, even if a hand-edited
+// row has trusted_first_party set.
+func (c *Client) IsTrustedFirstParty() bool {
+	return !c.IsSystemLevelClient() && c.TrustedFirstParty
 }
 
 // RemembersConsent reports whether a user's stored consent may stand in for the consent screen for

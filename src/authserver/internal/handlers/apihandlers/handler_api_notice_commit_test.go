@@ -62,7 +62,7 @@ func noticeRoutes() []noticeRoute {
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
 				stubPasswordChange(database, auditLogger, before)
 				return passwordNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
-					passwordNoticeRequest(t, passwordNoticeSettings(), passwordNoticeCurrent)
+					passwordNoticeRequest(t, passwordNoticeSettings())
 			},
 		},
 		{
@@ -72,7 +72,7 @@ func noticeRoutes() []noticeRoute {
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
 				stubOTPEnable(database, auditLogger, before)
 				return accountOTPNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
-					withNoticeContext(accountOTPEnableRequest(t, otpNoticeSubject, otpNoticePassword, currentOTPCode(t)),
+					withNoticeContext(accountOTPEnableRequest(t, otpNoticeSubject, currentOTPCode(t)),
 						passwordNoticeSettings())
 			},
 		},
@@ -83,7 +83,7 @@ func noticeRoutes() []noticeRoute {
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
 				stubOTPRemoveAnswering(database, auditLogger, before, "GetUserBySubject", otpNoticeSubject, before, true)
 				return accountOTPNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
-					withNoticeContext(accountOTPDisableRequest(t, otpNoticeSubject, otpNoticePassword), passwordNoticeSettings())
+					withNoticeContext(accountOTPDisableRequest(t, otpNoticeSubject), passwordNoticeSettings())
 			},
 		},
 		{
@@ -114,7 +114,7 @@ func noticeRoutes() []noticeRoute {
 				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
 				stubNewRecoveryCodes(database, auditLogger, before, 10)
 				return recoveryNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
-					recoveryNoticeRequest(t, passwordNoticeSettings(), recoveryCodesPassword)
+					recoveryNoticeRequest(t, passwordNoticeSettings())
 			},
 		},
 	}

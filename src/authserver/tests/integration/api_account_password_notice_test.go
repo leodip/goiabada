@@ -19,27 +19,26 @@ import (
 // passwordNoticeCurrent is the password every user here starts with.
 const passwordNoticeCurrent = "Corr3ct!Pass"
 
-// passwordNoticeUser is a user holding an account-scoped token, with passwordNoticeCurrent, the
-// locale given and the verified flag given.
+// passwordNoticeUser is a user holding a Trusted First-Party Tier-2b account token, with
+// passwordNoticeCurrent, the locale given and the verified flag given.
 func passwordNoticeUser(t *testing.T, locale string, verified bool) (string, *record.User) {
 	t.Helper()
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
+	_, u := getUserAccessTokenWithAccountScope(t)
 	givePassword(t, u, passwordNoticeCurrent)
 	stored, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
 	stored.Locale = locale
 	stored.EmailVerified = verified
 	require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
-	return accessToken, stored
+	return trustedFirstPartyAccountToken(t, stored, passwordNoticeCurrent), stored
 }
 
-// changePassword changes the caller's password from passwordNoticeCurrent, requires the 200, and
-// returns the new password.
+// changePassword changes the caller's password, requires the 200, and returns the new password.
 func changePassword(t *testing.T, accessToken string) string {
 	t.Helper()
 	next := fake.Password(20)
 	resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password", accessToken,
-		api.UpdateAccountPasswordRequest{CurrentPassword: passwordNoticeCurrent, NewPassword: next})
+		api.UpdateAccountPasswordRequest{NewPassword: next})
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	return next

@@ -147,7 +147,7 @@ func (o *ConsentPrompt) Run(ctx context.Context, browser stepProofBrowser, setti
 		return ConsentPromptResult{}, err
 	}
 
-	scopes := buildScopeInfoArray(ctx, authContext.Scope, consent)
+	scopes := buildScopeInfoArray(ctx, authContext.Scope, consent, client.IsTrustedFirstParty())
 
 	if consentScreenOwed(scopes, authContext.Scope, authContext.HasPromptValue("consent"),
 		client.RemembersConsent()) {
@@ -297,7 +297,7 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 		responseType: req.ResponseType,
 	}
 	if facts.approved {
-		facts.ticked = tickedScopes(body, buildScopeInfoArray(ctx, authContext.Scope, nil))
+		facts.ticked = tickedScopes(body, buildScopeInfoArray(ctx, authContext.Scope, nil, false))
 	}
 
 	var client *record.Client

@@ -96,6 +96,7 @@ export default defineConfig({
 						{ label: 'Add sign-in to a web app', slug: 'guides/add-sign-in-to-a-web-app' },
 						{ label: 'Add sign-in to a SPA or mobile app', slug: 'guides/add-sign-in-to-a-spa-or-mobile-app' },
 						{ label: 'Sign users out', slug: 'guides/sign-users-out' },
+						{ label: 'Let users manage their account', slug: 'guides/let-users-manage-their-account' },
 						{ label: 'Protect an API', slug: 'guides/protect-an-api' },
 						{ label: 'Choose how users sign in', slug: 'guides/choose-how-users-sign-in' },
 						{ label: 'Require two-factor authentication', slug: 'guides/require-two-factor-authentication' },

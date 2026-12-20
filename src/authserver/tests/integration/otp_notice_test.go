@@ -38,7 +38,7 @@ func setUpAuthenticatorOnTheAccountPages(t *testing.T, accessToken string) []str
 	t.Helper()
 	secret := getOTPEnrollment(t, accessToken).SecretKey
 	status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: passwordNoticeCurrent, OTPCode: otptest.Code(t, secret, time.Now()),
+		Enabled: true, OTPCode: otptest.Code(t, secret, time.Now()),
 	})
 	require.Equal(t, http.StatusOK, status, body)
 	var enabled api.UpdateAccountOTPResponse
@@ -61,15 +61,14 @@ func TestAPIAccountOTPPut_TellsTheUserAboutTheAuthenticatorAndRecoveryCodes(t *t
 		{"pt-BR", "Um aplicativo autenticador foi configurado", "Seus códigos de recuperação foram criados", "Seu aplicativo autenticador foi removido", "Seus códigos de recuperação foram removidos"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
-			_, u := passwordNoticeUser(t, tc.locale, true)
-			accessToken := consoleAccessToken(t, u, passwordNoticeCurrent)
+			accessToken, u := passwordNoticeUser(t, tc.locale, true)
 
 			codes := setUpAuthenticatorOnTheAccountPages(t, accessToken)
 
 			checkNoticeMail(t, u.Email, codes, tc.setUp, tc.codes)
 
 			status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-				Enabled: false, Password: passwordNoticeCurrent})
+				Enabled: false})
 			require.Equal(t, http.StatusOK, status, body)
 
 			checkNoticeMail(t, u.Email, codes, tc.turnedOff, tc.removed)
@@ -85,10 +84,8 @@ func TestAPIAccountOTPPut_TellsTheUserAboutTheAuthenticatorAndRecoveryCodes(t *t
 func TestAPIAccountOTPPut_SendsNoNoticeToAnUnverifiedAddress(t *testing.T) {
 	useMailpitSMTP(t)
 
-	_, unverified := passwordNoticeUser(t, "en", false)
-	unverifiedToken := consoleAccessToken(t, unverified, passwordNoticeCurrent)
-	_, verified := passwordNoticeUser(t, "en", true)
-	verifiedToken := consoleAccessToken(t, verified, passwordNoticeCurrent)
+	unverifiedToken, unverified := passwordNoticeUser(t, "en", false)
+	verifiedToken, verified := passwordNoticeUser(t, "en", true)
 
 	setUpAuthenticatorOnTheAccountPages(t, unverifiedToken)
 	setUpAuthenticatorOnTheAccountPages(t, verifiedToken)

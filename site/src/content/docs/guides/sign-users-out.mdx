@@ -69,7 +69,7 @@ A sign-out with the ID token as its hint revokes your app's refresh tokens tied 
 
 Revoking the refresh token, or an access token that hasn't expired, ends the whole grant, so one call is enough. See [What revoking ends](/reference/endpoints/revoke/#what-revoking-ends). Once a grant is revoked, its access tokens are refused at `/userinfo` and the auth server's APIs; an API that checks only the signature accepts an access token until it expires.
 
-To revoke every grant a session handed out, to every app, end the session instead. A user can, under **Account**, **Sessions** in the admin console, and an administrator can, on the user's **Sessions** tab. See [Ending sessions](/concepts/ending-sessions/#end-a-session). To cut one app off from a user on every device, offline refresh tokens included, while they stay signed in to the rest, [disconnect it](/concepts/ending-sessions/#disconnect-a-client).
+To revoke every grant a session handed out, to every app, end the session instead. A user can, on the auth server's **Sessions** page (`/account/sessions`), and an administrator can, on the user's **Sessions** tab. See [Ending sessions](/concepts/ending-sessions/#end-a-session). To cut one app off from a user on every device, offline refresh tokens included, while they stay signed in to the rest, [disconnect it](/concepts/ending-sessions/#disconnect-a-client).
 
 ## Where the user lands
 
@@ -101,7 +101,7 @@ A POST from another origin with no hint, whether another site or another host of
 
 ## Get told when a session ends
 
-Your app's own session can outlive the user's session on the auth server: when they sign out of another app with no hint, someone ends their session under **Account**, **Sessions**, or an administrator disables them. Give your client a back-channel logout URI, and the auth server tells your app when a session it was on ends while still valid, by POSTing a signed logout token there, as [OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html) describes. Your app then signs the user out at once. [Telling your apps](/concepts/ending-sessions/#telling-your-apps) lists every end that tells it.
+Your app's own session can outlive the user's session on the auth server: when they sign out of another app with no hint, someone ends their session on the auth server's **Sessions** page (`/account/sessions`), or an administrator disables them. Give your client a back-channel logout URI, and the auth server tells your app when a session it was on ends while still valid, by POSTing a signed logout token there, as [OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html) describes. Your app then signs the user out at once. [Telling your apps](/concepts/ending-sessions/#telling-your-apps) lists every end that tells it.
 
 <Steps>
 

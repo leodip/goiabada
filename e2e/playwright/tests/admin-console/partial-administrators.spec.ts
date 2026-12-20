@@ -59,11 +59,14 @@ test("a person with authserver:manage sees everything they saw before", async ({
     await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
 
-  // Client Settings offers the manage-only administrative-scopes switch enabled beside Save.
+  // Client Settings offers the manage-only administrative-scopes and Trusted First-Party switches enabled beside Save.
   await page.goto(clientUrl(client.id, "settings"));
   const adminScopesSwitch = page.locator("#administrativeScopesAllowed");
   await expect(adminScopesSwitch).toBeVisible();
   await expect(adminScopesSwitch).toBeEnabled();
+  const trustedFirstPartySwitch = page.locator("#trustedFirstParty");
+  await expect(trustedFirstPartySwitch).toBeVisible();
+  await expect(trustedFirstPartySwitch).toBeEnabled();
   await expect(page.locator("#btnSave")).toBeVisible();
 
   // User Details offers Show audit events, Download data, every tab, and Save.

@@ -52,11 +52,10 @@ func stubSweep(database *datamocks.Database, userID int64, newGeneration int64) 
 		Return([]int64(nil), nil).Maybe()
 }
 
-func accountPasswordRequest(t *testing.T, claims map[string]interface{}, current, next string) *http.Request {
+func accountPasswordRequest(t *testing.T, claims map[string]interface{}, next string) *http.Request {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{
-		"currentPassword": current,
-		"newPassword":     next,
+		"newPassword": next,
 	})
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/account/password", bytes.NewReader(body))
@@ -88,8 +87,8 @@ func TestHandleAccountPasswordPut_ValidatesAgainstTheRequestsPolicy(t *testing.T
 		Return(i18n.NewLocalizedError(i18n.ErrCodePasswordTooShort, map[string]any{"min": 6})).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountPasswordPut(database, passwordValidator, auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-		ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": "the-subject"}, currentPassword, "next"))
+	HandleAccountPasswordPut(database, passwordValidator, auditLogger, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
+		ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": "the-subject"}, "next"))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Contains(t, rr.Body.String(), "Use at least 6 characters for the password.")
@@ -158,10 +157,10 @@ func TestHandleAccountPasswordPut_PreservesTheCallersSession(t *testing.T) {
 		}).Return().Once()
 
 	rr := httptest.NewRecorder()
-	handler := HandleAccountPasswordPut(database, passwordValidator, auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
+	handler := HandleAccountPasswordPut(database, passwordValidator, auditLogger, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
 	handler.ServeHTTP(rr, accountPasswordRequest(t,
 		map[string]interface{}{"sub": subject, "sid": callerSid, "auth_time": float64(1)},
-		currentPassword, newPassword))
+		newPassword))
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 	database.AssertExpectations(t)
@@ -219,10 +218,10 @@ func TestHandleAccountPasswordPut_SidlessBearerRevokesEverything(t *testing.T) {
 		}).Return().Once()
 
 	rr := httptest.NewRecorder()
-	handler := HandleAccountPasswordPut(database, passwordValidator, auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
+	handler := HandleAccountPasswordPut(database, passwordValidator, auditLogger, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
 	handler.ServeHTTP(rr, accountPasswordRequest(t,
 		map[string]interface{}{"sub": subject, "auth_time": float64(1)},
-		currentPassword, newPassword))
+		newPassword))
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 	database.AssertExpectations(t)
@@ -261,10 +260,10 @@ func TestHandleAccountPasswordPut_RevocationFailureIsA500(t *testing.T) {
 		Return(int64(0), errors.New("increment failed")).Once()
 
 	rr := httptest.NewRecorder()
-	handler := HandleAccountPasswordPut(database, passwordValidator, auditLogger, unlimitedCredentials{}, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
+	handler := HandleAccountPasswordPut(database, passwordValidator, auditLogger, heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
 	handler.ServeHTTP(rr, accountPasswordRequest(t,
 		map[string]interface{}{"sub": "the-subject", "sid": "sid-caller", "auth_time": float64(1)},
-		currentPassword, "N3wP4ss!word"))
+		"N3wP4ss!word"))
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
 	database.AssertExpectations(t)
@@ -283,162 +282,33 @@ func accountPasswordRequestWithSettings(t *testing.T, settings *record.Settings,
 	return setTokenContextWithClaims(req.WithContext(ctx), map[string]interface{}{"sub": "the-subject"})
 }
 
-// Only an empty or omitted password is refused as required, before the user is loaded and without
-// recording a credential failure (#719).
-func TestHandleAccountPasswordPut_EmptyPasswordsAreRefusedUncharged(t *testing.T) {
+// Only an empty or omitted new password is refused as required, before the user is loaded (#719, #1278).
+func TestHandleAccountPasswordPut_EmptyNewPasswordIsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		body map[string]string
 		want string
 	}{
-		{"absent currentPassword", map[string]string{"newPassword": "N3wP4ss!word123"}, "Current password is required."},
-		{"empty currentPassword", map[string]string{"currentPassword": "", "newPassword": "N3wP4ss!word123"}, "Current password is required."},
-		{"absent newPassword", map[string]string{"currentPassword": "0ldP4ss!word"}, "New password is required."},
-		{"empty newPassword", map[string]string{"currentPassword": "0ldP4ss!word", "newPassword": ""}, "New password is required."},
+		{"absent newPassword", map[string]string{}, "New password is required."},
+		{"empty newPassword", map[string]string{"newPassword": ""}, "New password is required."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			credentials := &countingCredentials{}
 			settings := &record.Settings{AppName: "Goiabada", PasswordPolicy: record.PasswordPolicyNist}
 
 			rr := httptest.NewRecorder()
-			HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
+			HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 				heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
 				ServeHTTP(rr, accountPasswordRequestWithSettings(t, settings, tc.body))
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 			assert.Equal(t, "VALIDATION_ERROR", errorCodeOf(t, rr))
 			assert.Equal(t, tc.want, descriptionOf(t, rr))
-			assert.Zero(t, credentials.failures, "an empty password compares nothing and spends nothing")
 			database.AssertNotCalled(t, "GetUserBySubject", mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
-}
-
-// A wrong current password is answered AUTHENTICATION_FAILED, recorded as one credential failure,
-// and audited once as auth_failed_pwd with exactly user_id and logged_in_user (#719).
-func TestHandleAccountPasswordPut_WrongPasswordIsAudited(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	credentials := &countingCredentials{}
-	settings := &record.Settings{AppName: "Goiabada", PasswordPolicy: record.PasswordPolicyNist}
-
-	storedHash := hashTestPassword(t, "0ldP4ss!word")
-	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
-		Return(&record.User{ID: 42, Email: "jane.doe@example.com", Enabled: true, PasswordHash: storedHash}, nil).Once()
-	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-		"user_id":        int64(42),
-		"logged_in_user": "the-subject",
-	}).Return().Once()
-
-	rr := httptest.NewRecorder()
-	HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
-		heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-		ServeHTTP(rr, accountPasswordRequestWithSettings(t, settings, map[string]string{
-			"currentPassword": "Wr0ng!pass",
-			"newPassword":     "A-new-passphrase-2026",
-		}))
-
-	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
-	assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
-	assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
-	assert.Equal(t, 1, credentials.failures)
-	database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-}
-
-// A whitespace-only current password is compared against the stored hash: the right one is
-// accepted and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as one
-// credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
-func TestHandleAccountPasswordPut_WhitespaceCurrentPasswordIsCompared(t *testing.T) {
-	const fifteenSpaces = "               "
-	const fourteenSpaces = "              "
-	settings := &record.Settings{AppName: "Goiabada", PasswordPolicy: record.PasswordPolicyNist}
-
-	t.Run("right whitespace-only current password is accepted", func(t *testing.T) {
-		for _, tc := range []struct {
-			name     string
-			password string
-		}{
-			{"15 spaces", fifteenSpaces},
-			{"tab", "\t"},
-			{"carriage return and line feed", "\r\n"},
-			{"mixed whitespace", " \t\r\n\u00a0"},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				database := datamocks.NewDatabase(t)
-				auditLogger := handlersmocks.NewAuditLogger(t)
-				credentials := &countingCredentials{}
-
-				currentHash := hashTestPassword(t, tc.password)
-				user := &record.User{ID: 42, Enabled: true, PasswordHash: currentHash}
-				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").Return(user, nil).Once()
-
-				var savedHash string
-				database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, int64(42)).Return(&record.User{ID: 42}, nil).Once()
-				database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, int64(42), mock.Anything).
-					Run(func(args mock.Arguments) { savedHash = args.Get(3).(string) }).Return(nil).Once()
-				stubSweep(database, 42, 8)
-				auditLogger.On("Log", mock.Anything, audit.EventChangedPassword, mock.Anything).Return().Once()
-				auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
-
-				const nextPassword = "A-new-passphrase-2026"
-				rr := httptest.NewRecorder()
-				HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
-					heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-					ServeHTTP(rr, accountPasswordRequestWithSettings(t, settings, map[string]string{
-						"currentPassword": tc.password,
-						"newPassword":     nextPassword,
-					}))
-
-				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-				assert.Zero(t, credentials.failures)
-				assert.True(t, passwordhash.Verify(savedHash, nextPassword))
-			})
-		}
-	})
-
-	t.Run("wrong whitespace-only current password is refused and charged", func(t *testing.T) {
-		for _, tc := range []struct {
-			name      string
-			stored    string
-			submitted string
-		}{
-			{"spaces against a non-whitespace password", "0ldP4ss!word", "   "},
-			{"14 spaces against 15 spaces", fifteenSpaces, fourteenSpaces},
-			{"tab against 15 spaces", fifteenSpaces, "\t"},
-			{"CRLF against 15 spaces", fifteenSpaces, "\r\n"},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				database := datamocks.NewDatabase(t)
-				auditLogger := handlersmocks.NewAuditLogger(t)
-				credentials := &countingCredentials{}
-
-				storedHash := hashTestPassword(t, tc.stored)
-				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
-					Return(&record.User{ID: 42, Email: "jane.doe@example.com", Enabled: true, PasswordHash: storedHash}, nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-					"user_id":        int64(42),
-					"logged_in_user": "the-subject",
-				}).Return().Once()
-
-				rr := httptest.NewRecorder()
-				HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
-					heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-					ServeHTTP(rr, accountPasswordRequestWithSettings(t, settings, map[string]string{
-						"currentPassword": tc.submitted,
-						"newPassword":     "A-new-passphrase-2026",
-					}))
-
-				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
-				assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
-				assert.Equal(t, "That password isn't right. Try again.", descriptionOf(t, rr))
-				assert.Equal(t, 1, credentials.failures, "a wrong whitespace-only password is charged once")
-				database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-			})
-		}
-	})
 }
 
 // A whitespace-only new password is judged by the configured password policy rather than refused as
@@ -463,7 +333,6 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 			t.Run(tc.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
-				credentials := &countingCredentials{}
 
 				currentHash := hashTestPassword(t, currentPassword)
 				user := &record.User{ID: 42, Enabled: true, PasswordHash: currentHash}
@@ -479,15 +348,13 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 
 				settings := &record.Settings{AppName: "Goiabada", PasswordPolicy: tc.policy}
 				rr := httptest.NewRecorder()
-				HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
+				HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 					heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
 					ServeHTTP(rr, accountPasswordRequestWithSettings(t, settings, map[string]string{
-						"currentPassword": currentPassword,
-						"newPassword":     tc.newPassword,
+						"newPassword": tc.newPassword,
 					}))
 
 				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-				assert.Zero(t, credentials.failures)
 				assert.True(t, passwordhash.Verify(savedHash, tc.newPassword), "the stored hash matches the whitespace password verbatim")
 			})
 		}
@@ -511,7 +378,6 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 			t.Run(tc.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
-				credentials := &countingCredentials{}
 
 				currentHash := hashTestPassword(t, currentPassword)
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
@@ -519,17 +385,15 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 
 				settings := &record.Settings{AppName: "Goiabada", PasswordPolicy: tc.policy}
 				rr := httptest.NewRecorder()
-				HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, credentials,
+				HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 					heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
 					ServeHTTP(rr, accountPasswordRequestWithSettings(t, settings, map[string]string{
-						"currentPassword": currentPassword,
-						"newPassword":     tc.newPassword,
+						"newPassword": tc.newPassword,
 					}))
 
 				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 				assert.Equal(t, tc.wantCode, errorCodeOf(t, rr))
 				assert.Equal(t, tc.wantDesc, descriptionOf(t, rr))
-				assert.Zero(t, credentials.failures, "a policy refusal after a right password spends nothing")
 				database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			})
@@ -569,9 +433,9 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 			Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
 
 		rr := httptest.NewRecorder()
-		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "sid": callerSid, "auth_time": float64(1)}, currentPassword, newPassword))
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "sid": callerSid, "auth_time": float64(1)}, newPassword))
 
 		require.Equal(t, http.StatusOK, rr.Code)
 		database.AssertExpectations(t)
@@ -605,9 +469,9 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
 
 		rr := httptest.NewRecorder()
-		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, newPassword))
 
 		require.Equal(t, http.StatusOK, rr.Code)
 		database.AssertExpectations(t)
@@ -630,9 +494,9 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).Return(int64(0), purgeErr).Once()
 
 		rr := httptest.NewRecorder()
-		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, newPassword))
 
 		require.Equal(t, http.StatusInternalServerError, rr.Code)
 		require.ErrorIs(t, stub.BodyErr, purgeErr)
@@ -657,9 +521,9 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(8)).Return(nil).Once()
 
 		rr := httptest.NewRecorder()
-		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, newPassword))
 
 		require.Equal(t, http.StatusInternalServerError, rr.Code)
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
@@ -689,9 +553,9 @@ func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 			Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
 
 		rr := httptest.NewRecorder()
-		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
-			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, newPassword))
 
 		require.Equal(t, http.StatusOK, rr.Code)
 		assert.Equal(t, int64(1), forgottenDetails["affected_count"])

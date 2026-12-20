@@ -121,6 +121,12 @@ type ClientResponse struct {
 	// reserved to authserver:manage, changes it; the create request and the settings save carry no
 	// such field, so no caller sets or clears it by accident (#499 decisions 4 and 5).
 	AdministrativeScopesAllowed bool `json:"administrativeScopesAllowed"`
+	// TrustedFirstParty is read-only here too: whether the client may call Tier-2 Account API
+	// endpoints for non-administrator users and, when confidential, skip mandatory
+	// authserver:manage-account consent when ConsentRequired is off (#1278). Off by default on
+	// every client including admin-console-client. Only UpdateClientTrustedFirstPartyRequest, on
+	// its own route reserved to authserver:manage, changes it.
+	TrustedFirstParty bool `json:"trustedFirstParty"`
 	// BrandID is the brand the client's pages are drawn in, or null when it has no brand of its
 	// own and follows whichever brand is the default. It changes only through
 	// UpdateClientBrandRequest (#812 decisions 1 and 2).
@@ -209,6 +215,7 @@ type ClientCallerCanResponse struct {
 	Change                       bool `json:"change"`
 	ReadOrReplaceSecret          bool `json:"readOrReplaceSecret"`
 	SwitchAdministrativeScopes   bool `json:"switchAdministrativeScopes"`
+	SwitchTrustedFirstParty      bool `json:"switchTrustedFirstParty"`
 	SetBackchannelLogoutURI      bool `json:"setBackchannelLogoutUri"`
 	AddAuthServerToIntrospection bool `json:"addAuthServerToIntrospection"`
 }
@@ -399,6 +406,14 @@ type UpdateClientTokensRequest struct {
 // decision 5).
 type UpdateClientAdministrativeScopesRequest struct {
 	Allowed *bool `json:"allowed"`
+}
+
+// UpdateClientTrustedFirstPartyRequest switches whether a client is a Trusted First-Party client
+// for Tier-2 Account API routes and (when confidential) the AlwaysOwed consent exemption, on
+// PUT /clients/{id}/trusted-first-party (#1278). TrustedFirstParty is a pointer so that a body
+// without it, or with null, is refused rather than read as switching it off.
+type UpdateClientTrustedFirstPartyRequest struct {
+	TrustedFirstParty *bool `json:"trustedFirstParty"`
 }
 
 // UpdateClientDPoPRequest sets a client's "Require DPoP for token requests", on PUT

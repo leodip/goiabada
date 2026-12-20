@@ -406,7 +406,7 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 	// above (#910).
 	var scopesFromConsent []string
 	consentEveryScope := client.ConsentRequired || refreshTokenType == issuance.TokenTypeOffline.String()
-	owed := userconsent.AlwaysOwed(client.ClientIdentifier, scopes)
+	owed := userconsent.AlwaysOwed(client.ClientIdentifier, client.IsPublic, client.TrustedFirstParty, scopes)
 	consentCheckRequired := !isROPCToken && (consentEveryScope || len(owed) > 0)
 	if consentCheckRequired {
 		consent, err := val.database.GetConsentByUserIDAndClientID(ctx, nil, tokenUserID, tokenClientID)

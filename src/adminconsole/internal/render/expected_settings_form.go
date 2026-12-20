@@ -214,19 +214,20 @@ func DecodeExpectedResourceSettings(values []string) (api.ExpectedResourceSettin
 
 // ExpectedClientSettingsForm carries the client's page-load snapshot in the single hidden
 // expectedSettings form field on Client Settings: the 18 fields sent to PUT /api/v1/admin/clients/{id}
-// plus the console-only page-load administrativeScopesAllowed and brandId choices used to tell
-// deliberate sub-operation changes apart from concurrent updates without adding either field to
-// the main API expectation (#1202 decisions 5 and 7).
+// plus the console-only page-load administrativeScopesAllowed, trustedFirstParty and brandId
+// choices used to tell deliberate sub-operation changes apart from concurrent updates without
+// adding those fields to the main API expectation (#1202 decisions 5 and 7, #1278).
 type ExpectedClientSettingsForm struct {
 	api.ExpectedClientSettings
 	AdministrativeScopesAllowed bool   `json:"administrativeScopesAllowed"`
+	TrustedFirstParty           bool   `json:"trustedFirstParty"`
 	BrandID                     *int64 `json:"brandId"`
 }
 
 // DecodeExpectedClientSettingsForm strictly decodes a posted client Settings expectedSettings value.
 func DecodeExpectedClientSettingsForm(values []string) (ExpectedClientSettingsForm, bool) {
 	obj, ok := DecodeExpectedSettingsJSON(values)
-	if !ok || !obj.HasExactFieldCount(20) {
+	if !ok || !obj.HasExactFieldCount(21) {
 		return ExpectedClientSettingsForm{}, false
 	}
 	clientIdentifier, ok := obj.String("clientIdentifier")
@@ -305,6 +306,10 @@ func DecodeExpectedClientSettingsForm(values []string) (ExpectedClientSettingsFo
 	if !ok {
 		return ExpectedClientSettingsForm{}, false
 	}
+	trustedFirstParty, ok := obj.Bool("trustedFirstParty")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
 	brandID, ok := obj.NullablePositiveInt64("brandId")
 	if !ok {
 		return ExpectedClientSettingsForm{}, false
@@ -331,6 +336,7 @@ func DecodeExpectedClientSettingsForm(values []string) (ExpectedClientSettingsFo
 			AuthorizationCodeEnabled: authorizationCodeEnabled,
 		},
 		AdministrativeScopesAllowed: administrativeScopesAllowed,
+		TrustedFirstParty:           trustedFirstParty,
 		BrandID:                     brandID,
 	}, true
 }

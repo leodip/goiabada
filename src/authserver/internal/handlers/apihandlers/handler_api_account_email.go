@@ -1,16 +1,13 @@
 package apihandlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
-	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/i18n"
 )
 
 type (
@@ -26,7 +23,6 @@ func HandleAccountEmailPut(
 	emailValidator accountEmailValidator,
 	emailSender EmailSender,
 	auditLogger AuditLogger,
-	credentialFailures CredentialFailureRecorder,
 	dataCipher *encryption.DataCipher,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +32,7 @@ func HandleAccountEmailPut(
 		}
 
 		// With email off no verification code can be sent, so the self-service email change is
-		// refused before reading the account or comparing the password (#947 decision 2).
+		// refused before reading the account (#947 decision 2).
 		settings, ok := reqctx.SettingsFrom(r.Context())
 		if !ok {
 			writeInternalServerError(w, r, reqctx.ErrNoSettings)
@@ -48,23 +44,13 @@ func HandleAccountEmailPut(
 		}
 
 		var req api.UpdateAccountEmailRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		if req.CurrentPassword == "" {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
+		if !decodeAccountMutationBody(w, r, &req, false, false) {
 			return
 		}
 
 		user, err := accountops.GetProfile(r.Context(), database, subject)
 		if err != nil {
 			writeAccountOpsError(w, r, err)
-			return
-		}
-
-		if !verifyAccountPassword(w, r, user, subject, req.CurrentPassword, auditLogger, credentialFailures, errcode.AccountCurrentPasswordIncorrect) {
 			return
 		}
 

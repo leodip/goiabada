@@ -233,40 +233,20 @@ func TestWhitespacePassword_AccountPasswordAndEmailChanges(t *testing.T) {
 	passwordURL := appConfig.AuthServer.BaseURL + "/api/v1/account/password"
 	emailURL := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
-	// Empty passwords are still VALIDATION_ERROR.
+	// Empty new password is VALIDATION_ERROR.
 	resp := makeAPIRequest(t, http.MethodPut, passwordURL, accessToken, api.UpdateAccountPasswordRequest{
-		CurrentPassword: "", NewPassword: fifteenSpaces,
+		NewPassword: "",
 	})
 	var errResp api.ErrorResponse
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
-	assert.Equal(t, "Current password is required.", errResp.ErrorDescription)
-
-	resp = makeAPIRequest(t, http.MethodPut, passwordURL, accessToken, api.UpdateAccountPasswordRequest{
-		CurrentPassword: fifteenSpaces, NewPassword: "",
-	})
-	errResp = api.ErrorResponse{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
 	assert.Equal(t, "New password is required.", errResp.ErrorDescription)
-
-	// Wrong whitespace-only current password is AUTHENTICATION_FAILED.
-	resp = makeAPIRequest(t, http.MethodPut, passwordURL, accessToken, api.UpdateAccountPasswordRequest{
-		CurrentPassword: fourteenSpaces, NewPassword: fifteenSpaces,
-	})
-	errResp = api.ErrorResponse{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode)
 
 	// Whitespace-only new password too short for nist is refused by the policy.
 	resp = makeAPIRequest(t, http.MethodPut, passwordURL, accessToken, api.UpdateAccountPasswordRequest{
-		CurrentPassword: fifteenSpaces, NewPassword: fourteenSpaces,
+		NewPassword: fourteenSpaces,
 	})
 	errResp = api.ErrorResponse{}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
@@ -278,7 +258,7 @@ func TestWhitespacePassword_AccountPasswordAndEmailChanges(t *testing.T) {
 	const mixedWhitespace = "      \t\r\n      "
 	require.Len(t, mixedWhitespace, 15)
 	resp = makeAPIRequest(t, http.MethodPut, passwordURL, accessToken, api.UpdateAccountPasswordRequest{
-		CurrentPassword: fifteenSpaces, NewPassword: mixedWhitespace,
+		NewPassword: mixedWhitespace,
 	})
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -287,27 +267,17 @@ func TestWhitespacePassword_AccountPasswordAndEmailChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, passwordhash.Verify(updated.PasswordHash, mixedWhitespace))
 
-	// Change back using the CRLF/tab password as currentPassword.
+	// Change back to 15 spaces.
 	resp = makeAPIRequest(t, http.MethodPut, passwordURL, accessToken, api.UpdateAccountPasswordRequest{
-		CurrentPassword: mixedWhitespace, NewPassword: fifteenSpaces,
+		NewPassword: fifteenSpaces,
 	})
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
-	// Email change with wrong whitespace-only password is AUTHENTICATION_FAILED.
+	// Email change on a fresh sign-in with the 15-space password stores it as pending.
 	newEmail := strings.ToLower(fake.LetterN(8)) + "@example.com"
 	resp = makeAPIRequest(t, http.MethodPut, emailURL, accessToken, api.UpdateAccountEmailRequest{
-		Email: newEmail, CurrentPassword: fourteenSpaces,
-	})
-	errResp = api.ErrorResponse{}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
-	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode)
-
-	// Email change with the right 15-space password stores it as pending.
-	resp = makeAPIRequest(t, http.MethodPut, emailURL, accessToken, api.UpdateAccountEmailRequest{
-		Email: newEmail, CurrentPassword: fifteenSpaces,
+		Email: newEmail,
 	})
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -319,9 +289,9 @@ func TestWhitespacePassword_AccountPasswordAndEmailChanges(t *testing.T) {
 	assert.Equal(t, newEmail, updated.PendingEmail.String)
 }
 
-// TestWhitespacePassword_AccountOTPAndRecoveryCodes verifies that a user with a 15-space password
-// can turn two-factor authentication on, create a new set of recovery codes, and turn two-factor
-// authentication off through the Account API (#719).
+// TestWhitespacePassword_AccountOTPAndRecoveryCodes verifies that a user signed in with a 15-space
+// password can turn two-factor authentication on, create a new set of recovery codes, and turn
+// two-factor authentication off through the Account API (#719, #1278).
 func TestWhitespacePassword_AccountOTPAndRecoveryCodes(t *testing.T) {
 	accessToken, user := consoleAccountUser(t, fifteenSpaces)
 
@@ -329,18 +299,8 @@ func TestWhitespacePassword_AccountOTPAndRecoveryCodes(t *testing.T) {
 	secret := getOTPEnrollment(t, accessToken).SecretKey
 	code := otptest.Code(t, secret, time.Now())
 
-	// Wrong whitespace-only password on enable is AUTHENTICATION_FAILED.
 	status, raw := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: fourteenSpaces, OTPCode: code,
-	})
-	require.Equal(t, http.StatusBadRequest, status, raw)
-	var errResp api.ErrorResponse
-	require.NoError(t, json.Unmarshal([]byte(raw), &errResp))
-	assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode)
-
-	// Right 15-space password enables OTP.
-	status, raw = putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: fifteenSpaces, OTPCode: code,
+		Enabled: true, OTPCode: code,
 	})
 	require.Equal(t, http.StatusOK, status, raw)
 	var enabled api.UpdateAccountOTPResponse
@@ -348,30 +308,14 @@ func TestWhitespacePassword_AccountOTPAndRecoveryCodes(t *testing.T) {
 	assert.True(t, enabled.User.OTPEnabled)
 	assert.Len(t, enabled.RecoveryCodes, 10)
 
-	// Recovery codes: wrong whitespace-only password is AUTHENTICATION_FAILED, right 15 spaces succeeds.
-	rcStatus, rcBody := postRecoveryCodes(t, accessToken, fourteenSpaces)
-	require.Equal(t, http.StatusBadRequest, rcStatus, string(rcBody))
-	errResp = api.ErrorResponse{}
-	require.NoError(t, json.Unmarshal(rcBody, &errResp))
-	assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode)
-
-	rcStatus, rcBody = postRecoveryCodes(t, accessToken, fifteenSpaces)
+	rcStatus, rcBody := postRecoveryCodes(t, accessToken)
 	require.Equal(t, http.StatusOK, rcStatus, string(rcBody))
 	var created api.CreateAccountRecoveryCodesResponse
 	require.NoError(t, json.Unmarshal(rcBody, &created))
 	assert.Len(t, created.RecoveryCodes, 10)
 
-	// Disable OTP: wrong whitespace-only password is AUTHENTICATION_FAILED, right 15 spaces succeeds.
 	status, raw = putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: false, Password: fourteenSpaces,
-	})
-	require.Equal(t, http.StatusBadRequest, status, raw)
-	errResp = api.ErrorResponse{}
-	require.NoError(t, json.Unmarshal([]byte(raw), &errResp))
-	assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode)
-
-	status, raw = putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: false, Password: fifteenSpaces,
+		Enabled: false,
 	})
 	require.Equal(t, http.StatusOK, status, raw)
 	persisted, err := database.GetUserByID(context.Background(), nil, user.ID)
@@ -380,21 +324,11 @@ func TestWhitespacePassword_AccountOTPAndRecoveryCodes(t *testing.T) {
 }
 
 // TestWhitespacePassword_AccountDeletion verifies that a user with a 15-space password can delete
-// their own account through POST /api/v1/account/deletion, while a wrong whitespace-only password
-// is refused AUTHENTICATION_FAILED (#719).
+// their own account through the Delete Account card (#719, #1278).
 func TestWhitespacePassword_AccountDeletion(t *testing.T) {
-	changeSettings(t, func(settings *record.Settings) {
-		settings.AccountDeletionEnabled = true
-	})
+	restoreAccountCardSettings(t)
+	_, user := consoleAccountUser(t, fifteenSpaces)
 
-	accessToken, user := consoleAccountUser(t, fifteenSpaces)
-
-	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: fourteenSpaces})
-	require.Equal(t, http.StatusBadRequest, status, "body: %v", body)
-	assert.Equal(t, "AUTHENTICATION_FAILED", body["error_code"])
-	assert.True(t, userExists(t, user.ID))
-
-	status, body, _ = deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: fifteenSpaces})
-	require.Equal(t, http.StatusOK, status, "body: %v", body)
+	deleteOwnAccountViaCard(t, user, fifteenSpaces)
 	assert.False(t, userExists(t, user.ID))
 }

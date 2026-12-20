@@ -1978,6 +1978,19 @@ func clientIsAdministrator(ctx context.Context, database clientTargetPolicyDatab
 	return administrator, err
 }
 
+// clientTargetCeilingStatus reports whether the client target ceiling reserves writes (and
+// secret reads) on client for authserver:manage: any administrator client, or any client marked
+// Trusted First-Party (which can call Tier-2 Account API routes and bypasses consent when
+// confidential, so a manage-clients editor must not be able to edit its settings, redirect URIs
+// or secret; #1278). Unlike clientAdministrativeStatus, Trusted First-Party alone does not make
+// the client an administrator for role-reach reporting.
+func clientTargetCeilingStatus(ctx context.Context, database clientTargetPolicyDatabase, tx *sql.Tx, client *record.Client) (bool, []int64, error) {
+	if client.TrustedFirstParty {
+		return true, nil, nil
+	}
+	return clientAdministrativeStatus(ctx, database, tx, client)
+}
+
 // callerCanChangeClient reports whether the administrative policy lets r's caller write to client,
 // returning the administrative role IDs that caused a refusal when false. Both
 // clientTargetCeilingAllows and GET /clients/{id}'s callerCan.change call this predicate so the
@@ -1986,11 +1999,11 @@ func callerCanChangeClient(r *http.Request, database clientTargetPolicyDatabase,
 	if callerHoldsManage(r) {
 		return true, nil, nil
 	}
-	administrator, roleIDs, err := clientAdministrativeStatus(r.Context(), database, nil, client)
+	protected, roleIDs, err := clientTargetCeilingStatus(r.Context(), database, nil, client)
 	if err != nil {
 		return false, nil, err
 	}
-	return !administrator, roleIDs, nil
+	return !protected, roleIDs, nil
 }
 
 // clientTargetCeilingAllows applies the target ceiling to a write on a client, or to reading its
@@ -2022,11 +2035,11 @@ func clientTargetCeilingAllows(w http.ResponseWriter, r *http.Request, database 
 // checkClientTargetCeilingTx re-checks the client target ceiling on tx, under the administrators'
 // lock and against the client row read under its lock (#1116 decision 15).
 func checkClientTargetCeilingTx(ctx context.Context, database clientTargetPolicyDatabase, tx *sql.Tx, client *record.Client) error {
-	administrator, roleIDs, err := clientAdministrativeStatus(ctx, database, tx, client)
+	protected, roleIDs, err := clientTargetCeilingStatus(ctx, database, tx, client)
 	if err != nil {
 		return err
 	}
-	if !administrator {
+	if !protected {
 		return nil
 	}
 	return &errAdministratorChangeRefused{refusal: clientTargetRefusal(client.ID, roleIDs)}
@@ -2113,6 +2126,7 @@ func clientCallerCan(r *http.Request, database clientCredentialsPolicyDatabase, 
 		Change:                       change,
 		ReadOrReplaceSecret:          readOrReplaceSecret,
 		SwitchAdministrativeScopes:   callerCanSwitchAdministrativeScopes(r),
+		SwitchTrustedFirstParty:      callerCanSwitchTrustedFirstParty(r),
 		SetBackchannelLogoutURI:      callerCanSetBackchannelLogoutURI(r),
 		AddAuthServerToIntrospection: callerCanAddAuthServerToIntrospection(r),
 	}, nil
@@ -2224,6 +2238,27 @@ func callerCanSwitchAdministrativeScopes(r *http.Request) bool {
 // The ceiling reads nothing: the route is the whole of what it judges (#499 decision 4).
 func allowanceCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger, client *record.Client) bool {
 	if callerCanSwitchAdministrativeScopes(r) {
+		return true
+	}
+	refuseAdministratorChange(w, r, auditLogger, administratorChangeRefusal{
+		ceiling:    ceilingTarget,
+		targetKind: targetKindClient,
+		targetID:   client.ID,
+	})
+	return false
+}
+
+// callerCanSwitchTrustedFirstParty reports whether the administrative policy lets r's caller
+// toggle a client's Trusted First-Party switch (#1278).
+func callerCanSwitchTrustedFirstParty(r *http.Request) bool {
+	return callerHoldsManage(r)
+}
+
+// trustedFirstPartyCeilingAllows applies the target ceiling to switching a client's Trusted
+// First-Party status either way: turning it on puts the client under the administrator target
+// ceiling, and turning it off changes one, so only authserver:manage may toggle it (#1278).
+func trustedFirstPartyCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger, client *record.Client) bool {
+	if callerCanSwitchTrustedFirstParty(r) {
 		return true
 	}
 	refuseAdministratorChange(w, r, auditLogger, administratorChangeRefusal{

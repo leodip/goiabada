@@ -38,7 +38,6 @@ var (
 	ErrRecoveryCodesNotFound    = errors.New("recovery codes not found")
 	ErrTwoFactorNotEnabled      = errors.New("two-factor authentication is not enabled")
 	ErrVerificationCodeInvalid  = errors.New("verification code is invalid or expired")
-	ErrInvalidRecoveryCode      = errors.New("recovery code is invalid")
 	ErrUserContextRequired      = errors.New("user-bound access token required")
 	ErrInsufficientScope        = errors.New("insufficient scope")
 )

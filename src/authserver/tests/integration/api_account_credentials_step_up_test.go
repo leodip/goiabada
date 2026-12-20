@@ -155,7 +155,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 	requireDatabaseAuditLogs(t)
 	useMailpitSMTP(t)
 	ctx := context.Background()
-	console := consoleSignInClient(t)
+	console := trustedFirstPartySignInClient(t)
 
 	t.Run("PUT /api/v1/account/password", func(t *testing.T) {
 		user := consoleSignInUser(t, "en")
@@ -166,23 +166,13 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		browser := createHTTPClient(t)
 		markedToken, _ := issueRememberedBrowserGrant(t, browser, console, user, nil)
 
-		// Right password is still challenged before changing the hash, auditing or mailing.
-		resp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password", markedToken,
-			api.UpdateAccountPasswordRequest{
-				CurrentPassword: deletionUserPassword,
-				NewPassword:     fake.Password(20),
-			})
-		assertAPIStepUpRefusal(t, resp)
-
-		// Wrong password on a marked token is challenged before checking the password or spending
-		// any of the 5-failure account_password budget.
-		for i := 0; i < 6; i++ {
-			wrongResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password", markedToken,
+		// Marked token is challenged before changing the hash, auditing, mailing, or spending quota.
+		for i := 0; i < 12; i++ {
+			resp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password", markedToken,
 				api.UpdateAccountPasswordRequest{
-					CurrentPassword: "WrongPassword123!",
-					NewPassword:     fake.Password(20),
+					NewPassword: fake.Password(20),
 				})
-			assertAPIStepUpRefusal(t, wrongResp)
+			assertAPIStepUpRefusal(t, resp)
 		}
 
 		stored, err := database.GetUserByID(ctx, nil, user.ID)
@@ -190,18 +180,15 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		assert.Equal(t, initialHash, stored.PasswordHash, "password hash unchanged")
 		assert.True(t, passwordhash.Verify(stored.PasswordHash, deletionUserPassword))
 		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventChangedPassword))
-		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventAuthFailedPwd))
 		assert.Empty(t, sentTo(t, user.Email))
 
 		// An ordinary fresh optional password-only sign-in (no OTP enrolled) still works, and the
-		// account_password failure budget was untouched by the marked requests above (though 7 of
-		// the 10 account_credential_change all-request slots were spent).
+		// account_credential_change bucket was untouched because Tier-2b guard runs before limiter.
 		fresh := signInOn(t, createHTTPClient(t), console, user, nil, nil)
 		newPwd := fake.Password(20)
 		okResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password", fresh.accessToken(t),
 			api.UpdateAccountPasswordRequest{
-				CurrentPassword: deletionUserPassword,
-				NewPassword:     newPwd,
+				NewPassword: newPwd,
 			})
 		defer func() { _ = okResp.Body.Close() }()
 		require.Equal(t, http.StatusOK, okResp.StatusCode)
@@ -213,7 +200,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		browser := createHTTPClient(t)
 		markedConsoleToken, _ := issueRememberedBrowserGrant(t, browser, console, user, nil)
 
-		// Console client marked grant is challenged before minting or storing any pending seed.
+		// Trusted First-Party marked grant is challenged before minting or storing any pending seed.
 		resp := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/api/v1/account/otp/enrollment", markedConsoleToken, nil)
 		assertAPIStepUpRefusal(t, resp)
 
@@ -235,11 +222,11 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		require.NoError(t, json.Unmarshal(thirdBody, &errResp))
 		assert.Equal(t, "CLIENT_NOT_ALLOWED", errResp.ErrorCode)
 
-		status, body := postRecoveryCodes(t, markedThirdPartyToken, "wrong")
+		status, body := postRecoveryCodes(t, markedThirdPartyToken)
 		require.Equal(t, http.StatusForbidden, status, string(body))
 		assert.Contains(t, string(body), "CLIENT_NOT_ALLOWED")
 
-		// Fresh ordinary optional password-only console sign-in still receives the enrollment.
+		// Fresh ordinary optional password-only sign-in still receives the enrollment.
 		fresh := signInOn(t, createHTTPClient(t), console, user, nil, nil)
 		enrollment := getOTPEnrollment(t, fresh.accessToken(t))
 		assert.NotEmpty(t, enrollment.SecretKey)
@@ -251,7 +238,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		user.EmailVerified = true
 		require.NoError(t, database.UpdateUser(ctx, nil, user))
 
-		// Obtain a real pending enrollment first with a normal fresh console token so the enable
+		// Obtain a real pending enrollment first with a normal fresh token so the enable
 		// request would otherwise succeed end to end.
 		fresh := signInOn(t, createHTTPClient(t), console, user, nil, nil)
 		enrollment := getOTPEnrollment(t, fresh.accessToken(t))
@@ -259,7 +246,7 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 
 		markedConsoleToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), console, user, nil)
 
-		// Invalid JSON body stays 400 INVALID_REQUEST_BODY before step-up.
+		// Tier-2b step-up guard runs in middleware ahead of body parsing (#1278).
 		badReq, err := http.NewRequest(http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/otp",
 			bytes.NewBufferString(`{"enabled": true,`))
 		require.NoError(t, err)
@@ -267,16 +254,14 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		badReq.Header.Set("Content-Type", "application/json")
 		badResp, err := createHTTPClient(t).Do(badReq)
 		require.NoError(t, err)
-		badBody, _ := io.ReadAll(badResp.Body)
-		_ = badResp.Body.Close()
-		assert.Equal(t, http.StatusBadRequest, badResp.StatusCode, string(badBody))
+		assertAPIStepUpRefusal(t, badResp)
 
 		// Another client's enable carrying remembered_browser stays 403 CLIENT_NOT_ALLOWED first.
 		thirdParty := createAccountScopedThirdPartyClient(t)
 		approveAccountScopeForClient(t, user.ID, thirdParty.identifier)
 		markedThirdPartyToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), thirdParty, user, nil)
 		thirdResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/otp", markedThirdPartyToken,
-			api.UpdateAccountOTPRequest{Enabled: true, Password: deletionUserPassword, OTPCode: validCode})
+			api.UpdateAccountOTPRequest{Enabled: true, OTPCode: validCode})
 		thirdBody, _ := io.ReadAll(thirdResp.Body)
 		_ = thirdResp.Body.Close()
 		assert.Equal(t, http.StatusForbidden, thirdResp.StatusCode, string(thirdBody))
@@ -284,9 +269,9 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		require.NoError(t, json.Unmarshal(thirdBody, &thirdErr))
 		assert.Equal(t, "CLIENT_NOT_ALLOWED", thirdErr.ErrorCode)
 
-		// Console client's marked enable is challenged before credential check or enrollment.
+		// Trusted First-Party marked enable is challenged before enrollment.
 		resp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/otp", markedConsoleToken,
-			api.UpdateAccountOTPRequest{Enabled: true, Password: deletionUserPassword, OTPCode: validCode})
+			api.UpdateAccountOTPRequest{Enabled: true, OTPCode: validCode})
 		assertAPIStepUpRefusal(t, resp)
 
 		stored, err := database.GetUserByID(ctx, nil, user.ID)
@@ -297,11 +282,10 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventEnabledOTP))
 		assert.Empty(t, sentTo(t, user.Email))
 
-		// Ordinary fresh optional password-only console sign-in still enables OTP.
+		// Ordinary fresh optional password-only sign-in still enables OTP.
 		okStatus, okBody := putAccountOTP(t, fresh.accessToken(t), api.UpdateAccountOTPRequest{
-			Enabled:  true,
-			Password: deletionUserPassword,
-			OTPCode:  otptest.Code(t, enrollment.SecretKey, time.Now()),
+			Enabled: true,
+			OTPCode: otptest.Code(t, enrollment.SecretKey, time.Now()),
 		})
 		require.Equal(t, http.StatusOK, okStatus, okBody)
 	})
@@ -321,19 +305,22 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		// Control: GET /api/v1/account/recovery-codes stays accessible under remembered_browser.
 		assert.Equal(t, 10, getRecoveryCodesRemaining(t, markedConsoleToken))
 
-		// Disable with console token is challenged before removing OTP or mailing.
+		// Disable with Trusted First-Party marked token is challenged before removing OTP or mailing.
 		disableResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/otp", markedConsoleToken,
-			api.UpdateAccountOTPRequest{Enabled: false, Password: deletionUserPassword})
+			api.UpdateAccountOTPRequest{Enabled: false})
 		assertAPIStepUpRefusal(t, disableResp)
 
-		// Disable with third-party token carrying remembered_browser is also challenged.
+		// Disable with non-TFP client carrying remembered_browser is refused 403 CLIENT_NOT_ALLOWED first.
 		thirdParty := createAccountScopedThirdPartyClient(t)
 		approveAccountScopeForClient(t, user.ID, thirdParty.identifier)
 		markedThirdPartyToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), thirdParty, user,
 			func() string { return otptest.Code(t, secret, time.Now()) })
 		thirdDisableResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/otp", markedThirdPartyToken,
-			api.UpdateAccountOTPRequest{Enabled: false, Password: deletionUserPassword})
-		assertAPIStepUpRefusal(t, thirdDisableResp)
+			api.UpdateAccountOTPRequest{Enabled: false})
+		thirdDisableBody, _ := io.ReadAll(thirdDisableResp.Body)
+		_ = thirdDisableResp.Body.Close()
+		assert.Equal(t, http.StatusForbidden, thirdDisableResp.StatusCode, string(thirdDisableBody))
+		assert.Contains(t, string(thirdDisableBody), "CLIENT_NOT_ALLOWED")
 
 		storedAfter, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
@@ -355,42 +342,37 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 		markedConsoleToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), console, user,
 			func() string { return otptest.PreviousStepCode(t, secret) })
 
-		// POST /api/v1/account/recovery-codes is challenged before replacing codes or mailing.
-		newCodesResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken,
-			api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword})
+		// POST and DELETE /api/v1/account/recovery-codes are challenged before replacing/removing codes or mailing.
+		newCodesResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken, nil)
 		assertAPIStepUpRefusal(t, newCodesResp)
-		deleteResp := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken,
-			api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword})
+		deleteResp := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken, nil)
 		assertAPIStepUpRefusal(t, deleteResp)
-
-		// Wrong password on a marked token is challenged without spending account_password budget.
-		for i := 0; i < 6; i++ {
-			wrongResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+recoveryCodesURL, markedConsoleToken,
-				api.ChangeAccountRecoveryCodesRequest{Password: "WrongPassword123!"})
-			assertAPIStepUpRefusal(t, wrongResp)
-		}
 
 		assert.Equal(t, 10, unusedRecoveryCodesForTest(t, user.ID), "existing recovery codes untouched")
 		assert.True(t, claimRecoveryCodeForTest(t, user.ID, codes[0]), "original code set still active")
 		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesCreated))
-		assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventAuthFailedPwd))
 		assert.Empty(t, sentTo(t, user.Email))
 	})
 
-	t.Run("rate limit 429 precedence over step-up on account credential routes", func(t *testing.T) {
+	t.Run("Tier-2b step-up 401 runs ahead of rate limit 429 on account credential routes", func(t *testing.T) {
 		user := consoleSignInUser(t, "en")
 		fresh := signInOn(t, createHTTPClient(t), console, user, nil, nil)
 		markedToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), console, user, nil)
 
-		// Exhaust the 5-failure account_password bucket with wrong passwords on the normal token.
-		for i := 0; i < 5; i++ {
+		// Exhaust the 10-request account_credential_change bucket with a fresh token.
+		for i := 0; i < 10; i++ {
 			resp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password", fresh.accessToken(t),
-				api.UpdateAccountPasswordRequest{CurrentPassword: "WrongPassword123!", NewPassword: fake.Password(20)})
+				api.UpdateAccountPasswordRequest{NewPassword: ""})
 			_ = resp.Body.Close()
 			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		}
+		limitResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password", fresh.accessToken(t),
+			api.UpdateAccountPasswordRequest{NewPassword: fake.Password(20)})
+		_ = limitResp.Body.Close()
+		require.Equal(t, http.StatusTooManyRequests, limitResp.StatusCode)
 
-		// Once exhausted, 429 takes precedence over 401 step-up on all these credential-limited routes.
+		// On Tier 2b, RequireRecentAuthentication runs before the rate limiter (#1278), so a
+		// marked token still receives 401 step-up ahead of 429.
 		for _, tc := range []struct {
 			name   string
 			method string
@@ -398,17 +380,14 @@ func TestAPIAccountCredentials_RememberedBrowserChallengedBeforeEffects(t *testi
 			body   any
 		}{
 			{"password", http.MethodPut, "/api/v1/account/password",
-				api.UpdateAccountPasswordRequest{CurrentPassword: deletionUserPassword, NewPassword: fake.Password(20)}},
+				api.UpdateAccountPasswordRequest{NewPassword: fake.Password(20)}},
 			{"otp", http.MethodPut, "/api/v1/account/otp",
-				api.UpdateAccountOTPRequest{Enabled: false, Password: deletionUserPassword}},
-			{"delete recovery codes", http.MethodDelete, recoveryCodesURL, api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword}},
-			{"recovery-codes", http.MethodPost, "/api/v1/account/recovery-codes",
-				api.ChangeAccountRecoveryCodesRequest{Password: deletionUserPassword}},
+				api.UpdateAccountOTPRequest{Enabled: false}},
+			{"delete recovery codes", http.MethodDelete, recoveryCodesURL, nil},
+			{"recovery-codes", http.MethodPost, "/api/v1/account/recovery-codes", nil},
 		} {
 			resp := makeAPIRequest(t, tc.method, appConfig.AuthServer.BaseURL+tc.path, markedToken, tc.body)
-			body, _ := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode, "%s: %s", tc.name, string(body))
+			assertAPIStepUpRefusal(t, resp)
 		}
 	})
 }
@@ -505,7 +484,7 @@ func finishConsoleStepUpFromOTP(
 // without needing a second old code or another step-up.
 func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T) {
 	ctx := context.Background()
-	console := consoleSignInClient(t)
+	console := trustedFirstPartySignInClient(t)
 
 	t.Run("locked authenticator replaced with last recovery code after password change", func(t *testing.T) {
 		user := consoleSignInUser(t, "en")
@@ -523,7 +502,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		require.NoError(t, err)
 		initialGen := before.Level2Generation
 
-		// Obtain a fresh marked remembered_browser console grant on an active browser session, then
+		// Obtain a fresh marked remembered_browser Trusted First-Party grant on an active browser session, then
 		// lock the authenticator with 100 consecutive wrong OTP failures.
 		browser := createHTTPClient(t)
 		markedToken, _ := issueRememberedBrowserGrant(t, browser, console, user,
@@ -540,9 +519,9 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		// change the password.
 		assert.Equal(t, 1, getRecoveryCodesRemaining(t, markedToken))
 		assertAPIStepUpRefusal(t, makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/otp",
-			markedToken, api.UpdateAccountOTPRequest{Enabled: false, Password: deletionUserPassword}))
+			markedToken, api.UpdateAccountOTPRequest{Enabled: false}))
 		assertAPIStepUpRefusal(t, makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password",
-			markedToken, api.UpdateAccountPasswordRequest{CurrentPassword: deletionUserPassword, NewPassword: fake.Password(20)}))
+			markedToken, api.UpdateAccountPasswordRequest{NewPassword: fake.Password(20)}))
 
 		// Abandoning step-up before submitting the recovery code changes no protected state.
 		abandonedOTPPage, _, _ := startConsoleStepUpToOTP(t, browser, console, user, deletionUserPassword)
@@ -571,30 +550,20 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		assert.Equal(t, []any{"pwd", "recovery_code", "mfa"}, claims["amr"], "unmarked recovery proof")
 		assert.Equal(t, 0, getRecoveryCodesRemaining(t, recoveryAccess), "the last recovery code was consumed")
 
-		// Continued password confirmation is still enforced on the unmarked grant.
-		wrongPwdStatus, wrongPwdBody := putAccountOTP(t, recoveryAccess, api.UpdateAccountOTPRequest{
-			Enabled:  false,
-			Password: "WrongPassword123!",
-		})
-		assert.Equal(t, http.StatusBadRequest, wrongPwdStatus, wrongPwdBody)
-		assert.Contains(t, wrongPwdBody, "AUTHENTICATION_FAILED")
-
 		// For suspected compromise after lockout, the user can change their password first from the
 		// surviving session without another step-up.
 		newPassword := fake.Password(20)
 		pwdResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/account/password",
 			recoveryAccess, api.UpdateAccountPasswordRequest{
-				CurrentPassword: deletionUserPassword,
-				NewPassword:     newPassword,
+				NewPassword: newPassword,
 			})
 		pwdBody, _ := io.ReadAll(pwdResp.Body)
 		_ = pwdResp.Body.Close()
 		require.Equal(t, http.StatusOK, pwdResp.StatusCode, string(pwdBody))
 
-		// Confirm removal of the locked authenticator with the new password on the same grant.
+		// Remove the locked authenticator on the same fresh grant.
 		disableStatus, disableBody := putAccountOTP(t, recoveryAccess, api.UpdateAccountOTPRequest{
-			Enabled:  false,
-			Password: newPassword,
+			Enabled: false,
 		})
 		require.Equal(t, http.StatusOK, disableStatus, disableBody)
 
@@ -605,14 +574,13 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
 
 		// Enroll a replacement authenticator with the same unmarked grant (no second old code or
-		// extra challenge), using the new password and the replacement app's own code (previous
-		// 30-second step so the current step remains unused for the fresh sign-in below).
+		// extra challenge), using the replacement app's own code (previous 30-second step so the
+		// current step remains unused for the fresh sign-in below).
 		enrollment := getOTPEnrollment(t, recoveryAccess)
 		require.NotEmpty(t, enrollment.SecretKey)
 		enableStatus, enableBody := putAccountOTP(t, recoveryAccess, api.UpdateAccountOTPRequest{
-			Enabled:  true,
-			Password: newPassword,
-			OTPCode:  otptest.PreviousStepCode(t, enrollment.SecretKey),
+			Enabled: true,
+			OTPCode: otptest.PreviousStepCode(t, enrollment.SecretKey),
 		})
 		require.Equal(t, http.StatusOK, enableStatus, enableBody)
 

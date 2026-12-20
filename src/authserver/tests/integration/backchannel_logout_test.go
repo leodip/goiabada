@@ -219,7 +219,7 @@ func accountSessionUser(t *testing.T, rc *logoutReceiver) (string, *record.User,
 	adminToken, adminClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
 
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 	session := createTestUserSession(t, user.ID, fake.UUID())
 
 	told := backchannelClient(t, adminToken, rc.uri())

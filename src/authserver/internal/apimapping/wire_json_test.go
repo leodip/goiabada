@@ -711,6 +711,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			`"backchannelLogoutUri":"` + bclURI + `",` +
 			`"backchannelLogoutSessionRequired":true,"backchannelLogoutUriProblems":` + bclProblems +
 			`,"dpopBoundAccessTokens":true,"createdViaDcr":false,"administrativeScopesAllowed":` + flag +
+			`,"trustedFirstParty":false` +
 			`,"brandId":` + brandID + `,"showLogo":true,"showDisplayName":true,` +
 			`"showDescription":false,"showWebsiteUrl":true,"isPublic":false,` +
 			`"tokenEndpointAuthMethod":"client_secret_post","isSystemLevelClient":` + flag +

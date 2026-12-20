@@ -558,51 +558,6 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		require.NoError(t, CheckAccountDeletionEnabled(&record.Settings{AccountDeletionEnabled: true}))
 	})
 
-	// N1: a deadlock rerun on the recovery-code lockout path must emit the
-	// RecoveryCodesLockout notice, audit event, and credential failure charge
-	// exactly once — strictly after RunInTransaction commits.
-	t.Run("DeleteAccount recovery-code lockout emits single notice and audit on transaction rerun", func(t *testing.T) {
-		db := datamocks.NewDatabase(t)
-		tx := &sql.Tx{}
-		user := &record.User{
-			ID:                              40,
-			Subject:                         "sub-40",
-			Email:                           "victim@example.com",
-			EmailVerified:                   true,
-			PasswordHash:                    "hash-40",
-			OTPEnabled:                      true,
-			RecoveryCodeConsecutiveFailures: record.RecoveryCodeConsecutiveFailureLimit - 1,
-		}
-		settings := &record.Settings{ID: 1, AccountDeletionEnabled: true, Issuer: "https://auth.example.com"}
-
-		datamocks.ExpectRunInTransactionRerun(db, tx)
-		db.EXPECT().AcquireManagePermissionRow(ctx, tx).Return(int64(1), nil).Times(2)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(40)).Return(user, nil).Times(2)
-		db.On("TryUseUserRecoveryCode", ctx, tx, int64(40), mock.Anything).Return(false, nil).Times(2)
-		db.On("UserRecoveryCodeExists", ctx, tx, int64(40), mock.Anything).Return(false, nil).Times(2)
-		db.EXPECT().IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, int64(40)).Return(true, nil).Times(2)
-
-		auditor := &fakeAuditLogger{}
-		notifier := &fakeAccountNotifier{}
-		failures := &fakeFailureRecorder{}
-		logouts := &fakeLogoutSender{}
-
-		err := DeleteAccount(ctx, db, auditor, failures, notifier, logouts, DeleteAccountInput{
-			Subject:      "sub-40",
-			Settings:     settings,
-			User:         user,
-			RecoveryCode: "wrong-code",
-		})
-		require.ErrorIs(t, err, ErrInvalidRecoveryCode)
-		assert.Equal(t, 1, failures.count, "credential failure must be charged once despite rerun")
-		require.Len(t, notifier.sent, 1, "RecoveryCodesLockout notice must be queued once despite rerun")
-		assert.Equal(t, accountnotice.RecoveryCodesLockout, notifier.sent[0].notice)
-		assert.Equal(t, "victim@example.com", notifier.sent[0].to.Email)
-		require.Len(t, auditor.events, 1, "EventRecoveryCodesDisabled must be audited once despite rerun")
-		assert.Equal(t, audit.EventRecoveryCodesDisabled, auditor.events[0].event)
-		assert.Zero(t, logouts.calls)
-	})
-
 	t.Run("DeleteAccount purges remembered browsers, collects logout deliveries, deletes user, audits, and notifies", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		tx := &sql.Tx{}
@@ -637,7 +592,7 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		notifier := &fakeAccountNotifier{}
 		logouts := &fakeLogoutSender{}
 
-		err := DeleteAccount(ctx, db, auditor, &fakeFailureRecorder{}, notifier, logouts, DeleteAccountInput{
+		err := DeleteAccount(ctx, db, auditor, notifier, logouts, DeleteAccountInput{
 			Subject:  "sub-41",
 			Settings: settings,
 			User:     user,
@@ -653,7 +608,7 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		assert.Equal(t, int64(2), auditor.events[1].details["affected_count"])
 	})
 
-	t.Run("DeleteAccount with CeremonyVerified deletes Level-2 user without inline code", func(t *testing.T) {
+	t.Run("DeleteAccount deletes Level-2 user after card ceremony without inline code", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		tx := &sql.Tx{}
 		user := &record.User{
@@ -690,11 +645,10 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		notifier := &fakeAccountNotifier{}
 		logouts := &fakeLogoutSender{}
 
-		err := DeleteAccount(ctx, db, auditor, &fakeFailureRecorder{}, notifier, logouts, DeleteAccountInput{
-			Subject:          "sub-42",
-			Settings:         settings,
-			User:             user,
-			CeremonyVerified: true,
+		err := DeleteAccount(ctx, db, auditor, notifier, logouts, DeleteAccountInput{
+			Subject:  "sub-42",
+			Settings: settings,
+			User:     user,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, 1, logouts.calls)
@@ -702,7 +656,7 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		assert.Equal(t, accountnotice.AccountDeleted, notifier.sent[0].notice)
 	})
 
-	t.Run("DeleteAccount with CeremonyVerified still enforces generation and second-factor changes under lock", func(t *testing.T) {
+	t.Run("DeleteAccount still enforces generation and second-factor changes under lock", func(t *testing.T) {
 		settings := &record.Settings{ID: 1, AccountDeletionEnabled: true}
 		base := func() *record.User {
 			return &record.User{
@@ -734,11 +688,10 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 				db.EXPECT().AcquireManagePermissionRow(ctx, tx).Return(int64(1), nil).Once()
 				db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(43)).Return(locked, nil).Once()
 
-				err := DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeFailureRecorder{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
-					Subject:          "sub-43",
-					Settings:         settings,
-					User:             edge,
-					CeremonyVerified: true,
+				err := DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
+					Subject:  "sub-43",
+					Settings: settings,
+					User:     edge,
 				})
 				require.ErrorIs(t, err, tc.want)
 			})
@@ -782,7 +735,7 @@ func TestSnapshotOperations_RejectNilUser(t *testing.T) {
 	err = DeleteRecoveryCodes(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, DeleteRecoveryCodesInput{Subject: "sub-nil"})
 	require.ErrorContains(t, err, "user snapshot is required")
 
-	err = DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeFailureRecorder{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
+	err = DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
 		Subject:  "sub-nil",
 		Settings: settings,
 	})
@@ -816,7 +769,7 @@ func TestSnapshotOperations_RejectNilUser(t *testing.T) {
 	err = DeleteRecoveryCodes(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, DeleteRecoveryCodesInput{Subject: "sub-caller", User: other})
 	require.ErrorContains(t, err, "does not match subject")
 
-	err = DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeFailureRecorder{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
+	err = DeleteAccount(ctx, db, &fakeAuditLogger{}, &fakeAccountNotifier{}, &fakeLogoutSender{}, DeleteAccountInput{
 		Subject:  "sub-caller",
 		Settings: settings,
 		User:     other,

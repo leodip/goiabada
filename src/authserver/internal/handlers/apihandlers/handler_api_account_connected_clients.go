@@ -36,7 +36,11 @@ func HandleAccountConnectedClientsGet(
 			return
 		}
 
-		writeJSON(w, r, http.StatusOK, api.GetConnectedClientsResponse{Clients: rows})
+		clients := make([]api.ConnectedClientResponse, len(rows))
+		for i, row := range rows {
+			clients[i] = row.ConnectedClientResponse
+		}
+		writeJSON(w, r, http.StatusOK, api.GetConnectedClientsResponse{Clients: clients})
 	}
 }
 

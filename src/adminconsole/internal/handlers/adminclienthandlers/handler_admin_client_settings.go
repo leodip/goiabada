@@ -36,6 +36,8 @@ type clientSettingsPostAPI interface {
 	UpdateClient(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientSettingsRequest) (*api.ClientResponse, error)
 	UpdateClientAdministrativeScopes(ctx context.Context, accessToken string, clientID int64,
 		request *api.UpdateClientAdministrativeScopesRequest) (*api.ClientResponse, error)
+	UpdateClientTrustedFirstParty(ctx context.Context, accessToken string, clientID int64,
+		request *api.UpdateClientTrustedFirstPartyRequest) (*api.ClientResponse, error)
 	UpdateClientBrand(ctx context.Context, accessToken string, clientID int64,
 		request *api.UpdateClientBrandRequest) (*api.ClientResponse, error)
 }
@@ -76,6 +78,7 @@ type ClientSettings struct {
 	ConsentRequired             bool
 	RememberConsent             bool
 	AdministrativeScopesAllowed bool
+	TrustedFirstParty           bool
 	ShowLogo                    bool
 	ShowDisplayName             bool
 	ShowDescription             bool
@@ -106,6 +109,7 @@ func clientSettingsFrom(c *api.ClientResponse) ClientSettings {
 		ConsentRequired:             c.ConsentRequired,
 		RememberConsent:             c.RememberConsent,
 		AdministrativeScopesAllowed: c.AdministrativeScopesAllowed,
+		TrustedFirstParty:           c.TrustedFirstParty,
 		ShowLogo:                    c.ShowLogo,
 		ShowDisplayName:             c.ShowDisplayName,
 		ShowDescription:             c.ShowDescription,
@@ -153,6 +157,7 @@ func expectedClientSettingsFormFromResponse(c *api.ClientResponse) render.Expect
 			AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
 		},
 		AdministrativeScopesAllowed: c.AdministrativeScopesAllowed,
+		TrustedFirstParty:           c.TrustedFirstParty,
 		BrandID:                     brandID,
 	}
 }
@@ -489,6 +494,12 @@ func HandleSettingsPost(
 			allowed = clientResp.AdministrativeScopesAllowed
 		}
 
+		trustedFirstParty := r.PostFormValue("trustedFirstParty") == "on"
+		maySwitchTrustedFirstParty := jwtInfo.HasAbility(abilities.FullAdministrator) && clientEnvelope.CallerCan.SwitchTrustedFirstParty
+		if isSystemLevelClient || !maySwitchTrustedFirstParty {
+			trustedFirstParty = clientResp.TrustedFirstParty
+		}
+
 		// Remember consent is drawn and sent for a client public as loaded here only (#711 decision
 		// 8). It is read from the body alone, as the allowance is: an unticked checkbox is submitted
 		// as nothing, so its absence means off, and only the checkbox's own value turns it on. A
@@ -529,6 +540,7 @@ func HandleSettingsPost(
 			ConsentRequired:             consentRequired,
 			RememberConsent:             rememberConsent,
 			AdministrativeScopesAllowed: allowed,
+			TrustedFirstParty:           trustedFirstParty,
 			ShowLogo:                    showLogo,
 			ShowDisplayName:             showDisplayName,
 			ShowDescription:             showDescription,
@@ -660,6 +672,24 @@ func HandleSettingsPost(
 					return
 				}
 				render.HandleAPIErrorWithCallback(httpHelper, w, r, allowanceErr, renderSavedWith("administrativeScopesError"))
+				return
+			}
+			if answered != nil {
+				stored = answered
+			}
+		}
+
+		if !isSystemLevelClient && maySwitchTrustedFirstParty &&
+			trustedFirstParty != expectedForm.TrustedFirstParty &&
+			trustedFirstParty != stored.TrustedFirstParty {
+			answered, tfpErr := apiClient.UpdateClientTrustedFirstParty(r.Context(), accessToken, id,
+				&api.UpdateClientTrustedFirstPartyRequest{TrustedFirstParty: &trustedFirstParty})
+			if tfpErr != nil {
+				if render.IsStepUpRequired(tfpErr) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+					return
+				}
+				render.HandleAPIErrorWithCallback(httpHelper, w, r, tfpErr, renderSavedWith("trustedFirstPartyError"))
 				return
 			}
 			if answered != nil {

@@ -1,7 +1,6 @@
 package apihandlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
@@ -19,7 +18,6 @@ func HandleAccountPasswordPut(
 	database accountPasswordDatabase,
 	passwordValidator PasswordValidator,
 	auditLogger AuditLogger,
-	credentialFailures CredentialFailureRecorder,
 	notifier AccountNotifier,
 	logoutTokens logoutTokenSender,
 ) http.HandlerFunc {
@@ -30,15 +28,10 @@ func HandleAccountPasswordPut(
 		}
 
 		var req api.UpdateAccountPasswordRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if !decodeAccountMutationBody(w, r, &req, false, false) {
 			return
 		}
 
-		if req.CurrentPassword == "" {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountCurrentPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
-			return
-		}
 		if req.NewPassword == "" {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountNewPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
 			return
@@ -47,10 +40,6 @@ func HandleAccountPasswordPut(
 		user, err := accountops.GetProfile(r.Context(), database, subject)
 		if err != nil {
 			writeAccountOpsError(w, r, err)
-			return
-		}
-
-		if !verifyAccountPassword(w, r, user, subject, req.CurrentPassword, auditLogger, credentialFailures, errcode.AccountCurrentPasswordIncorrect) {
 			return
 		}
 

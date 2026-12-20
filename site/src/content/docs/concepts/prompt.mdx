@@ -71,7 +71,7 @@ With `prompt=none`, the auth server makes the checks it would otherwise show the
 | The user holds at least one of the scopes asked for other than `offline_access` | `access_denied` | "The user is not authorized to access any of the requested scopes" |
 | The user has accepted every [legal document](/guides/publish-legal-documents/) the app requires | `interaction_required` | "Acceptance of a legal document is required" |
 | The client is confidential, or has [**Remember consent**](/concepts/clients/#consent-required) on, when the next check applies | `consent_required` | "User consent is required for every request from this client" |
-| The user has consented to the client, when it requires consent, the request asks for `offline_access`, or the scope holds `authserver:manage-account` and the client isn't the admin console's | `consent_required` | "User consent is required" |
+| The user has consented to the client, when it requires consent, the request asks for `offline_access`, or the scope holds `authserver:manage-account` and the client is neither the admin console's client nor a confidential [Trusted First-Party](/concepts/clients/#trusted-first-party) client with consent off | `consent_required` | "User consent is required" |
 | That consent covers every scope the user would get, or only `authserver:manage-account` when that alone is why it's checked | `consent_required` | "Additional consent is required" |
 
 When every check passes, the auth server issues the code and records the session's activity, so it doesn't idle out. The ID token's `acr`, `amr` and `auth_time` describe the [sign-in the client can reuse](/concepts/acr-and-amr/#a-session-thats-already-there). The silent request doesn't update the authentication time.

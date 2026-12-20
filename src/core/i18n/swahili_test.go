@@ -165,7 +165,6 @@ func TestSwahili_TerminologyAndDistinctConcepts(t *testing.T) {
 		{"adminconsole.remember_browser.security_warning", "msimbo wa mara moja"},
 		{"adminconsole.admin_settings.remember_browser.lead", "misimbo ya mara moja"},
 		{"adminconsole.admin_settings.remember_browser.stay_signed_in_note", "msimbo wa mara moja"},
-		{"handler.account_deletion.one_second_factor", "msimbo wa mara moja"},
 	} {
 		got := T(ctx, tc.key)
 		assert.Contains(t, got, tc.want, tc.key)

@@ -330,6 +330,8 @@ const (
 	ErrCodeClientOAuth2FlowsAdminConsoleClientCredentialsRequired = "handler.client_oauth2_flows.admin_console_client_credentials_required"
 	ErrCodeClientAdministrativeScopesAllowedRequired              = "handler.client_administrative_scopes.allowed_required"
 	ErrCodeClientAdministrativeScopesConsoleAlwaysAllowed         = "handler.client_administrative_scopes.console_always_allowed"
+	ErrCodeClientTrustedFirstPartyRequired                        = "handler.client_trusted_first_party.trusted_first_party_required"
+	ErrCodeClientTrustedFirstPartyAdminConsoleNotAllowed          = "handler.client_trusted_first_party.admin_console_not_allowed"
 	ErrCodeClientIntrospectionResourcesPublicClient               = "handler.client_introspection_resources.public_client"
 	ErrCodeClientPermissionsAdminConsoleBrowserSessionsRequired   = "handler.client_permissions.admin_console_browser_sessions_required"
 

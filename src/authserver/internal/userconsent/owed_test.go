@@ -8,15 +8,17 @@ import (
 )
 
 // The scopes a client gets only once the user's stored consent covers them, whatever its Consent
-// required says: authserver:manage-account, to every client but the admin console's, matched by its
-// built-in identifier (#509 decisions 1 and 2). The literals are the issue's, not the constants the
-// rule is written with.
+// required says: authserver:manage-account, to every client except the admin console's and
+// confidential trusted first-party clients (#509 decisions 1 and 2, #1278). Public clients always
+// owe consent even when marked trusted first-party.
 func TestAlwaysOwed(t *testing.T) {
 	testCases := []struct {
-		name             string
-		clientIdentifier string
-		scope            string
-		want             []string
+		name              string
+		clientIdentifier  string
+		isPublic          bool
+		trustedFirstParty bool
+		scope             string
+		want              []string
 	}{
 		{name: "the crafted link", clientIdentifier: "crafted-link-client",
 			scope: "openid authserver:manage-account", want: []string{"authserver:manage-account"}},
@@ -27,6 +29,15 @@ func TestAlwaysOwed(t *testing.T) {
 			want:  []string{"authserver:manage-account"}},
 		{name: "the admin console's client skips it", clientIdentifier: "admin-console-client",
 			scope: "authserver:manage authserver:manage-account email openid profile"},
+		{name: "confidential trusted first-party client skips it", clientIdentifier: "first-party-web",
+			isPublic: false, trustedFirstParty: true,
+			scope: "openid authserver:manage-account"},
+		{name: "public trusted first-party client still owes it", clientIdentifier: "first-party-spa",
+			isPublic: true, trustedFirstParty: true,
+			scope: "openid authserver:manage-account", want: []string{"authserver:manage-account"}},
+		{name: "confidential non-trusted client still owes it", clientIdentifier: "third-party-web",
+			isPublic: false, trustedFirstParty: false,
+			scope: "openid authserver:manage-account", want: []string{"authserver:manage-account"}},
 		{name: "an identifier only resembling the admin console's does not",
 			clientIdentifier: "Admin-Console-Client", scope: "openid authserver:manage-account",
 			want: []string{"authserver:manage-account"}},
@@ -43,7 +54,7 @@ func TestAlwaysOwed(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, AlwaysOwed(tc.clientIdentifier, tc.scope))
+			assert.Equal(t, tc.want, AlwaysOwed(tc.clientIdentifier, tc.isPublic, tc.trustedFirstParty, tc.scope))
 		})
 	}
 }

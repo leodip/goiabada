@@ -97,7 +97,9 @@ Preserve the row locks that make security decisions atomic:
 - **Lock order under the administrators' lock (#1116 decision 15).** Admin API writes that make or
   unmake an administrator — user, group, client and role permission saves, role updates and
   deletions, giving or taking roles on users, groups and clients (both list saves and single-holder
-  routes), switching a client's administrative-scopes allowance, moving user or client group members
+  routes), switching a client's administrative-scopes allowance or Trusted First-Party flag
+  (`SetClientTrustedFirstParty`, `000120_client_trusted_first_party`, `dont-update` on
+  `UpdateClient`, #1278), moving user or client group members
   by either route, deleting a group, deleting a client, and the last-administrator guarded writes —
   take `AcquireManagePermissionRow` as their transaction's first statement. Adding a group member
   (`HandleGroupMemberAddPost`, `HandleGroupClientMemberAddPost`) and giving a role to one holder
@@ -496,7 +498,8 @@ without overwriting concurrent edits committed in other sections:
   newly encrypted input (on confidential authentication saves), are cleared on public saves
   (including already-public saves), and stay out of the reply. Unowned columns — including
   `dont-update` columns such as `brand_id`, `dpop_bound_access_tokens`, back-channel logout
-  settings and `token_endpoint_auth_method` — come from the locked row and are returned in the
+  settings, `token_endpoint_auth_method`, `administrative_scopes_allowed` and
+  `trusted_first_party` — come from the locked row and are returned in the
   response. Main general-settings saves (`PUT /api/v1/admin/clients/{id}`) compare all 18
   `expectedSettings` fields (including `isPublic` and `authorizationCodeEnabled`) by value, preserving
   exact strings and method order,

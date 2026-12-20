@@ -112,8 +112,6 @@ const (
 	// change and a new set of recovery codes (#724 decision 3).
 	accountCredentialChangeBudget = 10
 	accountCredentialChangeWindow = 3600
-	accountPasswordBudget         = 5 // failures per 15 minutes per token subject, shared by two routes
-	accountPasswordWindow         = 900
 	otpBudget                     = 5 // failures per 15 minutes per user id
 	otpWindow                     = 900
 
@@ -344,19 +342,15 @@ func apiRequest(method string, target string, body string) *http.Request {
 	return withRoutesTestSettings(r)
 }
 
-func consoleRecoveryRequest(body string) *http.Request {
-	req := apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", body)
-	token := accountAPIToken()
-	token.Claims["client_id"] = builtin.AdminConsoleClientIdentifier
-	return req.WithContext(reqctx.WithBearerToken(req.Context(), token))
-}
-
-// accountAPIToken is the decoded bearer token apiRequest carries.
+// accountAPIToken is the decoded bearer token apiRequest carries: fresh level2_optional sign-in
+// issued to routesTestAPIClientID (which armRoutesTestAPIClient marks TrustedFirstParty: true).
 func accountAPIToken() oauth.JWTToken {
 	return routesTestAccessToken(jwt.MapClaims{
 		"sub":       routesTestSubject,
 		"scope":     builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier,
 		"auth_time": float64(time.Now().Add(-time.Minute).Unix()),
+		"acr":       string(record.ACRLevel2Optional),
+		"amr":       []any{"pwd"},
 	})
 }
 
@@ -383,6 +377,7 @@ func armRoutesTestAPIClient(database *datamocks.Database) {
 				Enabled:                  true,
 				ClientCredentialsEnabled: true,
 				ImplicitGrantEnabled:     &implicitOn,
+				TrustedFirstParty:        clientID == routesTestAPIClientID,
 			}, nil).Maybe()
 	}
 	database.On("IsAccessTokenRevoked", mock.Anything, mock.Anything, routesTestAccessJTI).Return(false, nil).Maybe()
@@ -565,26 +560,6 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 			"the verification check keeps its own budget when the send's is spent")
 	})
 
-	// One case for both routes, because one limiter instance covers them: five failures
-	// against the password route must leave the OTP route refusing. Split into two cases it
-	// would pass with two separate buckets, which is the arrangement decision 10 rejected
-	// for handing an attacker ten guesses by alternating.
-	t.Run("PUT /api/v1/account/password and PUT /api/v1/account/otp share one bucket", func(t *testing.T) {
-		t.Parallel()
-		server := newRoutesTestServer(t)
-		passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
-		otpBody := `{"password":"` + routesTestWrongPassword + `","enabled":false}`
-
-		for i := 0; i < accountPasswordBudget; i++ {
-			assert.NotEqual(t, http.StatusTooManyRequests,
-				serve(server, apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)).Code,
-				"guess %d must reach the handler", i+1)
-		}
-
-		assertRefused(t, serve(server, apiRequest(http.MethodPut, "/api/v1/account/otp", otpBody)),
-			accountPasswordWindow, shapeAPI)
-	})
-
 	// The registrations this change did not add, driven the same way. Their wrappers were
 	// already in routes.go, but nothing observed them either, and every one of these
 	// middlewares was reworked here: the password gate became two tiers, ROPC's composite
@@ -733,172 +708,59 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, serve(server, post("/auth/otp")).Code)
 	})
 
-	t.Run("PUT /api/v1/account/otp spends the same bucket", func(t *testing.T) {
-		t.Parallel()
-		// The mirror of the case above, which alone would pass with the OTP route
-		// unwrapped: there the OTP request only reads a budget the password route filled.
-		server := newRoutesTestServer(t)
-		otpBody := `{"password":"` + routesTestWrongPassword + `","enabled":false}`
-
-		for i := 0; i < accountPasswordBudget; i++ {
-			assert.NotEqual(t, http.StatusTooManyRequests,
-				serve(server, apiRequest(http.MethodPut, "/api/v1/account/otp", otpBody)).Code,
-				"guess %d must reach the handler", i+1)
-		}
-
-		passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
-		assertRefused(t, serve(server, apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)),
-			accountPasswordWindow, shapeAPI)
-	})
-
-	t.Run("PUT /api/v1/account/email spends the same bucket", func(t *testing.T) {
-		t.Parallel()
-		// The email change verifies the same password, so it is the third route in that
-		// one bucket (#404 decision 3). Refusing the password route after the email route
-		// spent the budget is what says the wrapper is that bucket's and not a lookalike's.
-		server := newRoutesTestServer(t)
-		emailBody := `{"email":"attacker@example.com","currentPassword":"` + routesTestWrongPassword + `"}`
-
-		for i := 0; i < accountPasswordBudget; i++ {
-			assert.NotEqual(t, http.StatusTooManyRequests,
-				serve(server, apiRequest(http.MethodPut, "/api/v1/account/email", emailBody)).Code,
-				"guess %d must reach the handler", i+1)
-		}
-
-		passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
-		assertRefused(t, serve(server, apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)),
-			accountPasswordWindow, shapeAPI)
-		// The sixth change has spent the email change's own budget too, and that tier is
-		// mounted first, so it is the one that refuses: a request it refuses never reaches the
-		// password check.
-		assertRefused(t, serve(server, apiRequest(http.MethodPut, "/api/v1/account/email", emailBody)),
-			accountEmailChangeWindow, shapeAPI)
-	})
-
-	t.Run("recovery code generation and deletion spend the same password bucket", func(t *testing.T) {
-		t.Parallel()
-		// A new set of recovery codes verifies the same password (#257 decision 8). Refusing the
-		// password route after the new set spent the budget is what says the wrapper is that
-		// bucket's and not a lookalike's.
-		server := newRoutesTestServer(t)
-		recoveryCodesBody := `{"password":"` + routesTestWrongPassword + `"}`
-
-		assert.Equal(t, http.StatusForbidden, serve(server, apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", recoveryCodesBody)).Code)
-
-		for i := 0; i < accountPasswordBudget; i++ {
-			req := consoleRecoveryRequest(recoveryCodesBody)
-			if i%2 == 1 {
-				req = apiRequest(http.MethodDelete, "/api/v1/account/recovery-codes", recoveryCodesBody)
-			}
-			assert.Equal(t, http.StatusBadRequest, serve(server, req).Code,
-				"guess %d must reach the handler", i+1)
-		}
-
-		assert.Equal(t, http.StatusForbidden, serve(server, apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", recoveryCodesBody)).Code)
-
-		passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
-		assertRefused(t, serve(server, apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)),
-			accountPasswordWindow, shapeAPI)
-	})
-
 	t.Run("PUT /api/v1/account/email counts every change", func(t *testing.T) {
 		t.Parallel()
-		// Past the password the change mails a verification code to whatever address the caller
-		// asks for, whatever the resend cooldown, so every request counts, not only a wrong
-		// password (#683, #947 decision 7). An empty password is refused before it is checked
-		// and spends nothing on the shared bucket, which keeps the case about this tier: the
-		// password route still reaches its handler once the email change's budget is gone.
 		server := newRoutesTestServer(t)
 		changeOf := func(attempt int) *http.Request {
 			return apiRequest(http.MethodPut, "/api/v1/account/email",
-				fmt.Sprintf(`{"email":"probe%d@example.com","currentPassword":""}`, attempt))
+				fmt.Sprintf(`{"email":"probe%d@example.com"}`, attempt))
 		}
 		assertRefused(t, exhaust(t, server, accountEmailChangeBudget, changeOf),
 			accountEmailChangeWindow, shapeAPI)
 
-		passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
-		assert.True(t, reachesHandler(server, apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)),
-			"the shared password bucket keeps its own budget when the email change's is spent")
+		assert.True(t, reachesHandler(server, apiRequest(http.MethodPut, "/api/v1/account/password", `{"newPassword":""}`)),
+			"the credential changes tier keeps its own budget when the email change's is spent")
 	})
 
 	t.Run("the password, two-factor and recovery-code changes share one budget of every request", func(t *testing.T) {
 		t.Parallel()
-		// Each change sends the user a notice, so every request counts, across all four
-		// routes (#724 decision 3). An empty password is refused before it is checked and
-		// spends nothing on account_password, which keeps the case about this tier. Taking turns
-		// over the routes, then refusing each of them, is what says all four are wrapped and
-		// share the one counter: an unwrapped route would reach its handler, and a route given a
-		// tier of its own would still have budget left. The email change's tier, which has the
-		// same window and class at half the budget, would refuse the sixth.
 		server := newRoutesTestServer(t)
 		changes := []func() *http.Request{
 			func() *http.Request {
-				return apiRequest(http.MethodPut, "/api/v1/account/password",
-					`{"currentPassword":"","newPassword":"a new password"}`)
+				return apiRequest(http.MethodPut, "/api/v1/account/password", `{"newPassword":""}`)
 			},
 			func() *http.Request {
-				return apiRequest(http.MethodPut, "/api/v1/account/otp", `{"password":"","enabled":false}`)
+				return apiRequest(http.MethodPut, "/api/v1/account/otp", `{"enabled":false}`)
 			},
 			func() *http.Request {
-				return consoleRecoveryRequest(`{"password":""}`)
+				return apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", ``)
 			},
 			func() *http.Request {
-				return apiRequest(http.MethodDelete, "/api/v1/account/recovery-codes", `{"password":""}`)
+				return apiRequest(http.MethodDelete, "/api/v1/account/recovery-codes", `{bad`)
 			},
 		}
-		// A different client's rejected generation attempt costs neither bucket.
-		other := func() *http.Request {
-			return apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", `{"password":"wrong"}`)
-		}
-		assert.Equal(t, http.StatusForbidden, serve(server, other()).Code)
 		for i := 0; i < accountCredentialChangeBudget; i++ {
 			assert.Equal(t, http.StatusBadRequest, serve(server, changes[i%len(changes)]()).Code,
 				"change %d must reach the handler", i+1)
 		}
-		assert.Equal(t, http.StatusForbidden, serve(server, other()).Code)
 		for _, change := range changes {
 			assertRefused(t, serve(server, change()), accountCredentialChangeWindow, shapeAPI)
 		}
 
 		assert.True(t, reachesHandler(server, apiRequest(http.MethodPut, "/api/v1/account/email",
-			`{"email":"probe@example.com","currentPassword":""}`)),
+			`{"email":"probe@example.com"}`)),
 			"the email change keeps its own budget when the credential changes' is spent")
-	})
-
-	t.Run("the credential changes' tier counts what account_password refuses, mounted ahead of it", func(t *testing.T) {
-		t.Parallel()
-		// Five wrong passwords spend account_password, which refuses the sixth to the tenth with
-		// its quarter hour. Counted ahead of it, those refusals spend this tier too, so the
-		// eleventh is refused with this tier's hour; mounted behind it, they would never reach
-		// this tier and the eleventh would carry the quarter hour again.
-		server := newRoutesTestServer(t)
-		wrongPassword := func() *http.Request {
-			return apiRequest(http.MethodPut, "/api/v1/account/password",
-				`{"currentPassword":"`+routesTestWrongPassword+`","newPassword":"a new password"}`)
-		}
-		for i := 0; i < accountPasswordBudget; i++ {
-			assert.NotEqual(t, http.StatusTooManyRequests, serve(server, wrongPassword()).Code,
-				"guess %d must reach the handler", i+1)
-		}
-		for i := accountPasswordBudget; i < accountCredentialChangeBudget; i++ {
-			assertRefused(t, serve(server, wrongPassword()), accountPasswordWindow, shapeAPI)
-		}
-		assertRefused(t, serve(server, wrongPassword()), accountCredentialChangeWindow, shapeAPI)
 	})
 
 	t.Run("the email change's budget is not the credential changes'", func(t *testing.T) {
 		t.Parallel()
-		// The mirror: the email change spends its own tier, and leaves the three credential
-		// changes theirs, so the email change wired to LimitAccountCredentialChange, or the
-		// credential changes to LimitAccountEmailChange, is caught by spending either.
 		server := newRoutesTestServer(t)
 		assertRefused(t, exhaust(t, server, accountEmailChangeBudget, func(attempt int) *http.Request {
 			return apiRequest(http.MethodPut, "/api/v1/account/email",
-				fmt.Sprintf(`{"email":"probe%d@example.com","currentPassword":""}`, attempt))
+				fmt.Sprintf(`{"email":"probe%d@example.com"}`, attempt))
 		}), accountEmailChangeWindow, shapeAPI)
 
-		assert.True(t, reachesHandler(server, consoleRecoveryRequest(
-			`{"password":""}`)),
+		assert.True(t, reachesHandler(server, apiRequest(http.MethodPost, "/api/v1/account/recovery-codes", ``)),
 			"a new set of recovery codes keeps its budget when the email change's is spent")
 	})
 
@@ -975,40 +837,6 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 			"a second address has its own budget, so what refused above was the per-email tier")
 	})
 
-	t.Run("email verification and the account password check hold separate budgets", func(t *testing.T) {
-		t.Parallel()
-		// Both are 5 failures per 15 minutes keyed on the token subject, in the API class,
-		// so one bucket serving all three routes is invisible to every case above. It is
-		// also the arrangement decision 10 rejected in the other direction: the two
-		// account routes share on purpose, and email verification must not join them.
-		server := newRoutesTestServer(t)
-		assertRefused(t, exhaust(t, server, emailVerificationBudget, func(int) *http.Request {
-			return apiRequest(http.MethodPost, "/api/v1/account/email/verification",
-				`{"verificationCode":"ABCD1234"}`)
-		}), emailVerificationWindow, shapeAPI)
-
-		assert.True(t, reachesHandler(server, apiRequest(http.MethodPut, "/api/v1/account/password",
-			`{"currentPassword":"`+routesTestWrongPassword+`","newPassword":"a new password"}`)),
-			"the password check keeps its own budget when email verification's is spent")
-	})
-
-	t.Run("the account password budget is not the email verification budget", func(t *testing.T) {
-		t.Parallel()
-		// The mirror again, and the one that catches both account-password registrations
-		// being moved onto LimitEmailVerification together: they would still share with
-		// each other, so the mirrored pair above stays green, and only a spent password
-		// bucket leaving email verification open tells them apart.
-		server := newRoutesTestServer(t)
-		assertRefused(t, exhaust(t, server, accountPasswordBudget, func(int) *http.Request {
-			return apiRequest(http.MethodPut, "/api/v1/account/password",
-				`{"currentPassword":"`+routesTestWrongPassword+`","newPassword":"a new password"}`)
-		}), accountPasswordWindow, shapeAPI)
-
-		assert.True(t, reachesHandler(server, apiRequest(http.MethodPost, "/api/v1/account/email/verification",
-			`{"verificationCode":"ABCD1234"}`)),
-			"email verification keeps its own budget when the password check's is spent")
-	})
-
 	t.Run("the email change and the verification send hold separate budgets", func(t *testing.T) {
 		t.Parallel()
 		// Both are 5 requests per 60 minutes keyed on the token subject, in the API class, so
@@ -1017,7 +845,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 		server := newRoutesTestServer(t)
 		assertRefused(t, exhaust(t, server, accountEmailChangeBudget, func(attempt int) *http.Request {
 			return apiRequest(http.MethodPut, "/api/v1/account/email",
-				fmt.Sprintf(`{"email":"probe%d@example.com","currentPassword":""}`, attempt))
+				fmt.Sprintf(`{"email":"probe%d@example.com"}`, attempt))
 		}), accountEmailChangeWindow, shapeAPI)
 
 		assert.True(t, reachesHandler(server, routesTestSendWithoutSMTP()),
@@ -1034,7 +862,7 @@ func TestInitRoutes_LimitersAreRegisteredOnTheProductionRoutes(t *testing.T) {
 		}), emailVerificationSendWindow, shapeAPI)
 
 		assert.True(t, reachesHandler(server, apiRequest(http.MethodPut, "/api/v1/account/email",
-			`{"email":"probe@example.com","currentPassword":""}`)),
+			`{"email":"probe@example.com"}`)),
 			"the email change keeps its own budget when the send's is spent")
 	})
 
@@ -1205,7 +1033,7 @@ func TestInitRoutes_TokenFormThatDoesNotParse(t *testing.T) {
 // second replica, in this process. The database mock is strict, so on SQLite a reservation reaching
 // it is an unexpected call that fails the case by itself.
 func TestInitRoutes_TheCredentialTiersCountInTheDatabaseOnTheServerEngines(t *testing.T) {
-	passwordBody := `{"currentPassword":"` + routesTestWrongPassword + `","newPassword":"a new password"}`
+	const wrongCode = `{"verificationCode":"ABCD1234"}`
 
 	for _, engine := range []string{"postgres", "mysql", "mssql"} {
 		t.Run(engine+" counts in the database", func(t *testing.T) {
@@ -1215,7 +1043,7 @@ func TestInitRoutes_TheCredentialTiersCountInTheDatabaseOnTheServerEngines(t *te
 				mock.Anything, mock.Anything).Return(true, nil).Once()
 
 			assert.NotEqual(t, http.StatusTooManyRequests,
-				serve(server, apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)).Code)
+				serve(server, apiRequest(http.MethodPost, "/api/v1/account/email/verification", wrongCode)).Code)
 
 			database.AssertNumberOfCalls(t, "ReserveRateLimitHit", 1)
 		})
@@ -1225,9 +1053,9 @@ func TestInitRoutes_TheCredentialTiersCountInTheDatabaseOnTheServerEngines(t *te
 		server := newRoutesTestServerWith(t, func(cfg *config.Config) { cfg.Database.Type = "sqlite" })
 
 		// The whole budget spent and refused, with the database never asked.
-		assertRefused(t, exhaust(t, server, accountPasswordBudget, func(int) *http.Request {
-			return apiRequest(http.MethodPut, "/api/v1/account/password", passwordBody)
-		}), accountPasswordWindow, shapeAPI)
+		assertRefused(t, exhaust(t, server, emailVerificationBudget, func(int) *http.Request {
+			return apiRequest(http.MethodPost, "/api/v1/account/email/verification", wrongCode)
+		}), emailVerificationWindow, shapeAPI)
 	})
 }
 

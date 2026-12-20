@@ -36,7 +36,7 @@ The web app where you manage clients, users, groups, roles, resources, permissio
 
 ### Administrator
 
-A user, group or client with an [administrative permission](/concepts/resources-and-permissions/#the-authserver-resource), such as `authserver:manage`, held directly, through a [role](#role) or through a [group](#group). The admin console's own client and any client allowed to request administrative scopes are also administrators. See [Administrators](/reference/api/administrators/).
+A user, group or client with an [administrative permission](/concepts/resources-and-permissions/#the-authserver-resource), such as `authserver:manage`, held directly, through a [role](#role) or through a [group](#group). The admin console's own client and any client allowed to request administrative scopes are also administrators (and [Trusted First-Party](/concepts/clients/#trusted-first-party) clients are guarded by the same `authserver:manage` target policy). See [Administrators](/reference/api/administrators/).
 
 ### AMR
 
@@ -79,11 +79,11 @@ An application that asks the auth server for tokens: your app, an API calling an
 
 ### Consent
 
-A user's approval for a client to receive what it asked for. The auth server asks for it when the client has "Ask users for consent" turned on, when the client asks for `offline_access`, or when the request says `prompt=consent`. It also asks when a client other than the admin console's asks for `authserver:manage-account` and the user hasn't approved that scope for it yet. An earlier approval can skip the screen on later sign-ins, as [Consent required](/concepts/clients/#consent-required) describes. Withdrawing a consent [disconnects](#disconnect) the client.
+A user's approval for a client to receive what it asked for. The auth server asks for it when the client has "Ask users for consent" turned on, when the client asks for `offline_access`, or when the request says `prompt=consent`. It also asks when a client asks for `authserver:manage-account` and the user hasn't approved that scope for it yet—unless the client is the admin console's client or a confidential [Trusted First-Party](/concepts/clients/#trusted-first-party) client with "Ask users for consent" off. An earlier approval can skip the screen on later sign-ins, as [Consent required](/concepts/clients/#consent-required) describes. Withdrawing a consent [disconnects](#disconnect) the client.
 
 ### Disconnect
 
-Cutting one client off from one user: every refresh token and unredeemed authorization code the user holds with it is revoked, on every device, and their consent to it is deleted. The user stays signed in, and the client can ask them to sign in again. Users do it under **Account**, **Applications**, and administrators on the user's **Connected clients** tab. See [Disconnect a client](/concepts/ending-sessions/#disconnect-a-client).
+Cutting one client off from one user: every refresh token and unredeemed authorization code the user holds with it is revoked, on every device, and their consent to it is deleted. The user stays signed in, and the client can ask them to sign in again. Users do it on the auth server's **Applications** page (`/account/applications`), and administrators on the user's **Connected clients** tab. See [Disconnect a client](/concepts/ending-sessions/#disconnect-a-client).
 
 ### DPoP
 
@@ -219,7 +219,7 @@ The identifier the auth server gives each user when they're created. It never ch
 
 ### Two-factor authentication
 
-Signing in with two different [factor kinds](#factor-kind), such as a password and a code from an authenticator app. In the admin console, you set it up under **Account**, in **Two-factor authentication**. See [Require two-factor authentication](/guides/require-two-factor-authentication/).
+Signing in with two different [factor kinds](#factor-kind), such as a password and a code from an authenticator app. Users set it up on the auth server's **Two-factor authentication** page (`/account/otp`). See [Require two-factor authentication](/guides/require-two-factor-authentication/).
 
 ### User
 

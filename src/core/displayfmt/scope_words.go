@@ -15,15 +15,22 @@ type ScopeWord struct {
 }
 
 // ScopeList words each scope of a consent's space-separated scope string in the
-// request's language, matching the auth server's consent screen.
-func ScopeList(ctx context.Context, scope string) []ScopeWord {
+// request's language, matching the auth server's consent screen. Passing true as
+// the optional trustedFirstParty argument selects the trusted first-party wording
+// for authserver:manage-account.
+func ScopeList(ctx context.Context, scope string, trustedFirstParty ...bool) []ScopeWord {
 	manageAccount := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
+	isTrustedFirstParty := len(trustedFirstParty) > 0 && trustedFirstParty[0]
 	var words []ScopeWord
 	for _, s := range strings.Fields(scope) {
 		word := ScopeWord{Scope: s}
 		switch resource, permission, isPermission := strings.Cut(s, ":"); {
 		case s == manageAccount:
-			word.Description = i18n.T(ctx, "consent.scope.authserver_manage_account.description")
+			if isTrustedFirstParty {
+				word.Description = i18n.T(ctx, "consent.scope.authserver_manage_account.trusted_first_party_description")
+			} else {
+				word.Description = i18n.T(ctx, "consent.scope.authserver_manage_account.description")
+			}
 		case isPermission:
 			word.Description = i18n.T(ctx, "consent.scope.permission_template",
 				map[string]any{"permission": permission, "resource": resource})

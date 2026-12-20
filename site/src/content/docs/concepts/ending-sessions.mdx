@@ -13,7 +13,7 @@ A [session](/concepts/sessions/) can end before it expires — for example, when
 
 <Steps>
 
-1. Find the session. A user sees their own under **Account**, **Sessions** in the admin console. An administrator sees a user's on the user's **Sessions** tab, and every session signed in to a client on the client's **Sessions** tab.
+1. Find the session. A user sees their own on the auth server's **Sessions** page (`/account/sessions`). An administrator sees a user's on the user's **Sessions** tab, and every session signed in to a client on the client's **Sessions** tab.
 
 2. Choose **End session** beside it, and confirm.
 
@@ -41,7 +41,7 @@ Each one leaves two entries in the [audit log](/concepts/audit-log/): `terminate
 
 <Steps>
 
-1. Open **Account**, **Sessions** (or the user's **Sessions** tab in the admin console) and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
+1. Open **Sessions** on the auth server (`/account/sessions`, or the user's **Sessions** tab in the admin console) and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
 
 2. Choose **Forget** beside one browser, or **Forget all**, and confirm. Browser and operating system labels are approximate, so use the remembered date to tell similar entries apart.
 
@@ -59,7 +59,7 @@ Disconnecting a client cuts one app off from one user, on every device, and leav
 
 <Steps>
 
-1. Find the client. A user sees the apps that can use their account under **Account**, **Applications** in the admin console. An administrator sees a user's on the user's **Connected clients** tab. Each lists every client the user gave consent to or holds a refresh token with, and what it can access.
+1. Find the client. A user sees the apps that can use their account on the auth server's **Applications** page (`/account/applications`). An administrator sees a user's on the user's **Connected clients** tab. Each lists every client the user gave consent to or holds a refresh token with, and what it can access.
 
 2. Choose **Disconnect** beside it, and confirm. Your own row for the admin console has no **Disconnect**: you'd only be signed straight back in.
 
@@ -162,7 +162,7 @@ A user changing their own password normally stays signed in to the app they did 
 
 These end nothing:
 
-- **Changing a sign-in name or removing an email address.** Self-service changes already ask for the current password, so signing other devices out would protect nothing that person couldn't do again. Tokens issued before the change carry the old `email` or `preferred_username` claim until they're refreshed or expire.
+- **Changing a sign-in name or removing an email address.** Tokens issued before the change carry the old `email` or `preferred_username` claim until they're refreshed or expire.
 - **Setting up or removing two-factor authentication** ends no sessions and leaves browser sign-in refresh tokens working (turning it on does permanently revoke any [password-grant](/legacy-flows/ropc/) refresh tokens the user holds). Each session is checked again for a second factor before it's used for a level above `urn:goiabada:level1`, and removing it also lowers each session to what a password alone reaches (clearing any remembered-browser link). Forgetting a remembered browser alone ends no session and changes no tokens already issued. See [ACR and AMR](/concepts/acr-and-amr/#a-session-thats-already-there). For a lost or stolen device, end the user's sessions as well: see [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator).
 
 ## A different user signs in on the same browser

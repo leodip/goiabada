@@ -155,6 +155,10 @@ func (s *ctxRecordingAPIClient) UpdateClientAdministrativeScopes(ctx context.Con
 	return nil, s.recordWrite(ctx, "UpdateClientAdministrativeScopes")
 }
 
+func (s *ctxRecordingAPIClient) UpdateClientTrustedFirstParty(ctx context.Context, _ string, _ int64, _ *api.UpdateClientTrustedFirstPartyRequest) (*api.ClientResponse, error) {
+	return nil, s.recordWrite(ctx, "UpdateClientTrustedFirstParty")
+}
+
 func (s *ctxRecordingAPIClient) UpdateClientAuthentication(ctx context.Context, _ string, _ int64, _ *api.UpdateClientAuthenticationRequest) (*api.ClientResponse, error) {
 	return nil, s.recordWrite(ctx, "UpdateClientAuthentication")
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -65,13 +64,14 @@ func newConnectedApp(t *testing.T, scope string) connectedApp {
 // token calls the Account API, and to two apps, and holding a password grant with a fourth client.
 // None of the four holds a consent.
 type connectedUser struct {
-	user    *record.User
-	browser *http.Client
-	sid     string
-	console signIn
-	x, y    connectedApp
-	xTokens signIn
-	yTokens signIn
+	user      *record.User
+	browser   *http.Client
+	sid       string
+	tfpClient signInClient
+	console   signIn
+	x, y      connectedApp
+	xTokens   signIn
+	yTokens   signIn
 
 	ropc        *record.Client
 	ropcSecret  string
@@ -83,8 +83,12 @@ func newConnectedUser(t *testing.T) *connectedUser {
 	requireDatabaseAuditLogs(t)
 	enableROPCGlobally(t)
 
-	c := &connectedUser{user: consoleSignInUser(t, "en"), browser: createHTTPClient(t)}
-	c.console = signInOn(t, c.browser, consoleSignInClient(t), c.user, nil, nil)
+	c := &connectedUser{
+		user:      consoleSignInUser(t, "en"),
+		browser:   createHTTPClient(t),
+		tfpClient: trustedFirstPartySignInClient(t),
+	}
+	c.console = signInOn(t, c.browser, c.tfpClient, c.user, nil, nil)
 	require.True(t, c.console.askedPassword, "the first sign-in asks for the password")
 	c.sid = claimString(t, c.console.accessToken(t), "sid")
 	require.NotEmpty(t, c.sid)
@@ -208,12 +212,12 @@ func disconnectedClientEntries(t *testing.T, userID, clientID int64) []map[strin
 // token records, and marks the console, whose token made the call, as the current one.
 func TestAPIAccountConnectedClients_ListsEveryClientWithNoConsent(t *testing.T) {
 	c := newConnectedUser(t)
-	console, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
+	console, err := database.GetClientByClientIdentifier(context.Background(), nil, c.tfpClient.identifier)
 	require.NoError(t, err)
 
 	rows, _ := listConnectedClients(t, c.console.accessToken(t))
 	want := map[int64]api.ConnectedClientResponse{
-		console.ID: {ClientID: console.ID, ClientIdentifier: builtin.AdminConsoleClientIdentifier,
+		console.ID: {ClientID: console.ID, ClientIdentifier: console.ClientIdentifier,
 			GrantScope: "openid authserver:manage-account", IsCurrent: true},
 		c.x.client.ID: {ClientID: c.x.client.ID, ClientIdentifier: c.x.client.ClientIdentifier,
 			ClientName: c.x.client.ClientIdentifier, GrantScope: "openid profile"},
@@ -305,8 +309,8 @@ func TestAPIAccountConnectedClients_DisconnectAPasswordGrant(t *testing.T) {
 // a fresh console sign-in on the browser asks nothing and lists the console again as current.
 func TestAPIAccountConnectedClients_DisconnectTheCallersOwnClient(t *testing.T) {
 	c := newConnectedUser(t)
-	console := consoleSignInClient(t)
-	consoleRow, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
+	console := c.tfpClient
+	consoleRow, err := database.GetClientByClientIdentifier(context.Background(), nil, console.identifier)
 	require.NoError(t, err)
 
 	status, body, _ := disconnectID(t, c.console.accessToken(t), consoleRow.ID)
@@ -402,7 +406,7 @@ func TestAPIAccountConnectedClients_AConsentIsPartOfItsClientsRow(t *testing.T) 
 // revoked.
 func TestAPIAccountConnectedClients_AnExpiredGrantIsNotListed(t *testing.T) {
 	user := consoleSignInUser(t, "en")
-	console := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, nil, nil)
+	console := signInOn(t, createHTTPClient(t), trustedFirstPartySignInClient(t), user, nil, nil)
 
 	tokens, err := database.GetRefreshTokensByUserID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
@@ -421,7 +425,7 @@ func TestAPIAccountConnectedClients_AnExpiredGrantIsNotListed(t *testing.T) {
 func TestAPIAccountConnectedClientDelete_NothingToEndIs404(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 
 	other := consoleSignInUser(t, "en")
 	app := newConnectedApp(t, "openid")

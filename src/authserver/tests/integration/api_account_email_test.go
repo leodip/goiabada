@@ -19,12 +19,24 @@ import (
 )
 
 func getUserAccessTokenWithAccountScopeEmail(t *testing.T) (string, *record.User) {
+	t.Helper()
+	user := &record.User{
+		Subject:       fake.UUID(),
+		Enabled:       true,
+		Email:         fake.Email(),
+		EmailVerified: false,
+		PasswordHash:  hashTestPassword(t, accountEmailPassword),
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+	assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier))
+	client, secret, redirectURI := createTrustedFirstPartyClient(t, false)
 	scope := "openid profile email " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
-	return createUserAccessTokenWithScope(t, scope)
+	token := trustedFirstPartyAccountTokenWithClient(t, client, secret, redirectURI, user, accountEmailPassword, scope)
+	return token, user
 }
 
-// accountEmailPassword is the password every user in this file is given, since the email change
-// requires it (#404).
+// accountEmailPassword is the password every user in this file signs in with.
 const accountEmailPassword = "Corr3ct!Pass"
 
 // givePassword sets a user's password through the narrow write, so nothing else the fixture
@@ -35,12 +47,10 @@ func givePassword(t *testing.T, user *record.User, password string) {
 	require.NoError(t, database.SetUserPasswordHash(context.Background(), nil, user.ID, hash))
 }
 
-// accountEmailUserWithPassword is a user holding an account-scoped token and a known password.
+// accountEmailUserWithPassword is a user holding a Trusted First-Party Tier-2b account token.
 func accountEmailUserWithPassword(t *testing.T) (string, *record.User) {
 	t.Helper()
-	accessToken, user := getUserAccessTokenWithAccountScopeEmail(t)
-	givePassword(t, user, accountEmailPassword)
-	return accessToken, user
+	return getUserAccessTokenWithAccountScopeEmail(t)
 }
 
 func TestAPIAccountEmailPut_Success(t *testing.T) {
@@ -53,7 +63,7 @@ func TestAPIAccountEmailPut_Success(t *testing.T) {
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 	resp := makeAPIRequest(t, "PUT", url, accessToken,
-		api.UpdateAccountEmailRequest{Email: newEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: newEmail})
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
@@ -99,7 +109,7 @@ func TestAPIAccountEmailPut_SMTPNotEnabled(t *testing.T) {
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 	resp := makeAPIRequest(t, "PUT", url, accessToken,
-		api.UpdateAccountEmailRequest{Email: newEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: newEmail})
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
@@ -120,7 +130,7 @@ func TestAPIAccountEmailPut_ValidationErrors(t *testing.T) {
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
 	// Empty email
-	resp1 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: "", CurrentPassword: accountEmailPassword})
+	resp1 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: ""})
 	defer func() { _ = resp1.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp1.StatusCode)
 	var err1 api.ErrorResponse
@@ -128,7 +138,7 @@ func TestAPIAccountEmailPut_ValidationErrors(t *testing.T) {
 	assert.Equal(t, "Please enter an email address.", err1.ErrorDescription)
 
 	// Invalid format
-	resp2 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: "invalid-email", CurrentPassword: accountEmailPassword})
+	resp2 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: "invalid-email"})
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp2.StatusCode)
 	var err2 api.ErrorResponse
@@ -136,7 +146,7 @@ func TestAPIAccountEmailPut_ValidationErrors(t *testing.T) {
 	assert.Equal(t, "Please enter a valid email address.", err2.ErrorDescription)
 
 	// Too long: over 254 characters, the longest SMTP carries (#632)
-	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: uniqueAddressOfLength(255), CurrentPassword: accountEmailPassword})
+	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: uniqueAddressOfLength(255)})
 	defer func() { _ = resp3.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp3.StatusCode)
 	var err3 api.ErrorResponse
@@ -144,7 +154,7 @@ func TestAPIAccountEmailPut_ValidationErrors(t *testing.T) {
 	assert.Equal(t, "The email address cannot exceed a maximum length of 254 characters.", err3.ErrorDescription)
 
 	// A local part over 64 characters, which RFC 5321 section 4.5.3.1.1 refuses (#632)
-	resp4 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: uniqueLocalPartOfLength(65) + "@example.com", CurrentPassword: accountEmailPassword})
+	resp4 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateAccountEmailRequest{Email: uniqueLocalPartOfLength(65) + "@example.com"})
 	defer func() { _ = resp4.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp4.StatusCode)
 	var err4 api.ErrorResponse
@@ -166,7 +176,7 @@ func TestAPIAccountEmailPut_AnAddressAtTheLimits(t *testing.T) {
 
 			url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 			resp := makeAPIRequest(t, "PUT", url, accessToken,
-				api.UpdateAccountEmailRequest{Email: newEmail, CurrentPassword: accountEmailPassword})
+				api.UpdateAccountEmailRequest{Email: newEmail})
 			defer func() { _ = resp.Body.Close() }()
 			body, _ := io.ReadAll(resp.Body)
 			require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
@@ -197,7 +207,7 @@ func TestAPIAccountEmailPut_TakenAddressIsAcceptedAsPending(t *testing.T) {
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 	resp := makeAPIRequest(t, "PUT", url, accessToken,
-		api.UpdateAccountEmailRequest{Email: otherEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: otherEmail})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -254,49 +264,17 @@ func TestAPIAccountEmailPut_InvalidRequestBody(t *testing.T) {
 	assert.Equal(t, "Invalid request body", errResp.ErrorDescription)
 }
 
-// TestAPIAccountEmailPut_AWrongPasswordIsRefusedAndChangesNothing is #404 decision 3, over real
-// HTTP: a wrong password is refused 400 AUTHENTICATION_FAILED before the address is looked at,
-// and the row is unchanged.
-func TestAPIAccountEmailPut_AWrongPasswordIsRefusedAndChangesNothing(t *testing.T) {
+// TestAPIAccountEmailPut_RefusesCurrentPasswordField verifies that PUT /api/v1/account/email
+// refuses any request carrying currentPassword or password loudly (#1278).
+func TestAPIAccountEmailPut_RefusesCurrentPasswordField(t *testing.T) {
 	useMailpitSMTP(t)
 	accessToken, u := accountEmailUserWithPassword(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 
-	otherEmail := "existing_" + strings.ToLower(fake.LetterN(6)) + "@example.com"
-	otherUser := &record.User{Email: otherEmail, Enabled: true, Subject: fake.UUID()}
-	require.NoError(t, database.CreateUser(context.Background(), nil, otherUser))
-	defer func() { _ = database.DeleteUser(context.Background(), nil, otherUser.ID) }()
-
-	for _, address := range []string{strings.ToLower(fake.LetterN(8)) + "@example.com", otherEmail, "invalid-email"} {
-		resp := makeAPIRequest(t, "PUT", url, accessToken,
-			api.UpdateAccountEmailRequest{Email: address, CurrentPassword: "Wr0ng!Pass"})
-		var errResp api.ErrorResponse
-		_ = json.NewDecoder(resp.Body).Decode(&errResp)
-		_ = resp.Body.Close()
-
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, address)
-		assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode, address)
-		assert.Equal(t, "That password isn't right. Try again.", errResp.ErrorDescription, address)
-	}
-
-	persisted, err := database.GetUserByID(context.Background(), nil, u.ID)
-	require.NoError(t, err)
-	assert.Equal(t, u.Email, persisted.Email, "a refused change writes nothing")
-	assert.False(t, persisted.PendingEmail.Valid)
-}
-
-// TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError is #404 decision 3 and #719: a
-// request that carries an omitted or empty password is refused 400 VALIDATION_ERROR, whereas a
-// whitespace-only password is compared and refused 400 AUTHENTICATION_FAILED when it does not
-// match the stored password.
-func TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError(t *testing.T) {
-	useMailpitSMTP(t)
-	accessToken, u := accountEmailUserWithPassword(t)
-	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
-
-	for _, body := range []interface{}{
-		map[string]string{"email": strings.ToLower(fake.LetterN(8)) + "@example.com"},
-		api.UpdateAccountEmailRequest{Email: strings.ToLower(fake.LetterN(8)) + "@example.com", CurrentPassword: ""},
+	for _, body := range []map[string]any{
+		{"email": strings.ToLower(fake.LetterN(8)) + "@example.com", "currentPassword": accountEmailPassword},
+		{"email": strings.ToLower(fake.LetterN(8)) + "@example.com", "currentPassword": ""},
+		{"email": strings.ToLower(fake.LetterN(8)) + "@example.com", "password": "any"},
 	} {
 		resp := makeAPIRequest(t, "PUT", url, accessToken, body)
 		var errResp api.ErrorResponse
@@ -304,18 +282,8 @@ func TestAPIAccountEmailPut_AnEmptyPasswordIsAValidationError(t *testing.T) {
 		_ = resp.Body.Close()
 
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-		assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
-		assert.Equal(t, "Current password is required.", errResp.ErrorDescription)
+		assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
 	}
-
-	wsResp := makeAPIRequest(t, "PUT", url, accessToken,
-		api.UpdateAccountEmailRequest{Email: strings.ToLower(fake.LetterN(8)) + "@example.com", CurrentPassword: "  "})
-	var wsErr api.ErrorResponse
-	_ = json.NewDecoder(wsResp.Body).Decode(&wsErr)
-	_ = wsResp.Body.Close()
-	assert.Equal(t, http.StatusBadRequest, wsResp.StatusCode)
-	assert.Equal(t, "AUTHENTICATION_FAILED", wsErr.ErrorCode)
-	assert.Equal(t, "That password isn't right. Try again.", wsErr.ErrorDescription)
 
 	persisted, err := database.GetUserByID(context.Background(), nil, u.ID)
 	require.NoError(t, err)
@@ -338,7 +306,7 @@ func TestAPIAccountEmailPut_ResubmittingTheCurrentAddressKeepsItVerified(t *test
 	pending := strings.ToLower(fake.LetterN(10)) + "@example.com"
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 	askResp := makeAPIRequest(t, "PUT", url, accessToken,
-		api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: pending})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -348,7 +316,7 @@ func TestAPIAccountEmailPut_ResubmittingTheCurrentAddressKeepsItVerified(t *test
 	require.True(t, before.PendingEmail.Valid)
 
 	resp := makeAPIRequest(t, "PUT", url, accessToken,
-		api.UpdateAccountEmailRequest{Email: "  " + strings.ToUpper(before.Email) + " ", CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: "  " + strings.ToUpper(before.Email) + " "})
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -425,7 +393,7 @@ func TestAPIAccountEmailPut_MailsVerificationCodeGreetingThePendingAddress(t *te
 
 			url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
 			resp := makeAPIRequest(t, "PUT", url, accessToken,
-				api.UpdateAccountEmailRequest{Email: firstPending, CurrentPassword: accountEmailPassword})
+				api.UpdateAccountEmailRequest{Email: firstPending})
 			_ = resp.Body.Close()
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -441,7 +409,7 @@ func TestAPIAccountEmailPut_MailsVerificationCodeGreetingThePendingAddress(t *te
 
 			// Asking again inside the 5-minute cooldown mails the replacement pending address at once.
 			resp2 := makeAPIRequest(t, "PUT", url, accessToken,
-				api.UpdateAccountEmailRequest{Email: secondPending, CurrentPassword: accountEmailPassword})
+				api.UpdateAccountEmailRequest{Email: secondPending})
 			_ = resp2.Body.Close()
 			require.Equal(t, http.StatusOK, resp2.StatusCode)
 

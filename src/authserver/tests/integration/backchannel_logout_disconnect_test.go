@@ -126,7 +126,7 @@ func TestBackchannelLogout_AnAdministratorWithdrawingAConsentTellsTheClient(t *t
 // consent under Account, and the client is told as above.
 func TestBackchannelLogout_AUserWithdrawingTheirConsentTellsTheClient(t *testing.T) {
 	waitInParallel(t)
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 	d := newDisconnectedUser(t, user)
 
 	resp, requestID := sendAdminRequest(t, accessToken, http.MethodDelete,
@@ -206,7 +206,7 @@ func TestBackchannelLogout_WithdrawingAConsentTellsASidRequiringClientOnNoValidS
 // deleted with the rest.
 func TestBackchannelLogout_DisconnectingAConnectedClientTellsIt(t *testing.T) {
 	waitInParallel(t)
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 	d := newDisconnectedUser(t, user)
 
 	resp, requestID := sendAdminRequest(t, accessToken, http.MethodDelete,

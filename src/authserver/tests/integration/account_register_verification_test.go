@@ -358,7 +358,7 @@ func TestSelfRegister_WithVerificationOwnerOfPendingAddressRegistersAndGetsIt(t 
 	ownerEmail := registerAddress()
 
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", attackerToken,
-		api.UpdateAccountEmailRequest{Email: ownerEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: ownerEmail})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -519,7 +519,7 @@ func TestPendingEmailChange_SignInClaimsUserinfoAndRecoveryUseCurrentAddress(t *
 
 	ownerPendingEmail := plusAddress()
 	askOwnerResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", ownerToken,
-		api.UpdateAccountEmailRequest{Email: ownerPendingEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: ownerPendingEmail})
 	_ = askOwnerResp.Body.Close()
 	require.Equal(t, http.StatusOK, askOwnerResp.StatusCode)
 	_ = latestEmailedVerificationCode(t, ownerPendingEmail, 1)
@@ -535,7 +535,7 @@ func TestPendingEmailChange_SignInClaimsUserinfoAndRecoveryUseCurrentAddress(t *
 	require.NoError(t, database.UpdateUser(ctx, nil, competitor))
 
 	askCompetitorResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", competitorToken,
-		api.UpdateAccountEmailRequest{Email: ownerCurrentEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: ownerCurrentEmail})
 	_ = askCompetitorResp.Body.Close()
 	require.Equal(t, http.StatusOK, askCompetitorResp.StatusCode)
 	_ = latestEmailedVerificationCode(t, ownerCurrentEmail, 1)

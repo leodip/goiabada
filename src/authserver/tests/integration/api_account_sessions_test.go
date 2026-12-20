@@ -18,7 +18,7 @@ import (
 
 // GET /api/v1/account/sessions — happy path, includes isCurrent
 func TestAPIAccountSessionsGet_Success_IncludesIsCurrent(t *testing.T) {
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 
 	// Create an extra client and a couple of sessions linked to it for richer output
 	testClient := &record.Client{
@@ -87,7 +87,7 @@ func TestAPIAccountSessionsGet_Success_IncludesIsCurrent(t *testing.T) {
 
 // Ensure invalid/expired sessions are filtered out
 func TestAPIAccountSessionsGet_OnlyValidSessions(t *testing.T) {
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 
 	valid := &record.UserSession{
 		SessionIdentifier: fake.UUID(),
@@ -142,7 +142,7 @@ func TestAPIAccountSessionsGet_OnlyValidSessions(t *testing.T) {
 
 // DELETE /api/v1/account/sessions/{id} — success and ownership enforced
 func TestAPIAccountSessionDelete_Success(t *testing.T) {
-	accessToken, user := getUserAccessTokenWithAccountScope(t)
+	accessToken, user, _ := createTrustedFirstPartyUserAndToken(t)
 
 	session := createTestUserSession(t, user.ID, fake.UUID())
 
@@ -195,7 +195,7 @@ func TestAPIAccountSessionDelete_TerminatesTheOfflineGrantsOfThatSession(t *test
 // consequence: asserting only the 403 status would still pass a handler that terminated first and
 // refused afterwards, which after #129 revokes a stranger's grants.
 func TestAPIAccountSessionDelete_ForbiddenDoesNotTerminate(t *testing.T) {
-	callerToken, _ := getUserAccessTokenWithAccountScope(t)
+	callerToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 
 	victim := createOfflineGrant(t)
 	first := victim.refresh(t)
@@ -263,7 +263,7 @@ func TestAPIAccountSessionDelete_UnauthorizedAndInvalidID(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
 	// With token but invalid id formats
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 
 	// non-numeric
 	url2 := appConfig.AuthServer.BaseURL + "/api/v1/account/sessions/abc"
@@ -285,7 +285,7 @@ func TestAPIAccountSessionDelete_UnauthorizedAndInvalidID(t *testing.T) {
 }
 
 func TestAPIAccountSessionDelete_NotFound(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/sessions/99999999"
 	resp := makeAPIRequest(t, "DELETE", url, accessToken, nil)
 	defer func() { _ = resp.Body.Close() }()
@@ -324,7 +324,7 @@ func TestAPIAccountSessionDelete_AnOwnSessionNoLongerLiveIsNotFound(t *testing.T
 // another user's session is 403 dead as it is live, so the endpoint tells no one whether someone
 // else is still signed in (#651 decision 5).
 func TestAPIAccountSessionDelete_AnotherUsersDeadSessionIsForbidden(t *testing.T) {
-	callerToken, _ := getUserAccessTokenWithAccountScope(t)
+	callerToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 
 	for _, dead := range deadSessionCases(t) {
 		t.Run(dead.name, func(t *testing.T) {

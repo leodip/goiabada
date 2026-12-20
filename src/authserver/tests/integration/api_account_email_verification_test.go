@@ -338,7 +338,7 @@ func TestAPIAccountEmailVerification_ConfirmPendingEmailChange(t *testing.T) {
 
 	newEmail := "next." + strings.ToLower(fake.LetterN(10)) + "@example.com"
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: newEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: newEmail})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -407,7 +407,7 @@ func TestAPIAccountEmailVerification_ResendToPendingAddress(t *testing.T) {
 
 	pendingEmail := "resend.next." + strings.ToLower(fake.LetterN(10)) + "@example.com"
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: pendingEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: pendingEmail})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -481,7 +481,7 @@ func TestAPIAccountEmailVerification_ConfirmTakenAddressReturns409AndDropsPendin
 
 	takenEmail := "taken." + strings.ToLower(fake.LetterN(10)) + "@example.com"
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: takenEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: takenEmail})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -527,7 +527,7 @@ func TestAPIAccountEmailVerification_SendAfterLapseClearsPendingAndMailsCurrentA
 
 	lapsedPending := "lapse.pend." + strings.ToLower(fake.LetterN(10)) + "@example.com"
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: lapsedPending, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: lapsedPending})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -579,7 +579,7 @@ func TestAPIAccountEmailVerification_RollingUpgradeEqualAddressVerifiesAsCurrent
 
 	targetEmail := "roll.next." + strings.ToLower(fake.LetterN(10)) + "@example.com"
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: targetEmail, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: targetEmail})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 	_ = latestEmailedVerificationCode(t, targetEmail, 1)
@@ -694,7 +694,7 @@ func TestAPIAccountEmail_ResponseUpdatedAtMatchesImmediateProfileRead(t *testing
 	// 2. Request a pending email change.
 	pending1 := "ts1." + strings.ToLower(fake.LetterN(8)) + "@example.com"
 	ask1Resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: pending1, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: pending1})
 	defer func() { _ = ask1Resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, ask1Resp.StatusCode)
 	var asked1 api.UpdateUserResponse
@@ -712,7 +712,7 @@ func TestAPIAccountEmail_ResponseUpdatedAtMatchesImmediateProfileRead(t *testing
 	// 4. Request another pending email change and confirm it.
 	pending2 := "ts2." + strings.ToLower(fake.LetterN(8)) + "@example.com"
 	ask2Resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: pending2, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: pending2})
 	defer func() { _ = ask2Resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, ask2Resp.StatusCode)
 	var asked2 api.UpdateUserResponse

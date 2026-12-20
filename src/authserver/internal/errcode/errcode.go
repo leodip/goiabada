@@ -61,10 +61,8 @@ const (
 	// handler.otp.clock_ahead, and the email verification
 	// send's conflict is handler.email_verification.account_changed. SMTP being off is one sentence
 	// for every endpoint that needs it.
-	AccountCurrentPasswordRequired  = "handler.account.current_password_required"
 	AccountNewPasswordRequired      = "handler.account.new_password_required"
-	AccountCurrentPasswordIncorrect = "handler.account.current_password_incorrect"
-	AccountPasswordIncorrect        = "handler.account.password_incorrect"
+	AccountPasswordFieldNotAccepted = "handler.account.password_field_not_accepted"
 	AccountChangedSinceLoaded       = "handler.account.changed_since_loaded"
 	SMTPNotEnabled                  = "handler.smtp.not_enabled"
 	EmailVerificationCodeInvalid    = "handler.email_verification.code_invalid_or_expired"
@@ -77,13 +75,11 @@ const (
 	AccountOTPCodeInvalid          = "handler.account_otp.code_invalid"
 	AccountOTPEnrollmentNotPending = "handler.account_otp.enrollment_not_pending"
 
-	// The account's own deletion (#783 decisions 3 and 9): the setting turned off, the last
+	// The account's own deletion (#783 decisions 3 and 9): the setting turned off, and the last
 	// administrator, worded for a user deleting themselves rather than for an administrator acting on
-	// another user, and an authenticator code sent beside a recovery code. A wrong password, code or
-	// recovery code is answered with the sentence those checks already use.
+	// another user.
 	AccountDeletionDisabled          = "handler.account_deletion.disabled"
 	AccountDeletionLastAdministrator = "handler.account_deletion.last_administrator"
-	AccountDeletionOneSecondFactor   = "handler.account_deletion.one_second_factor"
 
 	AccountLogoutRedirectURIRequired      = "handler.account_logout.post_logout_redirect_uri_required"
 	AccountLogoutClientIdentifierInvalid  = "handler.account_logout.client_identifier_invalid"
