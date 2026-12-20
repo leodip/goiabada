@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
@@ -37,6 +38,19 @@ func TestRender_UnauthorizedPage(t *testing.T) {
 
 		assert.NotContains(t, out, `name="return_to"`)
 		assert.Contains(t, out, `action="/auth/sign-in-again"`)
+	})
+
+	t.Run("signed-in non-admin hides Home link when Account Hub is disabled and shows it when enabled", func(t *testing.T) {
+		claims := jwt.MapClaims{"sub": "user-1", "email": "user@example.test"}
+		off := renderPageWithScope(t, sharedRenderer, "/unauthorized", "/layouts/no_menu_layout.html", "/unauthorized.html",
+			map[string]interface{}{"returnTo": ""}, claims, "openid authserver:manage-account", "en",
+			&api.PublicSettingsResponse{AppName: "Goiabada", AccountHubEnabled: false})
+		assert.NotContains(t, off, `href="/">Go to the home page</a>`)
+
+		on := renderPageWithScope(t, sharedRenderer, "/unauthorized", "/layouts/no_menu_layout.html", "/unauthorized.html",
+			map[string]interface{}{"returnTo": ""}, claims, "openid authserver:manage-account", "en",
+			&api.PublicSettingsResponse{AppName: "Goiabada", AccountHubEnabled: true})
+		assert.Contains(t, on, `href="/">Go to the home page</a>`)
 	})
 
 	t.Run("translated in every built-in locale with no leaked catalog keys", func(t *testing.T) {

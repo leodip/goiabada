@@ -14,12 +14,18 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/locales"
 	"github.com/leodip/goiabada/core/oauth"
+	"github.com/leodip/goiabada/core/phonecountries"
+	"github.com/leodip/goiabada/core/sessionstore"
+	"github.com/leodip/goiabada/core/sessionstore/sessiontest"
+	"github.com/leodip/goiabada/core/timezones"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
@@ -210,5 +216,62 @@ func assertBuiltInPermissionHelpBlock(t *testing.T, out, lang string) {
 		wantHelp := render.BuiltInPermissionHelp(ctx, builtin.AuthServerResourceIdentifier, id)
 		require.NotEmptyf(t, wantHelp, "%s: missing BuiltInPermissionHelp for %s", lang, id)
 		assert.Equalf(t, wantHelp, got.Permissions[id], "%s: embedded help mismatch for %s", lang, id)
+	}
+}
+
+func newPageLanguageStore(t *testing.T) *sessionstore.ServerSideStore {
+	t.Helper()
+	store, err := sessionstore.NewServerSideStore(sessiontest.NewMemoryBackend(), sessionkeys.JWT, false,
+		sessionstore.BrowserSessionCookie, sessionstore.KeyPair{
+			AuthenticationKey: []byte("12345678901234567890123456789012"),
+			EncryptionKey:     []byte("abcdefghijklmnopqrstuvwxyz123456"),
+		}, nil)
+	require.NoError(t, err)
+	return store
+}
+
+var pageLanguageSelectRe = regexp.MustCompile(`(?s)(<select[^>]*id="pageLanguage"[^>]*>)(.*?)</select>`)
+
+func deletionOn(on bool) *api.PublicSettingsResponse {
+	return &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true, AccountDeletionEnabled: on}
+}
+
+func applicationRows(t *testing.T, out string) []string {
+	t.Helper()
+	body := regexp.MustCompile(`(?s)<tbody>(.*?)</tbody>`).FindStringSubmatch(out)
+	require.NotNil(t, body, "the page draws no table body")
+	return regexp.MustCompile(`(?s)<tr>.*?</tr>`).FindAllString(body[1], -1)
+}
+
+func scopeHints(fragment string) []string {
+	var scopes []string
+	for _, m := range regexp.MustCompile(`<span class="code-hint" dir="ltr">([^<]*)</span>`).FindAllStringSubmatch(fragment, -1) {
+		scopes = append(scopes, m[1])
+	}
+	return scopes
+}
+
+func profileBind() map[string]interface{} {
+	return map[string]interface{}{
+		"user":              &api.UserResponse{ID: 7},
+		"callerCan":         api.UserCallerCanResponse{Change: true},
+		"timezones":         timezones.All(),
+		"locales":           locales.All(),
+		"page":              "1",
+		"query":             "",
+		"savedSuccessfully": false,
+	}
+}
+
+func phoneBind() map[string]interface{} {
+	return map[string]interface{}{
+		"user":                         &api.UserResponse{ID: 7},
+		"callerCan":                    api.UserCallerCanResponse{Change: true},
+		"selectedPhoneCountryUniqueId": "PRT_0",
+		"phoneNumber":                  "912 345 678",
+		"phoneCountries":               phonecountries.All(),
+		"page":                         "1",
+		"query":                        "",
+		"savedSuccessfully":            false,
 	}
 }

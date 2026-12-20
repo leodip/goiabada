@@ -64,7 +64,6 @@ func TestRender_APageInSafeModeLinksTheSafeStylesheet(t *testing.T) {
 		want string
 	}{
 		{adminConsolePage, kitSafeColorsStylesheetURL},
-		{accountConsolePage, kitSafeStylesheetURL},
 		{homeConsolePage, kitSafeStylesheetURL},
 		{errorConsolePage, kitSafeStylesheetURL},
 	} {
@@ -78,7 +77,7 @@ func TestRender_APageInSafeModeLinksTheSafeStylesheet(t *testing.T) {
 		})
 	}
 	t.Run("the favicon stays", func(t *testing.T) {
-		out := renderConsolePageSafe(t, accountConsolePage, safeKitBrand(), true)
+		out := renderConsolePageSafe(t, homeConsolePage, safeKitBrand(), true)
 		assert.Equal(t, brandFaviconIcons, iconLinkRe.FindAllString(out, -1))
 	})
 }
@@ -90,7 +89,7 @@ func TestRender_APageOutOfSafeModeLinksTheBrandsOwnStylesheet(t *testing.T) {
 		want string
 	}{
 		{adminConsolePage, kitColorsStylesheetURL},
-		{accountConsolePage, kitStylesheetURL},
+		{homeConsolePage, kitStylesheetURL},
 	} {
 		t.Run(tc.page.name, func(t *testing.T) {
 			head := readConsolePageHead(t, renderConsolePageSafe(t, tc.page, safeKitBrand(), false))
@@ -103,7 +102,7 @@ func TestRender_APageOutOfSafeModeLinksTheBrandsOwnStylesheet(t *testing.T) {
 // An auth server that publishes no safe links, as an older one does during a rolling upgrade, leaves
 // a page in safe mode with no brand stylesheet at all, rather than the brand's own.
 func TestRender_APageInSafeModeLinksNoBrandStylesheetWithoutSafeLinks(t *testing.T) {
-	for _, p := range []consolePage{adminConsolePage, accountConsolePage} {
+	for _, p := range []consolePage{adminConsolePage, homeConsolePage} {
 		t.Run(p.name, func(t *testing.T) {
 			head := readConsolePageHead(t, renderConsolePageSafe(t, p, kitBrand("auto"), true))
 			assert.Len(t, head.stylesheets, 1, "main.css alone")
@@ -131,8 +130,6 @@ func TestRender_AnAdminPageSaysSafeModeIsOn(t *testing.T) {
 		{"both", adminConsolePage, switchedOn(), true, []string{switchNotice}},
 		{"neither", adminConsolePage, safeKitBrand(), false, nil},
 		{"the session's, with no brand", adminConsolePage, nil, true, []string{sessionNotice}},
-		{"the session's on an Account page", accountConsolePage, safeKitBrand(), true, nil},
-		{"the switch's on an Account page", accountConsolePage, switchedOn(), false, nil},
 		{"the session's on the home page", homeConsolePage, safeKitBrand(), true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

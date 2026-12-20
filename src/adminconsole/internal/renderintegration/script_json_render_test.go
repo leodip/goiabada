@@ -82,11 +82,9 @@ func TestRender_JSBootstrapWritesCatalogValuesAsEscapedJSON(t *testing.T) {
 		layout, page string
 		bind         map[string]interface{}
 	}{
-		{"/layouts/menu_layout.html", "/account_phone.html", map[string]interface{}{
-			"selectedPhoneCountryUniqueId": "", "phoneNumber": "", "phoneCountries": nil, "savedSuccessfully": false,
-		}},
+		{"/layouts/menu_layout.html", "/admin_users_phone.html", phoneBind()},
 		{"/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
-			"AuthServerBaseURL": "https://auth.example", "AccountLink": "/account/profile", "AdminLink": "/admin/clients", "IsAuthenticated": false,
+			"AuthServerBaseURL": "https://auth.example", "AdminLink": "/admin/clients", "IsAuthenticated": false,
 			"LoggedInUser": "", "LogoutLink": "", "SessionEnded": false,
 		}},
 	}

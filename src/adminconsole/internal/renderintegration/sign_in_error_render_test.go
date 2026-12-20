@@ -150,12 +150,12 @@ func TestRender_SignInErrorPage_ManualRetryForRepeatedGETStepUp(t *testing.T) {
 		"messageKey":     "adminconsole.sign_in_error.step_up_retry.body",
 		"actionKey":      "adminconsole.sign_in_error.try_again",
 		"serverFault":    false,
-		"startAgainLink": "/account/otp",
+		"startAgainLink": "/admin/clients",
 		"homeLink":       "/",
 	})
 
 	assert.Contains(t, out, "Entre novamente para continuar")
-	assert.Contains(t, out, `href="/account/otp"`)
+	assert.Contains(t, out, `href="/admin/clients"`)
 	assert.Contains(t, out, "Entrar novamente")
 	assert.Contains(t, out, `href="/"`)
 }

@@ -18,13 +18,6 @@ var (
 
 	charUpdateUserProfile   = &api.UpdateUserProfileRequest{Username: "jdoe"}
 	charUpdateUserAddress   = &api.UpdateUserAddressRequest{AddressLine1: "1 Main Street"}
-	charUpdateAccountEmail  = &api.UpdateAccountEmailRequest{Email: "jane@example.com", CurrentPassword: "old"}
-	charUpdateAccountPhone  = &api.UpdateAccountPhoneRequest{PhoneNumber: "5551234"}
-	charUpdateAccountPwd    = &api.UpdateAccountPasswordRequest{CurrentPassword: "old", NewPassword: "new"}
-	charVerifyAccountEmail  = &api.VerifyAccountEmailRequest{VerificationCode: "123456"}
-	charUpdateAccountOTP    = &api.UpdateAccountOTPRequest{Enabled: true, OTPCode: "654321"}
-	charCreateRecoveryCodes = &api.ChangeAccountRecoveryCodesRequest{Password: "the-password"}
-	charDeleteAccount       = &api.DeleteAccountRequest{Password: "the-password", RecoveryCode: "7kq2-m9xh-4trw-b3np-j6vd-egac"}
 	charAccountLogout       = &api.AccountLogoutRequest{PostLogoutRedirectURI: "https://console.example.com/"}
 	charUpdateAuditSettings = &api.UpdateSettingsAuditLogsRequest{AuditLogRetentionDays: 30}
 
@@ -77,9 +70,6 @@ var (
 	charUpdateGeneralSettings         = &api.UpdateSettingsGeneralRequest{AppName: "Goiabada"}
 	charRememberBrowserDays           = 30
 	charUpdateRememberBrowserSettings = &api.UpdateSettingsRememberBrowserRequest{Enabled: &charBoolFalse, LifetimeDays: &charRememberBrowserDays}
-	charRemoveEmail                   = &api.RemoveEmailRequest{CurrentPassword: "secret"}
-	charUsername                      = "Ana23"
-	charChangeUsername                = &api.ChangeUsernameRequest{Username: &charUsername, CurrentPassword: "secret"}
 	charSignInIdentifier              = &api.UpdateSettingsSignInIdentifierRequest{SignInIdentifier: "username", EmailCollection: "none"}
 	charUpdateSignInMethodsSettings   = &api.UpdateSettingsSignInMethodsRequest{Level1: []string{"pwd"}, Level2: []string{"otp"}}
 	charUpdateNewUserDefaults         = &api.UpdateSettingsNewUserDefaultsRequest{RoleIDs: []int64{4}, GroupIDs: []int64{7}, ExpectedRoleIDs: []int64{}, ExpectedGroupIDs: []int64{2}}
@@ -146,182 +136,6 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{"user":{"id":42}}`, want: int64(42),
 		},
 		{
-			name: "UpdateAccountProfile",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.UpdateAccountProfile(ctx, charAccessToken, charUpdateUserProfile)
-				if err != nil {
-					return nil, err
-				}
-				return got.ID, nil
-			},
-			verb: "PUT", path: "/api/v1/account/profile", contentType: charJSON,
-			bodyOf:        charUpdateUserProfile,
-			successStatus: 200, reply: `{"user":{"id":42}}`, want: int64(42),
-		},
-		{
-			name: "RemoveAccountEmail",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.RemoveAccountEmail(ctx, charAccessToken, charRemoveEmail)
-			},
-			verb: "DELETE", path: "/api/v1/account/email", contentType: charJSON, bodyOf: charRemoveEmail, successStatus: 200, reply: `{"user":{"email":""}}`,
-		}, {
-			name: "ChangeAccountUsername",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.ChangeAccountUsername(ctx, charAccessToken, charChangeUsername)
-			},
-			verb: "PUT", path: "/api/v1/account/username", contentType: charJSON, bodyOf: charChangeUsername, successStatus: 200, reply: `{"user":{"username":"Ana23"}}`,
-		}, {
-			name: "UpdateAccountEmail",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.UpdateAccountEmail(ctx, charAccessToken, charUpdateAccountEmail)
-				if err != nil {
-					return nil, err
-				}
-				return got.PendingEmail, nil
-			},
-			verb: "PUT", path: "/api/v1/account/email", contentType: charJSON,
-			bodyOf:        charUpdateAccountEmail,
-			successStatus: 200, reply: `{"user":{"email":"old@example.com","pendingEmail":"jane@example.com"}}`, want: "jane@example.com",
-		},
-		{
-			name: "CancelAccountPendingEmail",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.CancelAccountPendingEmail(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return got.Email, nil
-			},
-			verb: "DELETE", path: "/api/v1/account/email/pending", contentType: charJSON,
-			successStatus: 200, reply: `{"user":{"email":"old@example.com","pendingEmail":""}}`, want: "old@example.com",
-		},
-		{
-			name: "UpdateAccountPhone",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.UpdateAccountPhone(ctx, charAccessToken, charUpdateAccountPhone)
-				if err != nil {
-					return nil, err
-				}
-				return got.PhoneNumber, nil
-			},
-			verb: "PUT", path: "/api/v1/account/phone", contentType: charJSON,
-			bodyOf:        charUpdateAccountPhone,
-			successStatus: 200, reply: `{"user":{"phoneNumber":"5551234"}}`, want: "5551234",
-		},
-		{
-			name: "UpdateAccountAddress",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.UpdateAccountAddress(ctx, charAccessToken, charUpdateUserAddress)
-				if err != nil {
-					return nil, err
-				}
-				return got.AddressLine1, nil
-			},
-			verb: "PUT", path: "/api/v1/account/address", contentType: charJSON,
-			bodyOf:        charUpdateUserAddress,
-			successStatus: 200, reply: `{"user":{"addressLine1":"1 Main Street"}}`, want: "1 Main Street",
-		},
-		{
-			name: "UpdateAccountPassword",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.UpdateAccountPassword(ctx, charAccessToken, charUpdateAccountPwd)
-				if err != nil {
-					return nil, err
-				}
-				return got.ID, nil
-			},
-			verb: "PUT", path: "/api/v1/account/password", contentType: charJSON,
-			bodyOf:        charUpdateAccountPwd,
-			successStatus: 200, reply: `{"user":{"id":42}}`, want: int64(42),
-		},
-		{
-			name: "SendAccountEmailVerification",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.SendAccountEmailVerification(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return got.EmailDestination, nil
-			},
-			verb: "POST", path: "/api/v1/account/email/verification/send", contentType: charJSON,
-			body:          `{}`,
-			successStatus: 200, reply: `{"emailVerificationSent":true,"emailDestination":"jane@example.com"}`,
-			want: "jane@example.com",
-		},
-		{
-			name: "VerifyAccountEmail",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.VerifyAccountEmail(ctx, charAccessToken, charVerifyAccountEmail)
-				if err != nil {
-					return nil, err
-				}
-				return got.EmailVerified, nil
-			},
-			verb: "POST", path: "/api/v1/account/email/verification", contentType: charJSON,
-			bodyOf:        charVerifyAccountEmail,
-			successStatus: 200, reply: `{"user":{"emailVerified":true}}`, want: true,
-		},
-		{
-			name: "GetAccountOTPEnrollment",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountOTPEnrollment(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return got.SecretKey, nil
-			},
-			verb: "GET", path: "/api/v1/account/otp/enrollment", contentType: charJSON,
-			successStatus: 200, reply: `{"secretKey":"ABCDEF","base64Image":"aW1n"}`, want: "ABCDEF",
-		},
-		{
-			name: "UpdateAccountOTP",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.UpdateAccountOTP(ctx, charAccessToken, charUpdateAccountOTP)
-				if err != nil {
-					return nil, err
-				}
-				return [2]any{got.User.OTPEnabled, got.RecoveryCodes[1]}, nil
-			},
-			verb: "PUT", path: "/api/v1/account/otp", contentType: charJSON,
-			bodyOf:        charUpdateAccountOTP,
-			successStatus: 200, reply: `{"user":{"otpEnabled":true},"recoveryCodes":["aaaa-bbbb-cccc-dddd-eeee-ffff","7kq2-m9xh-4trw-b3np-j6vd-egac"]}`,
-			want: [2]any{true, "7kq2-m9xh-4trw-b3np-j6vd-egac"},
-		},
-		{
-			name: "GetAccountRecoveryCodes",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountRecoveryCodes(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return *got, nil
-			},
-			verb: "GET", path: "/api/v1/account/recovery-codes", contentType: charJSON,
-			successStatus: 200, reply: `{"eligible":true,"total":10,"remaining":7,"lockedOut":true}`, want: api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 7, LockedOut: true},
-		},
-		{
-			name: "CreateAccountRecoveryCodes",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.CreateAccountRecoveryCodes(ctx, charAccessToken, charCreateRecoveryCodes)
-				if err != nil {
-					return nil, err
-				}
-				return got.RecoveryCodes[1], nil
-			},
-			verb: "POST", path: "/api/v1/account/recovery-codes", contentType: charJSON,
-			bodyOf:        charCreateRecoveryCodes,
-			successStatus: 200, reply: `{"recoveryCodes":["aaaa-bbbb-cccc-dddd-eeee-ffff","7kq2-m9xh-4trw-b3np-j6vd-egac"]}`,
-			want: "7kq2-m9xh-4trw-b3np-j6vd-egac",
-		},
-		{
-			name: "DeleteAccountRecoveryCodes",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.DeleteAccountRecoveryCodes(ctx, charAccessToken, charCreateRecoveryCodes)
-			},
-			verb: "DELETE", path: "/api/v1/account/recovery-codes", contentType: charJSON, bodyOf: charCreateRecoveryCodes,
-			successStatus: 200, reply: `{"success":true}`,
-		},
-		{
 			name: "CreateAccountLogoutRequest",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				form, _, err := c.CreateAccountLogoutRequest(ctx, charAccessToken, charAccountLogout)
@@ -334,86 +148,6 @@ func wireCharacterization() []wireCase {
 			bodyOf: charAccountLogout, anySuccess2xx: true,
 			reply: `{"method":"POST","endpoint":"https://auth.example.com/auth/logout","params":{"state":"a-state"}}`,
 			want:  "https://auth.example.com/auth/logout",
-		},
-		{
-			name: "GetAccountConnectedClients",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountConnectedClients(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return got[0].Consent.Scope + " / " + got[0].GrantScope, nil
-			},
-			verb: "GET", path: "/api/v1/account/connected-clients", contentType: charJSON,
-			successStatus: 200,
-			reply:         `{"clients":[{"clientId":13,"consent":{"id":4,"scope":"openid profile"},"grantScope":"openid"}]}`,
-			want:          "openid profile / openid",
-		},
-		{
-			name: "DisconnectAccountClient",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.DisconnectAccountClient(ctx, charAccessToken, 13)
-			},
-			verb: "DELETE", path: "/api/v1/account/connected-clients/13", contentType: charJSON,
-			successStatus: 200, reply: `{"success":true}`,
-		},
-		{
-			name: "GetAccountProfilePicture",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountProfilePicture(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return got.PictureURL, nil
-			},
-			verb: "GET", path: "/api/v1/account/profile-picture", contentType: charJSON,
-			successStatus: 200, reply: `{"hasPicture":true,"pictureUrl":"/account/picture.png"}`,
-			want: "/account/picture.png",
-		},
-		{
-			name: "UploadAccountProfilePicture",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.UploadAccountProfilePicture(ctx, charAccessToken, charPictureBytes, "face.png")
-				if err != nil {
-					return nil, err
-				}
-				return got.PictureURL, nil
-			},
-			verb: "POST", path: "/api/v1/account/profile-picture", contentTypePrefix: charMultipart,
-			bodyHas:       []string{`name="picture"`, `filename="face.png"`, "the-picture-bytes"},
-			successStatus: 200, reply: `{"success":true,"pictureUrl":"/account/picture.png"}`,
-			want: "/account/picture.png",
-		},
-		{
-			name: "DeleteAccountProfilePicture",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.DeleteAccountProfilePicture(ctx, charAccessToken)
-			},
-			verb: "DELETE", path: "/api/v1/account/profile-picture",
-			successStatus: 200, reply: `{}`,
-		},
-		{
-			name: "GetAccountExport",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountExport(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				defer func() { _ = got.Body.Close() }()
-				body, err := io.ReadAll(got.Body)
-				return string(body), err
-			},
-			verb: "GET", path: "/api/v1/account/export",
-			successStatus: 200, reply: `{"formatVersion":1}`, want: `{"formatVersion":1}`,
-		},
-		{
-			name: "DeleteAccount",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.DeleteAccount(ctx, charAccessToken, charDeleteAccount)
-			},
-			verb: "POST", path: "/api/v1/account/deletion", contentType: charJSON,
-			bodyOf:        charDeleteAccount,
-			successStatus: 200, reply: `{"success":true}`,
 		},
 
 		// --- audit_logs.go ----------------------------------------------------------------
@@ -1363,20 +1097,6 @@ func wireCharacterization() []wireCase {
 			want:          "0123456789abcdef0123456789abcdef",
 		},
 		{
-			name: "GetAccountRememberedBrowsers",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountRememberedBrowsers(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return got[0].ManagementID, nil
-			},
-			verb: "GET", path: "/api/v1/account/remembered-browsers", contentType: charJSON,
-			successStatus: 200,
-			reply:         `{"rememberedBrowsers":[{"managementId":"fedcba9876543210fedcba9876543210"}]}`,
-			want:          "fedcba9876543210fedcba9876543210",
-		},
-		{
 			name: "ForgetUserRememberedBrowser",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				return nil, c.ForgetUserRememberedBrowser(ctx, charAccessToken, 42, "0123456789abcdef0123456789abcdef")
@@ -1390,22 +1110,6 @@ func wireCharacterization() []wireCase {
 				return nil, c.ForgetAllUserRememberedBrowsers(ctx, charAccessToken, 42)
 			},
 			verb: "POST", path: "/api/v1/admin/users/42/remembered-browsers/forget-all", contentType: charJSON,
-			successStatus: 200, reply: `{"success":true}`,
-		},
-		{
-			name: "ForgetAccountRememberedBrowser",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.ForgetAccountRememberedBrowser(ctx, charAccessToken, "fedcba9876543210fedcba9876543210")
-			},
-			verb: "DELETE", path: "/api/v1/account/remembered-browsers/fedcba9876543210fedcba9876543210", contentType: charJSON,
-			successStatus: 200, reply: `{"success":true}`,
-		},
-		{
-			name: "ForgetAllAccountRememberedBrowsers",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.ForgetAllAccountRememberedBrowsers(ctx, charAccessToken)
-			},
-			verb: "POST", path: "/api/v1/account/remembered-browsers/forget-all", contentType: charJSON,
 			successStatus: 200, reply: `{"success":true}`,
 		},
 
@@ -1442,26 +1146,6 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/clients/3/sessions", query: "page=1&size=10",
 			contentType:   charJSON,
 			successStatus: 200, reply: `{"sessions":[{"isCurrent":true}],"users":[]}`, want: true,
-		},
-		{
-			name: "GetAccountSessions",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountSessions(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return got[0].IsCurrent, nil
-			},
-			verb: "GET", path: "/api/v1/account/sessions", contentType: charJSON,
-			successStatus: 200, reply: `{"sessions":[{"isCurrent":true}]}`, want: true,
-		},
-		{
-			name: "DeleteAccountSession",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				return nil, c.DeleteAccountSession(ctx, charAccessToken, 31)
-			},
-			verb: "DELETE", path: "/api/v1/account/sessions/31", contentType: charJSON,
-			successStatus: 200, reply: `{"success":true}`,
 		},
 
 		// --- settings_email.go ------------------------------------------------------------
@@ -2213,19 +1897,6 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/users/42/legal-document-acceptances",
 			successStatus: 200, reply: `{"acceptances":[{"id":3,"legalDocumentId":7,"shortName":"terms","version":2}]}`,
 			want: "terms",
-		},
-		{
-			name: "GetAccountLegalDocumentAcceptances",
-			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
-				got, err := c.GetAccountLegalDocumentAcceptances(ctx, charAccessToken)
-				if err != nil {
-					return nil, err
-				}
-				return *got[0].URL, nil
-			},
-			verb: "GET", path: "/api/v1/account/legal-document-acceptances",
-			successStatus: 200, reply: `{"acceptances":[{"id":3,"shortName":"terms","version":2,"url":"https://auth.example.com/legal/terms/versions/2"}]}`,
-			want: "https://auth.example.com/legal/terms/versions/2",
 		},
 
 		// --- email_templates.go -----------------------------------------------------------

@@ -64,8 +64,6 @@ func TestBodyLimitPolicy_EachRowAtItsBoundary(t *testing.T) {
 	}{
 		{"the default, at the OAuth callback", "/auth/callback", "/auth/callback", 64 * 1024},
 		{"an admin page", "/admin/users/{userId}/profile", "/admin/users/1/profile", 1 << 20},
-		{"an account page", "/account/profile", "/account/profile", 1 << 20},
-		{"the account picture upload", "/account/picture", "/account/picture", upload},
 		{"the client logo upload", "/admin/clients/{clientId}/logo", "/admin/clients/1/logo", upload},
 		{"the admin user picture upload", "/admin/users/{userId}/picture", "/admin/users/1/picture", upload},
 		// A brand asset's upload, at its kind's byte limit and 64 KiB of multipart framing (#813

@@ -32,18 +32,18 @@ func TestT_RightToLeftCatalogIsolatesEachStringValue(t *testing.T) {
 		value any
 		want  string
 	}{
-		"an email address":      {"user@example.com", "أرسلنا رمزًا إلى " + lri + "user@example.com" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"a URI":                 {"https://example.com/callback?x=1", "أرسلنا رمزًا إلى " + lri + "https://example.com/callback?x=1" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"a phone number":        {"+1 555 0100", "أرسلنا رمزًا إلى " + lri + "+1 555 0100" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"Arabic-Indic digits":   {"٠١٢٣", "أرسلنا رمزًا إلى " + lri + "٠١٢٣" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"an Arabic name":        {"ليلى", "أرسلنا رمزًا إلى " + fsi + "ليلى" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"a Hebrew name":         {"דנה", "أرسلنا رمزًا إلى " + fsi + "דנה" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"a Latin and an Arabic": {"Ana ليلى", "أرسلنا رمزًا إلى " + fsi + "Ana ليلى" + pdi + ". يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"an empty string":       {"", "أرسلنا رمزًا إلى . يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
-		"a number":              {42, "أرسلنا رمزًا إلى 42. يرجى التحقق من صندوق الوارد ومجلد الرسائل غير المرغوب فيها."},
+		"an email address":      {"user@example.com", "يرجى إدخال رمز التحقق المرسل إلى " + lri + "user@example.com" + pdi + "، أو طلب رمز جديد أدناه."},
+		"a URI":                 {"https://example.com/callback?x=1", "يرجى إدخال رمز التحقق المرسل إلى " + lri + "https://example.com/callback?x=1" + pdi + "، أو طلب رمز جديد أدناه."},
+		"a phone number":        {"+1 555 0100", "يرجى إدخال رمز التحقق المرسل إلى " + lri + "+1 555 0100" + pdi + "، أو طلب رمز جديد أدناه."},
+		"Arabic-Indic digits":   {"٠١٢٣", "يرجى إدخال رمز التحقق المرسل إلى " + lri + "٠١٢٣" + pdi + "، أو طلب رمز جديد أدناه."},
+		"an Arabic name":        {"ليلى", "يرجى إدخال رمز التحقق المرسل إلى " + fsi + "ليلى" + pdi + "، أو طلب رمز جديد أدناه."},
+		"a Hebrew name":         {"דנה", "يرجى إدخال رمز التحقق المرسل إلى " + fsi + "דנה" + pdi + "، أو طلب رمز جديد أدناه."},
+		"a Latin and an Arabic": {"Ana ليلى", "يرجى إدخال رمز التحقق المرسل إلى " + fsi + "Ana ليلى" + pdi + "، أو طلب رمز جديد أدناه."},
+		"an empty string":       {"", "يرجى إدخال رمز التحقق المرسل إلى ، أو طلب رمز جديد أدناه."},
+		"a number":              {42, "يرجى إدخال رمز التحقق المرسل إلى 42، أو طلب رمز جديد أدناه."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := i18n.T(ctx, "adminconsole.account.email_verification.code_sent", map[string]any{"email": c.value})
+			got := i18n.T(ctx, "account.email_verification.lead", map[string]any{"email": c.value})
 			assert.Equal(t, c.want, got)
 		})
 	}

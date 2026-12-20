@@ -142,18 +142,6 @@ func TestPrepareStepUp_CodeOnlyForRecentRememberedExceptAccountData(t *testing.T
 			wantPrompt: "",
 		},
 		{
-			name:       "recent remembered browser on account otp uses code-only prompt",
-			returnPath: "/account/otp",
-			authTime:   recentAuthTime,
-			wantPrompt: "",
-		},
-		{
-			name:       "recent remembered browser on account data forces login",
-			returnPath: "/account/data",
-			authTime:   recentAuthTime,
-			wantPrompt: "login",
-		},
-		{
 			name:       "expired remembered browser on admin settings forces login",
 			returnPath: "/admin/settings/remember-browser",
 			authTime:   expiredAuthTime,
@@ -328,10 +316,10 @@ func TestHandleStepUpJSON_RefusesMissingSubjectUnsafeReturnAndPreparerFailure(t 
 		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
 			Run(func(args mock.Arguments) { answered = args.Error(2) }).Return().Once()
 		preparer := &recordingStepUpPreparer{}
-		req := stepUpRequest(http.MethodPost, "/account/email-send-verification", "sub-123", nil, false)
+		req := stepUpRequest(http.MethodPost, "/admin/resources/validate-permission", "sub-123", nil, false)
 		rec := httptest.NewRecorder()
 
-		render.HandleStepUpJSON(httpHelper, rec, req, preparer, "https://console.example.test", "/account/email-send-verification")
+		render.HandleStepUpJSON(httpHelper, rec, req, preparer, "https://console.example.test", "/admin/resources/validate-permission")
 
 		assert.Zero(t, preparer.calls)
 		assert.Empty(t, rec.Result().Cookies())

@@ -209,25 +209,6 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 			sendsMail: true,
 		},
 		{
-			name: "sending an email verification code",
-			call: func(ctx context.Context, client *AuthServerClient) error {
-				_, err := client.SendAccountEmailVerification(ctx, charAccessToken)
-				return err
-			},
-			sendsMail: true,
-		},
-		{
-			name: "requesting a self-service email change",
-			call: func(ctx context.Context, client *AuthServerClient) error {
-				_, err := client.UpdateAccountEmail(ctx, charAccessToken, &api.UpdateAccountEmailRequest{
-					Email:           "new@example.com",
-					CurrentPassword: "a-long-enough-password",
-				})
-				return err
-			},
-			sendsMail: true,
-		},
-		{
 			name: "creating a user with a password",
 			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.CreateUserAdmin(ctx, charAccessToken, &api.CreateUserAdminRequest{
@@ -252,13 +233,6 @@ func TestExecutor_TheCallsThatSendMailOutlastTenSeconds(t *testing.T) {
 			name: "saving the email settings",
 			call: func(ctx context.Context, client *AuthServerClient) error {
 				_, err := client.UpdateSettingsEmail(ctx, charAccessToken, &api.UpdateSettingsEmailRequest{})
-				return err
-			},
-		},
-		{
-			name: "verifying the email address",
-			call: func(ctx context.Context, client *AuthServerClient) error {
-				_, err := client.VerifyAccountEmail(ctx, charAccessToken, &api.VerifyAccountEmailRequest{})
 				return err
 			},
 		},
@@ -339,7 +313,7 @@ func TestExecutor_RecordsEveryCallUnderTheAdminAPITarget(t *testing.T) {
 
 	_, err := client.GetSettingsGeneral(context.Background(), charAccessToken)
 	require.NoError(t, err)
-	_, err = client.GetAccountOTPEnrollment(context.Background(), charAccessToken)
+	_, err = client.GetSettingsEmail(context.Background(), charAccessToken)
 	require.NoError(t, err)
 	_, err = client.GetAccountProfile(context.Background(), charAccessToken)
 	var apiErr *APIError

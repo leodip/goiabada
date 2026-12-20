@@ -770,12 +770,10 @@ func bodyLimitPolicy() httpmw.BodyLimitPolicy {
 		Default: defaultBodyLimit,
 
 		Prefixes: map[string]int64{
-			"/admin/":   pageBodyLimit,
-			"/account/": pageBodyLimit,
+			"/admin/": pageBodyLimit,
 		},
 
 		Routes: map[string]int64{
-			"POST /account/picture":               uploadBodyLimit,
 			"POST /admin/clients/{clientId}/logo": uploadBodyLimit,
 			"POST /admin/users/{userId}/picture":  uploadBodyLimit,
 

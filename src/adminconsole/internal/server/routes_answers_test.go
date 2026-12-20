@@ -172,15 +172,11 @@ func TestRegisterRoutes_AnUnmatchedPathUnderAGroupMeetsItsGuardsFirst(t *testing
 		{http.MethodGet, "/admin/no/such/page"},
 		{http.MethodGet, "/admin"},
 		{http.MethodGet, "/admin/"},
-		{http.MethodGet, "/account/no/such/page"},
-		{http.MethodGet, "/account"},
-		{http.MethodGet, "/account/"},
 		// A real path by a method it does not take, ahead of any 405.
 		{http.MethodPost, "/admin/clients"},
-		{http.MethodDelete, "/account/profile"},
 		// Protected POST-only submission addresses by GET, ahead of the localized 405 page.
 		{http.MethodGet, "/admin/settings/new-user-defaults"},
-		{http.MethodGet, "/account/email-cancel-pending"},
+		{http.MethodGet, "/auth/account/profile"},
 	} {
 		t.Run(request.method+" "+request.target, func(t *testing.T) {
 			rr := serveRouting(s, request.method, request.target, nil)
@@ -193,27 +189,30 @@ func TestRegisterRoutes_AnUnmatchedPathUnderAGroupMeetsItsGuardsFirst(t *testing
 
 	assertNotFoundPage(t, serveRouting(s, http.MethodGet, "/auth/no/such/page", nil))
 
+	// Retired /account/* routes and /account/deleted are gone and answer 404 (#1277).
+	for _, retired := range []string{"/account", "/account/", "/account/profile", "/account/email", "/account/deleted", "/account/sessions"} {
+		t.Run("retired "+retired, func(t *testing.T) {
+			assertNotFoundPage(t, serveRouting(s, http.MethodGet, retired, nil))
+		})
+	}
+
 	admin, adminCookies := newSignedInConsole(t, "openid authserver:manage", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	assertNotFoundPage(t, serveRouting(admin, http.MethodGet, "/admin/no/such/page", nil, adminCookies...))
-
-	// Signed in with admin scope alone: /account's guard refuses a POST-only address without leaking Allow.
-	forbiddenAccount := serveRouting(admin, http.MethodGet, "/account/email-cancel-pending", nil, adminCookies...)
-	assert.Equal(t, http.StatusFound, forbiddenAccount.Code)
-	assert.True(t, strings.HasPrefix(forbiddenAccount.Header().Get("Location"), "/unauthorized"), forbiddenAccount.Header().Get("Location"))
-	assert.Empty(t, forbiddenAccount.Result().Header.Values("Allow"))
+	assertNotFoundPage(t, serveRouting(admin, http.MethodGet, "/account/profile", nil, adminCookies...))
 
 	account, accountCookies := newSignedInConsole(t, "openid authserver:manage-account", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
-	assertNotFoundPage(t, serveRouting(account, http.MethodGet, "/account/no/such/page", nil, accountCookies...))
 
-	// Signed in with account scope alone: /admin's guard refuses a POST-only address without leaking Allow.
-	forbiddenAdmin := serveRouting(account, http.MethodGet, "/admin/settings/new-user-defaults", nil, accountCookies...)
-	assert.Equal(t, http.StatusFound, forbiddenAdmin.Code)
-	assert.True(t, strings.HasPrefix(forbiddenAdmin.Header().Get("Location"), "/unauthorized"), forbiddenAdmin.Header().Get("Location"))
-	assert.Empty(t, forbiddenAdmin.Result().Header.Values("Allow"))
+	// Signed in with account scope alone: /admin's and /auth/account/{card}'s guards refuse without leaking Allow.
+	for _, target := range []string{"/admin/settings/new-user-defaults", "/auth/account/profile"} {
+		forbiddenAdmin := serveRouting(account, http.MethodGet, target, nil, accountCookies...)
+		assert.Equal(t, http.StatusFound, forbiddenAdmin.Code, target)
+		assert.True(t, strings.HasPrefix(forbiddenAdmin.Header().Get("Location"), "/unauthorized"), forbiddenAdmin.Header().Get("Location"))
+		assert.Empty(t, forbiddenAdmin.Result().Header.Values("Allow"))
+	}
 }
 
 // assertNotFoundPage holds a response to the console's 404 page.
@@ -298,7 +297,7 @@ func TestRegisterRoutes_AKnownPathByAnotherMethodIs405WithNoContent(t *testing.T
 	for _, request := range []struct {
 		method, target, allow string
 	}{
-		{http.MethodPut, "/account/picture", "DELETE, GET, POST"},
+		{http.MethodPut, "/admin/users/7/picture", "DELETE, GET, POST"},
 		{http.MethodPut, "/admin/settings/new-user-defaults", "POST"},
 	} {
 		t.Run(request.method+" "+request.target, func(t *testing.T) {
@@ -367,7 +366,6 @@ func TestRegisterRoutes_GetOnAPostOnlyAddressShowsTheLocalized405Page(t *testing
 		t.Error("POST handler must never run on GET")
 	})
 	reader, readerCookies := newSignedInConsole(t, "openid authserver:admin-read", noUpstream(t))
-	account, accountCookies := newSignedInConsole(t, "openid authserver:manage-account", noUpstream(t))
 	signedOut, _ := newRoutingTestServer(t)
 
 	scriptJSON := http.Header{
@@ -389,8 +387,7 @@ func TestRegisterRoutes_GetOnAPostOnlyAddressShowsTheLocalized405Page(t *testing
 		{"admin reader without write ability on export", reader, "/admin/users/7/export", nil, readerCookies, false},
 		{"admin script-marked GET asking for JSON", admin, "/admin/settings/new-user-defaults", scriptJSON, adminCookies, false},
 		{"admin untrusted return_to ignored", admin, "/admin/settings/new-user-defaults?return_to=https://evil.example/phish", nil, adminCookies, false},
-		{"account email cancel pending", account, "/account/email-cancel-pending", nil, accountCookies, false},
-		{"account email send verification script JSON", account, "/account/email-send-verification", scriptJSON, accountCookies, false},
+		{"admin account launcher by GET", admin, "/auth/account/profile", nil, adminCookies, false},
 		{"signed-out auth sign-in-again", signedOut, "/auth/sign-in-again?return_to=https://evil.example/phish", nil, nil, false},
 		{"root POST-only action outside groups", admin, "/probe/root-action", nil, adminCookies, false},
 	}

@@ -41,11 +41,9 @@ func TestInitRoutes_AScriptsRequestAfterTheSignInEndedIsToldSo(t *testing.T) {
 		{http.MethodDelete, "/admin/clients/7/logo"},
 		{http.MethodPost, "/admin/users/7/picture"},
 		{http.MethodDelete, "/admin/users/7/picture"},
-		{http.MethodPost, "/account/picture"},
-		{http.MethodDelete, "/account/picture"},
 		{http.MethodPost, "/admin/users/7/sessions"},
 		{http.MethodGet, "/admin/settings/new-user-defaults"},
-		{http.MethodGet, "/account/email-cancel-pending"},
+		{http.MethodPost, "/auth/account/profile"},
 	} {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
 			rec := serveWithCookies(s, route.method, route.path, cookies, script)

@@ -150,14 +150,6 @@ func TestRender_ReleaseNotice(t *testing.T) {
 		assertReleaseNoticeLinksAndNoDismiss(t, notices[1], []string{"Release notes", "How to upgrade"})
 	})
 
-	t.Run("Account page draws no release notice", func(t *testing.T) {
-		out := renderConsolePageWithRelease(t, accountConsolePage, "en", safeKitBrand(), false, newer)
-
-		assert.NotContains(t, out, releaseNoticeEnglishText)
-		assert.NotContains(t, out, "https://github.com/leodip/goiabada/releases/tag/")
-		assert.NotContains(t, out, "https://goiabada.dev/deploy/upgrade-goiabada/")
-	})
-
 	t.Run("home and error pages draw no release notice", func(t *testing.T) {
 		for _, p := range []consolePage{homeConsolePage, errorConsolePage} {
 			out := renderConsolePageWithRelease(t, p, "en", safeKitBrand(), false, newer)

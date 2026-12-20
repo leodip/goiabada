@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
-	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -85,12 +84,6 @@ func passwordPageCases() []passwordPageCase {
 		"setPasswordType": {"now"}, "password": {"PasswordPassword"}}
 	user := []handlertest.Option{handlertest.WithPathValue("userId", "7")}
 	return []passwordPageCase{
-		{"change password", func(t *testing.T) http.HandlerFunc {
-			return accounthandlers.HandleChangePasswordGet(renderer, newRenderSessionStore(t), passwordPage{})
-		}, http.MethodGet, "/account/change-password", nil, "newPassword"},
-		{"change password refused", func(t *testing.T) http.HandlerFunc {
-			return accounthandlers.HandleChangePasswordPost(renderer, newRenderSessionStore(t), passwordPage{}, nil, "https://console.example")
-		}, http.MethodPost, "/account/change-password", []handlertest.Option{handlertest.WithForm(weak)}, "newPassword"},
 		{"new user", func(*testing.T) http.HandlerFunc {
 			return adminuserhandlers.HandleNewGet(renderer)
 		}, http.MethodGet, "/admin/users/new", nil, "password"},

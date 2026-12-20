@@ -50,6 +50,6 @@ func TestTemplates_KeepTheStylingContract(t *testing.T) {
 		Pages:     stylingcontract.PagesOn(stylingcontract.AdminConsole),
 		Classes:   stylingcontract.ClassesOn(stylingcontract.AdminConsole),
 		Variables: stylingcontract.Variables(),
-		Outside:   []string{"admin_*.html", "settings_unavailable.html"},
+		Outside:   []string{"admin_*.html", "settings_unavailable.html", "layouts/menu_layout.html"},
 	})
 }

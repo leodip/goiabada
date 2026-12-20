@@ -7,7 +7,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 This page lists what a brand's [custom CSS](/guides/customize-the-pages-and-emails/#custom-css) can rely on: the CSS variables, a name on every page, and the classes on the parts every page shares. They stay the same from one release to the next. A release that removes or renames one says so in its release notes.
 
-The contract covers every page of the auth server, and the admin console's Account pages, its home page, and its verification, error and sign-out pages. The console's admin pages aren't in it.
+The contract covers every page of the auth server (including Account Hub and all Account pages), and the admin console's home, sign-out, account-launch, verification and error card pages. The console's admin pages aren't in it.
 
 Anything this page doesn't list can change in any release: a class only one page draws, the markup's nesting, the Tailwind utility classes such as `mt-4` or `flex`, and every other variable.
 
@@ -116,6 +116,7 @@ Every Account page begins with `account-`, as does the auth server's Account Hub
 | `console-home` | The admin console's home page |
 | `console-sign-out` | Asking the user to confirm signing out |
 | `console-sign-out-form-post` | The page that sends the sign-out to the auth server |
+| `console-account-launch` | The page that sends an administrator to an auth server account card |
 | `console-sign-in-error` | A sign-in to the console that failed |
 | `console-verification` | Continue or cancel a request to verify your identity |
 | `console-unauthorized` | Access denied |
@@ -129,7 +130,7 @@ These classes mark the pages' structure and the components every page shares. **
 
 ### Card layout
 
-Every auth server page, and every console page but the Account pages, is a card on a page.
+Every page in the contract is a card on a page.
 
 | Class | What it is | On |
 |---|---|---|
@@ -174,17 +175,17 @@ The brand's [footer links and support contact](/guides/customize-the-pages-and-e
 | `panel` | A panel, the card among them | Both |
 | `button` | Every button | Both |
 | `button-primary` | A form's main action | Both |
-| `button-danger` | An action that deletes or removes | Both |
+| `button-danger` | An action that deletes or removes | Auth server |
 | `button-quiet` | A secondary action | Both |
-| `field` | A field: its label, control and hint | Both |
-| `field-label` | A field's label | Both |
+| `field` | A field: its label, control and hint | Auth server |
+| `field-label` | A field's label | Auth server |
 | `field-hint` | The help under a field | Both |
-| `field-error` | A field's error message | Both |
-| `control` | A text field, a text area or a list | Both |
-| `input-row` | A field with the button that acts on it | Both |
+| `field-error` | A field's error message | Auth server |
+| `control` | A text field, a text area or a list | Auth server |
+| `input-row` | A field with the button that acts on it | Auth server |
 | `notice` | A message box | Both |
-| `notice-danger` | An error message | Both |
-| `notice-positive` | A success message | Both |
+| `notice-danger` | An error message | Auth server |
+| `notice-positive` | A success message | Auth server |
 | `notice-caution` | A warning | Both |
 | `notice-note` | A note | Auth server |
 | `status-icon` | The icon of an outcome | Both |
@@ -192,23 +193,9 @@ The brand's [footer links and support contact](/guides/customize-the-pages-and-e
 | `check-list` | A list of checkboxes | Auth server |
 | `check-row` | One checkbox in a `check-list` | Auth server |
 
-### Account shell
-
-The Account pages' frame: a menu beside the content.
-
-| Class | What it is | On |
-|---|---|---|
-| `app-shell` | The whole page | Admin console |
-| `app-header` | The bar across the top | Admin console |
-| `app-sidebar` | The menu | Admin console |
-| `app-main` | The page's content | Admin console |
-| `app-footer` | The brand's footer under the content | Admin console |
-| `page-header` | The content's heading and the sentence under it | Admin console |
-| `page-title` | The content's heading | Admin console |
-
 ## Right-to-left pages
 
-A page in Arabic is laid out right to left. Its `<html>` carries `dir="rtl"`, and the layout is mirrored: the Account pages' menu stands on the right, and a field's label lines up with its right edge.
+A page in Arabic is laid out right to left. Its `<html>` carries `dir="rtl"`, and the layout is mirrored: a field's label lines up with its right edge.
 
 A rule that names a physical side keeps that side on a mirrored page. Write a rule that should follow the page's direction with the logical properties:
 

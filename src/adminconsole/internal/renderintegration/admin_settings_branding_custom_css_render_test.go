@@ -67,7 +67,7 @@ func TestRender_AdminSettingsBrandingFormDrawsTheCustomCSSField(t *testing.T) {
 		customCSSTextarea(t, form))
 
 	assert.Contains(t, form, `<h2 class="panel-title"><label for="customCss">Custom CSS</label></h2>`)
-	assert.Contains(t, form, `<p class="field-hint" id="customCssHint">Added after this brand&#39;s own styles on the auth server&#39;s pages and on the admin console&#39;s Account pages, never on its admin pages. Up to 64 KB, with no @import and no URL but a data: image.</p>`)
+	assert.Contains(t, form, `<p class="field-hint" id="customCssHint">Added after this brand&#39;s own styles on the auth server&#39;s pages and on the admin console&#39;s home, sign-out, and other card pages, never on its admin pages. Up to 64 KB, with no @import and no URL but a data: image.</p>`)
 	assert.Contains(t, form, `<p class="field-hint" id="customCssPreviewNote">The preview doesn&#39;t show custom CSS. To try it, give this brand to a test client and sign in to that client. If a page becomes unusable, add goiabada_safe_mode=true to the authorization request, or to an admin console address, to draw the pages without it.</p>`)
 
 	support := strings.Index(form, `id="supportPhone"`)

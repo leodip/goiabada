@@ -29,13 +29,6 @@ func TestAuthServerClient_RememberedBrowserListsDecodeWireFields(t *testing.T) {
 				return c.GetUserRememberedBrowsersByUserID(context.Background(), "an-access-token", 42)
 			},
 		},
-		{
-			name:    "GetAccountRememberedBrowsers",
-			wantURI: "/api/v1/account/remembered-browsers",
-			call: func(c *AuthServerClient) ([]api.RememberedBrowserResponse, error) {
-				return c.GetAccountRememberedBrowsers(context.Background(), "an-access-token")
-			},
-		},
 	}
 
 	const wireBody = `{"rememberedBrowsers":[` +
@@ -111,22 +104,6 @@ func TestAuthServerClient_RememberedBrowserWrites(t *testing.T) {
 				return c.ForgetAllUserRememberedBrowsers(context.Background(), "an-access-token", 42)
 			},
 		},
-		{
-			name:       "ForgetAccountRememberedBrowser",
-			wantMethod: http.MethodDelete,
-			wantURI:    "/api/v1/account/remembered-browsers/" + validID,
-			call: func(c *AuthServerClient) error {
-				return c.ForgetAccountRememberedBrowser(context.Background(), "an-access-token", validID)
-			},
-		},
-		{
-			name:       "ForgetAllAccountRememberedBrowsers",
-			wantMethod: http.MethodPost,
-			wantURI:    "/api/v1/account/remembered-browsers/forget-all",
-			call: func(c *AuthServerClient) error {
-				return c.ForgetAllAccountRememberedBrowsers(context.Background(), "an-access-token")
-			},
-		},
 	}
 
 	for _, tc := range methods {
@@ -194,10 +171,6 @@ func TestAuthServerClient_RememberedBrowserForgetRejectsMalformedIDBeforeRequest
 	for _, id := range badIDs {
 		t.Run("user/"+id, func(t *testing.T) {
 			err := client.ForgetUserRememberedBrowser(context.Background(), "tok", 42, id)
-			require.Error(t, err)
-		})
-		t.Run("account/"+id, func(t *testing.T) {
-			err := client.ForgetAccountRememberedBrowser(context.Background(), "tok", id)
 			require.Error(t, err)
 		})
 	}

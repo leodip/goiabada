@@ -57,13 +57,17 @@ var consoleLayouts = []struct {
 	layout, path, page string
 	bind               map[string]interface{}
 }{
-	{"/layouts/menu_layout.html", "/account/phone", "/account_phone.html", map[string]interface{}{
+	{"/layouts/menu_layout.html", "/admin/users/7/phone", "/admin_users_phone.html", map[string]interface{}{
+		"user":                         &api.UserResponse{ID: 7},
+		"callerCan":                    api.UserCallerCanResponse{Change: true},
 		"selectedPhoneCountryUniqueId": "",
 		"phoneNumber":                  "",
 		"phoneCountries":               []phonecountries.PhoneCountry{},
+		"page":                         "1",
+		"query":                        "",
 		"savedSuccessfully":            false,
 	}},
-	{"/layouts/no_menu_layout.html", "/account/logout", "/account_logout_confirm.html", nil},
+	{"/layouts/no_menu_layout.html", "/auth/logout", "/account_logout_confirm.html", nil},
 }
 
 func TestRender_ConsoleLayoutsAreDrawnInTheDefaultBrand(t *testing.T) {
@@ -80,7 +84,7 @@ func TestRender_ConsoleLayoutsAreDrawnInTheDefaultBrand(t *testing.T) {
 		} {
 			t.Run(layout.layout+" "+tc.name, func(t *testing.T) {
 				settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true,
-					Brand: &api.PublicBrandResponse{Appearance: tc.appearance, StylesheetURL: brandStylesheetURL}}
+					Brand: &api.PublicBrandResponse{Appearance: tc.appearance, StylesheetURL: brandStylesheetURL, ColorsStylesheetURL: brandStylesheetURL}}
 
 				out := renderPageWith(t, layout.path, layout.layout, layout.page, layout.bind, nil, "pt-BR", settings)
 
@@ -111,7 +115,7 @@ func TestRender_AConsolePageGivenNoBrandIsDrawnAutomatic(t *testing.T) {
 			wantStylesheets int
 		}{
 			{"no brand", nil, 1},
-			{"an appearance the console does not know", &api.PublicBrandResponse{Appearance: "sepia", StylesheetURL: brandStylesheetURL}, 2},
+			{"an appearance the console does not know", &api.PublicBrandResponse{Appearance: "sepia", StylesheetURL: brandStylesheetURL, ColorsStylesheetURL: brandStylesheetURL}, 2},
 		} {
 			t.Run(layout.layout+" "+tc.name, func(t *testing.T) {
 				settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true, Brand: tc.brand}

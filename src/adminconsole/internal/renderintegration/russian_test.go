@@ -94,33 +94,15 @@ func TestRussian_TheSessionsPageDrawsDatesAndRelativeTimes(t *testing.T) {
 			`"><bdi dir="ltr">`+last.Format("02.01.2006 15:04")+`</bdi><span class="cell-secondary cell-since">`+tc.last+`</span></td>`)
 	}
 
-	out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{"sessions": sessions}, "ru", true)
+	out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+		"user":     &api.UserResponse{ID: 7, Email: "alice@example.com"},
+		"sessions": sessions,
+		"page":     "1",
+		"query":    "",
+	}, "ru", true)
 
 	for _, cell := range cells {
 		assert.Contains(t, out, cell)
-	}
-}
-
-// The account's recovery codes page in Russian says how many recovery codes are unused, its verb
-// agreeing with the count, and that none are in a sentence of its own.
-func TestRussian_RecoveryCodesPageCountsTheUnusedCodes(t *testing.T) {
-	for _, tc := range []struct {
-		remaining int
-		want      string
-	}{
-		{1, "Не использован 1 из 10 ваших кодов восстановления."},
-		{2, "Не использованы 2 из 10 ваших кодов восстановления."},
-		{4, "Не использованы 4 из 10 ваших кодов восстановления."},
-		{5, "Не использовано 5 из 10 ваших кодов восстановления."},
-		{10, "Не использовано 10 из 10 ваших кодов восстановления."},
-		{0, "У вас не осталось неиспользованных кодов восстановления."},
-	} {
-		t.Run(strconv.Itoa(tc.remaining), func(t *testing.T) {
-			out := renderMenuPageIn(t, "/account_recovery_codes.html", map[string]interface{}{
-				"status": recoverySet(tc.remaining),
-			}, "ru", true)
-			assert.Contains(t, out, tc.want)
-		})
 	}
 }
 
@@ -295,10 +277,8 @@ func TestRussian_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 func TestRussian_TheHomePageAdminCardTitleFitsAPhone(t *testing.T) {
 	out := renderPage(t, "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 		"AuthServerBaseURL": "https://auth.example",
-		"AccountLink":       "/account/profile",
 		"AdminLink":         "/admin/clients",
 	}, nil, "ru", true)
 	assert.Contains(t, out, `<span class="link-row-title">Управление</span>`)
-	assert.Contains(t, out, `<span class="link-row-title">Ваш аккаунт</span>`)
 	assert.NotContains(t, out, "Администрирование")
 }

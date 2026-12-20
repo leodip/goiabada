@@ -20,11 +20,13 @@ import (
 type Server string
 
 const (
-	// AuthServer draws the sign-in pages and every other page of its own.
+	// AuthServer draws the sign-in pages, the Account Hub and Account pages, and every other page
+	// of its own.
 	AuthServer Server = "auth server"
-	// AdminConsole draws the Account pages and its cards: its home page, and its verification, error
-	// and sign-out pages. Its admin pages are outside the contract, since custom CSS never reaches them, and so is
-	// the page it draws with no brand at all, for settings it cannot read.
+	// AdminConsole draws its card pages: its home page, and its account-launch, verification,
+	// error and sign-out pages. Its admin pages (and their menu layout) are outside the contract,
+	// since custom CSS never reaches them, and so is the page it draws with no brand at all, for
+	// settings it cannot read.
 	AdminConsole Server = "admin console"
 )
 
@@ -73,14 +75,14 @@ var pageGroups = []pageGroup{
 		"account-hub",
 		"form-post", "error", "not-found",
 	}},
-	{Name: "Account pages", Servers: bothServers, Pages: []string{
+	{Name: "Account pages", Servers: authServer, Pages: []string{
 		"account-profile", "account-email", "account-email-verification", "account-phone",
 		"account-address", "account-password", "account-authenticator", "account-recovery-codes", "account-picture",
 		"account-applications", "account-legal-documents", "account-sessions", "account-data",
 		"account-delete", "account-deleted",
 	}},
 	{Name: "Other console pages", Servers: adminConsole, Pages: []string{
-		"console-home", "console-sign-out", "console-sign-out-form-post", "console-sign-in-error", "console-verification",
+		"console-home", "console-sign-out", "console-sign-out-form-post", "console-account-launch", "console-sign-in-error", "console-verification",
 		"console-unauthorized", "console-error", "console-not-found", "console-method-not-allowed",
 	}},
 }
@@ -122,19 +124,14 @@ var classGroups = []classGroup{
 	}},
 	{Name: "Components", Classes: []hookClass{
 		{"panel", bothServers}, {"button", bothServers}, {"button-primary", bothServers},
-		{"button-danger", bothServers}, {"button-quiet", bothServers},
-		{"field", bothServers}, {"field-label", bothServers}, {"field-hint", bothServers},
-		{"field-error", bothServers},
-		{"control", bothServers}, {"input-row", bothServers},
-		{"notice", bothServers}, {"notice-danger", bothServers}, {"notice-positive", bothServers},
+		{"button-danger", authServer}, {"button-quiet", bothServers},
+		{"field", authServer}, {"field-label", authServer}, {"field-hint", bothServers},
+		{"field-error", authServer},
+		{"control", authServer}, {"input-row", authServer},
+		{"notice", bothServers}, {"notice-danger", authServer}, {"notice-positive", authServer},
 		{"notice-caution", bothServers}, {"notice-note", authServer},
 		{"status-icon", bothServers}, {"text-link", bothServers},
 		{"check-list", authServer}, {"check-row", authServer},
-	}},
-	{Name: "Account shell", Classes: []hookClass{
-		{"app-shell", adminConsole}, {"app-header", adminConsole}, {"app-sidebar", adminConsole},
-		{"app-main", adminConsole}, {"app-footer", adminConsole}, {"page-header", adminConsole},
-		{"page-title", adminConsole},
 	}},
 }
 

@@ -16,20 +16,14 @@ import (
 // DIRECTIONAL ISOLATE, and a left-to-right one writes as it is, so English reads as it did. The
 // date is the same in every language; the phone number is each catalog's own, a key of its own.
 func TestRender_AHintsExampleReadsLeftToRightInArabic(t *testing.T) {
-	for _, page := range []string{"/account_profile.html", "/admin_users_profile.html"} {
-		t.Run(page, func(t *testing.T) {
-			english := renderMenuPageIn(t, page, profileBind(), "en", true)
-			assert.Contains(t, english, `<p class="field-hint" id="dateOfBirthHint">Use the format YYYY-MM-DD, for example 1980-12-22.</p>`)
+	t.Run("/admin_users_profile.html", func(t *testing.T) {
+		english := renderMenuPageIn(t, "/admin_users_profile.html", profileBind(), "en", true)
+		assert.Contains(t, english, `<p class="field-hint" id="dateOfBirthHint">Use the format YYYY-MM-DD, for example 1980-12-22.</p>`)
 
-			arabic := renderMenuPageIn(t, page, profileBind(), "ar", true)
-			example := map[string]string{
-				"/account_profile.html":     "مثلًا",
-				"/admin_users_profile.html": "على سبيل المثال",
-			}[page]
-			assert.Contains(t, arabic, `<p class="field-hint" id="dateOfBirthHint">يرجى استخدام التنسيق YYYY-MM-DD، `+
-				example+" "+consoleLRI+"1980-12-22"+consolePDI+".</p>")
-		})
-	}
+		arabic := renderMenuPageIn(t, "/admin_users_profile.html", profileBind(), "ar", true)
+		assert.Contains(t, arabic, `<p class="field-hint" id="dateOfBirthHint">يرجى استخدام التنسيق YYYY-MM-DD، `+
+			"على سبيل المثال "+consoleLRI+"1980-12-22"+consolePDI+".</p>")
+	})
 
 	t.Run("/admin_settings_branding_brand.html", func(t *testing.T) {
 		assert.Contains(t, renderCustomCSSForm(t, "en", "", ""), `<p class="field-hint" id="supportPhoneHint">With the country code, `+

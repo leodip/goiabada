@@ -117,11 +117,10 @@ func TestRender_IconsThatPointCarryTheClassThatFlipsThem(t *testing.T) {
 	t.Run("the home page's row links", func(t *testing.T) {
 		out := renderRightToLeft(t, "/", "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 			"AuthServerBaseURL": "https://auth.example",
-			"AccountLink":       "/account/profile",
 			"AdminLink":         "/admin/clients",
 		}, nil)
 		tags := svgsDrawing(out, nextChevron)
-		require.GreaterOrEqual(t, len(tags), 3, "the account, the administration and the discovery rows at least")
+		require.GreaterOrEqual(t, len(tags), 3, "the administration and developers rows at least")
 		assertEachFlips(t, out, nextChevron, len(tags))
 	})
 	t.Run("the user menu", func(t *testing.T) {
@@ -177,7 +176,12 @@ func TestRender_TheCropDialogKeepsThePicturesLeftAndRight(t *testing.T) {
 		bind             map[string]interface{}
 		sliders          []string
 	}{
-		{"a square crop", "/account/picture", "/account_picture.html", map[string]interface{}{}, []string{"cropZoom", "cropY"}},
+		{"a square crop", "/admin/users/7/picture", "/admin_users_picture.html", map[string]interface{}{
+			"user":      &api.UserResponse{ID: 7, Email: "alice@example.com"},
+			"callerCan": api.UserCallerCanResponse{Change: true},
+			"page":      "1",
+			"query":     "",
+		}, []string{"cropZoom", "cropY"}},
 		{"a free crop", "/admin/clients/7/logo", "/admin_clients_logo.html", map[string]interface{}{
 			"client":    api.ClientResponse{ID: 7, ClientIdentifier: "web-app"},
 			"callerCan": api.ClientCallerCanResponse{Change: true},

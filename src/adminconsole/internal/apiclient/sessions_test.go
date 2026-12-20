@@ -103,13 +103,6 @@ func sessionListMethods() []sessionListMethod {
 				return resp.Sessions, nil
 			},
 		},
-		{
-			name:    "GetAccountSessions",
-			wantURI: "/api/v1/account/sessions",
-			call: func(c *AuthServerClient) ([]api.UserSessionDetailResponse, error) {
-				return c.GetAccountSessions(context.Background(), "an-access-token")
-			},
-		},
 	}
 }
 
@@ -250,12 +243,6 @@ func TestAuthServerClient_ASessionDeleteRefusesASuccessFalseBody(t *testing.T) {
 			name: "DeleteUserSessionByID",
 			call: func(c *AuthServerClient) error {
 				return c.DeleteUserSessionByID(context.Background(), "an-access-token", 31)
-			},
-		},
-		{
-			name: "DeleteAccountSession",
-			call: func(c *AuthServerClient) error {
-				return c.DeleteAccountSession(context.Background(), "an-access-token", 31)
 			},
 		},
 	}

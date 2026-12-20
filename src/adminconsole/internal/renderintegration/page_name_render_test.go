@@ -20,8 +20,11 @@ func TestRender_AConsolePageInTheContractCarriesItsDataPageOnBody(t *testing.T) 
 		bind         map[string]interface{}
 		want         string
 	}{
-		{consoleLayouts[0].layout, consoleLayouts[0].page, consoleLayouts[0].bind, "account-phone"},
 		{"/layouts/no_menu_layout.html", "/account_logout_confirm.html", nil, "console-sign-out"},
+		{"/layouts/no_menu_layout.html", "/account_launch_form_post.html", map[string]interface{}{
+			"endpoint": "https://id.example.test/account/launch/profile",
+			"params":   map[string]string{"client_id": "admin-console-client"},
+		}, "console-account-launch"},
 		{"/layouts/no_menu_layout.html", "/not_found.html", nil, "console-not-found"},
 		{"/layouts/no_menu_layout.html", "/method_not_allowed.html", nil, "console-method-not-allowed"},
 	} {

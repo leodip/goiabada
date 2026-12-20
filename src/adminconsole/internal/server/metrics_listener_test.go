@@ -173,11 +173,11 @@ func TestRegisterRoutes_CountsTheRequestsTheMainRouterAnswers(t *testing.T) {
 // the JWT middleware verifies the stored ID token against the JWKS it fetches, and the page asks
 // the admin API for the account's sessions, which this auth server refuses 503.
 func TestInitRoutes_TheJWKSFetchAndTheAdminAPIRecordOnTheServersRegistry(t *testing.T) {
-	s, cookies := newSignedInConsole(t, "openid authserver:manage-account", func(w http.ResponseWriter, _ *http.Request) {
+	s, cookies := newSignedInConsole(t, "openid authserver:manage", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/account/sessions", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/clients", nil)
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
 	}

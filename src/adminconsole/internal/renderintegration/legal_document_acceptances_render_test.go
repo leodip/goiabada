@@ -26,36 +26,6 @@ func twoAcceptances() []api.LegalDocumentAcceptanceResponse {
 	}
 }
 
-func TestRender_AccountLegalDocuments(t *testing.T) {
-	t.Run("acceptances", func(t *testing.T) {
-		out := renderMenuPageAt(t, "/account/legal-documents", "/account_legal_documents.html", map[string]interface{}{
-			"acceptances": twoAcceptances(),
-		})
-
-		assert.Contains(t, out, `href="/account/legal-documents" aria-current="page">`, "the menu marks the page")
-		assert.Contains(t, out, `<h1 class="page-title" id="page-title">Documentos legais</h1>`)
-		assert.Contains(t, out, `<a class="text-link" href="https://auth.example/legal/terms/versions/2"><bdi>Termos de uso</bdi></a>`,
-			"a document in effect links the accepted version's public page")
-		assert.Contains(t, out, `<span class="font-semibold"><bdi>Regras da casa</bdi></span>`)
-		assert.Contains(t, out, `<span class="cell-secondary">Não está mais em vigor</span>`,
-			"a retired document's pages answer not found, so it says so instead of linking")
-		assert.NotContains(t, out, `/legal/house`)
-		assert.Contains(t, out, `<td data-label="Versão">2</td>`)
-		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Aceito em"><bdi dir="ltr">21/10/2026 14:05</bdi></td>`)
-		assert.Less(t, strings.Index(out, "Regras da casa"), strings.Index(out, "Termos de uso"), "in the order the API answers, the latest first")
-		assert.NotContains(t, out, "<form", "the page only reads")
-	})
-
-	t.Run("none", func(t *testing.T) {
-		out := renderMenuPage(t, "/account_legal_documents.html", map[string]interface{}{
-			"acceptances": []api.LegalDocumentAcceptanceResponse{},
-		})
-
-		assert.Contains(t, out, "Você não aceitou nenhum documento legal.")
-		assert.NotContains(t, out, `id="acceptancesTable"`)
-	})
-}
-
 func TestRender_AdminUserLegalDocuments(t *testing.T) {
 	t.Run("acceptances", func(t *testing.T) {
 		out := renderMenuPage(t, "/admin_users_legal_documents.html", map[string]interface{}{

@@ -18,27 +18,19 @@ import (
 // draw no token for the script to replace: no {wait} or {duration}, and neither attribute that
 // carried them (#667 decision 17).
 func TestRender_TheSentencesAScriptFillsWithADurationAreScriptStrings(t *testing.T) {
-	verification := renderMenuPage(t, "/account_email_verification.html",
-		map[string]interface{}{"email": "ana@example.com", "emailVerified": false, "smtpEnabled": true})
 	tokens := serveClientTokens(t,
 		adminclienthandlers.HandleTokensGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t),
 			&tokensTabAPI{stored: storedTokensClient()}),
 		"GET", nil)
 
-	for name, out := range map[string]string{"the email verification page": verification, "the Tokens tab": tokens} {
-		assert.NotRegexpf(t, bareToken("wait"), out, "%s draws the wait's token", name)
-		assert.NotRegexpf(t, bareToken("duration"), out, "%s draws the duration's token", name)
-		assert.NotContainsf(t, out, "data-wait=", "%s carries the wait in an attribute", name)
-		assert.NotContainsf(t, out, "data-duration-zero-global=", "%s carries the token hint in an attribute", name)
+	assert.NotRegexp(t, bareToken("duration"), tokens, "the Tokens tab draws the duration's token")
+	assert.NotContains(t, tokens, "data-duration-zero-global=", "the Tokens tab carries the token hint in an attribute")
 
-		m := jsI18nBlockRe.FindStringSubmatch(out)
-		require.Lenf(t, m, 2, "%s has no #js-i18n data block", name)
-		var strings map[string]string
-		require.NoError(t, json.Unmarshal([]byte(m[1]), &strings))
-		assert.Equalf(t, "Aguarde {{wait}} antes de pedir outro código.", strings["js.email_verification.wait"], name)
-		assert.Equalf(t, "Usa a configuração global ({{duration}})", strings["js.duration.zero_global"], name)
-	}
-	assert.Contains(t, verification, `data-send-verification`)
+	m := jsI18nBlockRe.FindStringSubmatch(tokens)
+	require.Len(t, m, 2, "the Tokens tab has no #js-i18n data block")
+	var strings map[string]string
+	require.NoError(t, json.Unmarshal([]byte(m[1]), &strings))
+	assert.Equal(t, "Usa a configuração global ({{duration}})", strings["js.duration.zero_global"])
 }
 
 // bareToken matches name in single braces, {name}, the token a script replaced by hand, and not the

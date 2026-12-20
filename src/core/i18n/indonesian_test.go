@@ -55,9 +55,7 @@ func TestIndonesian_OrdinaryConsoleLabels(t *testing.T) {
 		"handler.settings_turnstile.site_key_required":               "Masukkan kunci situs untuk mengaktifkan tantangan Turnstile.",
 		"adminconsole.admin_settings.audit_log_viewer.filter_button": "Saring",
 		"adminconsole.admin_settings.audit_log_viewer.clear_link":    "Hapus saringan",
-		"adminconsole.account.recovery_codes.new_set_button":         "Buat kode pemulihan baru",
-		"adminconsole.account.recovery_codes.new_set_lead":           "Masukkan kata sandi Anda untuk memastikan bahwa ini memang Anda.",
-		"adminconsole.account.recovery_codes.remaining.none":         "Anda tidak memiliki kode pemulihan yang belum digunakan.",
+		"account.recovery_codes.replace_button":                      "Buat kode pemulihan baru",
 		"auth.recovery_codes.shown_lead":                             "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buat kode pemulihan baru dari aplikasi Anda, atau hubungi administrator.",
 		"auth.recovery_codes.shown_lead_hub":                         "Kode ini hanya ditampilkan sekali. Jika Anda belum menyimpannya, buka halaman akun Anda, masuk ke Kode pemulihan, lalu pilih Buat kode pemulihan baru.",
 	} {

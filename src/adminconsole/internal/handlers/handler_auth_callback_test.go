@@ -901,18 +901,6 @@ func TestHandleAuthCallbackPost_LandingAfterSignInFollowsGrantedScope(t *testing
 			wantLocation: "https://adminconsole.example/account/profile",
 		},
 		{
-			name:         "target is /account/profile without manage-account, admin page opens -> lands on /admin",
-			redirectBack: "https://adminconsole.example/account/profile",
-			scope:        "openid authserver:support-users",
-			wantLocation: "https://adminconsole.example/admin",
-		},
-		{
-			name:         "target is /account/profile without manage-account, no admin page -> lands on /unauthorized",
-			redirectBack: "https://adminconsole.example/account/profile",
-			scope:        "openid",
-			wantLocation: "https://adminconsole.example/unauthorized?return_to=%2Faccount%2Fprofile",
-		},
-		{
 			name:         "target is / (home) -> always opens",
 			redirectBack: "https://adminconsole.example/",
 			scope:        "openid",
@@ -1350,12 +1338,12 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		assert.Equal(t, "existing-access-token", stored.AccessToken)
 	})
 
-	t.Run("lost account rights during step-up falls back to unauthorized without looping", func(t *testing.T) {
+	t.Run("lost admin rights during step-up falls back to unauthorized without looping", func(t *testing.T) {
 		h := newCallbackHarness(t)
 		handlertest.RefuseInternalServerError(t, h.httpHelper)
 		hs := handshake()
 		hs[sessionkeys.ExpectedSubject] = originalSub
-		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/admin/clients?signed_in_again=1"
 
 		resp := h.tokenResponse()
 		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub })
@@ -1365,16 +1353,16 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
 
 		require.Equal(t, http.StatusFound, w.Code)
-		assert.Equal(t, "https://adminconsole.example/unauthorized?return_to=%2Faccount%2Fdata%3Fsigned_in_again%3D1",
+		assert.Equal(t, "https://adminconsole.example/unauthorized?return_to=%2Fadmin%2Fclients%3Fsigned_in_again%3D1",
 			w.Header().Get("Location"))
 	})
 
 	t.Run("step-up rejects arbitrary query or confirmation destination and falls back home", func(t *testing.T) {
 		for _, bad := range []string{
-			"https://adminconsole.example/account/data?signed_in_again=1&extra=1",
-			"https://adminconsole.example/account//evil.example?signed_in_again=1",
+			"https://adminconsole.example/admin/clients?signed_in_again=1&extra=1",
+			"https://adminconsole.example/admin//evil.example?signed_in_again=1",
 			"https://adminconsole.example/admin/roles/5/permissions/confirm?signed_in_again=1",
-			"https://adminconsole.example/account/email-cancel-pending?signed_in_again=1",
+			"https://adminconsole.example/admin/resources/validate-permission?signed_in_again=1",
 		} {
 			h := newCallbackHarness(t)
 			handlertest.RefuseInternalServerError(t, h.httpHelper)

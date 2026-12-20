@@ -98,3 +98,16 @@ const SessionEndedReturnTo string = "SessionEndedReturnTo"
 // decision 5). The callback compares it against the verified ID token's sub claim so a different
 // account cannot take over a step-up return. Ordinary sign-in handshakes omit it.
 const ExpectedSubject string = "ExpectedSubject"
+
+// AccountLaunchState, AccountLaunchCard, and AccountLaunchReturnTo bind an administrator's
+// single-card account launch from the admin console to its return on GET / (#1277).
+// AccountLaunchState is an unguessable random nonce compared against ?state= on return;
+// AccountLaunchCard records which authserver card was launched (so returning with status=done
+// from "profile" refreshes PageLanguage); AccountLaunchReturnTo holds the validated local
+// console path to return the administrator to once the card finishes. All three are consumed
+// on the first matching return and cleared whenever a fresh sign-in replaces the session.
+const (
+	AccountLaunchState    string = "AccountLaunchState"
+	AccountLaunchCard     string = "AccountLaunchCard"
+	AccountLaunchReturnTo string = "AccountLaunchReturnTo"
+)

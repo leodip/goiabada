@@ -8,7 +8,6 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/core/api"
-	"github.com/leodip/goiabada/core/phonecountries"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -59,14 +58,9 @@ var (
 			return map[string]interface{}{"keys": []adminsettingshandlers.SettingsKey{{
 				ID: 1, CreatedAt: &created, State: "current", KeyIdentifier: "key-1", Type: "RSA", Algorithm: "RS256"}}}
 		}}
-	accountConsolePage = consolePage{"an Account page", "/layouts/menu_layout.html", "/account/phone",
-		"/account_phone.html", func() map[string]interface{} {
-			return map[string]interface{}{"selectedPhoneCountryUniqueId": "", "phoneNumber": "",
-				"phoneCountries": []phonecountries.PhoneCountry{}, "savedSuccessfully": false}
-		}}
 	homeConsolePage = consolePage{"the home page", "/layouts/no_menu_layout.html", "/",
 		"/index.html", func() map[string]interface{} {
-			return map[string]interface{}{"AuthServerBaseURL": "https://id.example.test", "AccountLink": "/account/profile", "AdminLink": "/admin/clients", "IsAuthenticated": false,
+			return map[string]interface{}{"AuthServerBaseURL": "https://id.example.test", "AdminLink": "/admin/clients", "IsAuthenticated": false,
 				"LoggedInUser": "", "LogoutLink": "", "SessionEnded": false}
 		}}
 	// An error answered for an admin URL is a card page, and so an end-user page (#813 decision 9).
@@ -99,7 +93,7 @@ func TestRender_AnAdminPageLinksTheColorsOnlyStylesheetAndKeepsGoiabadasIcons(t 
 }
 
 func TestRender_AnEndUserPageLinksTheFullStylesheetAndTheBrandsFavicon(t *testing.T) {
-	for _, p := range []consolePage{accountConsolePage, homeConsolePage, errorConsolePage} {
+	for _, p := range []consolePage{homeConsolePage, errorConsolePage} {
 		t.Run(p.name, func(t *testing.T) {
 			out := renderConsolePage(t, p, kitBrand("auto"))
 
@@ -116,7 +110,7 @@ func TestRender_AnEndUserPageLinksTheFullStylesheetAndTheBrandsFavicon(t *testin
 func TestRender_ABrandWithoutAFaviconKeepsGoiabadasIcons(t *testing.T) {
 	brand := kitBrand("auto")
 	brand.FaviconURL = ""
-	for _, p := range []consolePage{adminConsolePage, accountConsolePage, homeConsolePage} {
+	for _, p := range []consolePage{adminConsolePage, homeConsolePage} {
 		t.Run(p.name, func(t *testing.T) {
 			out := renderConsolePage(t, p, brand)
 			assert.Equal(t, goiabadaIcons, iconLinkRe.FindAllString(out, -1))
@@ -220,7 +214,7 @@ func TestRender_TheConsolesCardDrawsTheLogoOfItsModeAboveTheName(t *testing.T) {
 }
 
 func TestRender_TheConsolesHeaderDrawsTheLogoOfItsModeBeforeTheName(t *testing.T) {
-	for _, p := range []consolePage{adminConsolePage, accountConsolePage} {
+	for _, p := range []consolePage{adminConsolePage} {
 		for _, tc := range logoModeCases {
 			t.Run(p.name+" "+tc.name, func(t *testing.T) {
 				brand := kitBrand(tc.appearance)
@@ -257,7 +251,7 @@ func TestRender_TheSwitchHidesTheNameAndTheLogoTakesItsAlt(t *testing.T) {
 			assert.False(t, hasName, "the name's text is hidden")
 		})
 	}
-	for _, p := range []consolePage{adminConsolePage, accountConsolePage} {
+	for _, p := range []consolePage{adminConsolePage} {
 		t.Run(p.name, func(t *testing.T) {
 			out := renderConsolePage(t, p, brand)
 
@@ -285,7 +279,7 @@ func TestRender_WithoutALogoTheNameIsDrawnWhateverTheSwitch(t *testing.T) {
 			assert.True(t, hasName)
 			assert.Equal(t, "Acme Portal", name)
 		}
-		for _, p := range []consolePage{adminConsolePage, accountConsolePage} {
+		for _, p := range []consolePage{adminConsolePage} {
 			out := renderConsolePage(t, p, brand)
 
 			for _, mark := range headerMarks(t, out) {

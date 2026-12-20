@@ -14,7 +14,6 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers"
-	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
@@ -29,14 +28,6 @@ type refusingImageAPI struct{}
 
 func sessionRefusal() error {
 	return &apiclient.APIError{Code: "invalid_token", Message: "Session has been terminated", StatusCode: http.StatusUnauthorized}
-}
-
-func (refusingImageAPI) UploadAccountProfilePicture(context.Context, string, []byte, string) (*api.ProfilePictureUploadResponse, error) {
-	return nil, sessionRefusal()
-}
-
-func (refusingImageAPI) DeleteAccountProfilePicture(context.Context, string) error {
-	return sessionRefusal()
 }
 
 func (refusingImageAPI) UploadUserProfilePicture(context.Context, string, int64, []byte, string) (*api.ProfilePictureUploadResponse, error) {
@@ -90,21 +81,6 @@ func TestImageHandlers_AnAdminAPI401IsAnsweredAsTheSessionEnded(t *testing.T) {
 		upload     bool
 		routeParam [2]string
 	}{
-		{
-			name: "HandleProfilePicturePost",
-			handler: func(h handlers.HTTPHelper) http.HandlerFunc {
-				return accounthandlers.HandleProfilePicturePost(h, refusingImageAPI{})
-			},
-			method: http.MethodPost,
-			upload: true,
-		},
-		{
-			name: "HandleProfilePictureDelete",
-			handler: func(h handlers.HTTPHelper) http.HandlerFunc {
-				return accounthandlers.HandleProfilePictureDelete(h, refusingImageAPI{})
-			},
-			method: http.MethodDelete,
-		},
 		{
 			name: "HandleProfilePicturePost",
 			handler: func(h handlers.HTTPHelper) http.HandlerFunc {

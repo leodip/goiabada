@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
@@ -141,11 +140,6 @@ func profilePages(apiClient *profilePageAPI) []struct {
 			handler: adminuserhandlers.HandleProfilePost(renderer, nil, apiClient, nil, "https://console.example"),
 			target:  "/admin/users/9/profile",
 			options: []handlertest.Option{handlertest.WithPathValue("userId", "9")},
-		},
-		{
-			name:    "Account > Profile",
-			handler: accounthandlers.HandleProfilePost(renderer, nil, apiClient, "https://console.example"),
-			target:  "/account/profile",
 		},
 	}
 }
