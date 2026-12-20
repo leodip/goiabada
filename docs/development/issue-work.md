@@ -61,5 +61,47 @@ Resolve answered threads and recheck after pushing.
 Follow [the guard rules](guards.md) for hypothetical syntax, environments or fixtures. Skip
 extensions for forms the tree never uses, including as follow-ups. Name the unsupported form
 and cite the guide in the reply. Misreading real code or breaking an existing fixture is
-significant. Where a few lines suffice to report an unreadable form, do that. Apply the
-follow-up rule in AGENTS.md to remaining work.
+significant. Where a few lines suffice to report an unreadable form, do that. File remaining
+work as a [follow-up](#file-a-follow-up).
+
+## File a follow-up
+
+Fix small adjacent omissions on the branch. For the rest, search the open issues first. When one
+covers the work, comment there with the pull request's link and what the run found. Otherwise
+file one issue per piece of work. Write it for a stranger: it is public, and whoever takes it up
+starts from its text and the tree alone. Name files and lines, not "the handler above".
+
+```
+<What is wrong or missing, and whom it affects, in two to four sentences.>
+
+**Found:** <date>, on `<commit on main>`
+**Kind:** <bug, enhancement or documentation> · **Priority:** <low, medium, high or critical>, because <one clause>
+**Area:** <route, page or command> (`<file>`, `<file>`)
+**Steps:**
+1. <steps a stranger can follow on a fresh stack, or the command to run>
+**Expected:** <what should happen, and the RFC section, docs page or issue that says so>
+**Actual:** <what happens today>
+**Code:** `<file>:<line>` <what it does there>
+**Evidence:** <a test that fails today, a command and its output, or the review comment's link>
+**To decide:** <a choice left to the maintainer, with its options>
+
+**What counts as done:**
+- <each outcome a reviewer can check>
+
+**Tests:** <the tier and the cases that prove it>
+**Not part of it:** <nearby work it leaves alone, and why>
+
+Follow-up of #<issue>, from pull request #<pr>.
+Left out because: <why it did not belong in that change>
+```
+
+Steps, Expected and Actual are for a bug. For other work, write **Now:** in their place: what
+the code or docs do today. Drop a line that does not apply rather than filling it with "none".
+Keep the last two lines in this form: they trace the issue back to its run. Name a commit on
+main, since the branch's commits go away with the squash merge.
+
+Title it with what goes wrong or what to change, in plain words, without the issue it came from.
+Label it `follow-up`, its kind and its priority as `gh label list` describes them, and `security`
+when it is one. Write the body to a file and read it as that stranger would, then file it with
+`gh issue create --title … --label … --body-file <file>`. Give its link in the pull request and
+the run's report.

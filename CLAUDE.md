@@ -36,8 +36,8 @@ Follow [the issue workflow](docs/development/issue-work.md) for planning, buildi
 replies. Check the issue against the tree, cite standards and plan tests, regeneration and docs.
 The maintainer runs browser suites before release. Update specs and type-check them, and run
 `e2e/screenshots.sh` for changed screenshots. Answer every review comment on the current PR.
-Fix small adjacent omissions on the branch. File the rest with label `follow-up`, ending with
-"Follow-up of #<issue>, from pull request #<pr>. Left out because: …".
+Fix small adjacent omissions on the branch. File the rest as a
+[follow-up](docs/development/issue-work.md#file-a-follow-up), with its layout, labels and last lines.
 
 ## Read for the change
 
