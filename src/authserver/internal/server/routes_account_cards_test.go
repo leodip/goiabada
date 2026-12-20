@@ -90,7 +90,7 @@ func TestAccountRoutes_RouterWalkEveryRouteDeclaresAccessAndLimiter(t *testing.T
 		"GET /account/otp":                                      {accountcardhandlers.AccessFresh, accountcardhandlers.CardOTP},
 		"POST /account/otp":                                     {accountcardhandlers.AccessFresh, accountcardhandlers.CardOTP},
 		"GET /account/recovery-codes":                           {accountcardhandlers.AccessLiveSession, accountcardhandlers.CardRecoveryCodes},
-		"POST /account/recovery-codes":                          {accountcardhandlers.AccessFresh, accountcardhandlers.CardRecoveryCodes},
+		"POST /account/recovery-codes":                          {accountcardhandlers.AccessFreshStrict, accountcardhandlers.CardRecoveryCodes},
 		"GET /account/data":                                     {accountcardhandlers.AccessFresh, accountcardhandlers.CardData},
 		"POST /account/data":                                    {accountcardhandlers.AccessFresh, accountcardhandlers.CardData},
 		"GET /account/delete":                                   {accountcardhandlers.AccessDeleteFlow, accountcardhandlers.CardDelete},

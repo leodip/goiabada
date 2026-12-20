@@ -20,12 +20,17 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-const freshAuthMaxAge = 5 * time.Minute
+const (
+	freshAuthMaxAge     = 5 * time.Minute
+	freshAuthPostMaxAge = 15 * time.Minute // matches accountops.OTPEnrollmentLifetime (#1285)
+	cardFlashPRGGrace   = 1 * time.Minute
+)
 
 // cardContext carries the verified session, user, settings, and launch context established by
 // wrapCardRoute into the card handler.
 type cardContext struct {
 	settings      *record.Settings
+	accessLevel   AccessLevel
 	flowID        string
 	launch        *accountlaunch.StoredLaunch // non-nil when flow is active (client launch or Hub delete marker)
 	session       *record.UserSession
@@ -46,9 +51,14 @@ func (c *cardContext) currentSessionID() string {
 }
 
 type cardFlashPayload struct {
-	Card    string `json:"card"`
-	FlowID  string `json:"flow_id,omitempty"`
-	Message string `json:"message"`
+	UserID            int64     `json:"user_id,omitempty"`
+	SessionIdentifier string    `json:"session_id,omitempty"`
+	Card              string    `json:"card"`
+	Path              string    `json:"path,omitempty"`
+	FlowID            string    `json:"flow_id,omitempty"`
+	Message           string    `json:"message"`
+	FromFreshPost     bool      `json:"from_fresh_post,omitempty"`
+	CreatedAt         time.Time `json:"created_at,omitempty"`
 }
 
 type recoveryCodesFlashPayload struct {
@@ -77,7 +87,7 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 			return
 		}
 
-		cc := &cardContext{settings: settings}
+		cc := &cardContext{settings: settings, accessLevel: meta.AccessLevel}
 
 		// Static /account/deleted is public and always accessible even with Hub off.
 		if meta.AccessLevel == AccessPublic {
@@ -228,6 +238,27 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 
 		case AccessFresh:
 			minACR = record.ACRLevel2Optional
+			maxAge := freshAuthMaxAge
+			if r.Method == http.MethodPost {
+				maxAge = freshAuthPostMaxAge
+			} else if r.Method == http.MethodGet &&
+				session != nil && user != nil && (expectedSub == "" || sessionSub == expectedSub) {
+				hasPRGFlash, flashErr := d.hasFreshPRGFlash(r, user.ID, session.SessionIdentifier, meta.Card, meta.Pattern, cc.flowID, now)
+				if flashErr != nil {
+					d.Renderer.InternalServerError(w, r, flashErr)
+					return
+				}
+				if hasPRGFlash {
+					// A Hub AccessFresh POST accepted in the 15m submit window redirects back to
+					// the card's GET to show the one-time flash; keep ACR and no-remembered-browser
+					// checks without forcing step-up on that immediate PRG GET (#1285).
+					maxAge = 0
+				}
+			}
+			outcome = accountlaunch.EvaluateCardAccess(session, expectedSub, sessionSub, now, maxAge, record.ACRLevel2Optional, false, signedInAgain)
+
+		case AccessFreshStrict:
+			minACR = record.ACRLevel2Optional
 			outcome = accountlaunch.EvaluateCardAccess(session, expectedSub, sessionSub, now, freshAuthMaxAge, record.ACRLevel2Optional, false, signedInAgain)
 
 		case AccessDeleteFlow:
@@ -257,6 +288,9 @@ func (d *Deps) wrapCardRoute(meta RouteMeta, limiterMW func(http.Handler) http.H
 			} else {
 				outcome = accountlaunch.EvaluateCardAccess(session, expectedSub, sessionSub, now, freshAuthMaxAge, record.ACRLevel2Optional, true, signedInAgain)
 			}
+
+		default:
+			panic("unknown account card access level: " + string(meta.AccessLevel))
 		}
 
 		switch outcome.Decision {
@@ -466,7 +500,20 @@ func (d *Deps) finishMutation(w http.ResponseWriter, r *http.Request, cc *cardCo
 		return
 	}
 	if flashMessage != "" {
-		if err := d.setCardFlash(w, r, card, cc.flowID, flashMessage); err != nil {
+		var userID int64
+		if cc != nil && cc.user != nil {
+			userID = cc.user.ID
+		}
+		if err := d.setCardFlashPayload(w, r, cardFlashPayload{
+			UserID:            userID,
+			SessionIdentifier: cc.currentSessionID(),
+			Card:              card,
+			Path:              redirectPath,
+			FlowID:            cc.flowID,
+			Message:           flashMessage,
+			FromFreshPost:     cc != nil && cc.accessLevel == AccessFresh,
+			CreatedAt:         d.now(),
+		}); err != nil {
 			d.Renderer.InternalServerError(w, r, err)
 			return
 		}
@@ -475,11 +522,19 @@ func (d *Deps) finishMutation(w http.ResponseWriter, r *http.Request, cc *cardCo
 }
 
 func (d *Deps) setCardFlash(w http.ResponseWriter, r *http.Request, card, flowID, message string) error {
+	return d.setCardFlashPayload(w, r, cardFlashPayload{
+		Card:    card,
+		FlowID:  flowID,
+		Message: message,
+	})
+}
+
+func (d *Deps) setCardFlashPayload(w http.ResponseWriter, r *http.Request, payload cardFlashPayload) error {
 	sess, err := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName)
 	if err != nil {
 		return err
 	}
-	encoded, err := json.Marshal(cardFlashPayload{Card: card, FlowID: flowID, Message: message})
+	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
@@ -487,6 +542,34 @@ func (d *Deps) setCardFlash(w http.ResponseWriter, r *http.Request, card, flowID
 		values[sessionkeys.AccountCardFlash] = string(encoded)
 		return nil
 	})
+}
+
+func (d *Deps) hasFreshPRGFlash(r *http.Request, userID int64, sessionID, card, path, flowID string, now time.Time) (bool, error) {
+	sess, err := d.SessionStore.Get(r, sessionkeys.AuthServerSessionName)
+	if err != nil {
+		return false, err
+	}
+	raw, ok := sess.Values[sessionkeys.AccountCardFlash].(string)
+	if !ok || raw == "" {
+		return false, nil
+	}
+	var payload cardFlashPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return false, nil
+	}
+	if !payload.FromFreshPost || payload.Message == "" || payload.CreatedAt.IsZero() {
+		return false, nil
+	}
+	age := now.Sub(payload.CreatedAt)
+	if age < 0 || age > cardFlashPRGGrace {
+		return false, nil
+	}
+	return payload.UserID == userID &&
+		payload.SessionIdentifier != "" &&
+		payload.SessionIdentifier == sessionID &&
+		payload.Card == card &&
+		payload.Path == path &&
+		payload.FlowID == flowID, nil
 }
 
 func (d *Deps) popCardFlash(w http.ResponseWriter, r *http.Request, card, flowID string) (string, error) {

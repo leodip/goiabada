@@ -76,6 +76,7 @@ const (
 	AccessLiveSession         AccessLevel = "live_session"
 	AccessNoRememberedBrowser AccessLevel = "no_remembered_browser"
 	AccessFresh               AccessLevel = "fresh"
+	AccessFreshStrict         AccessLevel = "fresh_strict"
 	AccessDeleteFlow          AccessLevel = "delete_flow"
 	AccessReturnFlow          AccessLevel = "return_flow"
 )
@@ -144,9 +145,9 @@ func cardRouteTable() []routeRegistration {
 		{RouteMeta{http.MethodGet, "/account/otp", CardOTP, AccessFresh, RateLimitNone}, (*Deps).handleOTPGet},
 		{RouteMeta{http.MethodPost, "/account/otp", CardOTP, AccessFresh, RateLimitCredentialChange}, (*Deps).handleOTPPost},
 
-		// 4. Recovery codes (status readable on live session; generate/delete require fresh)
+		// 4. Recovery codes (status readable on live session; generate/delete keep strict 5m fresh window)
 		{RouteMeta{http.MethodGet, "/account/recovery-codes", CardRecoveryCodes, AccessLiveSession, RateLimitNone}, (*Deps).handleRecoveryCodesGet},
-		{RouteMeta{http.MethodPost, "/account/recovery-codes", CardRecoveryCodes, AccessFresh, RateLimitCredentialChange}, (*Deps).handleRecoveryCodesPost},
+		{RouteMeta{http.MethodPost, "/account/recovery-codes", CardRecoveryCodes, AccessFreshStrict, RateLimitCredentialChange}, (*Deps).handleRecoveryCodesPost},
 
 		// 5. Download my data (fresh)
 		{RouteMeta{http.MethodGet, "/account/data", CardData, AccessFresh, RateLimitNone}, (*Deps).handleDataGet},
