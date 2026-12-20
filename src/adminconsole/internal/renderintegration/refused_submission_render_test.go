@@ -89,9 +89,9 @@ func TestRender_AdminGroupNew_ARefusalKeepsTheSwitchesAsSubmitted(t *testing.T) 
 	}
 }
 
-// ---- Users > Profile and Account > Profile ----
+// ---- Users > Profile ----
 
-// profilePageAPI is the auth server as both profile pages reach it: the user as stored, and a
+// profilePageAPI is the auth server as the profile page reaches it: the user as stored, and a
 // profile save it refuses.
 type profilePageAPI struct {
 	stored  *api.UserResponse
@@ -108,20 +108,10 @@ func (s *profilePageAPI) UpdateUserProfile(_ context.Context, _ string, _ int64,
 	return nil, refusedSave(s.refusal)
 }
 
-func (s *profilePageAPI) GetAccountProfile(_ context.Context, _ string) (*api.UserResponse, error) {
-	stored := *s.stored
-	return &stored, nil
-}
-
-func (s *profilePageAPI) UpdateAccountProfile(_ context.Context, _ string,
-	_ *api.UpdateUserProfileRequest) (*api.UserResponse, error) {
-	return nil, refusedSave(s.refusal)
-}
-
 // dateOfBirthRe matches the date-of-birth input, whatever order its attributes come in.
 var dateOfBirthRe = regexp.MustCompile(`<input[^>]* name="dateOfBirth"[^>]*>`)
 
-// profilePages are the two pages that share the profile form, each served for a refused save.
+// profilePages is the admin user profile page served for a refused save.
 func profilePages(apiClient *profilePageAPI) []struct {
 	name    string
 	handler http.HandlerFunc
@@ -144,8 +134,8 @@ func profilePages(apiClient *profilePageAPI) []struct {
 	}
 }
 
-// A refused date of birth is drawn exactly as it was typed, on both pages that share the profile
-// form, whatever it was: a date the server refuses, text that is no date, or nothing. The field
+// A refused date of birth is drawn exactly as it was typed on the admin user profile page,
+// whatever it was: a date the server refuses, text that is no date, or nothing. The field
 // used to show the stored date instead, or nothing, so a valid date sat beside "the date of birth
 // is invalid" and what was typed was gone (#562 decision 3).
 func TestRender_ProfilePages_ARefusedDateOfBirthIsDrawnAsTyped(t *testing.T) {

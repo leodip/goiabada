@@ -17,7 +17,7 @@ type userExportAPI interface {
 }
 
 // HandleExportPost answers the Download data form with the user's export, their data as one JSON
-// document the browser saves (#781 decision 7), passed through by render's export pass-through. It
+// document the browser saves (#781 decision 7), passed through by this package's export helpers. It
 // is a form's POST rather than a link because the origin check covers unsafe methods only, and the
 // session cookie rides another site's link: a forged download would put the person's data on the
 // administrator's disk and audit an export in the administrator's name.
@@ -31,7 +31,7 @@ func HandleExportPost(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		render.LiftExportWriteDeadline(w, r)
+		liftExportWriteDeadline(w, r)
 
 		id, err := strconv.ParseInt(r.PathValue("userId"), 10, 64)
 		if err != nil {
@@ -54,6 +54,6 @@ func HandleExportPost(
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		render.ServeExport(w, r, export)
+		serveExport(w, r, export)
 	}
 }
