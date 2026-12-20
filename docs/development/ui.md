@@ -685,11 +685,13 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   For form refusals, the auth server's sign-in and registration cards keep a `notice-danger`
   (`role="alert"`) above their fields, with a refused field marked `aria-invalid="true"` and
   naming the notice in its `aria-describedby` under the same `{{if .error}}` the notice renders
-  under (#845 decision 2); the `#1281` self-service account cards (`account_password.html`,
-  `account_email.html`, `account_email_verification.html`, `account_delete.html`, and the other
-  account forms) draw a refusal about a field inline as a `field-error` directly under that field
-  (`aria-invalid="true"`, `aria-describedby="<field>-error"`) and reserve the top `notice-danger`
-  (`role="alert"`) for refusals that name no field.
+  under (#845 decision 2); the `#1281` self-service cards `account_password.html`,
+  `account_email.html`, `account_email_verification.html`, `account_otp.html`, and
+  `account_delete.html` draw a refusal about a field inline as a `field-error` directly under that
+  field (`aria-invalid="true"`, `aria-describedby="<field>-error"`) and reserve the top
+  `notice-danger` (`role="alert"`) for refusals that name no field, while `account_profile.html`,
+  `account_phone.html`, `account_address.html`, and `account_picture.html` still render refusals
+  only in the top `notice-danger`.
   In the admin console, a refusal about a field is drawn
   once, directly under that field (or its options or upload row) with class `field-error` and
   `id="<field>-error"` (leaving the element type to the surrounding markup — for example, `<p>`
