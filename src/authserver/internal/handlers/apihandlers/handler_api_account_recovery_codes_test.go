@@ -46,12 +46,9 @@ func recoveryCodesGetRequest(t *testing.T) *http.Request {
 	return setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 }
 
-func recoveryCodesPostRequest(t *testing.T, password string) *http.Request {
+func recoveryCodesPostRequest(t *testing.T) *http.Request {
 	t.Helper()
-	body, err := json.Marshal(map[string]string{"password": password})
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", nil)
 	return setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 }
 
@@ -94,8 +91,8 @@ func TestHandleAccountRecoveryCodesGet_UnknownUserIs404(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
 
-// The password was correct when verified, but another request changed it
-// before this request locked the row. Neither mutation may use that proof.
+// Another request changed the password between the initial read and locking the row.
+// Under #1278 this surfaces as 409 CONCURRENT_UPDATE rather than AUTHENTICATION_FAILED.
 func TestHandleAccountRecoveryCodes_PasswordChangedBeforeLock(t *testing.T) {
 	user := recoveryCodesUser(t)
 	changed := *user
@@ -107,19 +104,17 @@ func TestHandleAccountRecoveryCodes_PasswordChangedBeforeLock(t *testing.T) {
 			datamocks.ExpectRunInTransaction(db, recoveryCodesTx)
 			db.EXPECT().GetUserByIDForUpdate(mock.Anything, recoveryCodesTx, user.ID).Return(&changed, nil).Once()
 			notifier := &recordingAccountNotifier{}
-			credentials := &countingCredentials{}
 			handler := HandleAccountRecoveryCodesPost
 			if method == http.MethodDelete {
 				handler = HandleAccountRecoveryCodesDelete
 			}
-			req := recoveryCodesPostRequest(t, recoveryCodesPassword)
+			req := recoveryCodesPostRequest(t)
 			req.Method = method
 			rr := httptest.NewRecorder()
-			handler(db, handlersmocks.NewAuditLogger(t), credentials, notifier).ServeHTTP(rr, req)
-			require.Equal(t, http.StatusBadRequest, rr.Code)
-			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
+			handler(db, handlersmocks.NewAuditLogger(t), notifier).ServeHTTP(rr, req)
+			require.Equal(t, http.StatusConflict, rr.Code)
+			assert.Equal(t, "CONCURRENT_UPDATE", errorCodeOf(t, rr))
 			assert.Empty(t, notifier.sent)
-			assert.Zero(t, credentials.failures)
 		})
 	}
 }
@@ -133,15 +128,13 @@ func TestHandleAccountRecoveryCodesDelete_AbsentSetLeavesFailuresAlone(t *testin
 	db.EXPECT().GetUserByIDForUpdate(mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
 	db.EXPECT().DeleteUserRecoveryCodes(mock.Anything, recoveryCodesTx, user.ID).Return(false, nil).Once()
 	rr := httptest.NewRecorder()
-	req := recoveryCodesPostRequest(t, recoveryCodesPassword)
+	req := recoveryCodesPostRequest(t)
 	req.Method = http.MethodDelete
 	notifier := &recordingAccountNotifier{}
-	credentials := &countingCredentials{}
-	HandleAccountRecoveryCodesDelete(db, handlersmocks.NewAuditLogger(t), credentials, notifier).ServeHTTP(rr, req)
+	HandleAccountRecoveryCodesDelete(db, handlersmocks.NewAuditLogger(t), notifier).ServeHTTP(rr, req)
 	require.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "RECOVERY_CODES_NOT_FOUND", errorCodeOf(t, rr))
 	assert.Empty(t, notifier.sent)
-	assert.Zero(t, credentials.failures)
 }
 
 // The new set replaces the old one under the user's row, answered once and audited after the
@@ -170,10 +163,9 @@ func TestHandleAccountRecoveryCodesPost_ReplacesTheSetAndAnswersItOnce(t *testin
 		"logged_in_user": recoveryCodesSubject,
 	}).Return().Run(func(mock.Arguments) { calls = append(calls, "audit") }).Once()
 
-	credentials := &countingCredentials{}
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
-		ServeHTTP(rr, recoveryCodesPostRequest(t, recoveryCodesPassword))
+	HandleAccountRecoveryCodesPost(database, auditLogger, heldNotifier(t, &heldJobs{})).
+		ServeHTTP(rr, recoveryCodesPostRequest(t))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var body api.CreateAccountRecoveryCodesResponse
@@ -187,147 +179,27 @@ func TestHandleAccountRecoveryCodesPost_ReplacesTheSetAndAnswersItOnce(t *testin
 	}
 	assert.Equal(t, []string{"begin", "lock", "replace", "commit", "audit"}, calls,
 		"the set is replaced under the user's row, and audited after the commit")
-	assert.Zero(t, credentials.failures, "a right password spends nothing")
 }
 
-// A wrong password is AUTHENTICATION_FAILED, spends the budget shared with the account's other
-// password checks, writes nothing, and audits auth_failed_pwd once with exactly user_id and
-// logged_in_user (#719).
-func TestHandleAccountRecoveryCodesPost_WrongPasswordIsRefusedAndCharged(t *testing.T) {
+// Both an empty body and `{}` are accepted on POST and DELETE (#1278).
+func TestHandleAccountRecoveryCodesPost_AcceptsEmptyJSONObject(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	user := recoveryCodesUser(t)
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
-	auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-		"user_id":        user.ID,
-		"logged_in_user": recoveryCodesSubject,
-	}).Return().Once()
+	datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
+	database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+	database.On("CountUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(10, nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, recoveryCodesTx, user.ID).Return(nil).Once()
+	database.On("ReplaceUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID, mock.Anything).Return(nil).Once()
+	auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
 
-	credentials := &countingCredentials{}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", bytes.NewReader([]byte(`{}`)))
+	req.Header.Set("Content-Type", "application/json")
+	req = setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
-		ServeHTTP(rr, recoveryCodesPostRequest(t, "Wr0ng!pass"))
-
-	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
-	assert.Equal(t, 1, credentials.failures, "a wrong password is a guess at it")
-}
-
-// An empty or omitted password compares nothing, so it is refused as wrong without spending the
-// budget (#219, #719).
-func TestHandleAccountRecoveryCodesPost_EmptyPasswordIsRefusedUncharged(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		body map[string]string
-	}{
-		{"absent", map[string]string{}},
-		{"empty", map[string]string{"password": ""}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			database := datamocks.NewDatabase(t)
-			auditLogger := handlersmocks.NewAuditLogger(t)
-			user := recoveryCodesUser(t)
-			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
-
-			encoded, err := json.Marshal(tc.body)
-			require.NoError(t, err)
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", bytes.NewReader(encoded))
-			req.Header.Set("Content-Type", "application/json")
-			req = setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
-
-			credentials := &countingCredentials{}
-			rr := httptest.NewRecorder()
-			HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
-				ServeHTTP(rr, req)
-
-			assert.Equal(t, http.StatusBadRequest, rr.Code)
-			assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
-			assert.Zero(t, credentials.failures)
-			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-		})
-	}
-}
-
-// A whitespace-only password is compared against the stored hash: the right one replaces the
-// recovery codes and spends nothing; a wrong one is answered AUTHENTICATION_FAILED, recorded as
-// one credential failure, and audited once as auth_failed_pwd with user_id and logged_in_user (#719).
-func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.T) {
-	const fifteenSpaces = "               "
-	const fourteenSpaces = "              "
-
-	t.Run("right whitespace-only password is accepted", func(t *testing.T) {
-		for _, tc := range []struct {
-			name     string
-			password string
-		}{
-			{"15 spaces", fifteenSpaces},
-			{"tab", "\t"},
-			{"carriage return and line feed", "\r\n"},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				database := datamocks.NewDatabase(t)
-				auditLogger := handlersmocks.NewAuditLogger(t)
-				hash := hashTestPassword(t, tc.password)
-				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
-				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
-
-				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
-				database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
-				database.On("CountUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(10, nil).Once()
-				database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, recoveryCodesTx, user.ID).Return(nil).Once()
-				database.On("ReplaceUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID, mock.Anything).Return(nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, map[string]interface{}{
-					"user_id":        user.ID,
-					"logged_in_user": recoveryCodesSubject,
-				}).Return().Once()
-
-				credentials := &countingCredentials{}
-				rr := httptest.NewRecorder()
-				HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
-					ServeHTTP(rr, recoveryCodesPostRequest(t, tc.password))
-
-				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-				var body api.CreateAccountRecoveryCodesResponse
-				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
-				assert.Len(t, body.RecoveryCodes, 10)
-				assert.Zero(t, credentials.failures)
-			})
-		}
-	})
-
-	t.Run("wrong whitespace-only password is refused and charged", func(t *testing.T) {
-		for _, tc := range []struct {
-			name      string
-			stored    string
-			submitted string
-		}{
-			{"spaces against a non-whitespace password", recoveryCodesPassword, "  "},
-			{"14 spaces against 15 spaces", fifteenSpaces, fourteenSpaces},
-			{"tab against 15 spaces", fifteenSpaces, "\t"},
-			{"CRLF against 15 spaces", fifteenSpaces, "\r\n"},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				database := datamocks.NewDatabase(t)
-				auditLogger := handlersmocks.NewAuditLogger(t)
-				hash := hashTestPassword(t, tc.stored)
-				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
-				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
-					"user_id":        user.ID,
-					"logged_in_user": recoveryCodesSubject,
-				}).Return().Once()
-
-				credentials := &countingCredentials{}
-				rr := httptest.NewRecorder()
-				HandleAccountRecoveryCodesPost(database, auditLogger, credentials, heldNotifier(t, &heldJobs{})).
-					ServeHTTP(rr, recoveryCodesPostRequest(t, tc.submitted))
-
-				assert.Equal(t, http.StatusBadRequest, rr.Code)
-				assert.Equal(t, "AUTHENTICATION_FAILED", errorCodeOf(t, rr))
-				assert.Equal(t, 1, credentials.failures, "a wrong whitespace-only password is charged once")
-			})
-		}
-	})
+	HandleAccountRecoveryCodesPost(database, auditLogger, heldNotifier(t, &heldJobs{})).ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 }
 
 // A user without an authenticator has no set to replace: TWO_FACTOR_NOT_ENABLED, nothing written.
@@ -338,16 +210,14 @@ func TestHandleAccountRecoveryCodesPost_NoAuthenticatorIsRefused(t *testing.T) {
 	user.OTPEnabled = false
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 
-	credentials := &countingCredentials{}
 	notifier := &recordingAccountNotifier{}
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, credentials, notifier).
-		ServeHTTP(rr, recoveryCodesPostRequest(t, recoveryCodesPassword))
+	HandleAccountRecoveryCodesPost(database, auditLogger, notifier).
+		ServeHTTP(rr, recoveryCodesPostRequest(t))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "TWO_FACTOR_NOT_ENABLED", errorCodeOf(t, rr))
 	assert.Empty(t, notifier.sent)
-	assert.Zero(t, credentials.failures)
 }
 
 // An authenticator removed between the request's read and its write: the row, read again under its
@@ -365,8 +235,8 @@ func TestHandleAccountRecoveryCodesPost_AnAuthenticatorRemovedMeanwhileStoresNot
 
 	notifier := &recordingAccountNotifier{}
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, &countingCredentials{}, notifier).
-		ServeHTTP(rr, recoveryCodesPostRequest(t, recoveryCodesPassword))
+	HandleAccountRecoveryCodesPost(database, auditLogger, notifier).
+		ServeHTTP(rr, recoveryCodesPostRequest(t))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "TWO_FACTOR_NOT_ENABLED", errorCodeOf(t, rr))
@@ -381,7 +251,7 @@ func TestHandleAccountRecoveryCodesPost_InvalidBodyIsRefused(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/account/recovery-codes", strings.NewReader("{"))
 	req = setTokenContextWithClaims(req, map[string]interface{}{"sub": recoveryCodesSubject})
 	rr := httptest.NewRecorder()
-	HandleAccountRecoveryCodesPost(database, auditLogger, &countingCredentials{}, heldNotifier(t, &heldJobs{})).ServeHTTP(rr, req)
+	HandleAccountRecoveryCodesPost(database, auditLogger, heldNotifier(t, &heldJobs{})).ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "INVALID_REQUEST_BODY", errorCodeOf(t, rr))

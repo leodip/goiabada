@@ -392,7 +392,8 @@ func TestDeviceCookie_EndingTheSessionKeepsIt(t *testing.T) {
 		{
 			name:       "the user ending it through the account API",
 			needsToken: true,
-			end: func(t *testing.T, _ *deviceFixture, browser *deviceBrowser, session record.UserSession, tokens map[string]interface{}) {
+			end: func(t *testing.T, f *deviceFixture, browser *deviceBrowser, session record.UserSession, tokens map[string]interface{}) {
+				require.NoError(t, database.SetClientTrustedFirstParty(context.Background(), nil, f.client.ID, true))
 				accessToken, ok := tokens["access_token"].(string)
 				require.True(t, ok, "the sign-in yields an access token: %v", tokens)
 				deleteThroughBrowser(t, browser, appConfig.AuthServer.BaseURL+"/api/v1/account/sessions/"+

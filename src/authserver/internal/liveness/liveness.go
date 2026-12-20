@@ -129,13 +129,15 @@ type Database interface {
 // Flow, the issuing flow refused by FlowDisabled; and Scope, the scope refused by
 // PermissionRenamed, AdministrativeScopeNotAllowed or PermissionNotHeld.
 type Verdict struct {
-	Refusal           Refusal
-	Client            *record.Client
-	User              *record.User
-	SessionIdentifier string
-	Session           *record.UserSession
-	Flow              string
-	Scope             string
+	Refusal                    Refusal
+	Client                     *record.Client
+	User                       *record.User
+	SessionIdentifier          string
+	Session                    *record.UserSession
+	Flow                       string
+	Scope                      string
+	UserPermissionScopesLoaded bool
+	UserIsAdministrator        bool
 }
 
 // Live reports whether the token is live.
@@ -688,6 +690,13 @@ func permissionAccessToken(ctx context.Context, database Database, tx *sql.Tx, t
 		if err != nil {
 			verdict.Refusal = 0
 			return verdict, errs.Wrap(err, "failed to look up the user's permissions for bearer token validation")
+		}
+		verdict.UserPermissionScopesLoaded = true
+		for _, scope := range held {
+			if permissions.IsAdministrativeScope(scope) {
+				verdict.UserIsAdministrator = true
+				break
+			}
 		}
 	} else {
 		held, err = database.GetClientPermissionScopes(ctx, tx, verdict.Client.ID)

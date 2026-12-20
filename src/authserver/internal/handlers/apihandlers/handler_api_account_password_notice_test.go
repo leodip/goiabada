@@ -72,9 +72,9 @@ func passwordNoticeSettings() *record.Settings {
 
 // passwordNoticeRequest is the change as the console sends it, carrying the request's id and
 // settings.
-func passwordNoticeRequest(t *testing.T, settings *record.Settings, current string) *http.Request {
+func passwordNoticeRequest(t *testing.T, settings *record.Settings) *http.Request {
 	t.Helper()
-	req := accountPasswordRequest(t, map[string]interface{}{"sub": passwordNoticeSubject}, current, passwordNoticeNew)
+	req := accountPasswordRequest(t, map[string]interface{}{"sub": passwordNoticeSubject}, passwordNoticeNew)
 	ctx := requestid.NewContext(req.Context(), passwordNoticeRequestID)
 	return req.WithContext(reqctx.WithSettings(ctx, settings))
 }
@@ -93,7 +93,7 @@ func stubPasswordChange(database *datamocks.Database, auditLogger *handlersmocks
 
 func passwordNoticeHandler(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, jobs *heldJobs,
 	pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) http.Handler {
-	return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+	return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 		accountnotice.New(pageRenderer, emailSender, jobs), &recordingLogoutTokens{})
 }
 
@@ -146,7 +146,7 @@ func TestHandleAccountPasswordPut_TellsTheUserAfterTheResponse(t *testing.T) {
 
 			rr := httptest.NewRecorder()
 			passwordNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).
-				ServeHTTP(rr, passwordNoticeRequest(t, passwordNoticeSettings(), passwordNoticeCurrent))
+				ServeHTTP(rr, passwordNoticeRequest(t, passwordNoticeSettings()))
 
 			// The renderer and the sender have no expectations yet, so a notice sent inside the
 			// request would already have failed the case.
@@ -194,39 +194,29 @@ func TestHandleAccountPasswordPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 		name       string
 		expectCode int
 		arrange    func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
-			user *record.User, settings *record.Settings) (current string)
+			user *record.User, settings *record.Settings)
 	}{
 		{"SMTP is off", http.StatusOK,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
-				user *record.User, settings *record.Settings) string {
+				user *record.User, settings *record.Settings) {
 				settings.SMTPEnabled = false
 				stubPasswordChange(database, auditLogger, user)
-				return passwordNoticeCurrent
 			}},
 		{"the address is unverified", http.StatusOK,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
-				user *record.User, settings *record.Settings) string {
+				user *record.User, settings *record.Settings) {
 				user.EmailVerified = false
 				stubPasswordChange(database, auditLogger, user)
-				return passwordNoticeCurrent
-			}},
-		{"the current password is wrong", http.StatusBadRequest,
-			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
-				user *record.User, settings *record.Settings) string {
-				database.On("GetUserBySubject", mock.Anything, mock.Anything, passwordNoticeSubject).Return(user, nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
-				return "not-the-password"
 			}},
 		{"the change rolls back", http.StatusInternalServerError,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
-				user *record.User, settings *record.Settings) string {
+				user *record.User, settings *record.Settings) {
 				database.On("GetUserBySubject", mock.Anything, mock.Anything, passwordNoticeSubject).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, apiRevokeTx)
 				database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, user.ID).Return(user, nil).Once()
 				database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, user.ID, mock.Anything).Return(nil).Once()
 				database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, user.ID).
 					Return(int64(0), errors.New("increment failed")).Once()
-				return passwordNoticeCurrent
 			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -235,11 +225,11 @@ func TestHandleAccountPasswordPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 			jobs := &heldJobs{}
 			user := passwordNoticeUser(t)
 			settings := passwordNoticeSettings()
-			current := tc.arrange(t, database, auditLogger, user, settings)
+			tc.arrange(t, database, auditLogger, user, settings)
 
 			rr := httptest.NewRecorder()
 			passwordNoticeHandler(database, auditLogger, jobs, handlersmocks.NewPageRenderer(t), accounthandlersmocks.NewEmailSender(t)).
-				ServeHTTP(rr, passwordNoticeRequest(t, settings, current))
+				ServeHTTP(rr, passwordNoticeRequest(t, settings))
 
 			require.Equal(t, tc.expectCode, rr.Code, rr.Body.String())
 			assert.Empty(t, jobs.jobs, "no notice is handed off")
@@ -269,7 +259,7 @@ func TestHandleAccountPasswordPut_AFailedNoticeIsAnErrorRecordAndNothingElse(t *
 
 			rr := httptest.NewRecorder()
 			passwordNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).
-				ServeHTTP(rr, passwordNoticeRequest(t, passwordNoticeSettings(), passwordNoticeCurrent))
+				ServeHTTP(rr, passwordNoticeRequest(t, passwordNoticeSettings()))
 			require.Equal(t, http.StatusOK, rr.Code, "the change is answered before the notice is attempted")
 
 			if tc.renderErr != nil {

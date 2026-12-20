@@ -129,13 +129,13 @@ func TestHandleAccountPasswordPut_HoldsThePasswordToNist(t *testing.T) {
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), "the-subject").
 				Return(&record.User{ID: 42, Email: "jane.doe@example.com", Username: "janedoe", Enabled: true, PasswordHash: currentHash}, nil).Once()
 
-			body, err := json.Marshal(map[string]string{"currentPassword": currentPassword, "newPassword": tc.password})
+			body, err := json.Marshal(map[string]string{"newPassword": tc.password})
 			require.NoError(t, err)
 			req := httptest.NewRequest(http.MethodPut, "/api/v1/account/password", bytes.NewReader(body))
 			req = setTokenContextWithClaims(nistSettings(req), map[string]interface{}{"sub": "the-subject"})
 
 			rr := httptest.NewRecorder()
-			HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), handlersmocks.NewAuditLogger(t), unlimitedCredentials{},
+			HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), handlersmocks.NewAuditLogger(t),
 				heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
 				ServeHTTP(rr, req)
 

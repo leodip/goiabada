@@ -57,13 +57,13 @@ func stubNewRecoveryCodes(database *datamocks.Database, auditLogger *handlersmoc
 
 func recoveryNoticeHandler(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, jobs *heldJobs,
 	pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) http.Handler {
-	return HandleAccountRecoveryCodesPost(database, auditLogger, &countingCredentials{},
+	return HandleAccountRecoveryCodesPost(database, auditLogger,
 		accountnotice.New(pageRenderer, emailSender, jobs))
 }
 
-func recoveryNoticeRequest(t *testing.T, settings *record.Settings, password string) *http.Request {
+func recoveryNoticeRequest(t *testing.T, settings *record.Settings) *http.Request {
 	t.Helper()
-	return withNoticeContext(recoveryCodesPostRequest(t, password), settings)
+	return withNoticeContext(recoveryCodesPostRequest(t), settings)
 }
 
 func TestHandleAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
@@ -91,7 +91,7 @@ func TestHandleAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T)
 
 			rr := httptest.NewRecorder()
 			recoveryNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).
-				ServeHTTP(rr, recoveryNoticeRequest(t, passwordNoticeSettings(), recoveryCodesPassword))
+				ServeHTTP(rr, recoveryNoticeRequest(t, passwordNoticeSettings()))
 
 			// The renderer and the sender have no expectations yet, so a notice sent inside the
 			// request would already have failed the case.
@@ -126,32 +126,26 @@ func TestHandleAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T)
 func TestHandleAccountRecoveryCodesPost_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		password   string
 		expectCode int
 		arrange    func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User,
 			settings *record.Settings)
 	}{
-		{"SMTP is off", recoveryCodesPassword, http.StatusOK,
+		{"SMTP is off", http.StatusOK,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				settings.SMTPEnabled = false
 				stubNewRecoveryCodes(database, auditLogger, user, 10)
 			}},
-		{"the address is unverified", recoveryCodesPassword, http.StatusOK,
+		{"the address is unverified", http.StatusOK,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.EmailVerified = false
 				stubNewRecoveryCodes(database, auditLogger, user, 10)
 			}},
-		{"a wrong password", "Wr0ng!pass", http.StatusBadRequest,
-			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
-				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
-			}},
-		{"no authenticator", recoveryCodesPassword, http.StatusBadRequest,
+		{"no authenticator", http.StatusBadRequest,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.OTPEnabled = false
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 			}},
-		{"the authenticator is removed meanwhile", recoveryCodesPassword, http.StatusBadRequest,
+		{"the authenticator is removed meanwhile", http.StatusBadRequest,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
@@ -159,7 +153,7 @@ func TestHandleAccountRecoveryCodesPost_SendsNoNoticeWhereNoneMayGo(t *testing.T
 				removed.OTPEnabled = false
 				database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(&removed, nil).Once()
 			}},
-		{"the replacement rolls back", recoveryCodesPassword, http.StatusInternalServerError,
+		{"the replacement rolls back", http.StatusInternalServerError,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
@@ -179,7 +173,7 @@ func TestHandleAccountRecoveryCodesPost_SendsNoNoticeWhereNoneMayGo(t *testing.T
 
 			rr := httptest.NewRecorder()
 			recoveryNoticeHandler(database, auditLogger, jobs, handlersmocks.NewPageRenderer(t), accounthandlersmocks.NewEmailSender(t)).
-				ServeHTTP(rr, recoveryNoticeRequest(t, settings, tc.password))
+				ServeHTTP(rr, recoveryNoticeRequest(t, settings))
 
 			require.Equal(t, tc.expectCode, rr.Code, rr.Body.String())
 			assert.Empty(t, jobs.jobs, "no notice is handed off")
@@ -200,7 +194,7 @@ func TestHandleAccountRecoveryCodesPost_AFailedNoticeIsOneErrorRecord(t *testing
 
 	rr := httptest.NewRecorder()
 	recoveryNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).
-		ServeHTTP(rr, recoveryNoticeRequest(t, passwordNoticeSettings(), recoveryCodesPassword))
+		ServeHTTP(rr, recoveryNoticeRequest(t, passwordNoticeSettings()))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 
 	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.RecoveryCodesReplaced, mock.Anything).

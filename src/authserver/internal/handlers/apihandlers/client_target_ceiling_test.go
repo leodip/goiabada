@@ -49,6 +49,8 @@ type clientHolding struct {
 	readsNothing bool
 	// allowed is the client's stored allowance to request the administrative scopes.
 	allowed bool
+	// trustedFirstParty is the client's stored trusted first-party switch (#1278).
+	trustedFirstParty bool
 	// clientCredentialsDisabled leaves the client credentials flow off on the target client.
 	clientCredentialsDisabled bool
 	// isPublic makes the target client a public client.
@@ -175,6 +177,16 @@ var (
 		administrator: true,
 		readsNothing:  true,
 	}
+	// A trusted first-party client holds the same target ceiling as an administrator client so
+	// manage-clients cannot redirect, alter, or read the secret of a client that can call Tier-2
+	// Account API endpoints (#1278).
+	theTrustedFirstPartyClient = clientHolding{
+		name:              "a trusted first-party client holding nothing",
+		identifier:        "target-client",
+		trustedFirstParty: true,
+		administrator:     true,
+		readsNothing:      true,
+	}
 	ordinaryClient = clientHolding{
 		name:       "an ordinary client",
 		identifier: "target-client",
@@ -208,6 +220,7 @@ func targetClient(t *testing.T, holding clientHolding) *record.Client {
 		ClientCredentialsEnabled:    !holding.clientCredentialsDisabled && !holding.isPublic,
 		ClientSecretEncrypted:       sealed,
 		AdministrativeScopesAllowed: holding.allowed,
+		TrustedFirstParty:           holding.trustedFirstParty,
 	}
 }
 
@@ -651,6 +664,7 @@ func administratorClientTargets() []clientTargetCase {
 			clientHoldingAdminGroupRole,
 			theConsoleClient,
 			theAllowedClient,
+			theTrustedFirstPartyClient,
 		} {
 			if holding.identifier == theConsoleClient.identifier && write.refusedEarlierForTheConsoleClient {
 				continue

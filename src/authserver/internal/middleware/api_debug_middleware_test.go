@@ -976,18 +976,16 @@ func TestAPIDebug_DoesNotLogARealOTPUpdateRequest(t *testing.T) {
 	otpCode := otptest.Code(t, secretKey, time.Now())
 
 	sent := api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: "SENTINEL-account-password",
-		OTPCode:  otpCode,
+		Enabled: true,
+		OTPCode: otpCode,
 	}
-	// secretKey is put on the wire by hand rather than through the struct, which no longer
-	// carries it: PUT /api/v1/account/otp now enrolls the seed the server issued and refuses a
-	// request naming one (#247). What this middleware owes is unchanged and matters slightly
-	// more for it, since a caller that has not upgraded still sends the field and its body still
-	// reaches the debug log on the way to the 400.
+	// password and secretKey are put on the wire by hand rather than through the struct, which
+	// no longer carries them (#247, #1278). What this middleware owes is unchanged and matters
+	// slightly more for it, since a caller that has not upgraded still sends those fields and
+	// its body still reaches the debug log on the way to the 400.
 	body, err := json.Marshal(map[string]interface{}{
 		"enabled":   sent.Enabled,
-		"password":  sent.Password,
+		"password":  "SENTINEL-account-password",
 		"otpCode":   sent.OTPCode,
 		"secretKey": secretKey,
 	})
@@ -999,11 +997,12 @@ func TestAPIDebug_DoesNotLogARealOTPUpdateRequest(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, sent, received,
 			"the handler must receive the credentials intact after the middleware read the body to log it")
-		// And the field the struct no longer models must still have arrived on the wire, or
+		// And the fields the struct no longer models must still have arrived on the wire, or
 		// the redaction assertions below would be asserting about a body that never carried
-		// it.
+		// them.
 		var raw map[string]json.RawMessage
 		assert.NoError(t, json.Unmarshal(body, &raw))
+		assert.Contains(t, raw, "password")
 		assert.Contains(t, raw, "secretKey")
 
 		w.Header().Set("Content-Type", "application/json")
@@ -1035,34 +1034,33 @@ func TestAPIDebug_DoesNotLogARealOTPUpdateRequest(t *testing.T) {
 	assert.Contains(t, output, redactedValue)
 }
 
-// POST /api/v1/account/deletion carries the password and a recovery code. A refused deletion
-// spends no code, so a logged one would still sign in beside the password. The body is the
-// request struct's own marshalling, so a renamed tag fails here.
-func TestAPIDebug_DoesNotLogARealAccountDeletionRequest(t *testing.T) {
+// Even if a legacy caller still posts password or recoveryCode JSON fields to an API route,
+// the debug logger redacts both values before anything reaches the log.
+func TestAPIDebug_RedactsLegacyPasswordAndRecoveryCodeBodyFields(t *testing.T) {
 	logged := logtest.CaptureSlog(t)
 
-	sent := api.DeleteAccountRequest{
-		Password:     "SENTINEL-account-password",
-		RecoveryCode: "7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC",
-	}
-	body, err := json.Marshal(sent)
+	const sentinelRecovery = "7KQ2-M9XH-4TRW-B3NP-J6VD-EGAC"
+	body, err := json.Marshal(map[string]string{
+		"password":     "SENTINEL-account-password",
+		"recoveryCode": sentinelRecovery,
+	})
 	require.NoError(t, err)
 
-	router := debugAPIRouter(t, http.MethodPost, "/deletion", func(w http.ResponseWriter, r *http.Request) {
-		var received api.DeleteAccountRequest
+	router := debugAPIRouter(t, http.MethodPost, "/legacy", func(w http.ResponseWriter, r *http.Request) {
+		var received map[string]string
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&received))
-		assert.Equal(t, sent, received,
-			"the handler must receive the credentials intact after the middleware read the body to log it")
+		assert.Equal(t, "SENTINEL-account-password", received["password"])
+		assert.Equal(t, sentinelRecovery, received["recoveryCode"])
 		w.WriteHeader(http.StatusBadRequest)
 	})
 
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/account/deletion", bytes.NewReader(body)))
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/account/legacy", bytes.NewReader(body)))
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
 
 	output := logged.Text()
 	assert.NotContains(t, output, "SENTINEL-account-password", "the account password must not reach the log")
-	assert.NotContains(t, output, sent.RecoveryCode, "nor the recovery code, which a refused deletion leaves unspent")
+	assert.NotContains(t, output, sentinelRecovery, "nor a recovery code carried in a JSON body")
 	assert.Contains(t, output, "recoveryCode")
 	assert.Contains(t, output, redactedValue)
 }

@@ -94,17 +94,32 @@ func TestAPISessionLists_PublishNoPresentationFields(t *testing.T) {
 		LastAccessed:  now.Add(-5 * time.Minute),
 	}))
 
+	// Non-admin Trusted First-Party user for Tier-2a GET /api/v1/account/sessions (#1278).
+	acctToken, _, _ := createTrustedFirstPartyUserAndToken(t)
+	acctSid := extractSidClaim(t, acctToken)
+	require.NotEmpty(t, acctSid)
+	acctSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, acctSid)
+	require.NoError(t, err)
+	require.NotNil(t, acctSession)
+	require.NoError(t, database.CreateUserSessionClient(context.Background(), nil, &record.UserSessionClient{
+		UserSessionID: acctSession.ID,
+		ClientID:      testClient.ID,
+		Started:       now.Add(-time.Hour),
+		LastAccessed:  now.Add(-5 * time.Minute),
+	}))
+
 	base := appConfig.AuthServer.BaseURL
 	for _, tc := range []struct {
-		name string
-		url  string
+		name  string
+		url   string
+		token string
 	}{
-		{"admin user sessions", base + "/api/v1/admin/users/" + strconv.FormatInt(user.ID, 10) + "/sessions"},
-		{"admin client sessions", base + "/api/v1/admin/clients/" + strconv.FormatInt(testClient.ID, 10) + "/sessions"},
-		{"account sessions", base + "/api/v1/account/sessions"},
+		{"admin user sessions", base + "/api/v1/admin/users/" + strconv.FormatInt(user.ID, 10) + "/sessions", accessToken},
+		{"admin client sessions", base + "/api/v1/admin/clients/" + strconv.FormatInt(testClient.ID, 10) + "/sessions", accessToken},
+		{"account sessions", base + "/api/v1/account/sessions", acctToken},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := makeAPIRequest(t, "GET", tc.url, accessToken, nil)
+			resp := makeAPIRequest(t, "GET", tc.url, tc.token, nil)
 			defer func() { _ = resp.Body.Close() }()
 
 			require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -159,17 +174,30 @@ func TestAPISessionLists_IsCurrentIsTrueOnAllThreeEndpoints(t *testing.T) {
 		LastAccessed:  now.Add(-5 * time.Minute),
 	}))
 
+	// Non-admin Trusted First-Party user with a second session for Tier-2a /api/v1/account/sessions (#1278).
+	acctToken, acctUser, _ := createTrustedFirstPartyUserAndToken(t)
+	acctSid := extractSidClaim(t, acctToken)
+	require.NotEmpty(t, acctSid)
+	acctSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, acctSid)
+	require.NoError(t, err)
+	require.NotNil(t, acctSession)
+	acctOther := createTestUserSession(t, acctUser.ID, fake.UUID())
+	defer func() { _ = database.DeleteUserSession(context.Background(), nil, acctOther.ID) }()
+
 	base := appConfig.AuthServer.BaseURL
 	for _, tc := range []struct {
-		name string
-		url  string
+		name    string
+		url     string
+		token   string
+		current string
+		other   string
 	}{
-		{"admin user sessions", base + "/api/v1/admin/users/" + strconv.FormatInt(user.ID, 10) + "/sessions"},
-		{"admin client sessions", base + "/api/v1/admin/clients/" + strconv.FormatInt(testClient.ID, 10) + "/sessions"},
-		{"account sessions", base + "/api/v1/account/sessions"},
+		{"admin user sessions", base + "/api/v1/admin/users/" + strconv.FormatInt(user.ID, 10) + "/sessions", accessToken, session.SessionIdentifier, other.SessionIdentifier},
+		{"admin client sessions", base + "/api/v1/admin/clients/" + strconv.FormatInt(testClient.ID, 10) + "/sessions", accessToken, session.SessionIdentifier, other.SessionIdentifier},
+		{"account sessions", base + "/api/v1/account/sessions", acctToken, acctSession.SessionIdentifier, acctOther.SessionIdentifier},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := makeAPIRequest(t, "GET", tc.url, accessToken, nil)
+			resp := makeAPIRequest(t, "GET", tc.url, tc.token, nil)
 			defer func() { _ = resp.Body.Close() }()
 
 			require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -182,11 +210,11 @@ func TestAPISessionLists_IsCurrentIsTrueOnAllThreeEndpoints(t *testing.T) {
 				byIdentifier[s.SessionIdentifier] = s.IsCurrent
 			}
 
-			isCurrent, present := byIdentifier[session.SessionIdentifier]
+			isCurrent, present := byIdentifier[tc.current]
 			require.True(t, present, "the caller's own session is missing from the list")
 			assert.True(t, isCurrent, "the caller's own session must be marked current")
 
-			wasCurrent, present := byIdentifier[other.SessionIdentifier]
+			wasCurrent, present := byIdentifier[tc.other]
 			require.True(t, present, "the second session is missing from the list")
 			assert.False(t, wasCurrent, "a session the token does not name must not be marked current")
 		})

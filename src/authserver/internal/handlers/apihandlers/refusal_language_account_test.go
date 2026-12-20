@@ -84,22 +84,21 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	smtpOn := &record.Settings{SMTPEnabled: true, SMTPHost: "smtp.example.com"}
 	smtpOff := &record.Settings{}
 
-	email := func(settings *record.Settings, body api.UpdateAccountEmailRequest, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
+	email := func(settings *record.Settings, body any, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
 		return serveAccount(http.MethodPut, "/api/v1/account/email", body, settings, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 				return HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), database, accountvalidation.NewEmailValidator(database),
-					accounthandlersmocks.NewEmailSender(t), auditLogger, unlimitedCredentials{}, testDataCipher)
+					accounthandlersmocks.NewEmailSender(t), auditLogger, testDataCipher)
 			})
 	}
-	passwordChange := func(current, next string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
-		body := api.UpdateAccountPasswordRequest{CurrentPassword: current, NewPassword: next}
+	passwordChange := func(body any, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
 		return serveAccount(http.MethodPut, "/api/v1/account/password", body, &record.Settings{PasswordPolicy: record.PasswordPolicyLow}, expect,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-				return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+				return HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
 					heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{})
 			})
 	}
@@ -135,31 +134,23 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 	assertRefusalLanguages(t, []refusalCase{
 		{
 			name:       "an email change with SMTP off",
-			serve:      email(smtpOff, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password}, nil),
+			serve:      email(smtpOff, api.UpdateAccountEmailRequest{Email: "new@example.com"}, nil),
 			status:     http.StatusBadRequest,
 			code:       "SMTP_NOT_ENABLED",
 			english:    "SMTP is not enabled",
 			portuguese: "O SMTP não está habilitado",
 		},
 		{
-			name:       "an email change with no current password",
-			serve:      email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: ""}, nil),
+			name:       "an email change carrying currentPassword",
+			serve:      email(smtpOn, map[string]any{"email": "new@example.com", "currentPassword": password}, nil),
 			status:     http.StatusBadRequest,
-			code:       "VALIDATION_ERROR",
-			english:    "Current password is required.",
-			portuguese: "A senha atual é obrigatória.",
-		},
-		{
-			name:       "an email change with a wrong current password",
-			serve:      email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: "wrong"}, callerIs(accountRefusalUser(t, password))),
-			status:     http.StatusBadRequest,
-			code:       "AUTHENTICATION_FAILED",
-			english:    "That password isn't right. Try again.",
-			portuguese: "Essa senha não está correta. Tente novamente.",
+			code:       "PASSWORD_FIELD_NOT_ACCEPTED",
+			english:    "This endpoint no longer accepts password or currentPassword. Confirm the change with a recent sign-in instead.",
+			portuguese: "Este endpoint não aceita mais password ou currentPassword. Confirme a alteração com um acesso recente.",
 		},
 		{
 			name: "an email change losing to a concurrent change",
-			serve: email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com", CurrentPassword: password},
+			serve: email(smtpOn, api.UpdateAccountEmailRequest{Email: "new@example.com"},
 				func(database *datamocks.Database) {
 					user := accountRefusalUser(t, password)
 					callerIs(user)(database)
@@ -174,28 +165,20 @@ func TestAccountEmailAndPasswordRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			portuguese: "A conta foi alterada por outra requisição depois de ser carregada. Nada foi salvo: recarregue-a e faça a alteração novamente.",
 		},
 		{
-			name:       "a password change with no current password",
-			serve:      passwordChange("", "N3wP4ss!word", nil),
-			status:     http.StatusBadRequest,
-			code:       "VALIDATION_ERROR",
-			english:    "Current password is required.",
-			portuguese: "A senha atual é obrigatória.",
-		},
-		{
 			name:       "a password change with no new password",
-			serve:      passwordChange(password, "", nil),
+			serve:      passwordChange(api.UpdateAccountPasswordRequest{NewPassword: ""}, nil),
 			status:     http.StatusBadRequest,
 			code:       "VALIDATION_ERROR",
 			english:    "New password is required.",
 			portuguese: "A nova senha é obrigatória.",
 		},
 		{
-			name:       "a password change with a wrong current password",
-			serve:      passwordChange("wrong", "N3wP4ss!word", callerIs(accountRefusalUser(t, password))),
+			name:       "a password change carrying currentPassword",
+			serve:      passwordChange(map[string]any{"currentPassword": password, "newPassword": "N3wP4ss!word"}, nil),
 			status:     http.StatusBadRequest,
-			code:       "AUTHENTICATION_FAILED",
-			english:    "That password isn't right. Try again.",
-			portuguese: "Essa senha não está correta. Tente novamente.",
+			code:       "PASSWORD_FIELD_NOT_ACCEPTED",
+			english:    "This endpoint no longer accepts password or currentPassword. Confirm the change with a recent sign-in instead.",
+			portuguese: "Este endpoint não aceita mais password ou currentPassword. Confirme a alteração com um acesso recente.",
 		},
 		{
 			name:       "a verification code sent with SMTP off",
@@ -345,7 +328,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 				func(t *testing.T, database *datamocks.Database) http.Handler {
 					auditLogger := handlersmocks.NewAuditLogger(t)
 					auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-					return HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient)
+					return HandleAccountOTPPut(database, auditLogger, testDataCipher, heldNotifier(t, &heldJobs{}))
 				})(t, acceptLanguage)
 		}
 	}
@@ -389,7 +372,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:    "an enable naming a secretKey",
-			serve:   put(map[string]interface{}{"enabled": true, "password": password, "secretKey": otpTestSecret}, nil),
+			serve:   put(map[string]interface{}{"enabled": true, "secretKey": otpTestSecret}, nil),
 			status:  http.StatusBadRequest,
 			code:    "SECRET_KEY_NOT_ACCEPTED",
 			english: "This endpoint no longer accepts a secretKey. Start an enrollment with GET /api/v1/account/otp/enrollment and submit only the code from your authenticator app.",
@@ -397,24 +380,16 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 				"e envie apenas o código do seu aplicativo autenticador.",
 		},
 		{
-			name:       "a change with no password",
-			serve:      put(map[string]interface{}{"enabled": false, "password": ""}, noEnrollment),
+			name:       "a change carrying password",
+			serve:      put(map[string]interface{}{"enabled": false, "password": password}, nil),
 			status:     http.StatusBadRequest,
-			code:       "AUTHENTICATION_FAILED",
-			english:    "That password isn't right. Try again.",
-			portuguese: "Essa senha não está correta. Tente novamente.",
-		},
-		{
-			name:       "a change with a wrong password",
-			serve:      put(map[string]interface{}{"enabled": false, "password": "wrong"}, noEnrollment),
-			status:     http.StatusBadRequest,
-			code:       "AUTHENTICATION_FAILED",
-			english:    "That password isn't right. Try again.",
-			portuguese: "Essa senha não está correta. Tente novamente.",
+			code:       "PASSWORD_FIELD_NOT_ACCEPTED",
+			english:    "This endpoint no longer accepts password or currentPassword. Confirm the change with a recent sign-in instead.",
+			portuguese: "Este endpoint não aceita mais password ou currentPassword. Confirme a alteração com um acesso recente.",
 		},
 		{
 			name:       "an enable with OTP already enabled",
-			serve:      put(map[string]interface{}{"enabled": true, "password": password, "otpCode": "123456"}, enrolled),
+			serve:      put(map[string]interface{}{"enabled": true, "otpCode": "123456"}, enrolled),
 			status:     http.StatusBadRequest,
 			code:       "OTP_ALREADY_ENABLED",
 			english:    alreadyEnabledEnglish,
@@ -422,7 +397,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an enable with no code",
-			serve:      put(map[string]interface{}{"enabled": true, "password": password, "otpCode": " "}, enrolling),
+			serve:      put(map[string]interface{}{"enabled": true, "otpCode": " "}, enrolling),
 			status:     http.StatusBadRequest,
 			code:       "OTP_CODE_REQUIRED",
 			english:    "Enter the 6-digit code from your authenticator app.",
@@ -430,7 +405,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an enable with a code of five digits",
-			serve:      put(map[string]interface{}{"enabled": true, "password": password, "otpCode": "12345"}, enrolling),
+			serve:      put(map[string]interface{}{"enabled": true, "otpCode": "12345"}, enrolling),
 			status:     http.StatusBadRequest,
 			code:       "INVALID_OTP_CODE",
 			english:    invalidCodeEnglish,
@@ -438,7 +413,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an enable with a code that is not digits",
-			serve:      put(map[string]interface{}{"enabled": true, "password": password, "otpCode": "12345a"}, enrolling),
+			serve:      put(map[string]interface{}{"enabled": true, "otpCode": "12345a"}, enrolling),
 			status:     http.StatusBadRequest,
 			code:       "INVALID_OTP_CODE",
 			english:    invalidCodeEnglish,
@@ -446,7 +421,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:    "an enable with no enrolment pending",
-			serve:   put(map[string]interface{}{"enabled": true, "password": password, "otpCode": "123456"}, noEnrollment),
+			serve:   put(map[string]interface{}{"enabled": true, "otpCode": "123456"}, noEnrollment),
 			status:  http.StatusBadRequest,
 			code:    "OTP_ENROLLMENT_NOT_PENDING",
 			english: "No OTP enrollment is pending, or the one you started has expired. Request a new one with GET /api/v1/account/otp/enrollment and try again.",
@@ -456,7 +431,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		{
 			name: "an enable with a wrong code",
 			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
-				return put(map[string]interface{}{"enabled": true, "password": password, "otpCode": wrongButWellFormedCode(t)}, enrolling)(t, acceptLanguage)
+				return put(map[string]interface{}{"enabled": true, "otpCode": wrongButWellFormedCode(t)}, enrolling)(t, acceptLanguage)
 			},
 			status: http.StatusBadRequest,
 			code:   "INVALID_OTP_CODE",
@@ -467,7 +442,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "a disable with OTP not enabled",
-			serve:      put(map[string]interface{}{"enabled": false, "password": password}, noEnrollment),
+			serve:      put(map[string]interface{}{"enabled": false}, noEnrollment),
 			status:     http.StatusBadRequest,
 			code:       "OTP_NOT_ENABLED",
 			english:    notEnabledEnglish,

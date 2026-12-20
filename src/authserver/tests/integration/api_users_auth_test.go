@@ -264,9 +264,8 @@ func TestAPIUserOTPPut_DisableResetsConsumedStep(t *testing.T) {
 	code := otptest.Code(t, secret, time.Now())
 
 	enable := api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: "Correct1!",
-		OTPCode:  code,
+		Enabled: true,
+		OTPCode: code,
 	}
 
 	// The account API enrolls the seed the server issued and no other, so both enables below have

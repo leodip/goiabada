@@ -51,14 +51,12 @@ func (d *Deps) handleDeletePost() cardHandlerFunc {
 			ctx,
 			d.Database,
 			d.AuditLogger,
-			requestFailureRecorder{limiters: d.RateLimiters, r: r},
 			notices,
 			d.LogoutTokens,
 			accountops.DeleteAccountInput{
-				Subject:          cc.user.Subject,
-				Settings:         cc.settings,
-				User:             cc.user,
-				CeremonyVerified: true,
+				Subject:  cc.user.Subject,
+				Settings: cc.settings,
+				User:     cc.user,
 			},
 		)
 		if err != nil {

@@ -75,7 +75,7 @@ func TestInitRoutes_EmailChangeMailRouting(t *testing.T) {
 		database.On("GetEmailTemplate", mock.Anything, mock.Anything, "verification_code", "en").Return((*record.EmailTemplate)(nil), nil).Once()
 		s := newServer(t, database)
 
-		body := `{"email":"` + newEmail + `","currentPassword":"` + password + `"}`
+		body := `{"email":"` + newEmail + `"}`
 		recorder := serve(s, request(capture, "/api/v1/account/email", body, accountAPIToken().Claims))
 		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
@@ -332,7 +332,7 @@ func TestInitRoutes_ConcurrentEmailChangeRequestsMailOneVerificationCode(t *test
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			body := fmt.Sprintf(`{"email":"new-%d@example.com","currentPassword":"%s"}`, i, password)
+			body := fmt.Sprintf(`{"email":"new-%d@example.com"}`, i)
 			codes[i] = serve(s, noticeTestRequest(capture, "/api/v1/account/email", body, accountAPIToken().Claims)).Code
 		}(i)
 	}

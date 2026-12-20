@@ -455,9 +455,6 @@ type RateLimiter struct {
 	// optional email removals and recovery code changes an account can make, together: each
 	// sends the user a notice.
 	accountCredentialChange *requestTier
-	// accountPassword bounds guessing at the account's own password, across all account API
-	// routes that verify it. They share a tier because they check one secret.
-	accountPassword *failureTier
 	// accountExport bounds the downloads of their own data an account can make.
 	accountExport  *requestTier
 	activate       *requestTier
@@ -601,49 +598,30 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// allows 12 an hour; this is 5, which is room for a user whose first code went to spam
 		// or expired before a slow inbox delivered it (#404).
 		emailVerificationSend: request("email_verification_send", countedByTokenUser, "", 5, 60*time.Minute),
-		// per-subject: email change requests, every request counted, the taken, the free and the
-		// refused alike. Past the password the change stores the address as pending and mails a
-		// verification code to it at once, whatever the resend cooldown (#947 decision 7), so
-		// what this bounds is one account mailing addresses it does not own: a right password
-		// spends nothing on account_password, and with self-registration on an account is one
-		// form away. 5 an hour is the send's figure, room for a typo and a change of mind, and
+		// per-subject: email change requests, every request passing the client, admin and step-up
+		// guards counted, the taken, the free and the handler-refused alike (#683, #947 decision
+		// 7, #1278). 5 an hour is the send's figure, room for a typo and a change of mind, and
 		// caps one account at 120 change requests a day on each replica: the count is held in
-		// the process, as every request tier's is, and a restart starts it again (#683).
+		// the process, as every request tier's is, and a restart starts it again. Mounted after
+		// RequireRecentAuthentication so a 401 step-up challenge spends nothing.
 		accountEmailChange: request("account_email_change", countedByTokenUser, "", 5, 60*time.Minute),
 		// per-subject: the password change, sign-in username change, optional email removal,
-		// two-factor change and recovery code changes, one shared bucket, every request
-		// counted, the refused ones included (#724
-		// decision 3). Each sends the user a notice after the response, and nothing else bounds
-		// how often an account holding its own password succeeds at them: removing an
-		// authenticator resets its used-code marker, so set-up and removal cycle without limit,
-		// and every notice is a job in the security_notice class, whose 64 in flight one account
-		// could fill and so get a victim's notice dropped. They share a bucket so
-		// taking turns between the routes buys no more notices. 10 an hour is the email change's
-		// 5 doubled: room for a password change, an authenticator set up after a mistyped code or
-		// two, and a new set of codes in one sitting, and it holds one account to 240 notices a
-		// day on each replica.
+		// two-factor change and recovery code changes, one shared bucket, every request passing
+		// the client, admin and step-up guards counted (#724 decision 3, #1278). Each sends the
+		// user a notice after the response, and every notice is a job in the security_notice
+		// class, whose 64 in flight one account could fill and so get a victim's notice dropped.
+		// They share a bucket so taking turns between the routes buys no more notices. 10 an hour
+		// is the email change's 5 doubled, holding one account to 240 notices a day on each
+		// replica. Mounted after RequireRecentAuthentication so a 401 step-up challenge spends
+		// nothing.
 		accountCredentialChange: request("account_credential_change", countedByTokenUser, "", 10, 60*time.Minute),
-		// per-subject account password failures, one bucket for the routes that check
-		// that password: PUT /api/v1/account/password, PUT /api/v1/account/username,
-		// PUT /api/v1/account/otp, PUT /api/v1/account/email, DELETE /api/v1/account/email,
-		// POST and DELETE /api/v1/account/recovery-codes and POST /api/v1/account/deletion (#404).
-		// All verify the same secret, so separate
-		// buckets would hand an attacker more guesses by alternating between them.
-		//
-		// Five rather than the ten the sign-in gate allows because the consequences are
-		// asymmetric. A lockout here costs a signed-in user a 15 minute wait on a change they
-		// can retry, where a lockout at sign-in denies access outright, and the payoff is
-		// higher: the password is the only credential guarding the removal of the account's
-		// second factor, since the disable branch takes no OTP code at all. Failures only, so
-		// a user changing their password successfully spends nothing (#113, #219).
-		accountPassword: failure("account_password", countedByTokenUser, 5, 15*time.Minute),
-		// per-subject: downloads of the account's own data, every request counted (#782 decision
-		// 5). Each reads everything about the account, every audit row in the retention period and
-		// every refresh token among it, and builds the file in memory; the step-up check in front
-		// bounds a burst in time, not in number. 5 an hour is the email change's figure: room to
-		// retry a download that failed partway, and one account held to 120 such reads a day on each
-		// replica. Mounted after the client check and the step-up check, so a request either refuses
-		// spends nothing.
+		// per-subject: downloads of the account's own data, every request passing the client,
+		// admin and step-up guards counted (#782 decision 5, #1278). Each reads everything about
+		// the account, every audit row in the retention period and every refresh token among it,
+		// and builds the file in memory; the step-up check in front bounds a burst in time, not in
+		// number. 5 an hour is the email change's figure: room to retry a download that failed
+		// partway, and one account held to 120 such reads a day on each replica. Mounted after the
+		// client, admin and step-up checks, so a request any of them refuses spends nothing.
 		accountExport: request("account_export", countedByTokenUser, "", 5, 60*time.Minute),
 		// per-IP: 10 activation operations per 5 minutes, at the three requests an activation
 		// now costs (the link's GET, the clean GET that renders the password form, and its
@@ -979,7 +957,7 @@ func (m *RateLimiter) applies(t *tier) bool {
 
 // limitFailuresPerSubject writes the body of a limiter only a failed credential check can
 // spend, keyed on the subject its tier counts by, refusing in the shape class names. LimitOTP,
-// LimitEmailVerification and LimitAccountPassword are this over their own tier (#439).
+// LimitEmailVerification is this over its own tier (#439).
 //
 // A request with no subject passes through to the handler. No subject means no bucket to key,
 // and each of the three handlers answers that request before reaching the credential: a
@@ -1099,11 +1077,9 @@ func (m *RateLimiter) LimitEmailVerificationSend(next http.Handler) http.Handler
 }
 
 // LimitAccountEmailChange rate limits the account's own email change, on the subject of the
-// access token presented. Every request counts, whatever the address and whether the password was
-// right: past the password the change mails a verification code to whatever address the user asks
-// for, whatever the resend cooldown (#947 decision 7), so a failures-only bound, which
-// LimitAccountPassword is, leaves an account holder free to mail as many addresses as they like.
-// Mounted before LimitAccountPassword, so a request this refuses never reaches the password check.
+// access token presented. Every request that passes the client, admin and step-up guards counts,
+// whatever the handler then does with it (#683, #947 decision 7, #1278). Mounted after
+// RequireRecentAuthentication so a 401 step-up challenge spends nothing.
 //
 // The subject for LimitEmailVerificationSend's reason: the account chooses the address, so a
 // per-address key would bound nothing. A request with no readable token passes through to the
@@ -1116,11 +1092,8 @@ func (m *RateLimiter) LimitAccountEmailChange(next http.Handler) http.Handler {
 // the access token presented: PUT /api/v1/account/password, PUT /api/v1/account/username,
 // DELETE /api/v1/account/email, PUT /api/v1/account/otp and POST and DELETE
 // /api/v1/account/recovery-codes, one tier over the six, which is what makes the bucket
-// shared. Every request counts, whatever the password and whether it lands, since each change
-// that lands sends the user a notice and a failures-only bound, which LimitAccountPassword is,
-// leaves one holding the right password free to make as many as they like (#724 decision 3).
-// Mounted before LimitAccountPassword, so a request that tier refuses is still counted here, and
-// a request this refuses never reaches the password check.
+// shared. Every request that passes the client, admin and step-up guards counts (#724 decision 3,
+// #1278). Mounted after RequireRecentAuthentication so a 401 step-up challenge spends nothing.
 //
 // The subject for LimitEmailVerification's reason: the budget follows the account the notices go
 // to. A request with no readable token passes through to the handler, which answers it 500
@@ -1132,35 +1105,11 @@ func (m *RateLimiter) LimitAccountCredentialChange(next http.Handler) http.Handl
 // LimitAccountExport rate limits the account's own data download, GET /api/v1/account/export, on
 // the subject of the access token presented (#782 decision 5). Every request counts: there is no
 // credential to fail, and the cost is the read and the file built in memory. Mounted after
-// RequireAdminConsoleClient and RequireRecentAuthentication, so another client's token and a user
-// sent to sign in again spend nothing. A request with no readable token passes through to the
-// handler, which answers it 500 before reading anything.
+// RequireTrustedFirstPartyClient, RefuseAdministratorAccountAPI and RequireRecentAuthentication,
+// so a request any of them refuses spends nothing (#1278). A request with no readable token passes
+// through to the handler, which answers it 500 before reading anything.
 func (m *RateLimiter) LimitAccountExport(next http.Handler) http.Handler {
 	return m.limitRequests(next, m.accountExport, rejectAPI)
-}
-
-// LimitAccountPassword rate limits the account's own password check, on the subject of the
-// access token presented. One middleware over eight routes — PUT /api/v1/account/password,
-// PUT /api/v1/account/username, PUT /api/v1/account/otp, PUT /api/v1/account/email (#404),
-// DELETE /api/v1/account/email, POST and DELETE /api/v1/account/recovery-codes (#257) and
-// POST /api/v1/account/deletion — which is what makes the bucket shared: the sharing is a property
-// of there being one tier rather than of handlers agreeing on a key.
-//
-// The OTP disable branch takes no OTP code. The password alone guards removal of the
-// authenticator, so guessing it there is enough to strip 2FA
-// (#113, #219).
-//
-// The OTP code on the enable branch is deliberately outside this bound. Only the admin console's
-// own client reaches the enable, and its token is the one handed the seed the code is verified
-// against, at GET /api/v1/account/otp/enrollment, so guessing the code gains nothing that asking
-// for it would not, and only the password check spends the budget (#247, #943 decision 2).
-//
-// The subject rather than the client IP, for LimitEmailVerification's reason: the budget has
-// to follow the account being attacked, and reaching any of them needs a valid access token
-// for that account. A request with no readable token passes through to the handler, which
-// answers it 500 before touching the password.
-func (m *RateLimiter) LimitAccountPassword(next http.Handler) http.Handler {
-	return m.limitFailuresPerSubject(next, m.accountPassword, rejectAPI)
 }
 
 // LimitAccountCardCredentialChange shares the exact account_credential_change bucket with the

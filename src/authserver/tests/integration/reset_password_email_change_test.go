@@ -55,7 +55,7 @@ func TestResetPassword_AnEmailChangeRetiresTheLinkMailedToThePreviousAddress(t *
 				require.NoError(t, database.UpdateUser(context.Background(), nil, stored))
 				return stored, accountEmailPassword, func(t *testing.T, toEmail string) {
 					askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-						api.UpdateAccountEmailRequest{Email: toEmail, CurrentPassword: accountEmailPassword})
+						api.UpdateAccountEmailRequest{Email: toEmail})
 					_ = askResp.Body.Close()
 					require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -129,7 +129,7 @@ func TestResetPassword_AskingForAnEmailChangeLeavesTheResetLinkWorking(t *testin
 
 	pending := plusAddress()
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: pending})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 

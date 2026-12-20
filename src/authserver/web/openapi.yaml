@@ -46,6 +46,19 @@ info:
       resolve the acting user from `sub`, so a client credentials token is refused with 403
       and `error_code` `USER_CONTEXT_REQUIRED`.
 
+      The Account API is split into two tiers:
+      - **Tier 1** (profile, profile picture, phone, address, legal-document acceptances,
+        recovery-code status, and sign-out preparation): open to any client holding a
+        user-bound token with `authserver:manage-account`, including administrator accounts.
+      - **Tier 2** (sessions, remembered browsers, connected clients, consents, email and
+        username changes, password changes, two-factor authentication, recovery-code
+        generation/deletion, and personal data download): reserved to clients marked
+        **Trusted First-Party** (`403 CLIENT_NOT_ALLOWED` otherwise) and non-administrator
+        accounts (`403 ADMIN_ACCOUNT_NOT_ALLOWED` otherwise). Account deletion is performed
+        only on the auth server's Delete Account card. Tier 2b mutations and data export
+        require a fresh `urn:goiabada:level2_optional` sign-in within 300 seconds
+        (`401 INSUFFICIENT_USER_AUTHENTICATION`, RFC 9470) instead of a confirmation password.
+
     ## Caching
 
     Every response from an operation in either API group carries these headers, error
@@ -5303,8 +5316,9 @@ paths:
 
         The response carries no client secret: read it from `getClientSecret`.
         `administrativeScopesAllowed` says whether the client may request the administrative
-        scopes on a user's behalf. It is read-only here and everywhere else but
-        `updateClientAdministrativeScopes`.
+        scopes on a user's behalf. `trustedFirstParty` says whether the client is marked Trusted
+        First-Party. Both are read-only here and everywhere else except
+        `updateClientAdministrativeScopes` and `updateClientTrustedFirstParty`.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
         `authserver:manage`, or `authserver:read-clients`.
@@ -6320,6 +6334,59 @@ paths:
       responses:
         '200':
           description: Allowance switched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateClientResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/clients/{id}/trusted-first-party:
+    put:
+      tags: [Clients]
+      summary: Switch whether a client is a Trusted First-Party client
+      description: |
+        Switch whether the client is marked **Trusted First-Party**. A Trusted First-Party client
+        may call Tier 2 Account API endpoints for non-administrator users, and when confidential
+        with `consentRequired` off, does not trigger the mandatory `authserver:manage-account`
+        consent screen (public Trusted First-Party clients still require consent for
+        `authserver:manage-account`). The switch takes effect immediately on already-issued access
+        tokens and subsequent refreshes.
+
+        A new client starts with `trustedFirstParty` off; the admin console's own client can never
+        be marked Trusted First-Party (`handler.client_trusted_first_party.admin_console_not_allowed`).
+        `trustedFirstParty` is required (`handler.client_trusted_first_party.trusted_first_party_required`).
+
+        The switch itself is reserved to `authserver:manage`, either way and on any client:
+        `authserver:manage-clients` is refused with `MANAGE_SCOPE_REQUIRED`. A Trusted First-Party
+        client is treated as a privileged target, so every other write to it, and reading its
+        secret, is reserved to `authserver:manage` too. Every switch leaves an
+        `updated_client_trusted_first_party` audit record.
+
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
+      operationId: updateClientTrustedFirstParty
+      parameters:
+        - $ref: '#/components/parameters/ClientIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientTrustedFirstPartyRequest'
+      responses:
+        '200':
+          description: Trusted First-Party flag switched
           content:
             application/json:
               schema:
@@ -8288,8 +8355,13 @@ paths:
       description: |
         Available in username and mixed modes. The previous name is immediately available for reuse.
         A verified mailbox receives a security notice when mail is available.
-        Confirm with the current password. A remembered-browser grant requires a fresh sign-in.
-        The account password and credential change limits apply.
+
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), and requires a fresh sign-in
+        within 300 seconds at `urn:goiabada:level2_optional` or above with no `remembered_browser`
+        `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, evaluated before rate limiting). Does not
+        accept `password` or `currentPassword` (`400 PASSWORD_FIELD_NOT_ACCEPTED`). Counts against
+        `account_credential_change` (10 per hour per account).
       operationId: changeAccountUsername
       requestBody:
         required: true
@@ -8313,7 +8385,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The username is already taken (`USERNAME_ALREADY_EXISTS`) or another request changed the account during password confirmation (`CONCURRENT_UPDATE`).
+          description: The username is already taken (`USERNAME_ALREADY_EXISTS`) or another request changed the account concurrently (`CONCURRENT_UPDATE`).
           content:
             application/json:
               schema:
@@ -8329,16 +8401,15 @@ paths:
       summary: Remove your optional email address
       description: |
         Requires a username. Cancels pending changes and invalidates verification and password
-        reset codes. Available even when SMTP is off.
-        Confirm with the current password. A remembered-browser grant requires a fresh sign-in.
-        The account password and credential change limits apply.
+        reset codes. Available even when SMTP is off. Accepts an empty body or `{}` and refuses
+        `password` or `currentPassword` with `400 PASSWORD_FIELD_NOT_ACCEPTED`.
+
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), and requires a fresh sign-in
+        within 300 seconds at `urn:goiabada:level2_optional` or above with no `remembered_browser`
+        `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, evaluated before rate limiting). Counts
+        against `account_credential_change` (10 per hour per account).
       operationId: removeAccountEmail
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RemoveEmailRequest'
       responses:
         '200':
           description: Email address removed
@@ -8355,7 +8426,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Another request changed the account during password confirmation. The error code is `CONCURRENT_UPDATE`; nothing was saved.
+          description: Another request changed the account concurrently. The error code is `CONCURRENT_UPDATE`; nothing was saved.
           content:
             application/json:
               schema:
@@ -8378,26 +8449,21 @@ paths:
 
         Sites that collect no account email addresses return 400
         with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
-        Requires the current password, checked before the address: an empty
-        one is a 400 with error_code `VALIDATION_ERROR`, a wrong one a 400 with error_code
-        `AUTHENTICATION_FAILED` that counts against the `account_password` failure limit, shared
-        with email removal, sign-in username, password, two-factor and recovery-code changes and
-        the account's deletion.
+        Does not accept `password` or `currentPassword` (`400 PASSWORD_FIELD_NOT_ACCEPTED`).
 
         Submitting the address the account already has changes nothing, leaves any pending change
         as it is, mails nothing, and answers 200 with the user as stored. Asking does not report
         whether another account holds the requested address; uniqueness is checked when the code
-        is submitted. The operation is also limited to 5 requests per hour per account, answered
-        429, whatever the address and whether or not the password was right, and whether or not
-        the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+        is submitted. The operation is limited to 5 requests per hour per account
+        (`account_email_change`), answered 429, whether or not the rate limiter
+        (`GOIABADA_AUTHSERVER_RATELIMITER_ENABLED`) is on.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
-        checked or any email is sent. Refreshing the original grant does not satisfy the challenge:
-        obtain a new authorization grant with `prompt=login` and those `acr_values`, then ask the
-        user to confirm the change again. This check imposes no age limit on ordinary unmarked
-        grants.
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), and requires a fresh sign-in
+        within 300 seconds at `urn:goiabada:level2_optional` or above with no `remembered_browser`
+        `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, evaluated before rate limiting). Refreshing
+        the original grant does not satisfy the challenge: obtain a new authorization grant with
+        `prompt=login` and those `acr_values`, then ask the user to confirm the change again.
       operationId: updateAccountEmail
       requestBody:
         required: true
@@ -8448,7 +8514,9 @@ paths:
         answers 200 with the user as stored and changes nothing, leaving any verification code
         waiting for the current address in place.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`). A token whose `amr` claim
+        carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
         `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before cancelling any
         pending change. Refreshing the original grant does not satisfy the challenge: obtain a new
@@ -8506,12 +8574,15 @@ paths:
         answered 429, whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED)
         is on.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`). A token whose `amr` claim
+        carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
         `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before issuing or mailing
-        any code. Refreshing the original grant does not satisfy the challenge: obtain a new
-        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
-        the action again. This check imposes no age limit on ordinary unmarked grants.
+        any code (after the rate limiter). Refreshing the original grant does not satisfy the
+        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`,
+        then ask the user to confirm the action again. This check imposes no age limit on ordinary
+        unmarked grants.
       operationId: sendAccountEmailVerification
       responses:
         '200':
@@ -8564,12 +8635,15 @@ paths:
         Sites that collect no account email addresses return 400
         with `VALIDATION_ERROR`. Otherwise, disabled SMTP returns 400 with `SMTP_NOT_ENABLED`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`). A token whose `amr` claim
+        carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
         `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before checking the code or
-        updating the account. Refreshing the original grant does not satisfy the challenge: obtain a
-        new authorization grant with `prompt=login` and those `acr_values`, then ask the user to
-        confirm the action again. This check imposes no age limit on ordinary unmarked grants.
+        updating the account (after the rate limiter). Refreshing the original grant does not
+        satisfy the challenge: obtain a new authorization grant with `prompt=login` and those
+        `acr_values`, then ask the user to confirm the action again. This check imposes no age limit
+        on ordinary unmarked grants.
       operationId: verifyAccountEmail
       requestBody:
         required: true
@@ -8671,21 +8745,19 @@ paths:
       tags: [Account]
       summary: Change own password
       description: |
-        Change the password. Requires the current password: a wrong one is a 400 with error_code
-        AUTHENTICATION_FAILED that counts against the `account_password` failure limit, shared with
-        email changes and removal, sign-in username, two-factor and recovery-code changes and the
-        account's deletion. The new password must meet the configured password policy. The operation
-        is also limited to 10 requests per hour per account, together with email removal, sign-in
-        username and OTP changes and recovery code changes, answered 429, whether or not the
-        password was right, and whether or not
-        the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+        Change the password. The new password must meet the configured password policy. Does not
+        accept `password` or `currentPassword` (`400 PASSWORD_FIELD_NOT_ACCEPTED`).
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
-        checked. Refreshing the original grant does not satisfy the challenge: obtain a new
-        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
-        the change again. This check imposes no age limit on ordinary unmarked grants.
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), and requires a fresh sign-in
+        within 300 seconds at `urn:goiabada:level2_optional` or above with no `remembered_browser`
+        `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, evaluated before rate limiting). Refreshing
+        the original grant does not satisfy the challenge: obtain a new authorization grant with
+        `prompt=login` and those `acr_values`, then ask the user to confirm the change again.
+
+        Counts against `account_credential_change` (10 requests per hour per account), shared with
+        email removal, sign-in username, OTP and recovery-code changes, whether or not the rate
+        limiter (`GOIABADA_AUTHSERVER_RATELIMITER_ENABLED`) is on.
       operationId: updateAccountPassword
       requestBody:
         required: true
@@ -8727,19 +8799,12 @@ paths:
         user has already scanned. A pending enrollment lasts 15 minutes, after which the next call
         issues a new one.
 
-        Only a token issued to the admin console's own client may call this, since the secret is
-        the one the user's authenticator runs on. Another client's user token that carries
-        `authserver:manage-account` is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever other
-        scopes it carries, and the `WWW-Authenticate` header says `error="insufficient_scope"`. To
-        have its users set up an authenticator, an app requires `urn:goiabada:level2_mandatory` at
-        sign-in, or sends them to the admin console's **Account**, **Two-factor authentication**
-        page.
-
-        A console token whose `amr` claim carries `remembered_browser` or a malformed value is
-        refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge
-        naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before reading the
-        user or issuing a setup secret. Refreshing the original grant does not satisfy the
-        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`.
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), and requires a fresh sign-in
+        within 300 seconds at `urn:goiabada:level2_optional` or above with no `remembered_browser`
+        `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`). Refreshing the original grant does not
+        satisfy the challenge: obtain a new authorization grant with `prompt=login` and those
+        `acr_values`.
       operationId: getAccountOTPEnrollment
       responses:
         '200':
@@ -8764,31 +8829,30 @@ paths:
       tags: [Account]
       summary: Enable/disable OTP
       description: |
-        Enables or disables TOTP for the authenticated user. Requires password verification, and
-        when enabling, a current code from the authenticator.
+        Enables or disables TOTP for the authenticated user. When enabling, requires a current
+        6-digit code from the authenticator. Does not accept `password` or `currentPassword`
+        (`400 PASSWORD_FIELD_NOT_ACCEPTED`).
 
-        A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`). A wrong password
-        counts against the `account_password` rate limit, shared with the account's password,
-        sign-in username, email and recovery-code changes, email removal and its deletion. Every
-        request counts against the `account_credential_change` rate limit, 10 per hour per account,
-        shared with the account's password and sign-in username changes, email removal and changes
-        to recovery codes.
+        Tier 2b (both enabling and disabling): accepts only a Trusted First-Party client
+        (`403 CLIENT_NOT_ALLOWED`) and a non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`),
+        and requires a fresh sign-in within 300 seconds at `urn:goiabada:level2_optional` or above
+        with no `remembered_browser` `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, evaluated before
+        rate limiting and body parsing). Refreshing the original grant does not satisfy the
+        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`, then
+        ask the user to confirm the change again.
+
+        Every request that passes the Tier-2b guard counts against `account_credential_change`
+        (10 per hour per account), shared with password and sign-in username changes, email removal
+        and changes to recovery codes.
 
         Enabling completes the enrollment issued by `GET /api/v1/account/otp/enrollment`: the code
         is verified against the seed the server issued and that seed is what gets enrolled. Call the
         enrollment endpoint first. Returns 400 if no enrollment is pending or the one started has
         expired (`OTP_ENROLLMENT_NOT_PENDING`).
 
-        Only a token issued to the admin console's own client may enable, as only it is handed the
-        enrollment. An enable sent with another client's user token that carries
-        `authserver:manage-account` is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever other
-        scopes it carries, and the `WWW-Authenticate` header says `error="insufficient_scope"`.
-        Disabling is open to any client's token that sends the password.
-
         The code is accepted from the authenticator's current 30-second step or the one before it.
         A code that matches only the step after is refused with 400 (`OTP_CLOCK_AHEAD`), whose
-        `error_description` asks the user to check the device's time.
-        It spends none of the `account_password` limit and uses up no code.
+        `error_description` asks the user to check the device's time. It uses up no code.
 
         This request must not carry a `secretKey`. One that does is refused with 400
         (`SECRET_KEY_NOT_ACCEPTED`) rather than having the field ignored, because a caller sending
@@ -8809,14 +8873,6 @@ paths:
         and at introspection, and records `revoked_password_grants` with `reason`
         `two_factor_enabled` when at least one token was revoked. Browser sign-in tokens are
         untouched.
-
-        On both enabling and disabling, a token whose `amr` claim carries `remembered_browser` or a
-        malformed value is refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's
-        step-up challenge naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`
-        before credentials are checked (after body parsing and, for an enable, the console-client
-        check). Refreshing the original grant does not satisfy the challenge: obtain a new
-        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
-        the change again.
       operationId: updateAccountOTP
       requestBody:
         required: true
@@ -8858,9 +8914,10 @@ paths:
       tags: [Account]
       summary: Read recovery code status
       description: |
-        Returns whether the user can generate recovery codes, how many exist and remain
-        unused, and whether verification is locked out. Accepts remembered-browser grants.
-        No password is required. This operation never returns the codes themselves.
+        Tier 1: returns whether the user can generate recovery codes, how many exist and remain
+        unused, and whether verification is locked out. Accepts remembered-browser grants,
+        non-Trusted First-Party clients, and administrator accounts. No password is required.
+        This operation never returns the codes themselves.
       operationId: getAccountRecoveryCodes
       responses:
         '200':
@@ -8883,32 +8940,22 @@ paths:
       tags: [Account]
       summary: Create a new set of recovery codes
       description: |
-        Only the admin console's own client can generate recovery codes. Other clients
-        receive 403 (`CLIENT_NOT_ALLOWED`) before rate limiting. Direct users to
-        **Account**, **Recovery codes** in the admin console.
+        Creates ten single-use recovery codes. Show the codes immediately. Only their hashes are
+        stored. All previous codes stop working and the failure count resets. Existing sessions and
+        second factors stay unchanged. Accepts an empty body or `{}` and refuses `password` or
+        `currentPassword` with `400 PASSWORD_FIELD_NOT_ACCEPTED`. A user without a second factor
+        receives `400 TWO_FACTOR_NOT_ENABLED`.
 
-        Send the user's current password to create ten single-use codes. Show the codes
-        immediately. Only their hashes are stored. All previous codes stop working and the
-        failure count resets. Existing sessions and second factors stay unchanged.
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), and requires a fresh sign-in
+        within 300 seconds at `urn:goiabada:level2_optional` or above with no `remembered_browser`
+        `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, evaluated before rate limiting). Refreshing
+        the original grant does not satisfy the challenge: obtain a new authorization grant with
+        `prompt=login` and those `acr_values`, then ask the user to confirm the change again.
 
-        A wrong or empty password returns 400 (`AUTHENTICATION_FAILED`). A user without
-        a second factor receives 400 (`TWO_FACTOR_NOT_ENABLED`). A wrong password counts
-        against the shared `account_password` limit. Each console request counts against
-        `account_credential_change` (10 per hour per account).
-
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
-        checked. Refreshing the original grant does not satisfy the challenge: obtain a new
-        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
-        the change again.
+        Each request that passes the Tier-2b guard counts against `account_credential_change`
+        (10 per hour per account).
       operationId: createAccountRecoveryCodes
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChangeAccountRecoveryCodesRequest'
       responses:
         '200':
           description: The new set of recovery codes
@@ -8932,28 +8979,21 @@ paths:
       tags: [Account]
       summary: Delete recovery codes
       description: |
-        Send the user's current password to remove all recovery codes, including used
-        or disabled codes. The failure count resets. Existing sessions and second factors
-        stay unchanged. Any client with `authserver:manage-account` can call this operation.
+        Removes all recovery codes, including used or disabled codes. The failure count resets.
+        Existing sessions and second factors stay unchanged. Accepts an empty body or `{}` and
+        refuses `password` or `currentPassword` with `400 PASSWORD_FIELD_NOT_ACCEPTED`. If there is
+        no set to delete, returns `400 RECOVERY_CODES_NOT_FOUND`.
 
-        A wrong or empty password returns 400 (`AUTHENTICATION_FAILED`). If there is no
-        set to delete, the server returns 400 (`RECOVERY_CODES_NOT_FOUND`). A wrong password
-        counts against the shared `account_password` limit. Each request counts against
-        `account_credential_change` (10 per hour per account).
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), and requires a fresh sign-in
+        within 300 seconds at `urn:goiabada:level2_optional` or above with no `remembered_browser`
+        `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, evaluated before rate limiting). Refreshing
+        the original grant does not satisfy the challenge: obtain a new authorization grant with
+        `prompt=login` and those `acr_values`, then ask the user to confirm the change again.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
-        checked. Refreshing the original grant does not satisfy the challenge: obtain a new
-        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
-        the change again.
+        Each request that passes the Tier-2b guard counts against `account_credential_change`
+        (10 per hour per account).
       operationId: deleteAccountRecoveryCodes
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChangeAccountRecoveryCodesRequest'
       responses:
         '200':
           description: The recovery codes were deleted
@@ -8974,84 +9014,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
-  /api/v1/account/deletion:
-    post:
-      tags: [Account]
-      summary: Delete own account
-      description: |
-        Deletes the authenticated user's account, at once. This can't be undone. Requires the
-        user's password and, while two-factor authentication is on, a current code from the
-        authenticator (`otpCode`) or one of the user's recovery codes (`recoveryCode`), not both.
-
-        The deletion removes the user's profile, password, authenticator, recovery codes, picture,
-        groups, permissions, attributes, consents, remembered browsers and every session they have,
-        so their refresh tokens are revoked and their access tokens are refused from then on. The
-        user is emailed that their account was deleted, when SMTP is configured and their address
-        is verified.
-
-        Only a token issued to the admin console's own client may call this. Any other client's
-        token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes, and the
-        `WWW-Authenticate` header says `error="insufficient_scope"`. When an administrator has
-        turned off **Let users delete their own account**, the request is refused with 403
-        (`ACCOUNT_DELETION_DISABLED`).
-
-        The last enabled user holding `authserver:manage` can't delete their account: the request is
-        refused with 409 (`LAST_ADMINISTRATOR`).
-
-        A wrong or empty password is refused with 400 (`AUTHENTICATION_FAILED`). With two-factor
-        authentication on, no code is refused with 400 (`OTP_CODE_REQUIRED`), a wrong, already used
-        or next-step authenticator code with 400 (`INVALID_OTP_CODE`), and a wrong, used or
-        disabled recovery code with 400 (`INVALID_RECOVERY_CODE`). Wrong and used codes count
-        toward the same 100 consecutive failures as at sign-in. At that limit the recovery
-        codes are disabled until replaced. Both codes at once are refused with 400
-        (`VALIDATION_ERROR`). A refused deletion spends no recovery code.
-
-        A wrong password, authenticator code or recovery code counts against the `account_password`
-        rate limit, shared with the account's password, sign-in username, two-factor and email
-        changes, email removal and recovery code changes.
-
-        A console token whose `amr` claim carries `remembered_browser` or a malformed value is
-        refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge
-        naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials
-        are checked or the account is deleted. Refreshing the original grant does not satisfy the
-        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`,
-        then ask the user to confirm the deletion again. This check imposes no age limit on
-        ordinary unmarked grants.
-      operationId: deleteAccount
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeleteAccountRequest'
-      responses:
-        '200':
-          description: The account was deleted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SuccessResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/UnauthorizedStepUp'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          description: |
-            The user is the last enabled user holding authserver:manage. error_code is
-            LAST_ADMINISTRATOR; nothing was deleted. Grant authserver:manage to another user first.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
-
   /api/v1/account/export:
     get:
       tags: [Account]
@@ -9065,9 +9027,9 @@ paths:
         `managementId` and the internal numeric row id (unlike
         `GET /api/v1/account/remembered-browsers`).
 
-        Only a token issued to the admin console's own client may call this. Any other client's
-        token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes and however recent
-        its sign-in, and the `WWW-Authenticate` header says `error="insufficient_scope"`.
+        Tier 2b: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`), whatever scopes the token
+        carries and however recent its sign-in.
 
         The token's sign-in must be at most 300 seconds old, by its `auth_time`, at
         `urn:goiabada:level2_optional` or above, by its `acr` (with a second factor—a one-time code
@@ -9084,7 +9046,7 @@ paths:
         `prompt=login` and those `acr_values`, and ask the user to confirm the action again.
 
         Each download counts against the `account_export` rate limit, 5 per hour for each user; a
-        request refused by the client or the sign-in check spends nothing.
+        request refused by the client, administrator, or sign-in check spends nothing.
       operationId: exportAccount
       parameters:
         - name: Accept-Encoding
@@ -9149,7 +9111,11 @@ paths:
     get:
       tags: [Account]
       summary: List own consents
-      description: Get all OAuth consents granted by the authenticated user
+      description: |
+        Get all OAuth consents granted by the authenticated user.
+
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: getAccountConsents
       responses:
         '200':
@@ -9179,7 +9145,9 @@ paths:
         holds with that client are revoked too, offline ones included, and so are the user's
         authorization codes with that client not yet redeemed, and the auth server tries to tell
         the client with a logout token. Answers 404 when the consent does not exist, or another
-        request deleted it first and left nothing to end.
+        request deleted it first and left nothing to end. Tier 2a: accepts only a Trusted
+        First-Party client (`403 CLIENT_NOT_ALLOWED`) and a non-administrator account
+        (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: deleteAccountConsent
       parameters:
         - name: id
@@ -9226,6 +9194,9 @@ paths:
 
         A client holding only an authorization code not yet redeemed is not listed, but
         disconnecting it still revokes the code.
+
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: getAccountConnectedClients
       responses:
         '200':
@@ -9269,6 +9240,9 @@ paths:
 
         Answers 404 when the client does not exist, or when the user held nothing with it to end;
         such a call changes nothing and tells nobody.
+
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: deleteAccountConnectedClient
       parameters:
         - name: clientId
@@ -9337,7 +9311,9 @@ paths:
         Use `managementId` to forget a browser. Browser and operating system labels are approximate.
         Times are in UTC (RFC 3339). `lastUsedAt` is null until the first use.
 
-        Requires a user-bound token with `authserver:manage-account`.
+        Tier 2a: requires a user-bound token with `authserver:manage-account` issued to a Trusted
+        First-Party client (`403 CLIENT_NOT_ALLOWED`) for a non-administrator account
+        (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: getAccountRememberedBrowsers
       responses:
         '200':
@@ -9368,7 +9344,9 @@ paths:
         `{"success": true}` whether an entry was deleted or the supplied `managementId` was
         malformed, matched no entry, was already forgotten, or belonged to another user.
 
-        Requires a user-bound token with `authserver:manage-account`.
+        Tier 2a: requires a user-bound token with `authserver:manage-account` issued to a Trusted
+        First-Party client (`403 CLIENT_NOT_ALLOWED`) for a non-administrator account
+        (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: forgetAccountRememberedBrowser
       parameters:
         - name: managementId
@@ -9405,7 +9383,9 @@ paths:
         After verifying live authorization and owner existence, returns `200` with
         `{"success": true}` even when the user has no remembered browsers.
 
-        Requires a user-bound token with `authserver:manage-account`.
+        Tier 2a: requires a user-bound token with `authserver:manage-account` issued to a Trusted
+        First-Party client (`403 CLIENT_NOT_ALLOWED`) for a non-administrator account
+        (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: forgetAllAccountRememberedBrowsers
       responses:
         '200':
@@ -9431,6 +9411,9 @@ paths:
         Get the caller's live sessions, each with its device, IP address and the identifiers of the
         clients it authorized. Sessions that have passed the configured idle timeout or maximum
         lifetime are left out. `isCurrent` marks the session the calling token was issued through.
+
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: getAccountSessions
       responses:
         '200':
@@ -9460,6 +9443,9 @@ paths:
         with 403 FORBIDDEN, whether or not it is still live. One of the caller's own sessions that
         has passed the configured idle timeout or maximum lifetime is already gone: it is answered
         with 404, as an id naming no session is, and nothing is revoked.
+
+        Tier 2a: accepts only a Trusted First-Party client (`403 CLIENT_NOT_ALLOWED`) and a
+        non-administrator account (`403 ADMIN_ACCOUNT_NOT_ALLOWED`).
       operationId: deleteAccountSession
       parameters:
         - name: id
@@ -10090,20 +10076,18 @@ components:
         `FORBIDDEN` means the requested account resource belongs to another user. The operation
         returns 403 even though the caller's token is valid.
 
-        CLIENT_NOT_ALLOWED answers a token issued to any client but the
-        admin console's own on the Account operations only that client may
-        call: `deleteAccount`, `exportAccount`, `getAccountOTPEnrollment`, and
-        `updateAccountOTP` when it turns two-factor authentication on.
-        ACCOUNT_DELETION_DISABLED comes
-        from `deleteAccount` while an administrator has turned off **Let
-        users delete their own account**.
+        `CLIENT_NOT_ALLOWED` answers a token issued to a client that is not marked **Trusted
+        First-Party** on any Tier 2 Account API operation. `ADMIN_ACCOUNT_NOT_ALLOWED` answers an
+        administrator account on any Tier 2 Account API operation; administrators manage their own
+        sensitive account settings directly on the auth server.
 
         `MANAGE_SCOPE_REQUIRED` means only `authserver:manage` permits the change.
         A user, group or client with any administrative permission on `authserver` is an
         administrator. Permissions count directly, through roles and through groups and
         their roles, even for public clients or clients with the client credentials flow off.
-        The admin console's client and clients allowed to request administrative scopes
-        are also administrators. A token without `authserver:manage` gets this error when it
+        The admin console's client, clients allowed to request administrative scopes, and
+        Trusted First-Party clients are also privileged targets. A token without `authserver:manage`
+        gets this error when it
           - grants or revokes an administrative permission, directly, through
             a role, or by moving a user or client into or out of a group that holds one
             (directly or through a role), or deletes such a group or role;
@@ -10112,12 +10096,12 @@ components:
             permissions, roles, deletion), an administrative group (settings,
             attributes, members, client members, permissions, roles, deletion), an
             administrative role (identifier, description, token settings, visibility, permissions,
-            deletion), or an administrator client (settings, authentication,
-            flows, redirect URIs, sign-out redirect URIs, back-channel logout,
+            deletion), or an administrator or Trusted First-Party client (settings, authentication,
+            flows, redirect URIs, sign-out redirect URIs, account return URIs, back-channel logout,
             DPoP, brand, web origins, token settings, groups, permissions, roles,
             introspection resources, logo, deletion);
-          - switches whether a client may request the administrative scopes,
-            on or off, on any client;
+          - switches whether a client may request the administrative scopes or is Trusted
+            First-Party, on or off, on any client;
           - adds the `authserver` resource to a client's introspection
             resources;
           - reads an administrator client's secret, or reads or sets the
@@ -10138,7 +10122,7 @@ components:
 
       headers:
         WWW-Authenticate:
-          description: An insufficient_scope challenge in the scheme the token was sent with, Bearer or DPoP, on every refusal but FORBIDDEN and ACCOUNT_DELETION_DISABLED, which omit it.
+          description: An insufficient_scope challenge in the scheme the token was sent with, Bearer or DPoP, on every refusal but FORBIDDEN, which omits it.
           schema:
             type: string
       content:
@@ -13572,6 +13556,9 @@ components:
         administrativeScopesAllowed:
           type: boolean
           description: Read-only. True when the client may request the administrative authserver scopes on a user's behalf; always true for the admin console's own client. Switched through PUT /api/v1/admin/clients/{id}/administrative-scopes, with authserver:manage alone
+        trustedFirstParty:
+          type: boolean
+          description: Read-only. True when the client is marked Trusted First-Party for Tier 2 Account API access (and manage-account consent exemption when confidential); always false for the admin console's own client. Switched through PUT /api/v1/admin/clients/{id}/trusted-first-party, with authserver:manage alone
         brandId:
           type: integer
           format: int64
@@ -13709,6 +13696,7 @@ components:
         - dpopBoundAccessTokens
         - createdViaDcr
         - administrativeScopesAllowed
+        - trustedFirstParty
         - brandId
         - showLogo
         - showDisplayName
@@ -13874,6 +13862,11 @@ components:
           description: >-
             Whether the administrative policy lets the caller switch whether this client may request
             the administrative scopes. True only when the token carries `authserver:manage`.
+        switchTrustedFirstParty:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller switch whether this client is Trusted
+            First-Party. True only when the token carries `authserver:manage`.
         setBackchannelLogoutUri:
           type: boolean
           description: >-
@@ -13888,6 +13881,7 @@ components:
         - change
         - readOrReplaceSecret
         - switchAdministrativeScopes
+        - switchTrustedFirstParty
         - setBackchannelLogoutUri
         - addAuthServerToIntrospection
 
@@ -14271,6 +14265,14 @@ components:
         allowed:
           type: boolean
           description: Whether the client may request the administrative authserver scopes. Required; false on the admin console's own client is refused
+
+    UpdateClientTrustedFirstPartyRequest:
+      type: object
+      required: [trustedFirstParty]
+      properties:
+        trustedFirstParty:
+          type: boolean
+          description: Whether the client is a Trusted First-Party client. Required; true on the admin console's own client is refused
 
     UpdateClientPermissionsRequest:
       type: object
@@ -16404,34 +16406,20 @@ components:
 
     ChangeUsernameRequest:
       type: object
-      required: [username, currentPassword]
+      required: [username]
       properties:
         username:
           type: string
           description: An empty string removes the username in mixed mode if the user has an email address.
-        currentPassword:
-          type: string
-          format: password
-
-    RemoveEmailRequest:
-      type: object
-      required: [currentPassword]
-      properties:
-        currentPassword:
-          type: string
-          format: password
 
     UpdateAccountEmailRequest:
       type: object
       required:
         - email
-        - currentPassword
       properties:
         email:
           type: string
           format: email
-        currentPassword:
-          type: string
 
     VerifyAccountEmailRequest:
       type: object
@@ -16478,11 +16466,8 @@ components:
     UpdateAccountPasswordRequest:
       type: object
       required:
-        - currentPassword
         - newPassword
       properties:
-        currentPassword:
-          type: string
         newPassword:
           type: string
           description: >-
@@ -16518,13 +16503,9 @@ components:
       type: object
       required:
         - enabled
-        - password
       properties:
         enabled:
           type: boolean
-        password:
-          type: string
-          description: Current password for verification
         otpCode:
           type: string
           description: >-
@@ -16569,34 +16550,6 @@ components:
           maximum: 10
           description: How many of the user's recovery codes are unused, 0 to 10.
       required: [eligible, total, remaining, lockedOut]
-
-    ChangeAccountRecoveryCodesRequest:
-      type: object
-      properties:
-        password:
-          type: string
-          description: The user's current password.
-      required:
-        - password
-
-    DeleteAccountRequest:
-      type: object
-      properties:
-        password:
-          type: string
-          description: The user's current password.
-        otpCode:
-          type: string
-          description: >-
-            A current 6-digit code from the user's authenticator. Required while two-factor
-            authentication is on, unless recoveryCode is sent instead.
-        recoveryCode:
-          type: string
-          description: >-
-            One of the user's unused recovery codes, in place of otpCode. Send one or the other,
-            not both.
-      required:
-        - password
 
     CreateAccountRecoveryCodesResponse:
       type: object

@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -176,9 +177,13 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				if verdict.User != nil {
 					ctx = reqctx.WithActingUserID(ctx, verdict.User.ID)
 					ctx = reqctx.WithActingUserOTP(ctx, verdict.User.OTPEnabled)
+					if verdict.UserPermissionScopesLoaded {
+						ctx = reqctx.WithActingUserIsAdministrator(ctx, verdict.UserIsAdministrator)
+					}
 				}
 				if verdict.Client != nil {
 					ctx = reqctx.WithValidatedClientID(ctx, verdict.Client.ID)
+					ctx = reqctx.WithValidatedClientTrustedFirstParty(ctx, verdict.Client.IsTrustedFirstParty())
 				}
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
@@ -200,10 +205,8 @@ func (ActingUser) ActingUserID(ctx context.Context) (int64, bool) {
 }
 
 // RequireAdminConsoleClient admits only an access token issued to the admin console's own client,
-// whatever else the token carries. It is the route guard of the Account API operations that only the
-// console's own pages may call, such as deleting the account (#783 decision 3): a client the user
-// granted authserver:manage-account still reaches the rest of the Account API, but not these.
-// PUT /api/v1/account/otp runs it from its handler, over an enable alone (#943 decision 2).
+// whatever else the token carries. It guards POST /api/v1/sessions/verification-policy (#1171,
+// #1278).
 //
 // It reads the token's client_id claim, which every access token carries (RFC 9068 section 2.2),
 // matched exactly as the token endpoint matches a client identifier. Mounted after
@@ -229,6 +232,72 @@ func (m *BearerToken) RequireAdminConsoleClient() func(http.Handler) http.Handle
 					"client_id", jwtToken.StringClaim("client_id"))
 				m.refusals.forbidden(w, r, "CLIENT_NOT_ALLOWED",
 					"This endpoint accepts only access tokens issued to the admin console's own client.", schemesOf(r.Context()))
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// RequireTrustedFirstPartyClient admits only an access token whose live issuing client (resolved
+// per request by RequireValidSession / liveness.AccessToken) has TrustedFirstParty enabled (#1278).
+// Disabling the switch revokes Tier-2 Account API access immediately on already-issued tokens.
+//
+// The refusal is 403 CLIENT_NOT_ALLOWED with RFC 6750 section 3.1's insufficient_scope challenge.
+func (m *BearerToken) RequireTrustedFirstPartyClient() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			jwtToken, ok := reqctx.BearerTokenFrom(r.Context())
+			if !ok {
+				m.refusals.missing(w, r)
+				return
+			}
+
+			trusted, loaded := reqctx.ValidatedClientTrustedFirstPartyFrom(r.Context())
+			if !loaded || !trusted {
+				slog.WarnContext(r.Context(), "rejecting bearer token: issuing client is not a trusted first-party client",
+					"client_id", jwtToken.StringClaim("client_id"))
+				m.refusals.forbidden(w, r, "CLIENT_NOT_ALLOWED",
+					"This endpoint accepts only access tokens issued to a trusted first-party client.", schemesOf(r.Context()))
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// RefuseAdministratorAccountAPI refuses any Tier-2 Account API call whenever the acting user holds
+// any administrative permission (directly, through a role, or through a group), as established from
+// live permission scopes by RequireValidSession / liveness.AccessToken (#1278).
+//
+// It answers 403 ADMIN_ACCOUNT_NOT_ALLOWED (distinct from CLIENT_NOT_ALLOWED) so a Trusted
+// First-Party app can direct administrators to authserver's single-card account screens. If mounted
+// without RequireValidSession populating the administrator flag (a wiring fault), it fails closed
+// with 500.
+func (m *BearerToken) RefuseAdministratorAccountAPI() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			jwtToken, ok := reqctx.BearerTokenFrom(r.Context())
+			if !ok {
+				m.refusals.missing(w, r)
+				return
+			}
+
+			isAdmin, loaded := reqctx.ActingUserIsAdministratorFrom(r.Context())
+			if !loaded {
+				m.refusals.internalError(w, r, errs.New("administrator status not loaded on request context"), "")
+				return
+			}
+			if isAdmin {
+				attrs := []any{"client_id", jwtToken.StringClaim("client_id")}
+				if userID, hasUser := reqctx.ActingUserIDFrom(r.Context()); hasUser {
+					attrs = append(attrs, "user_id", userID)
+				}
+				slog.WarnContext(r.Context(), "rejecting bearer token: administrator accounts cannot call tier-2 account api endpoints", attrs...)
+				m.refusals.forbidden(w, r, "ADMIN_ACCOUNT_NOT_ALLOWED",
+					"Administrator accounts cannot use this Account API endpoint. Manage this setting directly on the auth server.", schemesOf(r.Context()))
 				return
 			}
 

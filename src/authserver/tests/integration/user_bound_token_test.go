@@ -138,7 +138,7 @@ func createImpersonatingClientCredentialsToken(t *testing.T, subject string, per
 func TestUserBoundToken_ClientCredentialsCannotActAsUser(t *testing.T) {
 	// Account API fixture: a real user whose subject doubles as a valid client identifier.
 	accountSubject := newUserSubjectValidAsClientIdentifier(t)
-	accountUser, accountPassword := createUserWithSubject(t, accountSubject)
+	accountUser, _ := createUserWithSubject(t, accountSubject)
 	originalEmail := accountUser.Email
 
 	// /userinfo fixture: a SECOND colliding pair, and one token shared by both subtests.
@@ -168,9 +168,7 @@ func TestUserBoundToken_ClientCredentialsCannotActAsUser(t *testing.T) {
 
 		attemptedEmail := strings.ToLower(fake.LetterN(9)) + "@attacker.example.com"
 		resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email",
-			// The user's real password, so that with the guard removed the change would
-			// succeed rather than stop at the password check (#404).
-			accessToken, api.UpdateAccountEmailRequest{Email: attemptedEmail, CurrentPassword: accountPassword})
+			accessToken, api.UpdateAccountEmailRequest{Email: attemptedEmail})
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusForbidden, resp.StatusCode)

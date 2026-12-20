@@ -1,11 +1,9 @@
 package apihandlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
-	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -41,27 +39,19 @@ func HandleAccountRecoveryCodesGet(database accountRecoveryCodesDatabase) http.H
 	}
 }
 
-// Check the password before revealing whether a primary or a set exists.
-func recoveryCodesOwner(w http.ResponseWriter, r *http.Request, database accountRecoveryCodesDatabase,
-	auditLogger AuditLogger, credentialFailures CredentialFailureRecorder) (*record.User, string) {
+func recoveryCodesOwner(w http.ResponseWriter, r *http.Request, database accountRecoveryCodesDatabase) (*record.User, string) {
 	_, subject, ok := accountCaller(w, r)
 	if !ok {
 		return nil, ""
 	}
 
-	var req api.ChangeAccountRecoveryCodesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+	if !decodeAccountMutationBody(w, r, nil, true, false) {
 		return nil, ""
 	}
 
 	user, err := accountops.GetProfile(r.Context(), database, subject)
 	if err != nil {
 		writeAccountOpsError(w, r, err)
-		return nil, ""
-	}
-
-	if !verifyAccountPassword(w, r, user, subject, req.Password, auditLogger, credentialFailures, errcode.AccountPasswordIncorrect) {
 		return nil, ""
 	}
 
@@ -72,11 +62,10 @@ func recoveryCodesOwner(w http.ResponseWriter, r *http.Request, database account
 func HandleAccountRecoveryCodesPost(
 	database accountRecoveryCodesDatabase,
 	auditLogger AuditLogger,
-	credentialFailures CredentialFailureRecorder,
 	notifier AccountNotifier,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, subject := recoveryCodesOwner(w, r, database, auditLogger, credentialFailures)
+		user, subject := recoveryCodesOwner(w, r, database)
 		if user == nil {
 			return
 		}
@@ -99,9 +88,9 @@ func HandleAccountRecoveryCodesPost(
 
 // HandleAccountRecoveryCodesDelete - DELETE /api/v1/account/recovery-codes
 func HandleAccountRecoveryCodesDelete(database accountRecoveryCodesDatabase, auditLogger AuditLogger,
-	credentialFailures CredentialFailureRecorder, notifier AccountNotifier) http.HandlerFunc {
+	notifier AccountNotifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, subject := recoveryCodesOwner(w, r, database, auditLogger, credentialFailures)
+		user, subject := recoveryCodesOwner(w, r, database)
 		if user == nil {
 			return
 		}

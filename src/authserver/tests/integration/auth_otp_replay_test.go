@@ -350,9 +350,8 @@ func TestAuthOTP_APIEnrolmentCodeIsRefusedAtVerification(t *testing.T) {
 
 	enableURL := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
 	resp := makeAPIRequest(t, "PUT", enableURL, accessToken, api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: "Correct1!",
-		OTPCode:  codeC,
+		Enabled: true,
+		OTPCode: codeC,
 	})
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)

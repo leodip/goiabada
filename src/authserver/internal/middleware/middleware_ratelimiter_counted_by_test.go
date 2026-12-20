@@ -43,7 +43,6 @@ func TestRateLimiter_EveryTierDeclaresWhatItCountsBy(t *testing.T) {
 		"email_verification_send":   countedByTokenUser,
 		"account_email_change":      countedByTokenUser,
 		"account_credential_change": countedByTokenUser,
-		"account_password":          countedByTokenUser,
 		"account_export":            countedByTokenUser,
 	}
 

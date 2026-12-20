@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// All manage-account clients can read status and delete a set. Only the console
-// can create a set and receive the plaintext codes (#1262).
+// GET /api/v1/account/recovery-codes is Tier 1; POST and DELETE are Tier 2b (Trusted First-Party
+// only, fresh RFC 9470 confirmation, no password body, #1278).
 const recoveryCodesURL = "/api/v1/account/recovery-codes"
 
 // enableOTPForRecoveryCodesTest turns two-factor authentication on for the account user through the
@@ -29,7 +29,7 @@ func enableOTPForRecoveryCodesTest(t *testing.T, accessToken string, userID int6
 	resetOTPStateForTest(t, userID)
 	secret := getOTPEnrollment(t, accessToken).SecretKey
 	status, body := putAccountOTP(t, accessToken, api.UpdateAccountOTPRequest{
-		Enabled: true, Password: "Correct1!", OTPCode: otptest.Code(t, secret, time.Now()),
+		Enabled: true, OTPCode: otptest.Code(t, secret, time.Now()),
 	})
 	require.Equal(t, http.StatusOK, status, body)
 	var enabled api.UpdateAccountOTPResponse
@@ -60,10 +60,9 @@ func recoveryStatus(t *testing.T, accessToken string) api.AccountRecoveryCodesRe
 	return got
 }
 
-func postRecoveryCodes(t *testing.T, accessToken string, password string) (int, []byte) {
+func postRecoveryCodes(t *testing.T, accessToken string) (int, []byte) {
 	t.Helper()
-	resp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+recoveryCodesURL, accessToken,
-		api.ChangeAccountRecoveryCodesRequest{Password: password})
+	resp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+recoveryCodesURL, accessToken, nil)
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -109,7 +108,7 @@ func TestAPIAccountRecoveryCodesPost_ReplacesTheSet(t *testing.T) {
 	require.NoError(t, err)
 	extra := seedExtraSessionForOTPTest(t, userID)
 
-	status, body := postRecoveryCodes(t, accessToken, "Correct1!")
+	status, body := postRecoveryCodes(t, accessToken)
 	require.Equal(t, http.StatusOK, status, string(body))
 	var created api.CreateAccountRecoveryCodesResponse
 	require.NoError(t, json.Unmarshal(body, &created))
@@ -135,16 +134,19 @@ func TestAPIAccountRecoveryCodesPost_ReplacesTheSet(t *testing.T) {
 	assert.Equal(t, 9, getRecoveryCodesRemaining(t, accessToken), "the caller's own token still works")
 }
 
-func TestAPIAccountRecoveryCodesPost_WrongPasswordIsRefused(t *testing.T) {
+func TestAPIAccountRecoveryCodesPost_PasswordFieldIsRefused(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
 	codes := enableOTPForRecoveryCodesTest(t, accessToken, userID)
 
-	status, body := postRecoveryCodes(t, accessToken, "WrongPwd!")
-	assert.Equal(t, http.StatusBadRequest, status)
+	resp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+recoveryCodesURL, accessToken, map[string]any{"password": "Correct1!"})
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	var errResp api.ErrorResponse
 	require.NoError(t, json.Unmarshal(body, &errResp))
-	assert.Equal(t, "AUTHENTICATION_FAILED", errResp.ErrorCode)
+	assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
 	assert.NotContains(t, string(body), "recoveryCodes")
 	assert.True(t, claimRecoveryCodeForTest(t, userID, codes[0]), "the set is left as it was")
 }
@@ -152,10 +154,9 @@ func TestAPIAccountRecoveryCodesPost_WrongPasswordIsRefused(t *testing.T) {
 func TestAPIAccountRecoveryCodesPost_NoAuthenticatorIsRefused(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)
-	setUserPasswordForOTP(t, userID, "Correct1!")
 	resetOTPStateForTest(t, userID)
 
-	status, body := postRecoveryCodes(t, accessToken, "Correct1!")
+	status, body := postRecoveryCodes(t, accessToken)
 	assert.Equal(t, http.StatusBadRequest, status)
 	var errResp api.ErrorResponse
 	require.NoError(t, json.Unmarshal(body, &errResp))
@@ -168,42 +169,54 @@ func TestAPIAccountRecoveryCodes_ClientAccessAndDeletion(t *testing.T) {
 	useMailpitSMTP(t)
 	other, user := getUserAccessTokenWithAccountScope(t)
 	givePassword(t, user, "Correct1!")
-	console := consoleAccessToken(t, user, "Correct1!")
+	tfp := trustedFirstPartyAccountToken(t, user, "Correct1!")
 	stored, err := database.GetUserByID(t.Context(), nil, user.ID)
 	require.NoError(t, err)
 	stored.EmailVerified = true
 	giveAuthenticator(t, stored)
 	giveRecoveryCodes(t, user.ID)
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		resp := makeAPIRequest(t, method, appConfig.AuthServer.BaseURL+"/api/v1/account/otp/recovery-codes", console, nil)
+		resp := makeAPIRequest(t, method, appConfig.AuthServer.BaseURL+"/api/v1/account/otp/recovery-codes", tfp, nil)
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	}
-	status, body := postRecoveryCodes(t, other, "wrong")
+	status, body := postRecoveryCodes(t, other)
 	require.Equal(t, http.StatusForbidden, status, string(body))
 	assert.Contains(t, string(body), "CLIENT_NOT_ALLOWED")
-	assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventAuthFailedPwd))
 	assert.Empty(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesCreated))
+
+	// GET is Tier 1 so a non-TFP client can read status.
 	assert.Equal(t, api.AccountRecoveryCodesResponse{Eligible: true, Total: 10, Remaining: 10}, recoveryStatus(t, other))
-	remove := func(password string, want int) {
-		t.Helper()
-		resp := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, other, api.ChangeAccountRecoveryCodesRequest{Password: password})
-		defer func() { _ = resp.Body.Close() }()
-		raw, readErr := io.ReadAll(resp.Body)
-		require.NoError(t, readErr)
-		require.Equal(t, want, resp.StatusCode, string(raw))
-		if want == http.StatusOK {
-			assert.JSONEq(t, `{"success":true}`, string(raw))
-		} else {
-			assert.Contains(t, string(raw), "AUTHENTICATION_FAILED")
-		}
-	}
-	remove("wrong", http.StatusBadRequest)
-	remove("Correct1!", http.StatusOK)
+
+	// DELETE is Tier 2b so a non-TFP client is refused.
+	delOther := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, other, nil)
+	rawOther, readErr := io.ReadAll(delOther.Body)
+	_ = delOther.Body.Close()
+	require.NoError(t, readErr)
+	require.Equal(t, http.StatusForbidden, delOther.StatusCode, string(rawOther))
+	assert.Contains(t, string(rawOther), "CLIENT_NOT_ALLOWED")
+
+	// DELETE with a password field is refused loudly.
+	delWithPwd := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, tfp, map[string]any{"password": "Correct1!"})
+	rawPwd, readErr := io.ReadAll(delWithPwd.Body)
+	_ = delWithPwd.Body.Close()
+	require.NoError(t, readErr)
+	require.Equal(t, http.StatusBadRequest, delWithPwd.StatusCode, string(rawPwd))
+	assert.Contains(t, string(rawPwd), "PASSWORD_FIELD_NOT_ACCEPTED")
+
+	// DELETE with empty body succeeds for the Trusted First-Party client.
+	delResp := makeAPIRequest(t, http.MethodDelete, appConfig.AuthServer.BaseURL+recoveryCodesURL, tfp, nil)
+	rawDel, readErr := io.ReadAll(delResp.Body)
+	_ = delResp.Body.Close()
+	require.NoError(t, readErr)
+	require.Equal(t, http.StatusOK, delResp.StatusCode, string(rawDel))
+	assert.JSONEq(t, `{"success":true}`, string(rawDel))
+
 	assert.Equal(t, api.AccountRecoveryCodesResponse{Eligible: true}, recoveryStatus(t, other))
 	assert.Len(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesDeleted), 1)
 	require.Len(t, awaitMailWithSubject(t, user.Email, "Your recovery codes were removed", 1), 1)
-	status, body = postRecoveryCodes(t, console, "Correct1!")
+
+	status, body = postRecoveryCodes(t, tfp)
 	require.Equal(t, http.StatusOK, status, string(body))
 	assert.Len(t, auditEventsOfTypeForUser(t, user.ID, audit.EventRecoveryCodesCreated), 1)
 	require.Len(t, awaitMailWithSubject(t, user.Email, recoveryCodesCreatedSubjectEn, 1), 1)

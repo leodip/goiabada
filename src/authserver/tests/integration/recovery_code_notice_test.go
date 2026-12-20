@@ -160,7 +160,7 @@ func consoleNoticeUser(t *testing.T, locale string, verified bool) (string, *rec
 	require.NoError(t, database.CreateUser(ctx, nil, u))
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, u.ID) })
 	assignPermissionToUser(t, u.ID, authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier))
-	return consoleAccessToken(t, u, passwordNoticeCurrent), u
+	return trustedFirstPartyAccountToken(t, u, passwordNoticeCurrent), u
 }
 
 func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
@@ -180,7 +180,7 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 			accessToken, u := consoleNoticeUser(t, tc.locale, true)
 			oldCodes := setUpAuthenticatorOnTheAccountPages(t, accessToken)
 
-			status, body := postRecoveryCodes(t, accessToken, passwordNoticeCurrent)
+			status, body := postRecoveryCodes(t, accessToken)
 			require.Equal(t, http.StatusOK, status, string(body))
 			var created api.CreateAccountRecoveryCodesResponse
 			require.NoError(t, json.Unmarshal(body, &created))
@@ -197,24 +197,25 @@ func TestAPIAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 	}
 }
 
-// A new set refused for a wrong password, and one for an unverified address, tell nothing, read
+// A new set refused (sending a password field), and one for an unverified address, tell nothing, read
 // once a verified user's new set, made after them, has been told.
 func TestAPIAccountRecoveryCodesPost_SendsNothingWhereNoneMayGo(t *testing.T) {
 	useMailpitSMTP(t)
 
 	refusedToken, refused := consoleNoticeUser(t, "en", true)
 	setUpAuthenticatorOnTheAccountPages(t, refusedToken)
-	status, body := postRecoveryCodes(t, refusedToken, "Not-the-password-1")
-	require.Equal(t, http.StatusBadRequest, status, string(body))
+	resp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+recoveryCodesURL, refusedToken, map[string]any{"password": passwordNoticeCurrent})
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
 	unverifiedToken, unverified := consoleNoticeUser(t, "en", false)
 	setUpAuthenticatorOnTheAccountPages(t, unverifiedToken)
-	status, body = postRecoveryCodes(t, unverifiedToken, passwordNoticeCurrent)
+	status, body := postRecoveryCodes(t, unverifiedToken)
 	require.Equal(t, http.StatusOK, status, string(body))
 
 	verifiedToken, verified := consoleNoticeUser(t, "en", true)
 	setUpAuthenticatorOnTheAccountPages(t, verifiedToken)
-	status, body = postRecoveryCodes(t, verifiedToken, passwordNoticeCurrent)
+	status, body = postRecoveryCodes(t, verifiedToken)
 	require.Equal(t, http.StatusOK, status, string(body))
 
 	require.Len(t, awaitMailWithSubject(t, verified.Email, recoveryCodesReplacedSubjectEn, 1), 1,

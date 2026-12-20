@@ -3,6 +3,7 @@ package accountops
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -127,7 +128,7 @@ func ListRememberedBrowsers(ctx context.Context, database RememberedBrowsersList
 		Now:          now,
 	})
 	if err != nil {
-		if isErrorIs(err, rememberedbrowser.ErrOwnerNotFound) {
+		if errors.Is(err, rememberedbrowser.ErrOwnerNotFound) {
 			return nil, ErrUserNotFound
 		}
 		return nil, err

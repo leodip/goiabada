@@ -29,7 +29,7 @@ func TestAPIAccountEmailPendingDelete_CancelsAndAuditsOnce(t *testing.T) {
 
 	pending := strings.ToLower(fake.LetterN(8)) + "@example.com"
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: pending})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 	oldCode := latestEmailedVerificationCode(t, pending, 1)
@@ -88,7 +88,7 @@ func TestAPIAccountEmailPendingDelete_WorksWithSMTPOff(t *testing.T) {
 
 	pending := strings.ToLower(fake.LetterN(8)) + "@example.com"
 	askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-		api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+		api.UpdateAccountEmailRequest{Email: pending})
 	_ = askResp.Body.Close()
 	require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -180,7 +180,7 @@ func TestAPIAdminEmailOperations_DiscardPendingEmailChange(t *testing.T) {
 		accessToken, u := accountEmailUserWithPassword(t)
 		pending := strings.ToLower(fake.LetterN(8)) + "@example.com"
 		askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-			api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+			api.UpdateAccountEmailRequest{Email: pending})
 		_ = askResp.Body.Close()
 		require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -206,7 +206,7 @@ func TestAPIAdminEmailOperations_DiscardPendingEmailChange(t *testing.T) {
 		accessToken, u := accountEmailUserWithPassword(t)
 		pending := strings.ToLower(fake.LetterN(8)) + "@example.com"
 		askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-			api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+			api.UpdateAccountEmailRequest{Email: pending})
 		_ = askResp.Body.Close()
 		require.Equal(t, http.StatusOK, askResp.StatusCode)
 
@@ -242,7 +242,7 @@ func TestAPIAdminEmailOperations_DiscardPendingEmailChange(t *testing.T) {
 		accessToken, u := accountEmailUserWithPassword(t)
 		pending := strings.ToLower(fake.LetterN(8)) + "@example.com"
 		askResp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/email", accessToken,
-			api.UpdateAccountEmailRequest{Email: pending, CurrentPassword: accountEmailPassword})
+			api.UpdateAccountEmailRequest{Email: pending})
 		_ = askResp.Body.Close()
 		require.Equal(t, http.StatusOK, askResp.StatusCode)
 

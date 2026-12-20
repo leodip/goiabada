@@ -152,8 +152,8 @@ func expectNotice(pageRenderer *handlersmocks.PageRenderer, emailSender *account
 
 func accountOTPNoticeHandler(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, jobs *heldJobs,
 	pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) http.Handler {
-	return HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher,
-		accountnotice.New(pageRenderer, emailSender, jobs), admitEveryClient, admitEveryClient)
+	return HandleAccountOTPPut(database, auditLogger, testDataCipher,
+		accountnotice.New(pageRenderer, emailSender, jobs))
 }
 
 func TestHandleAccountOTPPut_TellsTheUserAnAuthenticatorWasSetUp(t *testing.T) {
@@ -178,7 +178,7 @@ func TestHandleAccountOTPPut_TellsTheUserAnAuthenticatorWasSetUp(t *testing.T) {
 
 			rr := httptest.NewRecorder()
 			accountOTPNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).ServeHTTP(rr,
-				withNoticeContext(accountOTPEnableRequest(t, otpNoticeSubject, otpNoticePassword, currentOTPCode(t)),
+				withNoticeContext(accountOTPEnableRequest(t, otpNoticeSubject, currentOTPCode(t)),
 					passwordNoticeSettings()))
 
 			// The renderer and the sender have no expectations yet, so a notice sent inside the
@@ -232,7 +232,7 @@ func TestHandleAccountOTPPut_TellsTheUserAnAuthenticatorWasRemoved(t *testing.T)
 
 			rr := httptest.NewRecorder()
 			accountOTPNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).ServeHTTP(rr,
-				withNoticeContext(accountOTPDisableRequest(t, otpNoticeSubject, otpNoticePassword), passwordNoticeSettings()))
+				withNoticeContext(accountOTPDisableRequest(t, otpNoticeSubject), passwordNoticeSettings()))
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 
@@ -258,41 +258,29 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 		expectCode int
 		arrange    func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
 			user *record.User, settings *record.Settings)
-		password string
 	}{
 		{"set up with SMTP off", true, http.StatusOK,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				settings.SMTPEnabled = false
 				stubOTPEnable(database, auditLogger, user)
-			}, ""},
+			}},
 		{"set up with an unverified address", true, http.StatusOK,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.EmailVerified = false
 				stubOTPEnable(database, auditLogger, user)
-			}, ""},
+			}},
 		{"turned off with SMTP off", false, http.StatusOK,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				settings.SMTPEnabled = false
 				user.OTPEnabled = true
 				stubOTPRemove(database, auditLogger, user, "GetUserBySubject", otpNoticeSubject)
-			}, ""},
+			}},
 		{"turned off with an unverified address", false, http.StatusOK,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.EmailVerified = false
 				user.OTPEnabled = true
 				stubOTPRemove(database, auditLogger, user, "GetUserBySubject", otpNoticeSubject)
-			}, ""},
-		{"set up with a wrong password", true, http.StatusBadRequest,
-			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
-				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
-			}, "wrong-password"},
-		{"turned off with a wrong password", false, http.StatusBadRequest,
-			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
-				user.OTPEnabled = true
-				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
-				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, mock.Anything).Return().Once()
-			}, "wrong-password"},
+			}},
 		{"set up losing its compare-and-set", true, http.StatusBadRequest,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
@@ -302,7 +290,7 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 					Return(false, nil).Once()
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).
 					Return(&record.User{ID: user.ID, Enabled: true, OTPEnabled: true}, nil).Once()
-			}, ""},
+			}},
 		{"turned off losing its compare-and-set", false, http.StatusBadRequest,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.OTPEnabled = true
@@ -311,7 +299,7 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(false, nil).Once()
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).
 					Return(&record.User{ID: user.ID, Enabled: true, OTPEnabled: false}, nil).Once()
-			}, ""},
+			}},
 		{"set up rolling back", true, http.StatusInternalServerError,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), otpNoticeSubject).Return(user, nil).Once()
@@ -321,7 +309,7 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 					Return(true, nil).Once()
 				database.On("IncrementUserLevel2Generation", mock.Anything, otpDisableTx, user.ID).
 					Return(int64(0), errors.New("increment failed")).Once()
-			}, ""},
+			}},
 		{"turned off rolling back", false, http.StatusInternalServerError,
 			func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User, settings *record.Settings) {
 				user.OTPEnabled = true
@@ -329,7 +317,7 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 				datamocks.ExpectRunInTransaction(database, otpDisableTx)
 				database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.Level2Generation).Return(true, nil).Once()
 				database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(errors.New("reset failed")).Once()
-			}, ""},
+			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -338,15 +326,11 @@ func TestHandleAccountOTPPut_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 			settings := passwordNoticeSettings()
 			user := otpNoticeUser(t)
 			tc.arrange(t, database, auditLogger, user, settings)
-			password := tc.password
-			if password == "" {
-				password = otpNoticePassword
-			}
 			var req *http.Request
 			if tc.enable {
-				req = accountOTPEnableRequest(t, otpNoticeSubject, password, currentOTPCode(t))
+				req = accountOTPEnableRequest(t, otpNoticeSubject, currentOTPCode(t))
 			} else {
-				req = accountOTPDisableRequest(t, otpNoticeSubject, password)
+				req = accountOTPDisableRequest(t, otpNoticeSubject)
 			}
 
 			rr := httptest.NewRecorder()
@@ -373,7 +357,7 @@ func TestHandleAccountOTPPut_AFailedNoticeIsOneErrorRecord(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	accountOTPNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender).ServeHTTP(rr,
-		withNoticeContext(accountOTPDisableRequest(t, otpNoticeSubject, otpNoticePassword), passwordNoticeSettings()))
+		withNoticeContext(accountOTPDisableRequest(t, otpNoticeSubject), passwordNoticeSettings()))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 
 	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.OTPDisabled, mock.Anything).

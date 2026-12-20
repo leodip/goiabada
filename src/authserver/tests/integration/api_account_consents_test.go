@@ -20,7 +20,7 @@ import (
 )
 
 func TestAPIAccountConsentsGet_Success(t *testing.T) {
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
+	accessToken, u, _ := createTrustedFirstPartyUserAndToken(t)
 
 	// Create a client and a consent for this user
 	client := &record.Client{
@@ -80,7 +80,7 @@ func TestAPIAccountConsentsGet_Success(t *testing.T) {
 // when that screen shows it: an administrator's name and description shown, and a self-registered
 // client's own name, marked unverified and not repeated as its description.
 func TestAPIAccountConsentsGet_NamesClientsAsTheConsentScreenDid(t *testing.T) {
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
+	accessToken, u, _ := createTrustedFirstPartyUserAndToken(t)
 
 	named := &record.Client{
 		ClientIdentifier: "acct-consents-named-" + fake.UUID()[:8],
@@ -163,7 +163,7 @@ func TestAPIAccountConsentsGet_UnauthorizedAndScope(t *testing.T) {
 }
 
 func TestAPIAccountConsentDelete_Success(t *testing.T) {
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
+	accessToken, u, _ := createTrustedFirstPartyUserAndToken(t)
 
 	// Create a client and consent for this user
 	client := &record.Client{
@@ -209,7 +209,7 @@ func TestAPIAccountConsentDelete_Success(t *testing.T) {
 func TestAPIAccountConsentDelete_RevokesTheClientsRefreshTokens(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
+	accessToken, u, _ := createTrustedFirstPartyUserAndToken(t)
 
 	// The fixture signs the same user in to two more clients through the password form, so the
 	// user needs a password the test knows. A narrow write of the hash, which revokes nothing.
@@ -239,7 +239,7 @@ func TestAPIAccountConsentDelete_RevokesTheClientsRefreshTokens(t *testing.T) {
 func TestAPIAccountConsentDelete_RefusesACodeIssuedBeforeTheWithdrawal(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	adminToken, _ := createAdminClientWithToken(t)
-	accessToken, u := getUserAccessTokenWithAccountScope(t)
+	accessToken, u, _ := createTrustedFirstPartyUserAndToken(t)
 
 	password := fake.Password(8)
 	passwordHashed := hashTestPassword(t, password)
@@ -308,7 +308,7 @@ func TestAPIAccountConsentDelete_RefusesACodeIssuedBeforeTheWithdrawal(t *testin
 
 func TestAPIAccountConsentDelete_ForbiddenOnOtherUser(t *testing.T) {
 	// Create token for user1
-	accessToken, user1 := getUserAccessTokenWithAccountScope(t)
+	accessToken, user1, _ := createTrustedFirstPartyUserAndToken(t)
 
 	// Create another user (user2)
 	user2 := &record.User{
@@ -366,7 +366,7 @@ func TestAPIAccountConsentDelete_ForbiddenOnOtherUser(t *testing.T) {
 }
 
 func TestAPIAccountConsentDelete_NotFoundAndBadID(t *testing.T) {
-	accessToken, _ := getUserAccessTokenWithAccountScope(t)
+	accessToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 
 	// Not found
 	urlNF := appConfig.AuthServer.BaseURL + "/api/v1/account/consents/999999999"

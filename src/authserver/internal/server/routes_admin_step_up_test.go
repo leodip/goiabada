@@ -96,6 +96,7 @@ var expectedProtectedAdminRoutesBase = []string{
 	"PUT /api/v1/admin/clients/{id}/permissions",
 	"PUT /api/v1/admin/clients/{id}/introspection-resources",
 	"PUT /api/v1/admin/clients/{id}/administrative-scopes",
+	"PUT /api/v1/admin/clients/{id}/trusted-first-party",
 	"PUT /api/v1/admin/settings/general",
 	"PUT /api/v1/admin/settings/sign-in-identifier",
 	"PUT /api/v1/admin/settings/sign-in-methods",
@@ -216,9 +217,9 @@ func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []st
 	expected := append([]string(nil), expectedProtectedAdminRoutesBase...)
 	if routerHasGet {
 		expected = append(expected, rememberBrowserPolicyPutRoute)
-		require.Len(t, expected, 103, "combined build with #1168, #1170, #1110 and #1275 must protect all 103 admin operations")
+		require.Len(t, expected, 104, "combined build with #1168, #1170, #1110, #1275 and #1278 must protect all 104 admin operations")
 	} else {
-		require.Len(t, expected, 102, "pre-#1168 base with #1170, #1110 and #1275 must protect all 102 admin operations")
+		require.Len(t, expected, 103, "pre-#1168 base with #1170, #1110, #1275 and #1278 must protect all 103 admin operations")
 	}
 	return expected
 }
@@ -247,6 +248,7 @@ var selectiveAdminOperations = map[string]bool{
 	"POST /api/v1/admin/roles/{id}/users":                        true,
 	"POST /api/v1/admin/settings/keys/rotate":                    true,
 	"PUT /api/v1/admin/clients/{id}/administrative-scopes":       true,
+	"PUT /api/v1/admin/clients/{id}/trusted-first-party":         true,
 	"PUT /api/v1/admin/clients/{id}/authentication":              true,
 	"PUT /api/v1/admin/clients/{id}/account-return-uris":         true,
 	"PUT /api/v1/admin/clients/{id}/backchannel-logout":          true,

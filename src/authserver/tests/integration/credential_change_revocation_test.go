@@ -138,6 +138,12 @@ func secondSessionFor(t *testing.T, grant *offlineGrant, password string) (strin
 	resp = loadPage(t, httpClient, location)
 	_ = resp.Body.Close()
 
+	for strings.Contains(resp.Header.Get("Location"), "/auth/level2") {
+		location = resp.Header.Get("Location")
+		resp = loadPage(t, httpClient, location)
+		_ = resp.Body.Close()
+	}
+
 	location = assertRedirect(t, resp, "/auth/completed")
 	resp = loadPage(t, httpClient, location)
 	_ = resp.Body.Close()
@@ -214,6 +220,12 @@ func secondOfflineGrantForSameUser(t *testing.T, base *offlineGrant, password st
 	location = assertRedirect(t, resp, "/auth/level1completed")
 	resp = loadPage(t, httpClient, location)
 	_ = resp.Body.Close()
+
+	for strings.Contains(resp.Header.Get("Location"), "/auth/level2") {
+		location = resp.Header.Get("Location")
+		resp = loadPage(t, httpClient, location)
+		_ = resp.Body.Close()
+	}
 
 	location = assertRedirect(t, resp, "/auth/completed")
 	resp = loadPage(t, httpClient, location)
@@ -305,12 +317,14 @@ func createOfflineGrant(t *testing.T) *offlineGrant {
 		// (one without offline_access) skip consent and SSO straight through, which is how the
 		// session-bound bearer below is obtained.
 		ConsentRequired:                         false,
-		DefaultACRLevel:                         record.ACRLevel1,
+		DefaultACRLevel:                         record.ACRLevel2Optional,
 		TokenExpirationInSeconds:                300,
 		RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
 		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
 	}
 	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+	require.NoError(t, database.SetClientTrustedFirstParty(context.Background(), nil, client.ID, true))
+	client.TrustedFirstParty = true
 
 	redirectURI := &record.RedirectURI{ClientID: client.ID, URI: "https://example.com/callback"}
 	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, redirectURI))
@@ -377,6 +391,12 @@ func createOfflineGrant(t *testing.T) *offlineGrant {
 	location = assertRedirect(t, resp, "/auth/level1completed")
 	resp = loadPage(t, httpClient, location)
 	_ = resp.Body.Close()
+
+	for strings.Contains(resp.Header.Get("Location"), "/auth/level2") {
+		location = resp.Header.Get("Location")
+		resp = loadPage(t, httpClient, location)
+		_ = resp.Body.Close()
+	}
 
 	location = assertRedirect(t, resp, "/auth/completed")
 	resp = loadPage(t, httpClient, location)
@@ -637,8 +657,7 @@ func TestCredentialChange_SelfServicePreservesTheCallersSession(t *testing.T) {
 
 	resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
 		callerToken, api.UpdateAccountPasswordRequest{
-			CurrentPassword: current,
-			NewPassword:     fake.Password(20),
+			NewPassword: fake.Password(20),
 		})
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -834,8 +853,7 @@ func TestCredentialChange_PreservedFamilyKeepsRotating(t *testing.T) {
 
 	resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
 		callerToken, api.UpdateAccountPasswordRequest{
-			CurrentPassword: current,
-			NewPassword:     fake.Password(20),
+			NewPassword: fake.Password(20),
 		})
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -914,8 +932,7 @@ func TestCredentialChange_PreservedFamilyReplayAfterOwnPasswordChange(t *testing
 	// Change the user's own password from the session behind the sign-in.
 	resp := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
 		callerToken, api.UpdateAccountPasswordRequest{
-			CurrentPassword: current,
-			NewPassword:     fake.Password(20),
+			NewPassword: fake.Password(20),
 		})
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -988,8 +1005,7 @@ func TestCredentialChange_SecondOwnPasswordChangeCarriesEarlierRetiredTokenOver(
 	// First own password change.
 	resp1 := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
 		callerToken, api.UpdateAccountPasswordRequest{
-			CurrentPassword: password1,
-			NewPassword:     password2,
+			NewPassword: password2,
 		})
 	body1, _ := io.ReadAll(resp1.Body)
 	_ = resp1.Body.Close()
@@ -1026,8 +1042,7 @@ func TestCredentialChange_SecondOwnPasswordChangeCarriesEarlierRetiredTokenOver(
 	// along with rt2 from genAfterFirst.
 	resp2 := makeAPIRequest(t, "PUT", appConfig.AuthServer.BaseURL+"/api/v1/account/password",
 		callerToken, api.UpdateAccountPasswordRequest{
-			CurrentPassword: password2,
-			NewPassword:     password3,
+			NewPassword: password3,
 		})
 	body2, _ := io.ReadAll(resp2.Body)
 	_ = resp2.Body.Close()

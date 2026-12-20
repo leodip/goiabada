@@ -137,7 +137,7 @@ func selectiveOperation(method, pattern string, class adminRouteCeilings) bool {
 	case "/clients/{id}/secret", "/clients/{id}/authentication", "/clients/{id}/redirect-uris",
 		"/clients/{id}/post-logout-redirect-uris", "/clients/{id}/account-return-uris", "/clients/{id}/backchannel-logout",
 		"/clients/{id}/oauth2-flows", "/clients/{id}/web-origins", "/clients/{id}/dpop",
-		"/clients/{id}/tokens", "/clients/{id}/administrative-scopes", "/clients",
+		"/clients/{id}/tokens", "/clients/{id}/administrative-scopes", "/clients/{id}/trusted-first-party", "/clients",
 		"/users/{id}/export", "/users/{id}/enabled", "/users/{id}",
 		"/settings/general", "/settings/sign-in-identifier", "/settings/sign-in-methods", "/settings/sessions", "/settings/tokens", "/settings/remember-browser",
 		"/settings/turnstile", "/settings/email", "/settings/keys/rotate", "/settings/keys/{id}",
@@ -665,6 +665,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// Switching a client's allowance to request the administrative scopes makes an administrator
 		// client or changes one, so every caller below authserver:manage is refused it (#499 decision 4).
 		admin.route(http.MethodPut, "/clients/{id}/administrative-scopes", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientAdministrativeScopesPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/trusted-first-party", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientTrustedFirstPartyPut(s.database, auditLogger))
 		admin.route(http.MethodDelete, "/clients/{id}", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientDelete(s.database, auditLogger))
 		admin.read("/clients/{id}/logo", abilities.ClientsRead, apihandlers.HandleClientLogoGet(s.database, baseURL))
 		admin.route(http.MethodPost, "/clients/{id}/logo", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientLogoPost(s.database, auditLogger, baseURL, maxUploadBytes))
@@ -801,7 +802,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.read("/lookups/groups", abilities.LookupGroups, apihandlers.HandleLookupGroupsGet(s.database))
 	})
 
-	// Account API routes (self-service)
+	// Account API routes (self-service, #1278 Tier 1 / Tier 2a / Tier 2b split).
 	api.Route("/api/v1/account", func(r *routing.Router) {
 		r.Use(middleware.APIDebug(authServerConfig.DebugAPIRequests))
 		r.Use(apiBearer.JWTAuthorizationHeaderToContext())
@@ -814,125 +815,70 @@ func (s *Server) initRoutes(branches appBranches) {
 		// An email sent from here is drawn in the brand of the client the token names (#817).
 		r.Use(middleware.TokenPageClient())
 
+		// Tier 1 — Default (10 routes; any consented authserver:manage-account user token;
+		// no Trusted First-Party switch; no freshness guard; administrators allowed).
 		r.Get("/profile", apihandlers.HandleAccountProfileGet(s.database))
 		r.Put("/profile", apihandlers.HandleAccountProfilePut(s.database, profileValidator, auditLogger))
-		// The email change verifies the account password too, so it spends the same bucket as
-		// the password and OTP changes below (#404). Past the password it mails a verification code
-		// to whatever address the user asks for at once, whatever the resend cooldown, so every
-		// change counts on the account first, and a request that tier refuses never reaches the
-		// password check (#683, #947 decision 7). RequireNoRememberedBrowser sits behind the
-		// limiters so 429 precedence stays intact while a marked grant is challenged before
-		// password checks, failure charges, pending changes or outgoing mail (#1171 decision 3).
-		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword,
-			apiBearer.RequireNoRememberedBrowser()).Put("/email",
-			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher))
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
-			apiBearer.RequireNoRememberedBrowser()).Delete("/email",
-			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, rateLimiter, notifier))
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
-			apiBearer.RequireNoRememberedBrowser()).Put("/username",
-			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, rateLimiter, notifier))
-		// Cancelling a pending email change asks for no password, mails nothing and works even
-		// while email is off (#947 decisions 5 and 16), but still requires an unmarked grant
-		// (#1171 decision 3).
-		r.With(apiBearer.RequireNoRememberedBrowser()).Delete("/email/pending",
-			apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
-		// The send counts every request on the account, beside its own five minute resend cooldown:
-		// the account chooses the address it mails, so each send is a mail to any address (#404).
-		// RequireNoRememberedBrowser sits behind the limiter so 429 precedence stays intact (#1171
-		// decision 3).
-		r.With(rateLimiter.LimitEmailVerificationSend, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification/send",
-			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher))
-		// The verification check counts failures only, in a bucket of its own; step-up runs
-		// behind the limiter before checking codes, charging failures or moving the address (#1171
-		// decision 3).
-		r.With(rateLimiter.LimitEmailVerification, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification",
-			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
-		r.Put("/phone", apihandlers.HandleAccountPhonePut(s.database, phoneValidator, auditLogger))
-		r.Put("/address", apihandlers.HandleAccountAddressPut(s.database, addressValidator, auditLogger))
-		// One limiter over these PUTs and the email change above, which is what makes the
-		// failure budget shared: they verify the same password, so separate buckets would hand
-		// an attacker more guesses by alternating. The enrollment GET between them checks no
-		// credential. Ahead of it, one more over these PUTs and the new set of recovery codes
-		// below counts every change, since each sends the user a notice: a request it refuses
-		// never reaches the password check, and one that check refuses is counted (#724).
-		// RequireNoRememberedBrowser sits behind the limiters (and behind the console-client
-		// checks) so 429 and client-not-allowed precedence stay intact while any remembered-browser
-		// or malformed-amr grant is challenged before reading or verifying credentials (#1171
-		// decision 3).
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
-			apiBearer.RequireNoRememberedBrowser()).Put("/password",
-			apihandlers.HandleAccountPasswordPut(s.database, passwordValidator, auditLogger, rateLimiter, notifier, logoutTokens))
-		// The setup key is the secret the user's authenticator will run on, so only the admin
-		// console's own client is handed it, as deletion and the download below (#943 decision 1).
-		// The client guard comes first, then RequireNoRememberedBrowser, so another client's token
-		// and a marked grant both stop before reading the user or minting a pending seed (#1171
-		// decision 3).
-		r.With(apiBearer.RequireAdminConsoleClient(), apiBearer.RequireNoRememberedBrowser()).Get("/otp/enrollment",
-			apihandlers.HandleAccountOTPEnrollmentGet(s.database, otpSecretGenerator, s.dataCipher))
-		// The handler runs the console-client guard over an enable alone once the body parses, then
-		// RequireNoRememberedBrowser over both enable and disable ahead of secretKey, user lookup
-		// and password verification (#943 decision 2, #1171 decision 3). The change limit counts a
-		// refused request too.
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Put("/otp",
-			apihandlers.HandleAccountOTPPut(s.database, auditLogger, rateLimiter, s.dataCipher, notifier,
-				apiBearer.RequireAdminConsoleClient(), apiBearer.RequireNoRememberedBrowser()))
-		// Status is readable even on remembered grants. Only the console may receive plaintext
-		// codes (#1262), so refuse other clients before either limiter, as on account deletion.
-		r.Get("/recovery-codes", apihandlers.HandleAccountRecoveryCodesGet(s.database))
-		r.With(apiBearer.RequireAdminConsoleClient(), rateLimiter.LimitAccountCredentialChange,
-			rateLimiter.LimitAccountPassword, apiBearer.RequireNoRememberedBrowser()).Post("/recovery-codes",
-			apihandlers.HandleAccountRecoveryCodesPost(s.database, auditLogger, rateLimiter, notifier))
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
-			apiBearer.RequireNoRememberedBrowser()).Delete("/recovery-codes",
-			apihandlers.HandleAccountRecoveryCodesDelete(s.database, auditLogger, rateLimiter, notifier))
-		// Deleting the account answers only the admin console's own client, so an application the
-		// user granted manage-account cannot delete it (#783 decision 3). The client guard comes
-		// first, so another client's token spends nothing. The deletion checks the password and a
-		// code, so it spends the bucket the changes above share; it sends one notice, and only when
-		// it succeeds, so it takes no account_credential_change (decision 4).
-		// RequireNoRememberedBrowser sits behind the client guard and failure-bucket check so
-		// CLIENT_NOT_ALLOWED and 429 precedence stay intact while a marked grant is challenged
-		// before reading credentials, claiming recovery codes or deleting the account (#1171
-		// decision 3).
-		r.With(apiBearer.RequireAdminConsoleClient(), rateLimiter.LimitAccountPassword,
-			apiBearer.RequireNoRememberedBrowser()).Post("/deletion",
-			apihandlers.HandleAccountDeletionPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier, logoutTokens))
-		// The download of the account's own data answers only the admin console's own client, then
-		// only a sign-in within the last five minutes at urn:goiabada:level2_optional or above, with
-		// RFC 9470's step-up challenge (#782 decisions 1 and 3). The client guard comes first, so
-		// another app is told what is true for it and never asked to sign the user in again; the
-		// account_export tier comes last, so a request either guard refuses spends nothing
-		// (decision 5).
-		r.With(apiBearer.RequireAdminConsoleClient(),
-			apiBearer.RequireRecentAuthentication(accountExportMaxAge, record.ACRLevel2Optional, time.Now),
-			rateLimiter.LimitAccountExport).Get("/export",
-			apihandlers.HandleAccountExportGet(s.database, auditLogger, baseURL))
-		r.Get("/consents", apihandlers.HandleAccountConsentsGet(s.database))
-		r.Delete("/consents/{id}", apihandlers.HandleAccountConsentDelete(s.database, auditLogger, logoutTokens))
-		// The clients the caller is connected to, with or without a consent, and the disconnect of
-		// one, the operation a consent withdrawal runs (#135 decisions 2 and 4).
-		r.Get("/connected-clients", apihandlers.HandleAccountConnectedClientsGet(s.database))
-		r.Delete("/connected-clients/{clientId}", apihandlers.HandleAccountConnectedClientDelete(s.database, auditLogger, logoutTokens))
-		// The legal document versions the caller accepted (#622 decision 10).
-		r.Get("/legal-document-acceptances", apihandlers.HandleAccountLegalDocumentAcceptancesGet(s.database, baseURL))
-
-		// Sessions (self-service)
-		r.Get("/sessions", apihandlers.HandleAccountSessionsGet(s.database))
-		r.Delete("/sessions/{id}", apihandlers.HandleAccountSessionDelete(s.database, auditLogger, logoutTokens))
-
-		// Remembered browsers (self-service, #1170 decisions 2 and 3)
-		r.Get("/remembered-browsers", apihandlers.HandleAccountRememberedBrowsersGet(s.database))
-		r.Delete("/remembered-browsers/{managementId}", apihandlers.HandleAccountRememberedBrowserDelete(s.database, auditLogger))
-		r.Post("/remembered-browsers/forget-all", apihandlers.HandleAccountRememberedBrowsersForgetAllPost(s.database, auditLogger))
-
-		// Logout request (self-service)
-		r.Post("/logout-request", apihandlers.HandleAccountLogoutRequestPost(s.database, s.dataCipher, baseURL))
-
-		// Profile picture (self-service)
 		r.Get("/profile-picture", apihandlers.HandleAccountProfilePictureGet(s.database, baseURL))
 		r.Post("/profile-picture", apihandlers.HandleAccountProfilePicturePost(s.database, auditLogger, baseURL, maxUploadBytes))
 		r.Delete("/profile-picture", apihandlers.HandleAccountProfilePictureDelete(s.database, auditLogger))
+		r.Put("/phone", apihandlers.HandleAccountPhonePut(s.database, phoneValidator, auditLogger))
+		r.Put("/address", apihandlers.HandleAccountAddressPut(s.database, addressValidator, auditLogger))
+		r.Get("/legal-document-acceptances", apihandlers.HandleAccountLegalDocumentAcceptancesGet(s.database, baseURL))
+		r.Get("/recovery-codes", apihandlers.HandleAccountRecoveryCodesGet(s.database))
+		r.Post("/logout-request", apihandlers.HandleAccountLogoutRequestPost(s.database, s.dataCipher, baseURL))
+
+		// Tier 2a — Trusted First-Party switch, blocked for administrator accounts, no 5-min
+		// freshness guard (12 routes: 9 with no step-up guard + 3 email verification follow-ups
+		// with RequireNoRememberedBrowser).
+		tier2Client := apiBearer.RequireTrustedFirstPartyClient()
+		tier2NonAdmin := apiBearer.RefuseAdministratorAccountAPI()
+
+		r.With(tier2Client, tier2NonAdmin).Get("/sessions", apihandlers.HandleAccountSessionsGet(s.database))
+		r.With(tier2Client, tier2NonAdmin).Delete("/sessions/{id}", apihandlers.HandleAccountSessionDelete(s.database, auditLogger, logoutTokens))
+		r.With(tier2Client, tier2NonAdmin).Get("/remembered-browsers", apihandlers.HandleAccountRememberedBrowsersGet(s.database))
+		r.With(tier2Client, tier2NonAdmin).Delete("/remembered-browsers/{managementId}", apihandlers.HandleAccountRememberedBrowserDelete(s.database, auditLogger))
+		r.With(tier2Client, tier2NonAdmin).Post("/remembered-browsers/forget-all", apihandlers.HandleAccountRememberedBrowsersForgetAllPost(s.database, auditLogger))
+		r.With(tier2Client, tier2NonAdmin).Get("/connected-clients", apihandlers.HandleAccountConnectedClientsGet(s.database))
+		r.With(tier2Client, tier2NonAdmin).Delete("/connected-clients/{clientId}", apihandlers.HandleAccountConnectedClientDelete(s.database, auditLogger, logoutTokens))
+		r.With(tier2Client, tier2NonAdmin).Get("/consents", apihandlers.HandleAccountConsentsGet(s.database))
+		r.With(tier2Client, tier2NonAdmin).Delete("/consents/{id}", apihandlers.HandleAccountConsentDelete(s.database, auditLogger, logoutTokens))
+
+		// Email verification follow-ups: Tier 2a + RequireNoRememberedBrowser (rate limiters stay
+		// ahead of RequireNoRememberedBrowser so 429 precedence holds on ordinary sessions, #1171).
+		r.With(tier2Client, tier2NonAdmin, apiBearer.RequireNoRememberedBrowser()).Delete("/email/pending",
+			apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
+		r.With(tier2Client, tier2NonAdmin, rateLimiter.LimitEmailVerificationSend, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification/send",
+			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher))
+		r.With(tier2Client, tier2NonAdmin, rateLimiter.LimitEmailVerification, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification",
+			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
+
+		// Tier 2b — Trusted First-Party switch + non-administrator + RFC 9470 fresh sign-in
+		// (300s, urn:goiabada:level2_optional; 9 routes; zero confirmation passwords).
+		// RequireRecentAuthentication runs ahead of the per-subject rate limiters uniformly across
+		// all Tier-2b routes (matching #782 decision 5 on GET /export) so reactive 401 step-up
+		// challenges spend none of the hourly email-change, credential-change, or export budgets;
+		// requests that pass the guards are counted whatever the handler then does (#1278).
+		tier2Fresh := apiBearer.RequireRecentAuthentication(accountExportMaxAge, record.ACRLevel2Optional, time.Now)
+
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountEmailChange).Put("/email",
+			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, s.dataCipher))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountCredentialChange).Delete("/email",
+			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, notifier))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountCredentialChange).Put("/username",
+			apihandlers.HandleAccountIdentifierChange(s.database, auditLogger, notifier))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountCredentialChange).Put("/password",
+			apihandlers.HandleAccountPasswordPut(s.database, passwordValidator, auditLogger, notifier, logoutTokens))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh).Get("/otp/enrollment",
+			apihandlers.HandleAccountOTPEnrollmentGet(s.database, otpSecretGenerator, s.dataCipher))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountCredentialChange).Put("/otp",
+			apihandlers.HandleAccountOTPPut(s.database, auditLogger, s.dataCipher, notifier))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountCredentialChange).Post("/recovery-codes",
+			apihandlers.HandleAccountRecoveryCodesPost(s.database, auditLogger, notifier))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountCredentialChange).Delete("/recovery-codes",
+			apihandlers.HandleAccountRecoveryCodesDelete(s.database, auditLogger, notifier))
+		r.With(tier2Client, tier2NonAdmin, tier2Fresh, rateLimiter.LimitAccountExport).Get("/export",
+			apihandlers.HandleAccountExportGet(s.database, auditLogger, baseURL))
 	})
 
 	// Browser session store, for the admin console (#266).

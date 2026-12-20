@@ -800,6 +800,10 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
+		route: "PUT /api/v1/admin/clients/{id}/trusted-first-party",
+		alone: []string{scopeTableManageClients, scopeTableManage},
+	},
+	{
 		route: "DELETE /api/v1/admin/clients/{id}",
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},

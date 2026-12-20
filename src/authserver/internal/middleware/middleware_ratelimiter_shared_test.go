@@ -179,14 +179,6 @@ func credentialRoutes() []credentialRoute {
 			shape:     rejectAPI,
 			faultTier: "email_verification",
 		},
-		{
-			name:      "LimitAccountPassword",
-			limit:     func(m *RateLimiter) func(http.Handler) http.Handler { return m.LimitAccountPassword },
-			request:   func() *http.Request { return accountPasswordRequest(accountPasswordRoute, sharedTestSubject) },
-			keys:      []string{sharedKey("account_password", sharedTestSubject)},
-			shape:     rejectAPI,
-			faultTier: "account_password",
-		},
 	}
 }
 
@@ -270,13 +262,13 @@ func TestSharedCredentialTiers_TwoInstancesSpendOneBudget(t *testing.T) {
 	}
 
 	for i := 0; i < 5; i++ {
-		code, reached, _ := runAccountPassword(pods[i%2], accountPasswordRoute, sharedTestSubject, true)
+		code, reached, _ := runVerification(pods[i%2], sharedTestSubject, true)
 		if code != http.StatusTeapot || !reached {
 			t.Fatalf("failure %d of a budget of 5, on pod %d: got code %d, handler reached %v", i+1, i%2, code, reached)
 		}
 	}
 	for i := 0; i < 2; i++ {
-		code, reached, rr := runAccountPassword(pods[i], accountPasswordRoute, sharedTestSubject, true)
+		code, reached, rr := runVerification(pods[i], sharedTestSubject, true)
 		if code != http.StatusTooManyRequests || reached {
 			t.Fatalf("failure 6 on pod %d: got code %d, handler reached %v; want 429 and false; "+
 				"each pod is counting a budget of its own", i, code, reached)
@@ -297,7 +289,7 @@ func TestSharedCredentialTiers_TwoInstancesSpendOneBudget(t *testing.T) {
 // nothing once its charge is refunded.
 func TestSharedCredentialTiers_KeepTheirBudgetsAndSpendOnlyFailures(t *testing.T) {
 	budgets := map[string]int{
-		"LimitPwd": 10, "LimitROPC": 10, "LimitOTP": 5, "LimitEmailVerification": 5, "LimitAccountPassword": 5,
+		"LimitPwd": 10, "LimitROPC": 10, "LimitOTP": 5, "LimitEmailVerification": 5,
 	}
 	for _, route := range credentialRoutes() {
 		t.Run(route.name, func(t *testing.T) {
@@ -457,11 +449,11 @@ func TestSharedCredentialTiers_AFailedRefundIsOneErrorAndTheResponseStands(t *te
 	store.refundErr = errors.New("connection reset")
 	m, auditLog := newSharedTestMiddleware(store)
 
-	code, reached, _ := runAccountPassword(m, accountPasswordRoute, sharedTestSubject, false)
+	code, reached, _ := runVerification(m, sharedTestSubject, false)
 	if code != http.StatusTeapot || !reached {
 		t.Fatalf("got code %d, handler reached %v; want the handler's own %d", code, reached, http.StatusTeapot)
 	}
-	if got := store.hits[sharedKey("account_password", sharedTestSubject)]; got != 1 {
+	if got := store.hits[sharedKey("email_verification", sharedTestSubject)]; got != 1 {
 		t.Errorf("the bucket holds %d after a refused refund, want the charge kept (1)", got)
 	}
 	if got := auditLog.count(audit.EventRateLimitExceeded); got != 0 {

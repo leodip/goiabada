@@ -71,6 +71,7 @@ type clientsDatabase interface {
 	GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	SetClientAdministrativeScopesAllowed(ctx context.Context, tx *sql.Tx, clientID int64, allowed bool) error
+	SetClientTrustedFirstParty(ctx context.Context, tx *sql.Tx, clientID int64, trusted bool) error
 	SetClientPublic(ctx context.Context, tx *sql.Tx, clientID int64) (bool, error)
 	SetClientRememberConsent(ctx context.Context, tx *sql.Tx, clientID int64, remember bool) error
 	SetClientBackchannelLogout(ctx context.Context, tx *sql.Tx, clientID int64, uri string, sessionRequired bool) error

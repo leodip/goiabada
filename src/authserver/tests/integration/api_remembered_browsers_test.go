@@ -154,13 +154,9 @@ func TestAPIAccountRememberedBrowsersGet_ActiveFilteringOrderingAndOwnerIsolatio
 		settings.RememberBrowserLifetimeDays = 10
 	})
 
-	// Owner A gets a user-bound manage-account token from a non-console permitted client.
-	tokenA, userA := getUserAccessTokenWithAccountScope(t)
-	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, userA.ID) })
+	// Owner A gets a user-bound manage-account token from a Trusted First-Party client.
+	tokenA, userA, _ := createTrustedFirstPartyUserAndToken(t)
 	userA = enableOTPForRememberedBrowserUser(t, userA)
-
-	// Grant owner A authserver:manage as well to prove Account API still resolves only A.
-	assignPermissionToUser(t, userA.ID, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
 
 	// Owner B has their own active entry that must never appear on A's Account API response.
 	userB, _ := createTestUserWithPassword(t)
@@ -541,7 +537,7 @@ func TestAPIRememberedBrowsersWrites_AuthScopeRefusalPrecedenceAndCollectionDele
 
 	// 3. Collection DELETE (omitted ID with or without trailing slash) must be rejected (405) on both APIs
 	//    and leave stored remembered browsers intact.
-	acctTok, acctUser := getUserAccessTokenWithAccountScope(t)
+	acctTok, acctUser, _ := createTrustedFirstPartyUserAndToken(t)
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, acctUser.ID) })
 	acctUser = enableOTPForRememberedBrowserUser(t, acctUser)
 	acctEntry := seedRememberedBrowserEntry(t, acctUser, "Chrome 131", "macOS",
@@ -591,9 +587,10 @@ func TestAPIAccountRememberedBrowsers_WiredListToRevocationIsolationAndAudit(t *
 
 	adminAuditToken, _ := createAdminClientWithToken(t)
 
-	// Owner A gets a live session, access token, and refresh token through a non-console permitted client.
+	// Owner A gets a live session, access token, and refresh token through a Trusted First-Party client.
 	scope := "openid profile email " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
 	tokenDataA, codeA, _, clientSecretA := userTokenResponseWithScope(t, scope, nil)
+	require.NoError(t, database.SetClientTrustedFirstParty(context.Background(), nil, codeA.Client.ID, true))
 	userA := &codeA.User
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, userA.ID) })
 	tokenA, _ := tokenDataA["access_token"].(string)
@@ -603,7 +600,7 @@ func TestAPIAccountRememberedBrowsers_WiredListToRevocationIsolationAndAudit(t *
 	userA = enableOTPForRememberedBrowserUser(t, userA)
 
 	// Owner B has their own active entry and live session.
-	tokenB, userB := getUserAccessTokenWithAccountScope(t)
+	tokenB, userB, _ := createTrustedFirstPartyUserAndToken(t)
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, userB.ID) })
 	userB = enableOTPForRememberedBrowserUser(t, userB)
 
@@ -750,7 +747,7 @@ func TestAPIUserRememberedBrowsersWrites_SupportCeilingFullManageAndAuditAttribu
 	adminAuditToken, _ := createAdminClientWithToken(t)
 
 	// Ordinary target user with 3 entries (2 active + 1 stale) and a live session.
-	ordTok, ordUser := getUserAccessTokenWithAccountScope(t)
+	ordTok, ordUser, _ := createTrustedFirstPartyUserAndToken(t)
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, ordUser.ID) })
 	ordUser = enableOTPForRememberedBrowserUser(t, ordUser)
 

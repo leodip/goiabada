@@ -240,9 +240,9 @@ func TestHandleAccountEmailPut_AuditsThePendingAddressDigest(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	HandleAccountEmailPut(pageRenderer, database, accountvalidation.NewEmailValidator(database),
-		emailSender, auditLogger, unlimitedCredentials{}, testDataCipher).
+		emailSender, auditLogger, testDataCipher).
 		ServeHTTP(rr, accountEmailPut(t, api.UpdateAccountEmailRequest{
-			Email: "  Pending@Example.COM ", CurrentPassword: accountEmailTestPassword,
+			Email: "  Pending@Example.COM ",
 		}))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())

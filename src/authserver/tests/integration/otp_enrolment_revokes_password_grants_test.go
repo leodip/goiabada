@@ -225,9 +225,8 @@ func TestOTPEnrolment_AccountAPI_RevokesPasswordGrantsAndLeavesBrowserSignInUnto
 	enrollment := getOTPEnrollment(t, accountToken)
 	code := otptest.Code(t, enrollment.SecretKey, time.Now().UTC())
 	putStatus, putBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: password,
-		OTPCode:  code,
+		Enabled: true,
+		OTPCode: code,
 	})
 	require.Equal(t, http.StatusOK, putStatus, "enabling OTP must succeed: %s", putBody)
 
@@ -273,8 +272,7 @@ func TestOTPEnrolment_AccountAPI_RevokesPasswordGrantsAndLeavesBrowserSignInUnto
 
 	// Removing the authenticator afterwards brings nothing back.
 	disableStatus, disableBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-		Enabled:  false,
-		Password: password,
+		Enabled: false,
 	})
 	require.Equal(t, http.StatusOK, disableStatus, "disabling OTP must succeed: %s", disableBody)
 
@@ -381,9 +379,8 @@ func TestOTPEnrolment_AlreadyRevokedFamilyKeepsReasonAndTimeAndIsOmittedFromAudi
 
 		enrollment := getOTPEnrollment(t, accountToken)
 		putStatus, putBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-			Enabled:  true,
-			Password: password,
-			OTPCode:  otptest.Code(t, enrollment.SecretKey, time.Now().UTC()),
+			Enabled: true,
+			OTPCode: otptest.Code(t, enrollment.SecretKey, time.Now().UTC()),
 		})
 		require.Equal(t, http.StatusOK, putStatus, "%s", putBody)
 
@@ -423,9 +420,8 @@ func TestOTPEnrolment_AlreadyRevokedFamilyKeepsReasonAndTimeAndIsOmittedFromAudi
 
 		enrollment := getOTPEnrollment(t, accountToken)
 		putStatus, putBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-			Enabled:  true,
-			Password: password,
-			OTPCode:  otptest.Code(t, enrollment.SecretKey, time.Now().UTC()),
+			Enabled: true,
+			OTPCode: otptest.Code(t, enrollment.SecretKey, time.Now().UTC()),
 		})
 		require.Equal(t, http.StatusOK, putStatus, "%s", putBody)
 
@@ -597,9 +593,8 @@ func TestOTPEnrolment_TwoFactorPasswordGrantRefusalAuditsROPCAuthFailedAndSpends
 	// Commit two-factor enrolment on the real auth server while the validated grant is paused.
 	enrollment := getOTPEnrollment(t, accountToken)
 	putStatus, putBody := putAccountOTP(t, accountToken, api.UpdateAccountOTPRequest{
-		Enabled:  true,
-		Password: password,
-		OTPCode:  otptest.Code(t, enrollment.SecretKey, time.Now().UTC()),
+		Enabled: true,
+		OTPCode: otptest.Code(t, enrollment.SecretKey, time.Now().UTC()),
 	})
 	require.Equal(t, http.StatusOK, putStatus, "%s", putBody)
 

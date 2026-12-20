@@ -24,11 +24,8 @@ package audit
 import "slices"
 
 const (
-	// EventAuthFailedPwd records a password that failed verification: on the sign-in page (with
-	// identifier_digest, and user_id when an account matched) and on the seven Account API
-	// operations that check the password (password change, email change, optional email removal,
-	// username change, two-factor on or off, new recovery codes and account deletion, each with
-	// user_id and logged_in_user, #719 decision 6).
+	// EventAuthFailedPwd records a password that failed verification on the sign-in page (with
+	// identifier_digest, and user_id when an account matched, #719 decision 6).
 	EventAuthFailedPwd         = "auth_failed_pwd" //nolint:gosec // G101: an audit event name, not a credential
 	EventAuthFailedOTP         = "auth_failed_otp"
 	EventAuthSuccessPwd        = "auth_success_pwd" //nolint:gosec // G101: an audit event name, not a credential
@@ -118,9 +115,9 @@ const (
 	// secret but whose time step could not be claimed, which per RFC 6238 Section 5.2
 	// means the code had already been used. At browser sign-in (including enrollment) it is
 	// emitted alongside EventAuthFailedOTP rather than instead of it, whereas Account API
-	// enablement and account deletion emit no EventAuthFailedOTP for a replay: a replayed
-	// code is a far stronger signal than a mistyped one, usually a real-time phishing proxy,
-	// and it deserves to be alertable on its own (#111 decision 5).
+	// enablement emits no EventAuthFailedOTP for a replay: a replayed code is a far stronger
+	// signal than a mistyped one, usually a real-time phishing proxy, and it deserves to be
+	// alertable on its own (#111 decision 5).
 	//
 	// It does NOT assert malicious intent, and it is not proof of replay. The claim is a
 	// compare-and-set, so a false return only says no row transitioned; callers re-read
@@ -134,19 +131,17 @@ const (
 	EventOTPCodeReplayDetected = "otp_code_replay_detected"
 	// EventOTPAuthenticatorDisabled records the refused code that brought a user's
 	// consecutive failed attempts against their authenticator to
-	// record.OTPConsecutiveFailureLimit (at sign-in or account deletion), disabling it until
+	// record.OTPConsecutiveFailureLimit at sign-in, disabling it until
 	// a new one is set up (NIST SP 800-63B section 3.2.2, #489). Emitted once per disable:
 	// the count's statement reports the one call that reached the limit, and the codes
-	// refused after it move nothing and raise nothing more. At sign-in (and for a next-step
-	// code at account deletion) it accompanies EventAuthFailedOTP; an ordinary wrong code or
-	// replay at account deletion writes no EventAuthFailedOTP.
+	// refused after it move nothing and raise nothing more. It accompanies EventAuthFailedOTP.
 	//
 	// It is the evidence that someone holds the user's password or one of their sessions,
 	// since the code form sits behind the password or a step-up from a session, and the
 	// reason the user's correct codes are refused from then on, which the submitter is never
 	// told (#489 decision 2).
 	//
-	// Payload: user_id, plus logged_in_user when the account API raised it.
+	// Payload: user_id.
 	EventOTPAuthenticatorDisabled = "otp_authenticator_disabled"
 	// EventRateLimitExceeded records that a rate limiter refused a request. It exists
 	// because a rejected request never reaches the handler, so a sustained guessing run
@@ -642,9 +637,8 @@ const (
 	// authenticator's events does not count recovery codes (#257 decision 10).
 	EventAuthFailedRecoveryCode = "auth_failed_recovery_code"
 	// EventRecoveryCodeReplayDetected records a refused recovery code that belongs to the user's
-	// current set and was already used, at sign-in (beside and before that refusal's
-	// EventAuthFailedRecoveryCode, with user_id) or on account deletion (with user_id and
-	// logged_in_user, and no EventAuthFailedRecoveryCode): someone holds a spent code. A code of
+	// current set and was already used at sign-in (beside and before that refusal's
+	// EventAuthFailedRecoveryCode, with user_id): someone holds a spent code. A code of
 	// a replaced set no longer exists, so it is a wrong code (#257 decision 10).
 	EventRecoveryCodeReplayDetected = "recovery_code_replay_detected"
 
@@ -781,6 +775,16 @@ const (
 	// logged_in_user.
 	EventUpdatedClientAdministrativeScopes = "updated_client_administrative_scopes"
 
+	// EventUpdatedClientTrustedFirstParty records a client's Trusted First-Party switch toggled
+	// through PUT /api/v1/admin/clients/{id}/trusted-first-party, which only authserver:manage may
+	// do (#1278). Written after the transaction commits, once per switch. A Trusted First-Party
+	// client falls under the administrator target ceiling, so alerts on privileged clients watch
+	// this beside updated_client_administrative_scopes.
+	//
+	// Payload: client_id and client_identifier, the client switched; trusted_first_party, the new
+	// value; and logged_in_user.
+	EventUpdatedClientTrustedFirstParty = "updated_client_trusted_first_party"
+
 	// EventExportedUserData records an administrator's export of a user's data through GET
 	// /api/v1/admin/users/{id}/export (#781 decision 8). It is written once the answer has been
 	// sent, whether or not the caller received all of it, since the data has left the server
@@ -884,9 +888,9 @@ const (
 const (
 	// AuthFailedOTPClockAhead records that a refused authenticator code matched the time step
 	// after the server's current one, which a fast clock produces and one guess in a million lands
-	// on (#142, #950). Against a stored authenticator (sign-in and account deletion), it is
-	// answered, charged and counted as any wrong code; while setting up an authenticator, it is
-	// answered with the clock message and spends no failure budget.
+	// on (#142, #950). Against a stored authenticator at sign-in, it is answered, charged and
+	// counted as any wrong code; while setting up an authenticator, it is answered with the clock
+	// message and spends no failure budget.
 	AuthFailedOTPClockAhead = "clock_ahead"
 )
 
@@ -1104,6 +1108,7 @@ var auditEventTypes = []string{
 	EventUpdatedClientPermissions,
 	EventUpdatedClientSettings,
 	EventUpdatedClientTokens,
+	EventUpdatedClientTrustedFirstParty,
 	EventUpdatedDefaultBrand,
 	EventUpdatedEmailTemplate,
 	EventUpdatedGeneralSettings,

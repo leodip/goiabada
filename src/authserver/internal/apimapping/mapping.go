@@ -757,6 +757,7 @@ func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientRes
 		DPoPBoundAccessTokens:                   client.DPoPBoundAccessTokens,
 		CreatedViaDCR:                           client.CreatedViaDCR,
 		AdministrativeScopesAllowed:             client.MayRequestAdministrativeScopes(),
+		TrustedFirstParty:                       client.IsTrustedFirstParty(),
 		ShowLogo:                                client.ShowLogo,
 		ShowDisplayName:                         client.ShowDisplayName,
 		ShowDescription:                         client.ShowDescription,
