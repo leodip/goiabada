@@ -42,11 +42,11 @@ A card launch sends the browser to one focused page on the auth server—drawn i
 4. When the user finishes, cancels, or deletes their account, the auth server sends the browser back to your `return_to` with a coarse `status` and your `state`:
 
    ```http
-   HTTP/1.1 302 Found
+   HTTP/1.1 303 See Other
    Location: https://app.example.com/settings?status=done&state=af0ifjsldkj
    ```
 
-   Check that `state` matches what you sent. `status` is always one of `done`, `cancelled` or `deleted`—the return URL never carries profile details or sensitive values. On `deleted`, end your app's own session for the user.
+   Check that `state` matches what you sent. `status` is always one of `done`, `cancelled` or `deleted`—the return URL never carries profile details or sensitive values. On `deleted`, end your app's own session for the user. After `status=done` from the `password` card, your app's tokens—including `offline_access` refresh tokens from an earlier session—may no longer be valid, so send the user through sign-in again (the browser already has a live session, so they won't need to re-enter their password; see [Credential changes](/concepts/ending-sessions/#credential-changes)).
 
 </Steps>
 
@@ -67,11 +67,11 @@ An expired ID token still works as `id_token_hint` (its signature, issuer and au
 | `legal-documents` | Legal documents | Live session |
 | `sessions` | Sessions and remembered browsers | Live session |
 | `applications` | Connected applications | Live session |
-| `recovery-codes` | Recovery codes | Live session to view status; fresh sign-in to generate or delete |
-| `email` | Email and sign-in username | Fresh sign-in (5 minutes, no remembered browser); verification codes require no remembered browser |
-| `password` | Change password | Fresh sign-in (5 minutes, no remembered browser) |
-| `otp` | Two-factor authentication | Fresh sign-in (5 minutes, no remembered browser) |
-| `data` | Download your data | Fresh sign-in (5 minutes, no remembered browser) |
+| `recovery-codes` | Recovery codes | Live session to view status; fresh sign-in (5 minutes, no remembered browser) to generate or delete |
+| `email` | Email and sign-in username | Fresh sign-in (5 minutes to open, 15 minutes to submit; no remembered browser); verification codes require no remembered browser |
+| `password` | Change password | Fresh sign-in (5 minutes to open, 15 minutes to submit; no remembered browser) |
+| `otp` | Two-factor authentication | Fresh sign-in (5 minutes to open, 15 minutes to submit; no remembered browser) |
+| `data` | Download your data | Fresh sign-in (5 minutes to open, 15 minutes to submit; no remembered browser) |
 | `delete` | Delete your account | Fresh sign-in started for this launch (no remembered browser) |
 
 ## Link to the Account Hub
