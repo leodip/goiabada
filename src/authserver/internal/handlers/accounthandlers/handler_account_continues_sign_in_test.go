@@ -2,6 +2,7 @@ package accounthandlers
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -155,36 +156,102 @@ func newRegistration(t *testing.T, signIns *signInsHeld) *registration {
 }
 
 func TestHandleRegisterPost_CarriesOnTheSignInTheCreateAnAccountLinkNamed(t *testing.T) {
-	signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: atThePasswordStep()}}
-	r := newRegistration(t, signIns)
+	for _, state := range []ceremony.AuthState{
+		ceremony.AuthStateLevel1Password,
+		ceremony.AuthStateLevel1Choice,
+	} {
+		t.Run(string(state), func(t *testing.T) {
+			ac := atThePasswordStep()
+			ac.AuthState = state
+			signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: ac}}
+			r := newRegistration(t, signIns)
 
-	rr := httptest.NewRecorder()
-	r.handler.ServeHTTP(rr, registerWithoutVerification("?ceremony="+aCeremonyID))
+			rr := httptest.NewRecorder()
+			r.handler.ServeHTTP(rr, registerWithoutVerification("?ceremony="+aCeremonyID))
 
-	assert.Equal(t, http.StatusSeeOther, rr.Code)
-	assert.Equal(t, continuedSignIn, rr.Header().Get("Location"))
-	assertCarriedOn(t, signIns)
-	assert.Equal(t, []string{audit.EventCreatedUser, audit.EventAuthSuccessPwd}, r.audited)
-	r.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			assert.Equal(t, http.StatusSeeOther, rr.Code)
+			assert.Equal(t, continuedSignIn, rr.Header().Get("Location"))
+			assertCarriedOn(t, signIns)
+			assert.Equal(t, []string{audit.EventCreatedUser, audit.EventAuthSuccessPwd}, r.audited)
+			r.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 func TestCarryOnSignIn_ClientExcludesPassword(t *testing.T) {
-	// A stored exclusion can outlive the alternative that made it valid.
-	// Registration still succeeds, but its password cannot carry on this sign-in.
-	db := datamocks.NewDatabase(t)
-	client := &record.Client{ClientIdentifier: "shop", DisabledSignInMethods: `["pwd"]`}
-	db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "shop").Return(client, nil).Once()
-	signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: atThePasswordStep()}}
 	user := &record.User{ID: newAccountID, Enabled: true, Email: newAccountEmail, PasswordHash: "hash"}
-	proof := authflow.NewPasswordProof(handlersmocks.NewAuditLogger(t))
-	req := registerWithoutVerification("?ceremony=" + aCeremonyID)
-	rr := httptest.NewRecorder()
 
-	continued := carryOnSignIn(rr, req, signIns, db, proof, testBaseURL, aCeremonyID, user)
+	t.Run("non-internal ceremony excludes password", func(t *testing.T) {
+		// A stored exclusion can outlive the alternative that made it valid.
+		// Registration still succeeds, but its password cannot carry on this sign-in.
+		db := datamocks.NewDatabase(t)
+		client := &record.Client{ClientIdentifier: "shop", DisabledSignInMethods: `["pwd"]`}
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "shop").Return(client, nil).Once()
+		signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: atThePasswordStep()}}
+		proof := authflow.NewPasswordProof(handlersmocks.NewAuditLogger(t))
+		req := registerWithoutVerification("?ceremony=" + aCeremonyID)
+		rr := httptest.NewRecorder()
 
-	assert.False(t, continued)
-	assert.Empty(t, signIns.steps)
-	assert.Empty(t, rr.Header().Get("Location"))
+		continued := carryOnSignIn(rr, req, signIns, db, proof, testBaseURL, aCeremonyID, user)
+
+		assert.False(t, continued)
+		assert.Empty(t, signIns.steps)
+		assert.Empty(t, rr.Header().Get("Location"))
+	})
+
+	t.Run("client-launched internal account ceremony excludes password", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		client := &record.Client{ClientIdentifier: "shop", DisabledSignInMethods: `["pwd"]`}
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "shop").Return(client, nil).Once()
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:        aCeremonyID,
+			AccountReturnPath: "/account/profile",
+			ClientID:          "shop",
+		})
+		ac.AuthState = ceremony.AuthStateLevel1Password
+		signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: ac}}
+		proof := authflow.NewPasswordProof(handlersmocks.NewAuditLogger(t))
+		req := registerWithoutVerification("?ceremony=" + aCeremonyID)
+		rr := httptest.NewRecorder()
+
+		continued := carryOnSignIn(rr, req, signIns, db, proof, testBaseURL, aCeremonyID, user)
+
+		assert.False(t, continued)
+		assert.Empty(t, signIns.steps)
+		assert.Empty(t, rr.Header().Get("Location"))
+	})
+
+	for _, tc := range []struct {
+		name     string
+		clientID string
+		client   *record.Client
+		readErr  error
+	}{
+		{"client not found", "shop", nil, nil},
+		{"client lookup error", "shop", nil, errors.New("database unavailable")},
+		{"empty client id on non-internal ceremony", "", nil, nil},
+	} {
+		t.Run("non-internal ceremony fails closed/"+tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), tc.clientID).
+				Return(tc.client, tc.readErr).Once()
+			ac := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: aCeremonyID,
+				ClientID:   tc.clientID,
+			})
+			ac.AuthState = ceremony.AuthStateLevel1Password
+			signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: ac}}
+			proof := authflow.NewPasswordProof(handlersmocks.NewAuditLogger(t))
+			req := registerWithoutVerification("?ceremony=" + aCeremonyID)
+			rr := httptest.NewRecorder()
+
+			continued := carryOnSignIn(rr, req, signIns, db, proof, testBaseURL, aCeremonyID, user)
+
+			assert.False(t, continued)
+			assert.Empty(t, signIns.steps)
+			assert.Empty(t, rr.Header().Get("Location"))
+		})
+	}
 }
 
 // Anywhere else registration answers today's "Account created" page, and writes nothing to the
