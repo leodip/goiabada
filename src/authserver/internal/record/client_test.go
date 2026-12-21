@@ -311,6 +311,28 @@ func TestMayRequestAdministrativeScopes(t *testing.T) {
 	}
 }
 
+// TestIsTrustedFirstParty holds the rule that an ordinary client is Trusted First-Party only when
+// its stored flag is set, and the built-in admin-console-client is never Trusted First-Party even
+// if a hand-edited row has TrustedFirstParty set (#1278).
+func TestIsTrustedFirstParty(t *testing.T) {
+	cases := []struct {
+		identifier string
+		stored     bool
+		want       bool
+	}{
+		{"first-party-app", true, true},
+		{"first-party-app", false, false},
+		{builtin.AdminConsoleClientIdentifier, true, false},
+		{builtin.AdminConsoleClientIdentifier, false, false},
+	}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("%q stored %v", c.identifier, c.stored), func(t *testing.T) {
+			client := &Client{ClientIdentifier: c.identifier, TrustedFirstParty: c.stored}
+			assert.Equal(t, c.want, client.IsTrustedFirstParty())
+		})
+	}
+}
+
 // TestClient_NameForUsers owns the whole precedence rule for the name a user is shown for a client.
 // Every case varies exactly one field from the base case below, so a case that fails names the
 // field that broke it.

@@ -1567,6 +1567,10 @@ type storedGrant struct {
 	readsConsent bool
 	// clientIdentifier is the client's, "client1" when empty.
 	clientIdentifier string
+	// isPublic makes an authorization-code client public (no secret, with a stored PKCE challenge).
+	isPublic bool
+	// trustedFirstParty marks the client opted in as a Trusted First-Party client (#1278).
+	trustedFirstParty bool
 	// administrativeScopesAllowed is the client's stored allowance to request the administrative
 	// scopes (#499).
 	administrativeScopesAllowed bool
@@ -1651,17 +1655,25 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 	} else {
 		// Session-bound unless g.offline is set; a release before #425 issued session-bound tokens
 		// for OFFLINE_ACCESS since issuance matched offline_access exactly.
-		clientSecretEncrypted, err := testDataCipher.Encrypt("client_secret")
-		require.NoError(t, err)
 		client = &record.Client{
 			ID:                       clientID,
 			ClientIdentifier:         clientIdentifier,
 			Enabled:                  true,
+			IsPublic:                 g.isPublic,
+			TrustedFirstParty:        g.trustedFirstParty,
 			AuthorizationCodeEnabled: true,
-			ClientSecretEncrypted:    clientSecretEncrypted,
 			ConsentRequired:          g.consentRequired || (g.consentScope != "" && !g.readsConsent),
 		}
-		input.ClientSecret = "client_secret"
+		if !g.isPublic {
+			clientSecretEncrypted, err := testDataCipher.Encrypt("client_secret")
+			require.NoError(t, err)
+			client.ClientSecretEncrypted = clientSecretEncrypted
+			input.ClientSecret = "client_secret"
+		}
+		var codeChallenge sql.NullString
+		if g.isPublic {
+			codeChallenge = sql.NullString{String: "stored_code_challenge", Valid: true}
+		}
 		if g.offline {
 			refreshTokenJWT = &oauth.JWTToken{Claims: jwt.MapClaims{
 				"jti":                         "stored_grant_jti",
@@ -1672,7 +1684,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 			refreshToken = &record.RefreshToken{
 				RefreshTokenJTI: "stored_grant_jti",
 				CodeID:          sql.NullInt64{Int64: 1, Valid: true},
-				Code:            record.Code{ClientID: clientID, UserID: userID, Scope: g.scope, User: user},
+				Code:            record.Code{ClientID: clientID, UserID: userID, Scope: g.scope, CodeChallenge: codeChallenge, User: user},
 				Revoked:         g.revoked,
 			}
 			mockDB.On("RefreshTokenLoadCode", mock.Anything, mock.Anything, refreshToken).Return(nil).Once()
@@ -1687,7 +1699,7 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 				RefreshTokenJTI:   "stored_grant_jti",
 				SessionIdentifier: "test_session",
 				CodeID:            sql.NullInt64{Int64: 1, Valid: true},
-				Code:              record.Code{ClientID: clientID, UserID: userID, Scope: g.scope, User: user},
+				Code:              record.Code{ClientID: clientID, UserID: userID, Scope: g.scope, CodeChallenge: codeChallenge, User: user},
 				Revoked:           g.revoked,
 			}
 			userSession := &record.UserSession{

@@ -92,6 +92,27 @@ func TestValidateTokenRequest_RefreshToken_ManageAccountConsent(t *testing.T) {
 			permissionScope: "authserver:manage-account",
 		},
 		{
+			// Confidential Trusted First-Party clients are exempt from mandatory manage-account
+			// consent when ConsentRequired is off (#1278).
+			name: "confidential trusted first-party client with no stored consent succeeds without reading consent",
+			grant: storedGrant{
+				scope:             "openid authserver:manage-account",
+				trustedFirstParty: true,
+			},
+			permissionScope: "authserver:manage-account",
+		},
+		{
+			// Public Trusted First-Party clients keep mandatory manage-account consent (#1278).
+			name: "public trusted first-party client with no stored consent is refused",
+			grant: storedGrant{
+				scope:             "openid authserver:manage-account",
+				isPublic:          true,
+				trustedFirstParty: true,
+				readsConsent:      true,
+			},
+			wantDesc: noConsent,
+		},
+		{
 			// A replay of a rotated token. Handed straight to replay containment before the user
 			// lookup, consent or permission checks, reading none of them (#509, #910).
 			name:  "a revoked token is handed on to replay containment, no user, consent or permission is read",

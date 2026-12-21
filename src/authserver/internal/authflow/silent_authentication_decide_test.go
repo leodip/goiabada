@@ -32,6 +32,8 @@ type silentWorld struct {
 	effectiveScope                string
 	consentRequired               bool
 	clientIdentifier              string
+	isPublic                      bool
+	trustedFirstParty             bool
 	consentScope                  *string // nil for no consent row
 	legalDocumentsOwed            bool
 	// forgetsConsent is a public client with Remember consent off, whose stored consent never
@@ -46,12 +48,14 @@ func driveSilentAuthentication(t *testing.T, world silentWorld) (silentAuthentic
 	t.Helper()
 
 	facts := silentAuthenticationFacts{
-		MaxAgeRequested:  world.maxAgeRequested,
-		HintSubject:      world.hint,
-		Target:           world.target,
-		ConsentRequired:  world.consentRequired,
-		ClientIdentifier: world.clientIdentifier,
-		RemembersConsent: !world.forgetsConsent,
+		MaxAgeRequested:   world.maxAgeRequested,
+		HintSubject:       world.hint,
+		Target:            world.target,
+		ConsentRequired:   world.consentRequired,
+		ClientIdentifier:  world.clientIdentifier,
+		IsPublic:          world.isPublic,
+		TrustedFirstParty: world.trustedFirstParty,
+		RemembersConsent:  !world.forgetsConsent,
 	}
 	var asked []silentFact
 	for {
@@ -566,6 +570,27 @@ func TestDecideSilentAuthentication(t *testing.T) {
 				w.effectiveScope = "authserver:manage authserver:manage-account email openid profile"
 			}),
 			wantReads: []silentFact{session, validity, scope, legal},
+		},
+		{
+			name: "manage-account from a confidential trusted first-party client passes with no consent read",
+			world: with(func(w *silentWorld) {
+				w.clientIdentifier = "trusted-first-party-app"
+				w.trustedFirstParty = true
+				w.effectiveScope = "openid authserver:manage-account"
+			}),
+			wantReads: []silentFact{session, validity, scope, legal},
+		},
+		{
+			name: "manage-account from a public trusted first-party client with no stored consent is refused",
+			world: with(func(w *silentWorld) {
+				w.clientIdentifier = "public-trusted-first-party-app"
+				w.isPublic = true
+				w.trustedFirstParty = true
+				w.effectiveScope = "openid authserver:manage-account"
+			}),
+			wantCode:        oidc.ErrorConsentRequired,
+			wantDescription: "User consent is required",
+			wantReads:       []silentFact{session, validity, scope, legal, consent},
 		},
 		{
 			name: "manage-account filtered out of the effective scope is owed nothing",
