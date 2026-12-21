@@ -5015,6 +5015,30 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 			wantGranularTail:   []string{"ClientLoadPostLogoutRedirectURIs", "CreatePostLogoutRedirectURI"},
 		},
 		{
+			name:         "PUT /clients/{id}/account-return-uris",
+			reloadMethod: "GetClientByID",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/account-return-uris",
+					`{"accountReturnURIs":["https://app.example.com/settings"],"expectedAccountReturnURIs":[]}`, scope)
+				r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+				rr := httptest.NewRecorder()
+				HandleClientAccountReturnURIsPut(database, auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+			expectSuccessTx: func(database *datamocks.Database, tx *sql.Tx, note func(string)) {
+				database.On("ClientLoadAccountReturnURIs", mock.Anything, tx, mock.Anything).
+					Run(func(mock.Arguments) { note("load-account-return") }).Return(nil).Once()
+				database.On("CreateAccountReturnURI", mock.Anything, tx, &record.AccountReturnURI{
+					ClientID: targetClientID, URI: "https://app.example.com/settings",
+				}).Run(func(mock.Arguments) { note("create-account-return") }).Return(nil).Once()
+			},
+			expectPostCommit:   stubClientResponseLoads,
+			auditEvent:         audit.EventUpdatedAccountReturnURIs,
+			forbiddenOnRefusal: []string{"ClientLoadAccountReturnURIs", "CreateAccountReturnURI", "DeleteAccountReturnURI"},
+			wantManageTxCalls:  []string{"AcquireManagePermissionRow", "GetClientByID", "ClientLoadAccountReturnURIs", "CreateAccountReturnURI"},
+			wantGranularTail:   []string{"ClientLoadAccountReturnURIs", "CreateAccountReturnURI"},
+		},
+		{
 			name:         "PUT /clients/{id}/web-origins",
 			reloadMethod: "GetClientByID",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
@@ -5180,6 +5204,7 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 		directManagePromotion,    // PUT /permissions (also tests simultaneous promotion + stale expectedPermissionIds)
 		groupRolePromotion,       // PUT /redirect-uris
 		allowancePromotion,       // PUT /post-logout-redirect-uris
+		directManagePromotion,    // PUT /account-return-uris
 		directRolePromotion,      // PUT /web-origins
 		groupPermissionPromotion, // PUT /introspection-resources (add)
 		groupRolePromotion,       // PUT /introspection-resources (remove)

@@ -38,6 +38,7 @@ type wireClientWithURIs struct {
 	BackchannelLogoutURIProblems json.RawMessage `json:"backchannelLogoutUriProblems"`
 	RedirectURIs                 []wireURIEntry  `json:"redirectURIs"`
 	PostLogoutRedirectURIs       []wireURIEntry  `json:"postLogoutRedirectURIs"`
+	AccountReturnURIs            []wireURIEntry  `json:"accountReturnURIs"`
 }
 
 func decodeWireProblems(t *testing.T, raw json.RawMessage) []wireURIProblem {
@@ -49,7 +50,7 @@ func decodeWireProblems(t *testing.T, raw json.RawMessage) []wireURIProblem {
 	return problems
 }
 
-func stubClientLists(database *datamocks.Database, redirectURIs []record.RedirectURI, postLogoutURIs []record.PostLogoutRedirectURI) {
+func stubClientLists(database *datamocks.Database, redirectURIs []record.RedirectURI, postLogoutURIs []record.PostLogoutRedirectURI, accountReturnURIs ...record.AccountReturnURI) {
 	database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).RedirectURIs = redirectURIs
@@ -58,7 +59,10 @@ func stubClientLists(database *datamocks.Database, redirectURIs []record.Redirec
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).PostLogoutRedirectURIs = postLogoutURIs
 		}).Return(nil).Once()
-	database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	database.On("ClientLoadAccountReturnURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+		Run(func(args mock.Arguments) {
+			args.Get(2).(*record.Client).AccountReturnURIs = accountReturnURIs
+		}).Return(nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 }
 
@@ -92,7 +96,11 @@ func TestHandleClientGet_RedirectURIProblems(t *testing.T) {
 		{ID: 15, ClientID: 7, URI: "https://app.example/bye#frag"},
 		{ID: 17, ClientID: 7, URI: "https://:443/return[bad]"},
 	}
-	stubClientLists(database, redirectURIs, postLogoutURIs)
+	accountReturnURIs := []record.AccountReturnURI{
+		{ID: 18, ClientID: 7, URI: "https://user:pw@app.example/settings[x]"},
+		{ID: 19, ClientID: 7, URI: "https://app.example/settings?state=ok"},
+	}
+	stubClientLists(database, redirectURIs, postLogoutURIs, accountReturnURIs...)
 
 	rr := httptest.NewRecorder()
 	req := clientRefusalRequest(http.MethodGet, "/api/v1/admin/clients/7", "", "")
@@ -105,6 +113,7 @@ func TestHandleClientGet_RedirectURIProblems(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	require.Len(t, body.Client.RedirectURIs, len(redirectURIs))
 	require.Len(t, body.Client.PostLogoutRedirectURIs, len(postLogoutURIs))
+	require.Len(t, body.Client.AccountReturnURIs, len(accountReturnURIs))
 
 	// Redirect URIs
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.RedirectURIs[0].Problems), "fine URI has []")
@@ -191,6 +200,26 @@ func TestHandleClientGet_RedirectURIProblems(t *testing.T) {
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[4].Problems), "sign-out plain http off loopback gets []")
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[5].Problems), "sign-out non-absolute URI gets []")
 	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[6].Problems), "sign-out port-only https URI fails existing host requirement and gets no marker")
+
+	// Account return URIs
+	accountReturnTwo := decodeWireProblems(t, body.Client.AccountReturnURIs[0].Problems)
+	assert.Equal(t, []wireURIProblem{
+		{
+			Rule:    "userinfo",
+			Message: "An http or https account return URI must not carry a user name or password.",
+		},
+		{
+			Rule:    "invalid_syntax",
+			Message: "Account return URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).",
+		},
+	}, accountReturnTwo, "account return userinfo row uses account-return-specific no-URI messages without echoing credentials or URI")
+	for _, p := range accountReturnTwo {
+		assert.NotContains(t, p.Message, "user:pw")
+		assert.NotContains(t, p.Message, "pw")
+		assert.NotContains(t, p.Message, "app.example")
+		assert.NotContains(t, p.Message, "settings[x]")
+	}
+	assert.Equal(t, []wireURIProblem{}, decodeWireProblems(t, body.Client.AccountReturnURIs[1].Problems), "account return URI with state query param has []")
 }
 
 // TestHandleClientGet_RedirectURIProblemsInRequestLanguage verifies that problem messages follow

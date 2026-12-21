@@ -283,6 +283,51 @@ func TestAccountCeremonyStart_FreshnessRoutingAndACRFloor(t *testing.T) {
 		assert.Equal(t, "delete-flow-abc", res.AuthContext.Request().AccountFlowID)
 	})
 
+	t.Run("recent level2_mandatory session with mismatched ExpectedSubject starts fresh at level 1 without raising ACR floor", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		sess := makeSession(record.ACRLevel2Mandatory, "pwd otp", now.Add(-1*time.Minute))
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(sess, nil).Once()
+		db.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), sess).Return(nil).Once()
+
+		browser := &spyAccountCeremonyBrowser{}
+		starter := NewAccountCeremony(db, stubSessionValidity{valid: true})
+		res, err := starter.Start(context.Background(), browser, settings, "sess-1", AccountCeremonyInput{
+			ClientID:          "mobile-app",
+			ExpectedSubject:   "different-sub",
+			AccountReturnPath: "/account/password?signed_in_again=1",
+			RequireFreshAuth:  false,
+			Freshness:         authproof.RecentAuthResult{Satisfied: false, Recent: true, Strong: true},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, res.AuthContext.AuthState)
+		assert.True(t, res.AuthContext.Request().RequireFreshAuth)
+		assert.Equal(t, string(record.ACRLevel2Optional), res.AuthContext.Request().TargetACRLevel)
+	})
+
+	t.Run("recent level2_mandatory session of disabled user starts fresh at level 1 without raising ACR floor", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		sess := makeSession(record.ACRLevel2Mandatory, "pwd otp", now.Add(-1*time.Minute))
+		sess.User.Enabled = false
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(sess, nil).Once()
+		db.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), sess).Return(nil).Once()
+
+		browser := &spyAccountCeremonyBrowser{}
+		starter := NewAccountCeremony(db, stubSessionValidity{valid: true})
+		res, err := starter.Start(context.Background(), browser, settings, "sess-1", AccountCeremonyInput{
+			ClientID:          "mobile-app",
+			ExpectedSubject:   "sub-42",
+			AccountReturnPath: "/account/password?signed_in_again=1",
+			RequireFreshAuth:  false,
+			Freshness:         authproof.RecentAuthResult{Satisfied: false, Recent: true, Strong: true},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, res.AuthContext.AuthState)
+		assert.True(t, res.AuthContext.Request().RequireFreshAuth)
+		assert.Equal(t, string(record.ACRLevel2Optional), res.AuthContext.Request().TargetACRLevel)
+	})
+
 	t.Run("non-local AccountReturnPath is refused", func(t *testing.T) {
 		starter := NewAccountCeremony(datamocks.NewDatabase(t), stubSessionValidity{})
 		_, err := starter.Start(context.Background(), &spyAccountCeremonyBrowser{}, settings, "", AccountCeremonyInput{
@@ -604,6 +649,51 @@ func TestCompletion_InternalAccountGuardsAndDeletionProof(t *testing.T) {
 		assert.Equal(t, "/auth/level1", res.NextStep)
 		assert.Empty(t, res.AccountReturnPath)
 		assert.False(t, sessions.bindCalled)
+	})
+
+	t.Run("Delete Account with AuthenticatedAt set but Level1AuthCompleted false restarts at level 1 without minting proof or binding", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		existing := &record.UserSession{
+			ID:                  10,
+			SessionIdentifier:   "sess-1",
+			UserID:              42,
+			AuthMethods:         "pwd otp",
+			ACRLevel:            record.ACRLevel2Optional,
+			AuthTime:            now.Add(-2 * time.Minute),
+			AuthStateGeneration: 3,
+			User:                *user,
+		}
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(existing, nil).Once()
+		db.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), existing).Return(nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "mobile-app").Return(client, nil).Once()
+
+		freshAt := now.Add(-2 * time.Second)
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:        "c-del-no-l1",
+			ClientID:          "mobile-app",
+			IDTokenHintSub:    "sub-42",
+			TargetACRLevel:    string(record.ACRLevel2Optional),
+			AccountReturnPath: "/account/delete?flow=del-1&signed_in_again=1",
+			RequireFreshAuth:  true,
+			AccountFlowID:     "del-1",
+		})
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+		ac.UserID = 42
+		ac.AuthStateGeneration = 3
+		ac.Level1AuthCompleted = false
+		ac.AuthenticatedAt = &freshAt
+
+		sessions := &spyAccountCompletionSessions{valid: true}
+		browser := &spyInternalCompletionBrowser{}
+		comp := NewCompletion(db, sessions, &spyAccountAuditLogger{}, panicScopeFilter{t}, panicLegalDocuments{t}, noopAccountLogoutTokens{}, rbPolicy).WithNow(func() time.Time { return now })
+
+		res, err := comp.Run(context.Background(), browser, settings, ac, "sess-1", "127.0.0.1")
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Empty(t, res.AccountReturnPath)
+		assert.Nil(t, res.AccountDeletionProof)
+		assert.False(t, sessions.bindCalled)
+		assert.False(t, sessions.startCalled)
 	})
 
 	t.Run("client-launched Delete Account binds with clientID=0, audits referring client_id=7, and mints AccountDeletionProof (P4, P11)", func(t *testing.T) {

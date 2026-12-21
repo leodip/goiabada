@@ -137,24 +137,76 @@ func TestHandleClientAccountReturnURIsPut_SavesTheExactPlanInOneTransaction(t *t
 }
 
 func TestHandleClientAccountReturnURIsPut_RefusesStaleExpectedList(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
+	t.Run("stale expected list returns 409 CONCURRENT_UPDATE", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
 
-	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(codeFlowClient(), nil).Once()
-	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
-	expectStoredAccountReturnURIs(database,
-		record.AccountReturnURI{ID: 11, ClientID: 7, URI: "https://other.example.com/settings"},
-	)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(codeFlowClient(), nil).Once()
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredAccountReturnURIs(database,
+			record.AccountReturnURI{ID: 11, ClientID: 7, URI: "https://other.example.com/settings"},
+		)
 
-	rr := serveAccountReturnURIsSave(t, database, auditLogger, accountReturnURIsBody(t,
-		[]string{"https://new.example.com/settings"},
-		[]string{"https://stale.example.com/settings"},
-	))
+		rr := serveAccountReturnURIsSave(t, database, auditLogger, accountReturnURIsBody(t,
+			[]string{"https://new.example.com/settings"},
+			[]string{"https://stale.example.com/settings"},
+		))
 
-	assert.Equal(t, http.StatusConflict, rr.Code)
-	database.AssertNotCalled(t, "CreateAccountReturnURI", mock.Anything, mock.Anything, mock.Anything)
-	database.AssertNotCalled(t, "DeleteAccountReturnURI", mock.Anything, mock.Anything, mock.Anything)
-	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		assert.Equal(t, "CONCURRENT_UPDATE", errorCodeOf(t, rr))
+		database.AssertNotCalled(t, "CreateAccountReturnURI", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "DeleteAccountReturnURI", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{
+			name: "absent expectedAccountReturnURIs returns 400 VALIDATION_ERROR without transaction",
+			body: `{"accountReturnURIs":["https://new.example.com/settings"]}`,
+		},
+		{
+			name: "null expectedAccountReturnURIs returns 400 VALIDATION_ERROR without transaction",
+			body: `{"accountReturnURIs":["https://new.example.com/settings"],"expectedAccountReturnURIs":null}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(codeFlowClient(), nil).Once()
+
+			rr := serveAccountReturnURIsSave(t, database, auditLogger, tc.body)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			assert.Equal(t, "VALIDATION_ERROR", errorCodeOf(t, rr))
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+
+	t.Run("carried-back rule-breaking URI differing from exact stored URI returns 409 CONCURRENT_UPDATE", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(codeFlowClient(), nil).Once()
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectStoredAccountReturnURIs(database,
+			record.AccountReturnURI{ID: 11, ClientID: 7, URI: " https://app.example.com/settings[bad] "},
+		)
+
+		rr := serveAccountReturnURIsSave(t, database, auditLogger, accountReturnURIsBody(t,
+			[]string{"https://app.example.com/settings[bad]"},
+			[]string{"https://app.example.com/settings[bad]"},
+		))
+
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		assert.Equal(t, "CONCURRENT_UPDATE", errorCodeOf(t, rr))
+		database.AssertNotCalled(t, "CreateAccountReturnURI", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "DeleteAccountReturnURI", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 func TestHandleClientAccountReturnURIsPut_RequiresBrowserSignInFlow(t *testing.T) {

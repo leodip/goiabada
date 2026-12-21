@@ -29,9 +29,13 @@ import (
 
 type spyDeletionProofRecorder struct {
 	recorded []accountlaunch.DeletionProof
+	err      error
 }
 
 func (s *spyDeletionProofRecorder) RecordDeletionProof(_ http.ResponseWriter, _ *http.Request, proof accountlaunch.DeletionProof) error {
+	if s.err != nil {
+		return s.err
+	}
 	s.recorded = append(s.recorded, proof)
 	return nil
 }
@@ -135,6 +139,153 @@ func TestHandleAuthCompletedGet_InternalAccountRedirectsLocallyAndRecordsDeletio
 	assert.Equal(t, int64(42), proofRecorder.recorded[0].UserID)
 	assert.Equal(t, "sess-1", proofRecorder.recorded[0].SessionIdentifier)
 	assert.Equal(t, int64(5), proofRecorder.recorded[0].AuthStateGeneration)
+}
+
+func TestHandleAuthCompletedGet_InternalAccountClearAndProofErrors(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	freshAt := now.Add(-3 * time.Second)
+	flowID, err := accountlaunch.NewFlowID()
+	require.NoError(t, err)
+
+	armCompletedDelete := func(t *testing.T) (
+		*datamocks.Database,
+		*handlersmocks.PageRenderer,
+		*handlersmocks.CeremonyStore,
+		*handlersmocks.UserSessionManager,
+		*handlersmocks.AuditLogger,
+		*http.Request,
+	) {
+		t.Helper()
+		db := datamocks.NewDatabase(t)
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		sessionMgr := handlersmocks.NewUserSessionManager(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		user := &record.User{ID: 42, Subject: "sub-42", Enabled: true, AuthStateGeneration: 5}
+		client := &record.Client{ID: 7, ClientIdentifier: "mobile-app", Enabled: true, AuthorizationCodeEnabled: true}
+		existing := &record.UserSession{
+			ID:                  10,
+			SessionIdentifier:   "sess-1",
+			UserID:              42,
+			AuthMethods:         "pwd",
+			ACRLevel:            record.ACRLevel2Optional,
+			AuthTime:            now.Add(-5 * time.Second),
+			AuthStateGeneration: 5,
+			User:                *user,
+		}
+
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:        testCeremonyID,
+			ClientID:          "mobile-app",
+			IDTokenHintSub:    "sub-42",
+			TargetACRLevel:    string(record.ACRLevel2Optional),
+			AccountReturnPath: "/account/delete?flow=" + flowID + "&signed_in_again=1",
+			RequireFreshAuth:  true,
+			AccountFlowID:     flowID,
+		})
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+		ac.UserID = 42
+		ac.AuthStateGeneration = 5
+		ac.Level1AuthCompleted = true
+		ac.AuthMethods = "pwd"
+		ac.Level1VerifiedAt = &freshAt
+		ac.AuthenticatedAt = &freshAt
+
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(ac, nil).Once()
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "sess-1").Return(existing, nil).Once()
+		db.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), existing).Return(nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "mobile-app").Return(client, nil).Once()
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return(user, nil).Once()
+		sessionMgr.On("HasValidUserSession", existing, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		sessionMgr.On("BindUserSession", mock.Anything, "sess-1", int64(0), mock.Anything, false, (*int64)(nil), mock.Anything).
+			Return(&record.UserSession{
+				ID:                  10,
+				SessionIdentifier:   "sess-1",
+				UserID:              42,
+				AuthTime:            freshAt,
+				AuthStateGeneration: 5,
+			}, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, map[string]interface{}{
+			"user_id":   int64(42),
+			"client_id": int64(7),
+		}).Return().Once()
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+testCeremonyID, nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+			Issuer:                          "https://auth.example.com",
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
+		}))
+		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "sess-1"))
+		return db, pageRenderer, ceremonyStore, sessionMgr, auditLogger, req
+	}
+
+	t.Run("ClearAuthContext returning ErrCeremonyReplaced renders ceremony-replaced refusal without redirect or deletion proof", func(t *testing.T) {
+		db, pageRenderer, ceremonyStore, sessionMgr, auditLogger, req := armCompletedDelete(t)
+		proofRecorder := &spyDeletionProofRecorder{}
+		ceremonyStore.On("ClearAuthContext", mock.Anything, mock.Anything, testCeremonyID).
+			Return(ceremony.ErrCeremonyReplaced).Once()
+
+		var renderedBind map[string]interface{}
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/auth_error.html", mock.Anything).
+			Run(func(args mock.Arguments) {
+				renderedBind, _ = args.Get(4).(map[string]interface{})
+			}).Return(nil).Once()
+
+		rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
+		handler := HandleAuthCompletedGet(
+			testCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger),
+			testClientErrorResponder(db, pageRenderer, web.TemplateFS()),
+			pageRenderer,
+			ceremonyStore,
+			NewDeviceCookie(false),
+			NewRememberedBrowserCookie(false),
+			db,
+			authflow.NewCompletion(db, sessionMgr, auditLogger, nil, nil, &recordingLogoutTokens{}, rbPolicy).WithNow(func() time.Time { return now }),
+			proofRecorder,
+		)
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Empty(t, rr.Header().Get("Location"))
+		assert.Empty(t, proofRecorder.recorded)
+		pageRenderer.AssertExpectations(t)
+		require.NotNil(t, renderedBind)
+		assert.Equal(t, http.StatusBadRequest, renderedBind["_httpStatus"])
+		assert.Equal(t, i18n.T(req.Context(), "auth_error.ceremony_mismatch.title"), renderedBind["title"])
+		assert.Equal(t, i18n.T(req.Context(), "auth_error.ceremony_mismatch.message"), renderedBind["error"])
+	})
+
+	t.Run("RecordDeletionProof error invokes InternalServerError without redirect", func(t *testing.T) {
+		db, pageRenderer, ceremonyStore, sessionMgr, auditLogger, req := armCompletedDelete(t)
+		proofErr := errors.New("proof store write failed")
+		proofRecorder := &spyDeletionProofRecorder{err: proofErr}
+		ceremonyStore.On("ClearAuthContext", mock.Anything, mock.Anything, testCeremonyID).Return(nil).Once()
+		pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, proofErr).Return().Once()
+
+		rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
+		handler := HandleAuthCompletedGet(
+			testCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger),
+			testClientErrorResponder(db, pageRenderer, web.TemplateFS()),
+			pageRenderer,
+			ceremonyStore,
+			NewDeviceCookie(false),
+			NewRememberedBrowserCookie(false),
+			db,
+			authflow.NewCompletion(db, sessionMgr, auditLogger, nil, nil, &recordingLogoutTokens{}, rbPolicy).WithNow(func() time.Time { return now }),
+			proofRecorder,
+		)
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Empty(t, rr.Header().Get("Location"))
+		pageRenderer.AssertExpectations(t)
+	})
 }
 
 // TestHandleAuthCompletedGet_InternalAccountMismatchRendersLocalRefusalNeverRedirects verifies that

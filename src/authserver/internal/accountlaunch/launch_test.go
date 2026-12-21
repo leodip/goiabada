@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,6 +240,12 @@ func TestValidateLaunch_Refusals(t *testing.T) {
 		wantErr error
 	}{
 		{
+			name:    "missing client_id",
+			client:  baseClient,
+			params:  url.Values{"id_token_hint": {rawHint}, "return_to": {"https://app.example.com/settings"}},
+			wantErr: ErrInvalidLaunch,
+		},
+		{
 			name:    "missing id_token_hint",
 			client:  baseClient,
 			params:  url.Values{"client_id": {"mobile-app"}, "return_to": {"https://app.example.com/settings"}},
@@ -319,6 +326,34 @@ func TestValidateLaunch_Refusals(t *testing.T) {
 			params:  url.Values{"client_id": {"mobile-app", "mobile-app"}, "id_token_hint": {rawHint}, "return_to": {"https://app.example.com/settings"}},
 			wantErr: ErrRepeatedParameter,
 		},
+		{
+			name:   "state exceeding MaxStateLength refused",
+			client: baseClient,
+			params: url.Values{
+				"client_id":     {"mobile-app"},
+				"id_token_hint": {rawHint},
+				"return_to":     {"https://app.example.com/settings"},
+				"state":         {strings.Repeat("a", MaxStateLength+1)},
+			},
+			wantErr: ErrInvalidLaunch,
+		},
+		{
+			name:   "ui_locales exceeding MaxUILocalesLength refused",
+			client: baseClient,
+			params: url.Values{
+				"client_id":     {"mobile-app"},
+				"id_token_hint": {rawHint},
+				"return_to":     {"https://app.example.com/settings"},
+				"ui_locales":    {strings.Repeat("a", MaxUILocalesLength+1)},
+			},
+			wantErr: ErrInvalidLaunch,
+		},
+		{
+			name:    "registered plain-HTTP off-loopback return_to refused",
+			client:  testClient(t, cipher, "secret", "http://app.example.com/settings"),
+			params:  url.Values{"client_id": {"mobile-app"}, "id_token_hint": {rawHint}, "return_to": {"http://app.example.com/settings"}},
+			wantErr: ErrInvalidReturnURI,
+		},
 	}
 
 	for _, tc := range tests {
@@ -343,6 +378,42 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 			rawHint: validIDToken(settings.Issuer, "mobile-app", "user-sub-1", now.Add(time.Hour).Unix()),
 		},
 	}
+
+	t.Run("invalid ParkLaunch inputs return error leaving parked store empty", func(t *testing.T) {
+		freshDB := newFakeLaunchDB(client)
+		for _, tc := range []struct {
+			name    string
+			params  url.Values
+			wantErr error
+		}{
+			{
+				name:    "missing client_id",
+				params:  url.Values{"id_token_hint": {rawHint}, "return_to": {"https://app.example.com/settings"}},
+				wantErr: ErrInvalidLaunch,
+			},
+			{
+				name:    "unknown client",
+				params:  url.Values{"client_id": {"no-such-client"}, "id_token_hint": {rawHint}, "return_to": {"https://app.example.com/settings"}},
+				wantErr: ErrInvalidLaunch,
+			},
+			{
+				name:    "unregistered return_to",
+				params:  url.Values{"client_id": {"mobile-app"}, "id_token_hint": {rawHint}, "return_to": {"https://app.example.com/callback"}},
+				wantErr: ErrInvalidLaunch,
+			},
+			{
+				name:    "repeated parameter",
+				params:  url.Values{"client_id": {"mobile-app", "mobile-app"}, "id_token_hint": {rawHint}, "return_to": {"https://app.example.com/settings"}},
+				wantErr: ErrRepeatedParameter,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := ParkLaunch(context.Background(), freshDB, settings, tc.params)
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.Empty(t, freshDB.parked)
+			})
+		}
+	})
 
 	t.Run("parks only allowlisted params, resolves once, and rejects replay", func(t *testing.T) {
 		handle, err := ParkLaunch(context.Background(), db, settings, url.Values{
@@ -372,6 +443,13 @@ func TestParkAndResolveLaunch_RevalidatesOnGETAndConsumesOnce(t *testing.T) {
 			"client_id":                   {"mobile-app"},
 		}, parser, cipher, now)
 		require.ErrorIs(t, err, ErrParkedRequestUnavailable)
+
+		// Duplicate request_handle is refused with ErrRepeatedParameter without consuming.
+		_, err = ResolveLaunch(context.Background(), db, settings, url.Values{
+			parkedrequest.HandleParameter: {handle, handle},
+		}, parser, cipher, now)
+		require.ErrorIs(t, err, ErrRepeatedParameter)
+		require.Len(t, db.parked, 1)
 
 		// Clean GET resolves and consumes the parked row.
 		lc, err := ResolveLaunch(context.Background(), db, settings, url.Values{
@@ -512,6 +590,45 @@ func TestEvaluateCardAccess_FreshnessAndLoopGuard(t *testing.T) {
 	t.Run("loop guard stops redirect loop when signed_in_again=1 still fails freshness (P1)", func(t *testing.T) {
 		out := EvaluateCardAccess(staleStrong, "sub-1", "sub-1", now, 5*time.Minute, record.ACRLevel2Optional, false, true)
 		assert.Equal(t, CardGuardLoopStopped, out.Decision)
+	})
+
+	t.Run("nil session routes to fresh step-up and stops loop when signed_in_again=1", func(t *testing.T) {
+		stepUp := EvaluateCardAccess(nil, "sub-1", "", now, 5*time.Minute, record.ACRLevel2Optional, false, false)
+		assert.Equal(t, CardGuardStepUp, stepUp.Decision)
+		assert.True(t, stepUp.RequireFreshAuth)
+
+		stopped := EvaluateCardAccess(nil, "sub-1", "", now, 5*time.Minute, record.ACRLevel2Optional, false, true)
+		assert.Equal(t, CardGuardLoopStopped, stopped.Decision)
+		assert.True(t, stopped.RequireFreshAuth)
+	})
+
+	t.Run("subject mismatch with signed_in_again=false routes to fresh step-up", func(t *testing.T) {
+		out := EvaluateCardAccess(freshStrong, "sub-1", "sub-other", now, 5*time.Minute, record.ACRLevel2Optional, false, false)
+		assert.Equal(t, CardGuardStepUp, out.Decision)
+		assert.True(t, out.RequireFreshAuth)
+	})
+
+	t.Run("maxAge=0 rejects empty ACR and adopts remembered_browser for step-up", func(t *testing.T) {
+		emptyACR := &record.UserSession{
+			AuthTime:    now.Add(-time.Hour),
+			ACRLevel:    "",
+			AuthMethods: "pwd otp",
+		}
+		outEmptyACR := EvaluateCardAccess(emptyACR, "sub-1", "sub-1", now, 0, record.ACRLevel2Optional, false, false)
+		assert.Equal(t, CardGuardStepUp, outEmptyACR.Decision)
+		assert.False(t, outEmptyACR.Freshness.Strong)
+		assert.False(t, outEmptyACR.Freshness.Satisfied)
+
+		oldRemembered := &record.UserSession{
+			AuthTime:    now.Add(-time.Hour),
+			ACRLevel:    record.ACRLevel2Optional,
+			AuthMethods: "pwd remembered_browser",
+		}
+		outRemembered := EvaluateCardAccess(oldRemembered, "sub-1", "sub-1", now, 0, record.ACRLevel2Optional, false, false)
+		assert.Equal(t, CardGuardStepUp, outRemembered.Decision)
+		assert.False(t, outRemembered.RequireFreshAuth)
+		assert.True(t, outRemembered.Freshness.RememberedBrowser)
+		assert.True(t, outRemembered.Freshness.Recent)
 	})
 
 	t.Run("AppendSignedInAgain preserves existing flow query and refuses non-account paths", func(t *testing.T) {
