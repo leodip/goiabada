@@ -22,7 +22,7 @@ func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 		sizes[g.Name] = len(g.Pages)
 		pages = append(pages, g.Pages...)
 	}
-	assert.Equal(t, map[string]int{"Auth server pages": 26, "Account pages": 15, "Other console pages": 10}, sizes)
+	assert.Equal(t, map[string]int{"Auth server pages": 26, "Account pages": 15, "Admin console pages": 10}, sizes)
 	assert.Len(t, pages, 51)
 	assert.Len(t, distinct(pages), 51, "a data-page value is listed twice")
 	assert.Len(t, PagesOn(AuthServer), 41)
@@ -54,9 +54,9 @@ func TestStylingContract_TheVariablesAreTheTokensARestyleReachesFor(t *testing.T
 	assert.NotContains(t, Variables(), "--app-header-height")
 }
 
-// Every console value has a prefix, account- or console-, so a prefix selects a group.
+// Every account or console value has a prefix, account- or console-, so a prefix selects a group.
 func TestStylingContract_EveryConsoleValueHasItsGroupsPrefix(t *testing.T) {
-	prefixes := map[string]string{"Account pages": "account-", "Other console pages": "console-"}
+	prefixes := map[string]string{"Account pages": "account-", "Admin console pages": "console-"}
 	for _, g := range pageGroups {
 		prefix, ok := prefixes[g.Name]
 		if !ok {

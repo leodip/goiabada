@@ -62,8 +62,8 @@ type pageGroup struct {
 }
 
 // pageGroups are the contract's pages. Every Account page (including the auth server's Account Hub)
-// begins with account-, and every other console page begins with console-, so no two pages share a
-// value.
+// begins with account-, and every console page in the contract begins with console-, so no two pages
+// share a value.
 var pageGroups = []pageGroup{
 	{Name: "Auth server pages", Servers: authServer, Pages: []string{
 		"sign-in", "two-factor-setup-choice", "one-time-code", "authenticator-setup", "recovery-code", "new-recovery-codes",
@@ -81,7 +81,7 @@ var pageGroups = []pageGroup{
 		"account-applications", "account-legal-documents", "account-sessions", "account-data",
 		"account-delete", "account-deleted",
 	}},
-	{Name: "Other console pages", Servers: adminConsole, Pages: []string{
+	{Name: "Admin console pages", Servers: adminConsole, Pages: []string{
 		"console-home", "console-sign-out", "console-sign-out-form-post", "console-account-launch", "console-sign-in-error", "console-verification",
 		"console-unauthorized", "console-error", "console-not-found", "console-method-not-allowed",
 	}},
