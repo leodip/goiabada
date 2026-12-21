@@ -75,9 +75,14 @@ func carryOnSignIn(w http.ResponseWriter, r *http.Request, ceremonies signInCere
 	}
 	if settings, ok := reqctx.SettingsFrom(r.Context()); ok {
 		registry := signinmethods.Default()
-		client, readErr := database.GetClientByClientIdentifier(r.Context(), nil, authContext.Request().ClientID)
-		if readErr != nil || client == nil {
-			return false
+		req := authContext.Request()
+		var client *record.Client
+		if !req.IsInternalAccount() || req.ClientID != "" {
+			var readErr error
+			client, readErr = database.GetClientByClientIdentifier(r.Context(), nil, req.ClientID)
+			if readErr != nil || client == nil {
+				return false
+			}
 		}
 		policy := registry.ResolvePolicy(r.Context(), settings).ForClient(client)
 		if !policy.IsUsable() ||

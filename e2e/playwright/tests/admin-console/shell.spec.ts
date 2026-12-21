@@ -1,7 +1,7 @@
 // The admin console's shell: the home page, the user menu in the header and the sidebar every page
 // with a menu carries, and the pages without one an administrator or a user can land on: page not
 // found, access denied, and the sign-out confirmation.
-import { signInAsAdmin } from "../../lib/admin-console";
+import { grantUserPermission, signInAsAdmin } from "../../lib/admin-console";
 import { signOutAtAuthServer } from "../../lib/browser-sign-in";
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
@@ -83,18 +83,18 @@ test("the user menu opens from its button with links and account card launchers,
   }
   for (const cardTitle of [
     "Profile",
-    "Profile picture",
+    "Picture",
     "Email",
     "Phone",
     "Address",
-    "Password",
+    "Change password",
     "Two-factor authentication",
     "Recovery codes",
+    "Applications",
+    "Legal documents",
     "Sessions",
-    "Connected apps",
-    "Legal agreements",
-    "Your data",
-    "Delete account",
+    "Download your data",
+    "Delete your account",
   ]) {
     await expect(panel.getByRole("button", { name: cardTitle, exact: true })).toBeVisible();
   }
@@ -198,8 +198,9 @@ test("the sign-out confirmation asks first, and Stay signed in leaves the sessio
   await context.close();
 });
 
-test("a session the auth server stopped honouring is ended on the home page, which says so once", async ({ browser, users }) => {
+test("a session the auth server stopped honouring is ended on the home page, which says so once", async ({ page: adminPage, browser, users }) => {
   const user = await users.create();
+  await grantUserPermission(adminPage, user.id, "authserver", "read-clients");
   const { context, page } = await signInToConsole(browser, user, "/admin/clients");
   await signOutAtAuthServer(page);
   await page.goto(`${env.adminUrl}/admin/clients`);

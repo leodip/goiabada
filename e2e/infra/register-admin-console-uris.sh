@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Register the admin console's configured redirect URI and sign-out redirect URI on
+# Register the admin console's configured redirect URI, sign-out redirect URI and account return URI on
 # admin-console-client in the e2e environment, with the auth server's recover command.
 #
 #   e2e/infra/register-admin-console-uris.sh
 #
 # Runs the Docker Compose command from the lockout guide against the e2e Compose project on the
-# VPS. Names no user, ends no sessions, and changes nothing when both addresses are already
+# VPS. Names no user, ends no sessions, and changes nothing when all three addresses are already
 # registered. Used by the redirect-URI recovery system test and before each suite run, in case an
 # earlier run was killed while the console's callback address was removed.
 set -euo pipefail
@@ -25,7 +25,7 @@ out="$(ssh_vps "cd $(printf %q "$E2E_REMOTE_DIR") && docker compose run --rm -T 
 }
 if grep -q 'registered admin console addresses for' <<<"$out"; then
   printf '%s\n' "$out"
-elif grep -q 'already has both addresses for' <<<"$out"; then
+elif grep -q 'already has all three addresses for' <<<"$out"; then
   echo "The admin console's redirect URIs are registered."
 else
   printf '%s\n' "$out" >&2

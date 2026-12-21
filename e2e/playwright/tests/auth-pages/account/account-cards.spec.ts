@@ -25,7 +25,7 @@ test("Account Hub opens single-card screens, saves profile, phone and address, a
     const tab = await context.newPage();
     await signInAtAuthServerAccount(tab, user.email, user.password, "/account");
     await expect(tab.locator('body[data-page="account-hub"]')).toBeVisible();
-    await expect(tab.getByRole("link", { name: "Sign out" })).toHaveAttribute("href", "/auth/logout");
+    await expect(tab.getByRole("link", { name: "Sign out", exact: true })).toHaveAttribute("href", "/auth/logout");
 
     // Profile card saves without asking for a password confirmation.
     await tab.goto(`${env.authUrl}/account/profile`);
@@ -173,7 +173,7 @@ test("Change password card toggles password visibility, requires no current pass
     await newInput.fill(newPassword);
     await tab.locator("#confirmPassword").fill(newPassword);
     await tab.locator('button[type="submit"]').click();
-    await expect(tab.locator('[role="status"]')).toBeVisible();
+    await expect(tab.locator('.notice-positive[role="status"]')).toBeVisible();
   } finally {
     await context.close();
   }
@@ -266,6 +266,7 @@ test("Client-launched card returns coarse status and state on done and cancel, a
     await tab.locator('input[name="confirmIdentifier"]').fill(user.email);
     await tab.locator('form[action^="/account/delete"] button[type="submit"]').click();
     await tab.waitForURL((url) => url.pathname === "/account/deleted");
+    user.markDeleted();
     await expect(tab.locator('body[data-page="account-deleted"]')).toBeVisible();
   } finally {
     await signedIn.context.close();

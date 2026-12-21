@@ -4,7 +4,7 @@
 import { cancelDialog, clientUrl, confirmDialog, detail, expectFieldRefusal } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
 
-test("the tab follows Sign-out redirect URIs, and saves, shows and clears both settings", async ({ page, clients }) => {
+test("the tab follows Account return URIs, and saves, shows and clears both settings", async ({ page, clients }) => {
   const client = await clients.create();
   const uri = page.locator("#backchannelLogoutUri");
   const sessionRequired = page.getByRole("checkbox", { name: "Require the session identifier", exact: true });
@@ -13,7 +13,7 @@ test("the tab follows Sign-out redirect URIs, and saves, shows and clears both s
   await page.goto(clientUrl(client.id, "sign-out-redirect-uris"));
   const tabs = page.locator("nav.tab-bar a.tab-item");
   const names = await tabs.allInnerTexts();
-  expect(names.indexOf("Back-channel logout")).toBe(names.indexOf("Sign-out redirect URIs") + 1);
+  expect(names.indexOf("Back-channel logout")).toBe(names.indexOf("Account return URIs") + 1);
   await tabs.getByText("Back-channel logout", { exact: true }).click();
   await expect(page).toHaveURL(clientUrl(client.id, "backchannel-logout"));
   await expect(page.locator('nav.tab-bar a[aria-current="page"]')).toHaveText("Back-channel logout");

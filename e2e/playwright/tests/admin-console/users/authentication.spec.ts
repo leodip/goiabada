@@ -82,7 +82,8 @@ test("removing recovery codes and turning off two-factor authentication ask sepa
 
   // Signing in no longer asks for a code.
   const again = await signInToAccountHub(browser, user);
-  await expect(again.page).toHaveURL(`${env.authUrl}/account`);
+  await expect(again.page).toHaveURL(new RegExp(`^${env.authUrl}/account(?:\\?signed_in_again=1)?$`));
+  await expect(again.page.locator('body[data-page="account-hub"]')).toBeVisible();
   await again.context.close();
 });
 
@@ -112,6 +113,7 @@ test("a new password and two-factor turned off in one save: the old password no 
 
   // The new one signs in, and no code is asked.
   const again = await signInToAccountHub(browser, { email: user.email, password: "a-brand-new-password" });
-  await expect(again.page).toHaveURL(`${env.authUrl}/account`);
+  await expect(again.page).toHaveURL(new RegExp(`^${env.authUrl}/account(?:\\?signed_in_again=1)?$`));
+  await expect(again.page.locator('body[data-page="account-hub"]')).toBeVisible();
   await again.context.close();
 });

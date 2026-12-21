@@ -18,6 +18,8 @@ const durationUnitMultipliers: Record<string, number> = {
   months: 2592000,
 };
 
+const settingsFormSelector = 'main form.panel[method="post"]';
+
 // The values of a settings page's named fields: text and selects by value, checkboxes by state, a
 // group of radios by the value chosen. Exact duration controls ([data-duration-field]) are read
 // back as exact seconds under their data-duration-key so baselines, restores and expiry assertions
@@ -25,7 +27,7 @@ const durationUnitMultipliers: Record<string, number> = {
 export async function readSettingsForm(page: Page, path: string): Promise<FormValues> {
   await page.goto(`${env.adminUrl}${path}`);
   return page
-    .locator('form[method="post"]')
+    .locator(settingsFormSelector)
     .first()
     .evaluate((form, multipliers) => {
       const values: Record<string, string | boolean> = {};
@@ -69,11 +71,12 @@ export async function readSettingsForm(page: Page, path: string): Promise<FormVa
 // the server's fields), so the fields are set last to first, skipping one that is hidden or
 // disabled, and again until each is set or none can be.
 export async function fillSettingsForm(page: Page, values: FormValues) {
+  const form = page.locator(settingsFormSelector).first();
   let pending = Object.entries(values).reverse();
   while (pending.length > 0) {
     const skipped: typeof pending = [];
     for (const [name, value] of pending) {
-      const durationContainer = page.locator(`form [data-duration-field][data-duration-key="${name}"]`);
+      const durationContainer = form.locator(`[data-duration-field][data-duration-key="${name}"]`);
       if ((await durationContainer.count()) > 0) {
         const amountInput = durationContainer.locator('input[type="text"]');
         const unitSelect = durationContainer.locator("[data-duration-unit-select]");
@@ -89,9 +92,9 @@ export async function fillSettingsForm(page: Page, values: FormValues) {
         continue;
       }
 
-      const named = page.locator(`form [name="${name}"]`);
+      const named = form.locator(`[name="${name}"]`);
       const isRadio = (await named.first().getAttribute("type")) === "radio";
-      const field = isRadio ? page.locator(`form [name="${name}"][value="${value}"]`) : named.first();
+      const field = isRadio ? form.locator(`[name="${name}"][value="${value}"]`) : named.first();
       if (!(await field.isVisible()) || (await field.isDisabled())) {
         skipped.push([name, value]);
         continue;

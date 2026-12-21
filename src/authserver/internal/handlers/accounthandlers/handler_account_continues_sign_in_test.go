@@ -565,4 +565,26 @@ func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
 		assert.Nil(t, signIns.saved)
 		assert.NotContains(t, reg.audited, audit.EventAuthSuccessPwd)
 	})
+
+	t.Run("carries on a direct Account Hub ceremony with no client identifier", func(t *testing.T) {
+		hubStep := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:        aCeremonyID,
+			AccountReturnPath: "/account?signed_in_again=1",
+		})
+		hubStep.AuthState = ceremony.AuthStateLevel1Password
+		signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: hubStep}}
+		reg := newRegistration(t, signIns)
+
+		rr := httptest.NewRecorder()
+		reg.handler.ServeHTTP(rr, registerWithoutVerification("?ceremony="+aCeremonyID))
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, continuedSignIn, rr.Header().Get("Location"))
+		assert.Equal(t, []string{"rotate", "save"}, signIns.steps)
+		require.NotNil(t, signIns.saved)
+		assert.Equal(t, ceremony.AuthStateLevel1Completed, signIns.saved.AuthState)
+		assert.Equal(t, newAccountID, signIns.saved.UserID)
+		assert.Equal(t, "/account?signed_in_again=1", signIns.saved.Request().AccountReturnPath)
+		assert.Contains(t, reg.audited, audit.EventAuthSuccessPwd)
+	})
 }

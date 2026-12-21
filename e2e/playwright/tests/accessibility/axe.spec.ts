@@ -407,10 +407,11 @@ test("the auth server's forgot password and reset pages", async ({ browser, requ
   await context.close();
 });
 
-test("the pages reached with no session: errors, not found, and the console signed out", async ({ browser, users }) => {
+test("the pages reached with no session: errors, not found, and the console signed out", async ({ page, browser, users }) => {
   const context = await browser.newContext(signedOut);
   const own = await context.newPage();
   const user = await users.create();
+  await grantUserPermission(page, user.id, "authserver", "read-clients");
 
   await checkStates(own, [
     at(own, "the console's home, signed out", `${env.adminUrl}/`),
@@ -576,7 +577,15 @@ test("the auth server's account hub and single-card pages", async ({ browser, us
     at(own, "authserver account phone", `${env.authUrl}/account/phone`),
     at(own, "authserver account address", `${env.authUrl}/account/address`),
     at(own, "authserver account legal documents", `${env.authUrl}/account/legal-documents`),
-    at(own, "authserver account delete", `${env.authUrl}/account/delete`),
+    {
+      name: "authserver account delete",
+      reach: async () => {
+        await own.goto(`${env.authUrl}/account/delete`);
+        await submitPassword(own, user.email, user.password);
+        await declineKeepSignedInIfShown(own);
+        await expect(own.locator('body[data-page="account-delete"]')).toBeVisible();
+      },
+    },
     at(own, "authserver account deleted", `${env.authUrl}/account/deleted`),
   ]);
   await context.close();

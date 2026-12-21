@@ -200,7 +200,7 @@ test("an account return URI save from a page loaded before another save is refus
   await stale.locator("#accountReturnURI").fill("https://app.example.com/second");
   await stale.locator("#addURIBtn").click();
   await stale.locator("#btnSave").click();
-  await expect(stale.locator("#uriListStatus")).toContainText("changed since");
+  await expect(stale.locator("#uriListStatus")).toContainText("The list was changed by another save after it was loaded. Nothing was saved");
 
   await page.goto(clientUrl(client.id, "account-return-uris"));
   await expect(page.locator('#accountReturnURIsTable tr[data-value="https://app.example.com/first"]')).toBeVisible();

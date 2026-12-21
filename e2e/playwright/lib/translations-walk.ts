@@ -362,7 +362,7 @@ export function walkPagesIn(translation: Translation) {
     const pendingEmail = `${uniqueIdentifier("p")}@example.com`;
     await signedIn.page.goto(`${env.authUrl}/account/email?ui_locales=${tag}`);
     await signedIn.page.locator("#email").fill(pendingEmail);
-    await signedIn.page.locator("#emailConfirmation").fill(pendingEmail);
+    await signedIn.page.locator("#confirmEmail").fill(pendingEmail);
     await signedIn.page.locator('form[action="/account/email"] button[type="submit"]').click();
     await expect(signedIn.page).toHaveURL(new RegExp(`^${env.authUrl}/account/email/verify`));
     await signedIn.page.goto(`${env.authUrl}/account/email/verify?ui_locales=${tag}`);

@@ -249,11 +249,10 @@ test("self-registration with email verification: the mailed link activates the a
     await register.locator("#password").fill("a-registered-password");
     await register.locator("#passwordConfirmation").fill("a-registered-password");
     await register.getByRole("button", { name: "Create account", exact: true }).click();
-    // Activated, and signed straight into the sign-in that led to registration: through the
-    // stay-signed-in question into the Account Hub, as the new user, with no password typed again.
-    await expect(register).toHaveURL(/\/auth\/keep-signed-in/);
-    await declineKeepSignedInIfShown(register);
-    await expect(register).toHaveURL(`${env.authUrl}/account`);
+    // Activated, and signed straight into the Account Hub sign-in that led to registration, as the
+    // new user, with no password typed again.
+    await expect(register).toHaveURL(new RegExp(`^${env.authUrl}/account(?:\\?signed_in_again=1)?$`));
+    await expect(register.locator('body[data-page="account-hub"]')).toBeVisible();
     await expect(register.locator(".auth-lead")).toContainText(email);
 
     // A link works once: followed again, it says so and offers to register again.
@@ -287,7 +286,7 @@ test("account deletion is on, as seeded, and is saved off and on again, the acco
 
     const userMenuButton = page.locator("[data-user-menu-button]");
     const userMenuPanel = page.locator("#user-menu-panel");
-    const deleteAccountMenuItem = userMenuPanel.getByRole("button", { name: "Delete account", exact: true });
+    const deleteAccountMenuItem = userMenuPanel.getByRole("button", { name: "Delete your account", exact: true });
 
     await fillSettingsForm(page, { accountDeletionEnabled: false });
     await saveSettings(page);

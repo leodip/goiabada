@@ -157,9 +157,10 @@ for (const viewport of viewports) {
       await userMenu.click();
       await expect(userPanel).toBeVisible();
       await expect(userMenu).toHaveAttribute("aria-expanded", "true");
-      for (const link of ["Home", "Account", "Admin", "Sign out"]) {
+      for (const link of ["Home", "Admin", "Sign out"]) {
         await expect(userPanel.getByRole("link", { name: link, exact: true })).toBeVisible();
       }
+      await expect(userPanel.getByRole("button", { name: "Profile", exact: true })).toBeVisible();
       await expectWithinScreen(page, userPanel, { height: true });
       await userMenu.click();
       await expect(userPanel).toBeHidden();
