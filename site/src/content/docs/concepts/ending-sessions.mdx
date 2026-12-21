@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This page helps you end a user's session or cut one client off from a user, and know what each cuts off.
 
-A [session](/concepts/sessions/) can end before it expires — for example, when someone ends it from the admin console or the API, the user signs out, the user's credentials change, or a sign-in replaces or caps it (see [Telling your apps](#telling-your-apps) for the full list). Each is a security action rather than housekeeping, so each one decides what happens to the tokens the session handed out. A session that merely expires is different: it revokes nothing.
+A [session](/concepts/sessions/) can end before it expires — for example, when someone ends it from the auth server's **Sessions** page, the admin console or the API, the user signs out, the user's credentials change, or a sign-in replaces or caps it (see [Telling your apps](#telling-your-apps) for the full list). Each is a security action rather than housekeeping, so each one decides what happens to the tokens the session handed out. A session that merely expires is different: it revokes nothing.
 
 ## End a session
 
@@ -15,9 +15,9 @@ A [session](/concepts/sessions/) can end before it expires — for example, when
 
 1. Find the session. A user sees their own on the auth server's **Sessions** page (`/account/sessions`). An administrator sees a user's on the user's **Sessions** tab, and every session signed in to a client on the client's **Sessions** tab.
 
-2. Choose **End session** beside it, and confirm.
+2. Choose **End session** beside it (and confirm, in the admin console).
 
-   The same goes through the API: an administrator calls [`DELETE /api/v1/admin/user-sessions/{id}`](/reference/api/admin/operations/deleteusersession/), and a user calls [`DELETE /api/v1/account/sessions/{id}`](/reference/api/account/operations/deleteaccountsession/) for one of their own.
+   The same goes through the API: an administrator calls [`DELETE /api/v1/admin/user-sessions/{id}`](/reference/api/admin/operations/deleteusersession/), and a [Trusted First-Party](/concepts/clients/#trusted-first-party) client calls [`DELETE /api/v1/account/sessions/{id}`](/reference/api/account/operations/deleteaccountsession/) for a non-administrator user's own session (see [Account API tiers](/reference/api/authentication/#which-tokens-each-api-accepts)).
 
 3. The browser that held the session has to sign in again, and the tokens the session handed out stop working, as below.
 
@@ -41,11 +41,11 @@ Each one leaves two entries in the [audit log](/concepts/audit-log/): `terminate
 
 <Steps>
 
-1. Open **Sessions** on the auth server (`/account/sessions`, or the user's **Sessions** tab in the admin console) and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
+1. Open the auth server's **Sessions** page (`/account/sessions`), or the user's **Sessions** tab in the admin console, and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
 
-2. Choose **Forget** beside one browser, or **Forget all**, and confirm. Browser and operating system labels are approximate, so use the remembered date to tell similar entries apart.
+2. Choose **Forget** beside one browser, or **Forget all** (and confirm, in the admin console). Browser and operating system labels are approximate, so use the remembered date to tell similar entries apart.
 
-   The same goes through the API: a user lists and forgets their own with [`GET /api/v1/account/remembered-browsers`](/reference/api/account/operations/getaccountrememberedbrowsers/), [`DELETE /api/v1/account/remembered-browsers/{managementId}`](/reference/api/account/operations/forgetaccountrememberedbrowser/) and [`POST /api/v1/account/remembered-browsers/forget-all`](/reference/api/account/operations/forgetallaccountrememberedbrowsers/). An administrator with a user-reading or support [scope](/reference/api/scopes/) can list them with [`GET /api/v1/admin/users/{id}/remembered-browsers`](/reference/api/admin/operations/getuserrememberedbrowsers/). Forgetting them takes a user-support scope ([`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}`](/reference/api/admin/operations/forgetuserrememberedbrowser/) and [`POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`](/reference/api/admin/operations/forgetalluserrememberedbrowsers/)), or `authserver:manage` for an administrator account.
+   The same goes through the API: a Trusted First-Party client lists and forgets a non-administrator user's own entries with [`GET /api/v1/account/remembered-browsers`](/reference/api/account/operations/getaccountrememberedbrowsers/), [`DELETE /api/v1/account/remembered-browsers/{managementId}`](/reference/api/account/operations/forgetaccountrememberedbrowser/) and [`POST /api/v1/account/remembered-browsers/forget-all`](/reference/api/account/operations/forgetallaccountrememberedbrowsers/). An administrator with a user-reading or support [scope](/reference/api/scopes/) can list them with [`GET /api/v1/admin/users/{id}/remembered-browsers`](/reference/api/admin/operations/getuserrememberedbrowsers/). Forgetting them takes a user-support scope ([`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}`](/reference/api/admin/operations/forgetuserrememberedbrowser/) and [`POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`](/reference/api/admin/operations/forgetalluserrememberedbrowsers/)), or `authserver:manage` for an administrator account.
 
 3. Future sign-ins won't rely on the forgotten entry to skip a one-time code or for single sign-on. You can forget a browser remotely from another browser or device without holding that browser's cookie: the server invalidates the entry immediately, even while the other browser keeps its local cookie until it expires or is cleared. Existing sessions, refresh tokens, access tokens already issued and consents are left alone, so on a lost or stolen device [end its session](#end-a-session) as well.
 
@@ -61,15 +61,15 @@ Disconnecting a client cuts one app off from one user, on every device, and leav
 
 1. Find the client. A user sees the apps that can use their account on the auth server's **Applications** page (`/account/applications`). An administrator sees a user's on the user's **Connected clients** tab. Each lists every client the user gave consent to or holds a refresh token with, and what it can access.
 
-2. Choose **Disconnect** beside it, and confirm. Your own row for the admin console has no **Disconnect**: you'd only be signed straight back in.
+2. Choose **Disconnect** beside it (and confirm, in the admin console). On your own user's **Connected clients** tab in the admin console, the row for the admin console has no **Disconnect**: you'd only be signed straight back in.
 
-   The same goes through the API: a user calls [`DELETE /api/v1/account/connected-clients/{clientId}`](/reference/api/account/operations/deleteaccountconnectedclient/), and an administrator calls [`DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}`](/reference/api/admin/operations/deleteuserconnectedclient/). [`GET /api/v1/account/connected-clients`](/reference/api/account/operations/getaccountconnectedclients/) and [`GET /api/v1/admin/users/{id}/connected-clients`](/reference/api/admin/operations/getuserconnectedclients/) list the clients.
+   The same goes through the API: a Trusted First-Party client calls [`DELETE /api/v1/account/connected-clients/{clientId}`](/reference/api/account/operations/deleteaccountconnectedclient/) for a non-administrator user, and an administrator calls [`DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}`](/reference/api/admin/operations/deleteuserconnectedclient/). [`GET /api/v1/account/connected-clients`](/reference/api/account/operations/getaccountconnectedclients/) and [`GET /api/v1/admin/users/{id}/connected-clients`](/reference/api/admin/operations/getuserconnectedclients/) list the clients.
 
 3. The client's tokens for the user stop working, as below, and the auth server [tries to tell the client](#telling-your-apps).
 
 </Steps>
 
-Withdrawing a consent, with [`DELETE /api/v1/account/consents/{id}`](/reference/api/account/operations/deleteaccountconsent/) or [`DELETE /api/v1/admin/user-consents/{id}`](/reference/api/admin/operations/deleteuserconsent/), disconnects the consent's client in just the same way.
+Withdrawing a consent, with [`DELETE /api/v1/account/consents/{id}`](/reference/api/account/operations/deleteaccountconsent/) (Tier 2) or [`DELETE /api/v1/admin/user-consents/{id}`](/reference/api/admin/operations/deleteuserconsent/), disconnects the consent's client in just the same way.
 
 ## What disconnecting revokes
 
@@ -95,7 +95,7 @@ Each disconnect leaves a `disconnected_client` entry in the [audit log](/concept
 
 Ending a session also tells the apps the session was signed in to. Each app whose part of the session ended, and that has a [back-channel logout URI](/concepts/clients/#back-channel-logout), is sent a logout token there: a signed statement naming the user (`sub`) and the session (`sid`), so the app can end its own session for that user. That happens whenever a session, or an app's part of one, ends while the session is still valid:
 
-- someone ends it from the admin console or the API;
+- someone ends it from the auth server's **Sessions** page, the admin console or the API;
 - the user [signs out](#signing-out). With an `id_token_hint` the auth server confirms, only the app that signed the user out is told;
 - a [different user signs in](#a-different-user-signs-in-on-the-same-browser) on the browser;
 - a sign-in ends it: the user's own session the browser had, their other sessions [from the same browser](/concepts/sessions/#how-the-auth-server-recognizes-a-browser), or the ones over [the cap](/concepts/sessions/#how-many-sessions-a-user-can-hold);
@@ -192,7 +192,7 @@ When the **same** user signs in again, none of this applies. Their session is re
 
 An access token is a signed JWT, and nothing on this page changes a token already issued. What happens to it depends on who checks it:
 
-- **The auth server's own endpoints**, [`/userinfo`](/reference/endpoints/userinfo/) and the Admin and Account APIs, refuse an access token on the very next request once its session has ended or expired, its user was disabled, its grant was revoked, or its user's credentials changed — apart from the self-service password-change exception below. [Ending a session](#end-a-session) from the admin console or the API revokes the grants it handed out, offline ones included, so this reaches an offline grant's access tokens too. [Disconnecting the client](#disconnect-a-client) from the user and making the client public revoke the grant as well, and so does your app signing the user out with an `id_token_hint` the auth server confirms, for its grants tied to that session. Disabling the client refuses its tokens while it stays disabled.
+- **The auth server's own endpoints**, [`/userinfo`](/reference/endpoints/userinfo/) and the Admin and Account APIs, refuse an access token on the very next request once its session has ended or expired, its user was disabled, its grant was revoked, or its user's credentials changed — apart from the self-service password-change exception below. [Ending a session](#end-a-session) from the auth server's **Sessions** page, the admin console or the API revokes the grants it handed out, offline ones included, so this reaches an offline grant's access tokens too. [Disconnecting the client](#disconnect-a-client) from the user and making the client public revoke the grant as well, and so does your app signing the user out with an `id_token_hint` the auth server confirms, for its grants tied to that session. Disabling the client refuses its tokens while it stays disabled.
 
   When a user changes their own password and keeps their current session, an otherwise valid access token tied to that session stays usable. An offline access token issued before the change has no session, so it's still refused on the next request. Where its refresh token survived, your app can refresh for a new access token. Even then, the earlier access token stays refused. See [How long a refresh token lasts](/concepts/refresh-tokens/#how-long-a-refresh-token-lasts).
 

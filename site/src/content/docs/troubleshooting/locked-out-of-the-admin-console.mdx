@@ -79,7 +79,7 @@ When none of these is left, the auth server's `recover` subcommand restores sign
 | `--remove-recovery-codes` | Removes the entire set of recovery codes and clears its lockout. The authenticator stays in place. |
 | `--disable-turnstile` | Turns off the Turnstile challenge and keeps its keys. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
 | `--reset-sign-in-methods` | Restores both sign-in method levels to their defaults (`pwd` at level 1 and `otp` at level 2), repairing malformed stored values if needed, and clears sign-in method exclusions on `admin-console-client`. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
-| `--register-admin-console-uris` | Adds the configured admin console's redirect URI and sign-out redirect URI to `admin-console-client` when missing, leaving existing entries in place. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
+| `--register-admin-console-uris` | Adds the configured admin console's redirect URI, sign-out redirect URI and Account return URI to `admin-console-client` when missing, leaving existing entries in place. It names no user, so it needs neither `--email` nor `--username`, and without them it ends no sessions. |
 
 One run can combine several flags. Type the new password at the first line, where nothing you type is shown. The second line hands it to the command's input, and since `printf` is built into the shell, the password never appears in a command line:
 
@@ -199,9 +199,9 @@ Register the addresses for the configured URL with the auth server's `recover` c
   </TabItem>
 </Tabs>
 
-The command reads `GOIABADA_ADMINCONSOLE_BASEURL` from the auth server's environment and adds `<url>/auth/callback` and `<url>` when missing, leaving existing entries in place. If you pass the URL with `--adminconsole-baseurl` instead, put `--adminconsole-baseurl <url>` before `recover`.
+The command reads `GOIABADA_ADMINCONSOLE_BASEURL` from the auth server's environment and adds `<url>/auth/callback` to **Redirect URIs** and `<url>` to **Sign-out redirect URIs** and **Account return URIs** when missing, leaving existing entries in place. If you pass the URL with `--adminconsole-baseurl` instead, put `--adminconsole-baseurl <url>` before `recover`.
 
-Once you're back in, open **Admin**, **Clients**, `admin-console-client`, and review its **Redirect URIs** and **Sign-out redirect URIs** tabs to remove any addresses that are no longer in use.
+Once you're back in, open **Admin**, **Clients**, `admin-console-client`, and review its **Redirect URIs**, **Sign-out redirect URIs** and **Account return URIs** tabs to remove any addresses that are no longer in use.
 
 ## Next steps
 

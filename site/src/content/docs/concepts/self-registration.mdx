@@ -44,7 +44,7 @@ People choose a password and repeat it. The [password policy](/concepts/password
 
 - **Email** asks for the address.
 - **Username** asks for the username and, only if required, the email address.
-- **Email or username** accepts either in one field. People can add the other later in **Account**.
+- **Email or username** accepts either in one field. People can add the other later on the auth server's **Email** page (`/account/email`).
 
 The account is ready immediately. Any address starts unverified. If the person started from an app, [registration can continue that sign-in](#registering-from-a-clients-sign-in-page).
 
@@ -75,9 +75,9 @@ An expired or used link shows "This link can't be used". The person registers ag
 Someone who registers from the **Create an account** link on a client's sign-in page is signed in with their new account and sent on to the client, as any sign-in would be. They don't type their password again. On the way, they're asked for [two-factor authentication](/guides/require-two-factor-authentication/) when the client requires it, whether to [stay signed in on this browser](/concepts/sessions/#closing-the-browser) when **Let each user choose** is active, to accept the [legal documents](/guides/publish-legal-documents/#accepting-documents-at-sign-in) that apply, and for consent when required.
 
 - **Without email verification**, this happens when they send the registration form.
-- **With email verification**, it happens when they send the "Choose your password" form, if they opened the emailed link in the same browser while that sign-in is still in progress. Otherwise the account is created all the same, and the page asks them to go back to the application they were signing in to and sign in there with their new password. It also links to their account page on the auth server (`/account`).
+- **With email verification**, it happens when they send the "Choose your password" form, if they opened the emailed link in the same browser while that sign-in is still in progress. Otherwise the account is created all the same, and the page asks them to go back to the application they were signing in to and sign in there with their new password. While **Enable Account Hub** is on, it also links to `/account` on the auth server.
 
-Registering from the admin console's own sign-in page leads on into its **Account** pages. Someone who opens the registration page directly ends on the pages described above.
+Registering from the Account Hub's sign-in page continues straight into `/account`. Registering from the admin console's own sign-in page lands on its unauthorized page, since a new account holds no administrative permissions. Someone who opens the registration page directly ends on the pages described above.
 
 ## What a new account has
 

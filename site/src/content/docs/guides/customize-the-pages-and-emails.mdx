@@ -135,7 +135,7 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
 
 A brand's kit puts your logo, favicon, background image, font and corners on its pages. Each is optional: a brand you haven't changed is drawn in Goiabada's own look.
 
-The auth server's pages and the admin console's home and its other card pages are drawn with the whole kit, and its **Account** pages with all of it but the background image. The admin console's admin pages take only its colors and logo, as [the admin console's client](/concepts/clients/#the-admin-consoles-client) explains.
+The auth server's pages—Account Hub and account cards included—and the admin console's home and other card pages are drawn with the whole kit. The admin console's admin pages take only its colors and logo, as [the admin console's client](/concepts/clients/#the-admin-consoles-client) explains.
 
 ### Logo and app name
 
@@ -151,7 +151,7 @@ A client's own [logo](/concepts/clients/#display-name-description-and-logo) stil
 
 ### Background image
 
-**Background image** is drawn behind the sign-in card, over the theme's background color. It's drawn on card pages only: the auth server's pages and the admin console's home and card pages, not its **Account** pages. Choose how it fills the page:
+**Background image** is drawn behind the card, over the theme's background color. It's drawn on card pages only: every page of the auth server and the admin console's home and other card pages, never its admin pages. Choose how it fills the page:
 
 - **Cover** fills the page and may crop the image.
 - **Contain** shows the whole image, with the theme's background color around it.
@@ -239,7 +239,7 @@ A brand can show up to three links under the card, such as your privacy policy, 
 
 </Steps>
 
-The footer is drawn under the card on every page of the auth server, and on the admin console's home and its other card pages. On the console's **Account** pages it follows the page's content. The console's admin pages draw no footer. It's small text on the page's background color, and on a brand with a [background image](#background-image) it sits on a panel in the card's color, so it stays readable whatever the image.
+The footer is drawn under the card on every page of the auth server, and on the admin console's home and other card pages. The console's admin pages draw no footer. It's small text on the page's background color, and on a brand with a [background image](#background-image) it sits on a panel in the card's color, so it stays readable whatever the image.
 
 A brand shows only its own links and contact. A client whose brand has none shows no footer, even when the default brand's has one.
 
@@ -312,7 +312,7 @@ body[data-page="sign-in"] .auth-card {
 }
 ```
 
-The CSS goes after the brand's own styles, so a rule of yours wins over a built-in one of the same [specificity](https://developer.mozilla.org/en-US/docs/Web/CSS/Specificity). It's on every page of the auth server, and on the admin console's home page and its verification, error and sign-out pages. It's never on the console's admin pages.
+The CSS goes after the brand's own styles, so a rule of yours wins over a built-in one of the same [specificity](https://developer.mozilla.org/en-US/docs/Web/CSS/Specificity). It's on every page of the auth server, and on the admin console's home, sign-out, account-launch, verification and error card pages. It's never on the console's admin pages.
 
 Arabic pages read right to left and mirror the layout: see [Right-to-left pages](/reference/styling-contract/#right-to-left-pages) in the styling contract to write rules that follow the page's direction.
 
@@ -370,10 +370,11 @@ Where an email is sent from decides its brand:
 | Sent from | Drawn in | Emails |
 |---|---|---|
 | The pages of a sign-in to your app | The client's brand | When someone registers, the activation link, the welcome email and the notice that the address already has an account. The password reset link, and the notice that the password was reset. Notices about authenticator setup, creation or use of recovery codes, and lockout of the authenticator or recovery codes. |
-| The **Account** pages, or the Account API | The brand of the client the access token was issued to, which for the admin console's **Account** pages is the admin console's own client's brand | The verification code. The notices that the email address was changed or removed, that the username or password was changed, that an authenticator was set up or removed, that recovery codes were created, replaced or removed, and that the account was deleted. Lockout of the authenticator or recovery codes while confirming deletion. |
+| A client-launched **Account** card (including from the admin console's user menu) | The launching client's brand | The verification code. The notices that the email address was changed or removed, that the username or password was changed, that an authenticator was set up or removed, that recovery codes were created, replaced or removed, and that the account was deleted. |
+| The **Account API** | The brand of the client the access token was issued to | The verification code. The notices that the email address was changed or removed, that the username or password was changed, that an authenticator was set up or removed, and that recovery codes were created, replaced or removed. |
 | An administrator's action | The default brand | A new user's setup email. The notices that an administrator changed the username or password, removed the email address, removed an authenticator or recovery codes, or deleted the account. The test email from **Send test email**. |
 
-A client with no brand of its own gives the default brand, as its pages do: see [Clients](/concepts/clients/#brand). So does the forgot password page opened on its own, outside a sign-in, and a reset link opened in another browser or after the sign-in ended: the notice that the password was reset is then in the default brand too.
+A client with no brand of its own gives the default brand, as its pages do: see [Clients](/concepts/clients/#brand). So do the Account Hub (`/account`) and cards opened directly from it, the forgot password page opened on its own outside a sign-in, and a reset link opened in another browser or after the sign-in ended: the notice that the password was reset is then in the default brand too.
 
 ## Safe mode
 
@@ -401,7 +402,7 @@ You can also turn it on:
 The pages come in English, Portuguese (Brazil), Spanish, French, Italian, German, Indonesian, Polish, Russian, Swahili, Hindi, Arabic, Japanese, Korean and Simplified Chinese. On the auth server's pages and in the admin console, the language is the first of these that names one:
 
 1. The user's **Page language**, which they choose on the auth server's **Profile** page (`/account/profile`). An administrator can set it too, on the user's **Profile** page.
-2. A `ui_locales` parameter: one or more language tags in order of preference, separated by single spaces, such as `ui_locales=es pt-BR`. On the auth server, it's the authorization request's or the [sign-out](/reference/endpoints/logout/)'s. It's kept for the rest of that sign-in, and applies to the error page the auth server shows when it refuses the request outright. In the admin console, it's `?ui_locales=` in the page's address.
+2. A `ui_locales` parameter: one or more language tags in order of preference, separated by single spaces, such as `ui_locales=es pt-BR`. On the auth server, it's the authorization request's, the [sign-out](/reference/endpoints/logout/)'s or the [account-card launch](/guides/let-users-manage-their-account/#launch-an-account-card)'s. It's kept for the rest of that sign-in or launch, and applies to the error page the auth server shows when it refuses the request outright. In the admin console, it's `?ui_locales=` in the page's address.
 3. The browser's `Accept-Language` header.
 4. English.
 
@@ -412,7 +413,7 @@ A user on **Automatic**, where everyone starts, skips the first. So does a page 
 - A browser that isn't signed in gets the sign-in, forgot password, registration and activation pages in the language of the other sources, since the auth server doesn't know who's there. The sign-in name typed on the sign-in page never picks the language, so the page can't reveal an account's language to whoever types it.
 - The password reset page, opened from the email, is in the page language of the user the link is for.
 
-The auth server reads the page language each time it draws a page, so a change shows on its next page. The admin console reads it when the user signs in to it. A change they save there shows on their next page, and one made elsewhere, such as by an administrator, reaches them when they next sign in or open their profile.
+The auth server reads the page language each time it draws a page, so a change shows on its next page. The admin console reads it when the user signs in to it. A change an administrator saves on their own user **Profile** page—or on the **Profile** card launched from the console's user menu—shows on their next console page; a change made elsewhere reaches the console when they next sign in.
 
 For `ui_locales` and `Accept-Language`, the first of their languages Goiabada has text for wins, or English when it has none of them: `ui_locales=sv fr` shows French, and `ui_locales=sv` alone shows English. A regional tag reads its language, so `fr-CA` shows French and `zh-CN` shows Simplified Chinese. There's no Traditional Chinese: `zh-TW`, `zh-HK` or `zh-Hant` alone shows English, while a browser sending `zh-TW,zh;q=0.9` gets Simplified Chinese, from its `zh`.
 
@@ -480,7 +481,7 @@ A placeholder is a name between double braces, such as `{{name}}`, and the email
 | Welcome | `welcome` | `{{app_name}}`, `{{link}}`, `{{button}}` | None |
 | Address already has an account | `registration_existing_account` | `{{app_name}}`, `{{link}}` | None |
 | New user's setup | `new_user_setup` | `{{app_name}}`, `{{name}}`, `{{link}}`, `{{button}}`, `{{expiry}}` | `{{link}}` |
-| Verification code | `verification_code` | `{{app_name}}`, `{{name}}`, `{{code}}`, `{{link}}`, `{{expiry}}` | `{{code}}` |
+| Verification code | `verification_code` | `{{app_name}}`, `{{name}}`, `{{code}}`, `{{expiry}}` | `{{code}}` |
 | Test email | `test` | `{{app_name}}` | None |
 | Email address changed | `email_address_changed` | `{{app_name}}`, `{{name}}` | None |
 | Username changed | `username_changed` | `{{app_name}}`, `{{name}}` | None |
@@ -499,6 +500,8 @@ A placeholder is a name between double braces, such as `{{name}}`, and the email
 | Recovery codes replaced | `recovery_codes_replaced` | `{{app_name}}`, `{{name}}` | None |
 | Account deleted | `account_deleted` | `{{app_name}}`, `{{name}}` | None |
 | Account deleted by an administrator | `account_deleted_by_administrator` | `{{app_name}}`, `{{name}}` | None |
+
+While **Enable Account Hub** under **Admin**, **General**, **Account Hub** is off, `welcome` has no link: a custom body that uses `{{link}}` or `{{button}}` falls back to the built-in linkless text when sent.
 
 ### Email templates through the Admin API
 

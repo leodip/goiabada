@@ -50,14 +50,21 @@ info:
       - **Tier 1** (profile, profile picture, phone, address, legal-document acceptances,
         recovery-code status, and sign-out preparation): open to any client holding a
         user-bound token with `authserver:manage-account`, including administrator accounts.
-      - **Tier 2** (sessions, remembered browsers, connected clients, consents, email and
-        username changes, password changes, two-factor authentication, recovery-code
-        generation/deletion, and personal data download): reserved to clients marked
-        **Trusted First-Party** (`403 CLIENT_NOT_ALLOWED` otherwise) and non-administrator
-        accounts (`403 ADMIN_ACCOUNT_NOT_ALLOWED` otherwise). Account deletion is performed
-        only on the auth server's Delete Account card. Tier 2b mutations and data export
-        require a fresh `urn:goiabada:level2_optional` sign-in within 300 seconds
-        (`401 INSUFFICIENT_USER_AUTHENTICATION`, RFC 9470) instead of a confirmation password.
+      - **Tier 2** (sessions, remembered browsers, connected clients, consents, email
+        verification, email and username changes, password changes, two-factor
+        authentication, recovery-code creation/deletion, and personal data download):
+        reserved to clients marked **Trusted first-party client** (`403 CLIENT_NOT_ALLOWED`)
+        and non-administrator accounts (`403 ADMIN_ACCOUNT_NOT_ALLOWED`). Account deletion
+        is performed only on the auth server's **Delete your account** card
+        (`/account/delete`).
+        - **Tier 2a** (sessions, remembered browsers, connected clients, consents, and
+          email verification follow-ups): no 300-second sign-in age limit; the three
+          email verification follow-up endpoints still refuse `remembered_browser`
+          tokens (`401 INSUFFICIENT_USER_AUTHENTICATION`).
+        - **Tier 2b** (email, username, password, OTP enrollment and changes,
+          recovery-code creation/deletion, and data export): requires a fresh
+          `urn:goiabada:level2_optional` sign-in within 300 seconds with no
+          `remembered_browser` `amr` (`401 INSUFFICIENT_USER_AUTHENTICATION`, RFC 9470).
 
     ## Caching
 
@@ -334,7 +341,7 @@ paths:
       summary: Update user profile
       description: |
         Changing your own sign-in username returns `403 SELF_CHANGE_REQUIRES_ACCOUNT`; use
-        the Account API instead. Under selective verification, changing another
+        the auth server's account pages instead. Under selective verification, changing another
         administrator's sign-in username requires a sign-in within the last 30 minutes and a
         code if enrolled.
 
@@ -385,7 +392,7 @@ paths:
         to the previous address stops working.
 
         Requests for your own account return `403 SELF_CHANGE_REQUIRES_ACCOUNT`.
-        Use the Account API for those changes. Under selective verification,
+        Use the auth server's account pages for those changes. Under selective verification,
         changing another administrator's email address or verification status
         requires a sign-in within the last 30 minutes and a code if enrolled.
 
@@ -440,7 +447,7 @@ paths:
         minutes after it is generated, at `verificationCodeExpiresAt`.
 
         Requests for your own account return `403 SELF_CHANGE_REQUIRES_ACCOUNT`.
-        Use the Account API to verify your own email address. Under selective
+        Use the auth server's account pages to verify your own email address. Under selective
         verification, generating a code for another administrator requires
         a sign-in within the last 30 minutes and a second factor if enrolled.
 
@@ -552,7 +559,7 @@ paths:
       description: |
         Set a new password for the user
 
-        Use the Account API for your own credentials. A self-reset returns
+        Use the auth server's account pages for your own credentials. A self-reset returns
         `403 SELF_CHANGE_REQUIRES_ACCOUNT`. Selective verification covers another
         administrator's credentials.
 
@@ -636,7 +643,7 @@ paths:
         read; when another request removed it first, the answer is 400 OTP_NOT_ENABLED, and when it
         was replaced, 409 CONCURRENT_UPDATE with nothing removed.
 
-        Use the Account API for your own credentials. A self-reset returns
+        Use the auth server's account pages for your own credentials. A self-reset returns
         `403 SELF_CHANGE_REQUIRES_ACCOUNT`. Selective verification covers another
         administrator's credentials.
 
@@ -715,7 +722,7 @@ paths:
       description: |
         Remove the user's entire set and clear its lockout. Existing sessions stay active.
         If no set exists, the API returns 400 `RECOVERY_CODES_NOT_FOUND`.
-        Use the Account API for your own credentials. A self-reset returns
+        Use the auth server's account pages for your own credentials. A self-reset returns
         `403 SELF_CHANGE_REQUIRES_ACCOUNT`. Only `authserver:manage` can remove
         another administrator's codes, subject to selective verification.
 
@@ -5523,7 +5530,8 @@ paths:
         client secret. The secret of an administrator client (one holding an
         administrative permission directly, through a role, or through a group —
         the group's own permissions or its roles — the admin console's
-        own client, or one allowed to request the administrative scopes) is read with
+        own client, or one allowed to request the administrative scopes) or a
+        Trusted First-Party client is read with
         `authserver:manage` alone, and `authserver:manage-clients` is refused it
         with MANAGE_SCOPE_REQUIRED. So is the secret of a client listed for the
         `authserver` resource among its introspection resources, since whoever
@@ -5707,7 +5715,7 @@ paths:
         parameter name. A stored entry that breaks the RFC 3986 syntax, userinfo or reserved query
         parameter rule may be carried back unchanged when sent verbatim in both `redirectURIs` and
         `expectedRedirectURIs`. Any other entry is trimmed. The client needs the authorization code flow or the
-        implicit flow. On an administrator client, only `authserver:manage` may save it.
+        implicit flow. On an administrator or Trusted First-Party client, only `authserver:manage` may save it.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -5764,7 +5772,7 @@ paths:
         A custom scheme is accepted. A stored entry that breaks the RFC 3986 syntax or userinfo
         rule may be carried back unchanged when sent verbatim in both `postLogoutRedirectURIs` and
         `expectedPostLogoutRedirectURIs`. Any other entry is trimmed. The client needs the authorization code
-        flow or the implicit flow. On an administrator client, only `authserver:manage` may save
+        flow or the implicit flow. On an administrator or Trusted First-Party client, only `authserver:manage` may save
         it.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
@@ -5812,7 +5820,7 @@ paths:
       tags: [Clients]
       summary: Update Account return URIs
       description: |
-        Replace a client's Account return URIs, the addresses an authserver-hosted account card
+        Replace a client's Account return URIs, the addresses an auth server account card
         may send the browser back to as `return_to`. The list is apart from both redirect URIs and
         sign-out redirect URIs: this call never changes them, and the 60-entry limit counts each
         list on its own.
@@ -5824,8 +5832,8 @@ paths:
         accepted, and any query parameter name is allowed. A stored entry that breaks the RFC 3986
         syntax or userinfo rule may be carried back unchanged when sent verbatim in both
         `accountReturnURIs` and `expectedAccountReturnURIs`. Any other entry is trimmed. The client
-        needs the authorization code flow or the implicit flow. On an administrator client, only
-        `authserver:manage` may save it.
+        needs the authorization code flow or the implicit flow. On an administrator or Trusted
+        First-Party client, only `authserver:manage` may save it.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -5892,8 +5900,8 @@ paths:
 
         Setting the URI, or changing the stored one, needs `authserver:manage`: another token is
         refused 403 `MANAGE_SCOPE_REQUIRED`. `authserver:manage-clients` can clear the URI and
-        change `backchannelLogoutSessionRequired` alone. On an administrator client, only
-        `authserver:manage` may save at all.
+        change `backchannelLogoutSessionRequired` alone. On an administrator or Trusted
+        First-Party client, only `authserver:manage` may save at all.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -6415,7 +6423,8 @@ paths:
         `unauthorized_client`. A client starts with it off.
 
         The admin console's own client can't turn it on, since it calls the auth server
-        with Bearer tokens. On an administrator client, only `authserver:manage` may save it. The
+        with Bearer tokens. On an administrator or Trusted First-Party client, only
+        `authserver:manage` may save it. The
         answer is the client as it now is. No other operation sets or clears
         `dpopBoundAccessTokens`.
 
@@ -6463,8 +6472,8 @@ paths:
 
         `brandId` is required: a body without it is refused rather than read as `null`.
 
-        On an administrator client, only `authserver:manage` may save it. The answer is the
-        client as it now is.
+        On an administrator or Trusted First-Party client, only `authserver:manage` may save it.
+        The answer is the client as it now is.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBrand
@@ -8971,6 +8980,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another request changed the account concurrently (`CONCURRENT_UPDATE`); nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -9009,6 +9024,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another request changed the account concurrently (`CONCURRENT_UPDATE`); nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -9829,8 +9850,9 @@ components:
         with 403 MANAGE_SCOPE_REQUIRED, when the request grants or revokes an administrative
         permission (directly, through a role, or by moving a user or client into or out of a group
         holding one, directly or through a role, or by deleting such a group or role), writes to an
-        administrator, switches whether a client may request the administrative scopes, reads an
-        administrator client's secret, adds the `authserver` resource to a client's introspection
+        administrator or Trusted First-Party client, switches whether a client may request the
+        administrative scopes or is Trusted First-Party, reads an administrator or Trusted
+        First-Party client's secret, adds the `authserver` resource to a client's introspection
         resources, reads or sets the secret of a client listed for it, sets or changes a client's
         back-channel logout URI, changes the email or audit-log settings, saves, resets or sends a
         test of an email template, sets, changes or clears a brand's footer links, support contact
@@ -10077,9 +10099,16 @@ components:
         returns 403 even though the caller's token is valid.
 
         `CLIENT_NOT_ALLOWED` answers a token issued to a client that is not marked **Trusted
-        First-Party** on any Tier 2 Account API operation. `ADMIN_ACCOUNT_NOT_ALLOWED` answers an
-        administrator account on any Tier 2 Account API operation; administrators manage their own
-        sensitive account settings directly on the auth server.
+        first-party client** on any Tier 2 Account API operation, or to any client other than the
+        admin console's own on `POST /api/v1/sessions/verification-policy`.
+        `ADMIN_ACCOUNT_NOT_ALLOWED` answers an administrator account on any Tier 2 Account API
+        operation; administrators manage their own sensitive account settings directly on the auth
+        server.
+
+        `SELF_CHANGE_REQUIRES_ACCOUNT` answers an administrator trying to change their own
+        sign-in username, email address, password, two-factor authentication or recovery codes
+        through the Admin API; administrators make those changes on the auth server's account
+        pages.
 
         `MANAGE_SCOPE_REQUIRED` means only `authserver:manage` permits the change.
         A user, group or client with any administrative permission on `authserver` is an
@@ -10104,7 +10133,7 @@ components:
             First-Party, on or off, on any client;
           - adds the `authserver` resource to a client's introspection
             resources;
-          - reads an administrator client's secret, or reads or sets the
+          - reads an administrator or Trusted First-Party client's secret, or reads or sets the
             secret of a client listed for the `authserver` resource among its
             introspection resources;
           - sets or changes a client's back-channel logout URI;
@@ -10122,7 +10151,7 @@ components:
 
       headers:
         WWW-Authenticate:
-          description: An insufficient_scope challenge in the scheme the token was sent with, Bearer or DPoP, on every refusal but FORBIDDEN, which omits it.
+          description: An insufficient_scope challenge in the scheme the token was sent with, Bearer or DPoP, on every refusal except FORBIDDEN and SELF_CHANGE_REQUIRES_ACCOUNT, which omit it.
           schema:
             type: string
       content:
@@ -13663,7 +13692,7 @@ components:
           type: array
           nullable: true
           description: >-
-            The client's Account return URIs, the addresses an authserver-hosted account card may
+            The client's Account return URIs, the addresses an auth server account card may
             return to. Null when this collection was not loaded for the response.
           items:
             $ref: '#/components/schemas/AccountReturnURIResponse'
@@ -13848,8 +13877,8 @@ components:
             Whether the administrative policy lets the caller write to this client. False when the
             client is an administrator (holding an administrative permission directly, through a
             role, or through a group — the group's own permissions or its roles — the admin
-            console's own client, or allowed to request the administrative scopes)
-            and the token lacks `authserver:manage`.
+            console's own client, or allowed to request the administrative scopes) or Trusted
+            First-Party and the token lacks `authserver:manage`.
         readOrReplaceSecret:
           type: boolean
           description: >-
@@ -14409,12 +14438,13 @@ components:
         accountDeletionEnabled:
           type: boolean
           description: >-
-            When true, users can delete their own account from their account pages in the admin
-            console. The same setting as accountDeletionEnabled in the general settings.
+            When true, users can delete their own account on the auth server's **Delete your
+            account** page (`/account/delete`). The same setting as accountDeletionEnabled in the
+            general settings.
         accountHubEnabled:
           type: boolean
           description: >-
-            When true, authserver's /account Account Hub is enabled. The same setting as
+            When true, the auth server's `/account` Account Hub is enabled. The same setting as
             accountHubEnabled in the general settings.
         brand:
           $ref: '#/components/schemas/PublicBrandResponse'
@@ -14603,13 +14633,14 @@ components:
         accountDeletionEnabled:
           type: boolean
           description: >-
-            When true, users can delete their own account from their account pages in the admin
-            console. Administrators can delete any user either way.
+            When true, users can delete their own account on the auth server's **Delete your
+            account** page (`/account/delete`). Administrators can delete any user either way.
         accountHubEnabled:
           type: boolean
           description: >-
-            When true, authserver's /account Account Hub and direct single-card account visits are
-            enabled. Client-launched account cards continue to work regardless of this setting.
+            When true, the auth server's `/account` Account Hub and direct single-card account
+            visits are enabled. Client-launched account cards continue to work regardless of this
+            setting.
       required:
         - appName
         - issuer
@@ -14754,16 +14785,16 @@ components:
         accountDeletionEnabled:
           type: boolean
           description: >-
-            When true, users can delete their own account from their account pages in the admin
-            console. Administrators can delete any user either way. Required: a request without it,
-            or with it null, is refused with 400
+            When true, users can delete their own account on the auth server's **Delete your
+            account** page (`/account/delete`). Administrators can delete any user either way.
+            Required: a request without it, or with it null, is refused with 400
             handler.settings_general.account_deletion_enabled_required.
         accountHubEnabled:
           type: boolean
           description: >-
-            When true, authserver's /account Account Hub and direct single-card account visits are
-            enabled. Client-launched account cards continue to work regardless of this setting.
-            Required: a request without it, or with it null, is refused with 400
+            When true, the auth server's `/account` Account Hub and direct single-card account
+            visits are enabled. Client-launched account cards continue to work regardless of this
+            setting. Required: a request without it, or with it null, is refused with 400
             handler.settings_general.account_hub_enabled_required.
       required:
         - accountDeletionEnabled

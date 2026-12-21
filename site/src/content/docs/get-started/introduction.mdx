@@ -30,8 +30,8 @@ You run it yourself. Your apps send users to Goiabada to sign in, and get back t
 
 Goiabada has three parts:
 
-- The **auth server** signs users in and issues tokens. It serves the OAuth2 and OpenID Connect endpoints, the sign-in pages, and an API for managing everything.
-- The **admin console** is the web app where you manage clients, users, groups, permissions and settings, and where users manage their own account. It's a client of the auth server and talks to it over HTTP.
+- The **auth server** signs users in and issues tokens. It serves the OAuth2 and OpenID Connect endpoints, the sign-in and self-service account pages, and an API for managing everything.
+- The **admin console** is the web app where you manage clients, users, groups, roles, resources, permissions and settings. It's a client of the auth server and talks to it over HTTP.
 - The **database** holds everything: MySQL, PostgreSQL, SQL Server or SQLite. Only the auth server connects to it.
 
 <ArchitectureDiagram />

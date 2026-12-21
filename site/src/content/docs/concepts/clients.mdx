@@ -139,6 +139,19 @@ The [redirect URI rules](#redirect-uris) apply to each one, with these differenc
 
 Through the Admin API, replace the list whole with [`PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris`](/reference/api/admin/operations/updateclientpostlogoutredirecturis/), sending the list as you read it in `expectedPostLogoutRedirectURIs`. Each save leaves an `updated_post_logout_redirect_uris` entry in the [audit log](/concepts/audit-log/).
 
+## Account return URIs
+
+An Account return URI is an address the auth server may send the browser back to when a user finishes, cancels or deletes their account on a client-launched [account card](/guides/let-users-manage-their-account/#launch-an-account-card). Your app names one as `return_to`, and it must match an entry on the client's **Account return URIs** tab **exactly**, port included. Redirect URIs and sign-out redirect URIs don't count.
+
+The [redirect URI rules](#redirect-uris) apply to each one, with these differences:
+
+- **The list is its own.** A save accepts up to 60 Account return URIs, besides the client's other URI lists. The client must have a browser sign-in flow (authorization code or implicit) turned on.
+- **Any query parameter name is allowed.** The auth server replaces `status` and `state` when building the return URL and leaves any other query parameters as you registered them.
+- **The port of a loopback address counts.** Register the exact port your app listens on.
+- **Self-registered clients can't register them during DCR.** An administrator can add them afterwards.
+
+Through the Admin API, replace the list whole with [`PUT /api/v1/admin/clients/{id}/account-return-uris`](/reference/api/admin/operations/updateclientaccountreturnuris/), sending the list as you read it in `expectedAccountReturnURIs`. Each save leaves an `updated_account_return_uris` entry in the [audit log](/concepts/audit-log/).
+
 ## Back-channel logout
 
 A back-channel logout URI is an address on your app's server where the auth server tells your app that a user's session ended. It POSTs a signed logout token there, as [OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html) describes. A client without one is sent nothing. [Get told when a session ends](/guides/sign-users-out/#get-told-when-a-session-ends) shows how your app receives it.
@@ -315,7 +328,7 @@ Through the Admin API, set it with [`PUT /api/v1/admin/clients/{id}/dpop`](/refe
 
 ## Display name, description and logo
 
-Users see a client on the password, one-time code and consent screens. By default it's shown by its client identifier, or by the display name you entered when you created it, which turns **Display name** on under **Sign-in and consent pages**. On the **Settings** tab you can give it a **Display name** and a **Description** (up to 100 UTF-16 code units each, with no `<` or `>`), and a **Website URL**, which must be `http` or `https`. A **Description** can span multiple lines. Each one shows only when its switch under **Sign-in and consent pages** is on: **Display name**, **Description** and **Website URL**.
+Users see a client on the sign-in and consent screens, and on [account cards](/guides/let-users-manage-their-account/#launch-an-account-card) your app launches. By default it's shown by its client identifier, or by the display name you entered when you created it, which turns **Display name** on under **Sign-in and consent pages**. On the **Settings** tab you can give it a **Display name** and a **Description** (up to 100 UTF-16 code units each, with no `<` or `>`), and a **Website URL**, which must be `http` or `https`. A **Description** can span multiple lines. Each one shows only when its switch under **Sign-in and consent pages** is on: **Display name**, **Description** and **Website URL**.
 
 A client can also have its own **Privacy policy URL** and **Terms of service URL**, on the **Settings** tab. Each must be `http` or `https`, up to 256 characters. The consent screen links each one whenever it's set, with no switch: users get the app's own documents the moment they decide what it gets. Goiabada doesn't host these pages or ask users to accept them. For documents you write and users accept, see [Publish legal documents](/guides/publish-legal-documents/).
 
@@ -331,9 +344,10 @@ The client's brand draws:
 
 - every page of a sign-in to it, the form_post page that hands your app the answer, and the error pages the auth server shows once it knows the client;
 - registration, forgot password, password reset, activation and the legal documents the sign-in links, when the user reached them from the client's sign-in and is still in the same browser;
+- [account cards](/guides/let-users-manage-their-account/#launch-an-account-card) your app launches (and their fresh sign-in step), while the launch is active;
 - a [sign-out](/reference/endpoints/logout/) that names the client, with an `id_token_hint` the auth server confirms or, without one, with `client_id`.
 
-Every other page is drawn in the default brand: a link from an email opened in another browser, an error shown before the auth server knows the client, a legal document opened from anywhere else, and any page that belongs to no sign-in or sign-out. A client that [registers itself](#self-registered-clients) starts on the default brand, and its registration can't choose one.
+Every other page is drawn in the default brand: the [Account Hub](/guides/let-users-manage-their-account/#link-to-the-account-hub) opened directly, a link from an email opened in another browser, an error shown before the auth server knows the client, a legal document opened from anywhere else, and any page that belongs to no sign-in, sign-out or card launch. A client that [registers itself](#self-registered-clients) starts on the default brand, and its registration can't choose one.
 
 Through the Admin API, set it with [`PUT /api/v1/admin/clients/{id}/brand`](/reference/api/admin/operations/updateclientbrand/) and `brandId`, a brand's id or `null` for the default brand. Each change leaves an `updated_client_brand` entry in the [audit log](/concepts/audit-log/).
 
@@ -352,11 +366,12 @@ The admin console signs administrators in through its own client, `admin-console
 - it can't be made public, and you can't replace its secret directly in the admin console or through the Admin API;
 - `authserver:browser-sessions` can't be removed from its permissions;
 - it's always allowed to request the administrative scopes;
-- it can't be made to require DPoP.
+- it can't be made to require DPoP;
+- it can't be marked **Trusted first-party client**.
 
 Its other settings can be changed by an administrator with `authserver:manage`.
 
-Its [brand](#brand) is the admin console's, and the sign-in to the console is drawn in it too. The console's home and its other card pages, such as an error page, are drawn with the brand's whole [kit](/guides/customize-the-pages-and-emails/#the-brand-kit) and its [footer](/guides/customize-the-pages-and-emails/#footer-links-and-support-contact), and its **Account** pages with all of it but the background image. Its admin pages, the ones with the **Admin** menu, take only the brand's colors and logo. They keep Goiabada's font, corners and icons, and draw no footer. A brand you save on its **Settings** tab, or on **Admin**, **Branding**, shows on the console's next page. One set through the Admin API reaches the console within 30 seconds.
+Its [brand](#brand) is the admin console's, and the sign-in to the console—along with account cards launched from its user menu—is drawn in it too. The console's home and its other card pages, such as an error page, are drawn with the brand's whole [kit](/guides/customize-the-pages-and-emails/#the-brand-kit) and its [footer](/guides/customize-the-pages-and-emails/#footer-links-and-support-contact). Its admin pages, the ones with the **Admin** menu, take only the brand's colors and logo. They keep Goiabada's font, corners and icons, and draw no footer. A brand you save on its **Settings** tab, or on **Admin**, **Branding**, shows on the console's next page. One set through the Admin API reaches the console within 30 seconds.
 
 ## Self-registered clients
 

@@ -49,7 +49,7 @@ At the token endpoint, send the same `redirect_uri` you sent in the authorizatio
 
 The auth server registers `admin-console-client`'s addresses only on its first start, from `GOIABADA_ADMINCONSOLE_BASEURL`, so changing the console's URL or reusing a database seeded for another deployment stops its sign-in here.
 
-Run `goiabada-authserver recover --register-admin-console-uris` where the auth server runs to add both addresses: see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-admin-consoles-redirect-uri-is-refused).
+Run `goiabada-authserver recover --register-admin-console-uris` where the auth server runs to add all three addresses: see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-admin-consoles-redirect-uri-is-refused).
 
 ## How redirect URIs are checked
 

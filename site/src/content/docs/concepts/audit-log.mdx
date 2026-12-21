@@ -54,9 +54,9 @@ Most of these mean the server caught something and refused it; `auth_success_rec
 | `auth_code_reuse_detected` | A client redeemed an authorization code a second time, after authenticating and passing PKCE. If the server found tokens for that code, it revoked the [grant](/concepts/glossary/#grant) that code produced, leaving the session and other grants untouched; the entry lists the refresh tokens this replay actually revoked (empty when none were revoked). |
 | `otp_code_replay_detected` | An authenticator code that had already been used was sent again. That usually means a phishing proxy relaying a user's sign-in in real time. |
 | `otp_authenticator_disabled` | A user's authenticator got its 100th wrong code in a row and was disabled. Someone who knew the user's password, or held one of their sessions, got that far, so treat the password as known. [A user who lost their authenticator](/guides/require-two-factor-authentication/#a-user-who-lost-their-authenticator) is the way back. |
-| `recovery_codes_disabled` | Someone reached the second step of sign-in, then the set reached 100 consecutive failures. If the user doesn't recognize the attempts, change their password before [replacing the codes](/guides/require-two-factor-authentication/#manage-your-codes). |
+| `recovery_codes_disabled` | Someone reached the second step of sign-in, then the set reached 100 consecutive failures. If the user doesn't recognize the attempts, change their password before they [replace the codes](/guides/require-two-factor-authentication/#manage-your-codes). |
 | `auth_success_recovery_code` | A user signed in with a recovery code. If they don't recognize the sign-in, change their password and remove the remaining codes from their [Authentication tab](/guides/require-two-factor-authentication/#remove-another-users-codes). |
-| `recovery_code_replay_detected` | Someone submitted a spent recovery code. Check with the user and replace the set if it may have been exposed. |
+| `recovery_code_replay_detected` | Someone submitted a spent recovery code. Check with the user and remove the set from their [Authentication tab](/guides/require-two-factor-authentication/#remove-another-users-codes) (or have them [replace it](/guides/require-two-factor-authentication/#manage-your-codes)) if it may have been exposed. |
 | `rate_limit_exceeded` | A rate limiter started refusing requests, often a password or code guessing run, or a flood that filled a per-email limiter's window. Each auth server instance writes it at most once per limiter and key per window (or once per limiter per window when full), not once per refused request; see [Sign-in](#sign-in). |
 
 Three more are worth watching. A run of `auth_ceremony_mismatch` against one client is a page trying to act on sign-ins its users never started. And `redemption_refused_redirect_uri` means someone who held a valid code, and passed client authentication and PKCE, tried to redeem it after you removed its redirect URI. `token_revocation_refused` means a client presented another client's token at `/auth/revoke`.
@@ -116,7 +116,7 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 
 | Key | Meaning |
 |---|---|
-| `actor_source` | What kind of actor caused a remembered-browser or sign-in-method settings change: `self` (Account API), `administrator` (user-bound Admin API, even on oneself), `client` (client credentials), `recovery_command` (the `recover` command), `password_reset` (tokenless password reset) or `sign_in` (browser sign-in, including replacement and eviction). |
+| `actor_source` | What kind of actor caused a remembered-browser or sign-in-method settings change: `self` (account pages or Account API), `administrator` (user-bound Admin API, even on oneself), `client` (client credentials), `recovery_command` (the `recover` command), `password_reset` (tokenless password reset) or `sign_in` (browser sign-in, including replacement and eviction). |
 | `added_client_ids` | The row ids of the clients a save of a legal document's apps added. |
 | `added_groups` | The groups (`id` and `group_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
 | `added_resource_ids` | The row ids of the resources a save of a client's introspection resources added. |
@@ -146,7 +146,7 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `client_id` | The client's row id, the id in the Admin API's client paths. |
 | `client_identifier` | The identifier the client is known by, sent as `client_id` in OAuth requests. On a refusal at the token endpoint, it's the one the request named. |
 | `code_id` | The row id of an authorization code. |
-| `command` | `goiabada-authserver recover` on every entry the `recover` command writes, `goiabada-authserver reencrypt` on the entry the `reencrypt` command writes, and `goiabada-authserver rotate-admin-console-secret` on every entry the `rotate-admin-console-secret` command writes. An entry an API request made names its token's subject under `logged_in_user` instead. |
+| `command` | `goiabada-authserver recover` on every entry the `recover` command writes, `goiabada-authserver startup` when startup adds the admin console's Account return URI, `goiabada-authserver reencrypt` on the entry the `reencrypt` command writes, and `goiabada-authserver rotate-admin-console-secret` on every entry the `rotate-admin-console-secret` command writes. An entry an API request or account page made names the user or client under `logged_in_user` instead. |
 | `consent_id` | The row id of a consent a user gave a client. |
 | `corners` | A brand's corners after the save: `square`, `rounded` or `pill`. |
 | `custom_css_bytes` | The size of a brand's custom CSS after the save, in bytes, left out when the brand has none. The CSS itself is not recorded. |
@@ -199,7 +199,7 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `level2` | Under `old` and `new` on `updated_sign_in_methods_settings`: the ordered level-2 primary sign-in method identifiers. On a repair, `old.level2` keeps only recognized valid identifiers. |
 | `lifetime_days` | Under `old` and `new`: the configured maximum remembered-browser lifetime, from 1 to 90 whole days. |
 | `limiter` | The name of the rate limiter that refused. |
-| `logged_in_user` | The subject of the token that made an Admin API or Account API request: a user's subject, or the client identifier for a token from the client credentials flow. Empty or omitted on entries a sign-out or a sign-in writes, which no token makes, and on the `revoked_user_auth_state` a recovery writes, which names the `recover` command under `command`. A user's token also fills the entry's `logged_in_user_id` column with that user's row id. |
+| `logged_in_user` | The subject of the user or token that made the request: a user's subject on the Admin API, the Account API or the auth server's account pages, or the client identifier for a token from the client credentials flow. Empty or omitted on entries a sign-out or a sign-in writes, and on entries a command writes under `command`. A user's access token also fills the entry's `logged_in_user_id` column with that user's row id; browser account pages leave `logged_in_user_id` `NULL` and match the `userId` filter through `user_id`. |
 | `logo_asset_id` | The row id of the brand asset in a brand's logo slot after the save, left out when the slot is empty. |
 | `max_user_sessions_per_user` | Under `old` and `new`: the most sessions one user can hold, 0 for no limit. |
 | `method` | The HTTP method of a refused Admin API request. |
@@ -262,6 +262,7 @@ Search failed sign-in attempts, password resets and related rate limits by `iden
 | `token_endpoint_auth_method` | The method a client that registered itself registered, as its registration's answer says: `client_secret_basic`, `client_secret_post`, or `none` for a public client. |
 | `token_expiration_in_seconds` | Under `old` and `new`: the default access token lifetime, in seconds. |
 | `token_type` | The type of token a client sent to the revocation endpoint: `access_token` or `refresh_token`. |
+| `trusted_first_party` | Whether the client is now marked **Trusted first-party client**. |
 | `turnstile_enabled` | Under `old` and `new`: whether the Turnstile challenge is on. |
 | `turnstile_site_key` | Under `old` and `new`: the site key of the Turnstile widget. |
 | `unreadable` | How many stored secrets a run of the `reencrypt` command found that neither AES key opens. It left them as they were, and named each on its output. |
@@ -313,12 +314,13 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `auth_success_recovery_code` | A recovery code was accepted at sign-in in place of an authenticator code. `remaining` is how many of the user's codes are left unused. |
 | `auth_failed_recovery_code` | A recovery code was refused at sign-in, because it was wrong, from a set that was replaced, already used, or disabled. |
 | `recovery_code_replay_detected` | A recovery code from the user's current set that had already been used was sent again and refused at sign-in. After lockout the server refuses the whole set without checking for replays. Written beside that refusal's `auth_failed_recovery_code`. |
+| `recovery_codes_disabled` | A user's recovery codes were disabled after 100 consecutive refused attempts at sign-in. Written once, on the refusal that reached 100. The user needs a new set to sign in with a recovery code again. |
 | `user_disabled` | A disabled user was refused: at sign-in, when reusing a session, before a code or tokens were issued, at the token endpoint or at `/userinfo`. |
 | `rate_limit_exceeded` | A rate limiter started refusing requests from an IP address block, for a sign-in name or for a user, written at most once per key per window on each instance. With `reason` `limiter_full`, `forgot_pwd_email` or `register_email` reached its 100,000-entry per-window cap and refused a sign-in name not yet counted in the current window; that entry carries `limiter` and `reason` with no `identifier_digest` or `ip`, written at most once per limiter per window on each instance. |
 | `auth_ceremony_mismatch` | A sign-in step was refused because its page belonged to a sign-in the browser no longer holds, or named none. Its details describe the sign-in the browser most recently moved. |
-| `started_new_user_session` | A user signed in and a new session was created for them, including from an account card's sign-in or step-up (`client_id` is omitted for direct Hub sign-in). |
-| `bumped_user_session` | A user's existing session was reused and kept alive, by single sign-on, a `prompt=none` request, a refresh token grant, or an account card's sign-in or step-up (`client_id` is omitted for direct Hub sign-in). |
-| `cross_user_session_replaced` | A user signed in on a browser that still held another user's session, so that session was ended (`client_id` is omitted for direct Hub sign-in). |
+| `started_new_user_session` | A user signed in and a new session was created for them, including from an [account card](/guides/let-users-manage-their-account/#launch-an-account-card) or [Account Hub](/guides/let-users-manage-their-account/#link-to-the-account-hub) sign-in or step-up (`client_id` is omitted for direct Account Hub sign-in). |
+| `bumped_user_session` | A user's existing session was reused and kept alive, by single sign-on, a `prompt=none` request, a refresh token grant, or an account card or Account Hub sign-in or step-up (`client_id` is omitted for direct Account Hub sign-in). |
+| `cross_user_session_replaced` | A user signed in on a browser that still held another user's session, so that session was ended (`client_id` is omitted for direct Account Hub sign-in). |
 | `accepted_legal_document` | A user accepted a legal document at sign-in. One entry per document, naming its version. |
 | `declined_legal_documents` | A user declined the legal documents asked at sign-in, and the app was told `access_denied`. Nothing is stored. |
 | `saved_consent` | A user approved a client's consent screen, and the scopes they granted were saved. |
@@ -403,11 +405,10 @@ These come from the auth server's account pages and from the Account API.
 | `enabled_otp` | A user set up an authenticator for two-factor authentication, on their account page or when a sign-in required it. |
 | `disabled_otp` | A user's authenticator was removed, by the user, by an administrator or by the `recover` command. If it was the user's last level 2 method, any recovery codes were deleted too. |
 | `recovery_codes_deleted` | The user, an administrator or the `recover` command removed the set, directly or by removing the last level 2 method. |
-| `recovery_codes_disabled` | The account reached 100 consecutive failed recovery code attempts. The user needs a new set to sign in with a recovery code again. |
 | `recovery_codes_created` | The account received a set of recovery codes at first enrollment or when the user generated or replaced a set. The codes aren't recorded. |
 | `deleted_own_user_consent` | A user withdrew the consent they had given a client. |
 | `deleted_own_account` | A user deleted their own account from their account pages. An administrator deleting a user writes `deleted_user` instead, so watch both to see every deletion. |
-| `exported_own_user_data` | A user downloaded their own data, with **Download my data** under **Your data** in their account pages or through `GET /api/v1/account/export`. `user_id` and `logged_in_user` are both that user. An administrator downloading a user's data writes `exported_user_data` instead, so watch both to see every download. |
+| `exported_own_user_data` | A user downloaded their own data, with **Download my data** on **Download your data** (`/account/data`) or through `GET /api/v1/account/export`. `user_id` and `logged_in_user` are both that user. An administrator downloading a user's data writes `exported_user_data` instead, so watch both to see every download. |
 
 ### Users
 
@@ -485,7 +486,7 @@ These come from the auth server's account pages and from the Account API.
 | `updated_client_oauth2_flows` | An administrator saved which flows a client may use, and whether it needs PKCE. |
 | `updated_redirect_uris` | An administrator saved a client's redirect URIs, or the `recover` command added the admin console's redirect URI. |
 | `updated_post_logout_redirect_uris` | An administrator saved a client's sign-out redirect URIs, or the `recover` command added the admin console's sign-out redirect URI. |
-| `updated_account_return_uris` | An administrator saved a client's Account return URIs. |
+| `updated_account_return_uris` | An administrator saved a client's Account return URIs, or auth server startup or the `recover` command added the admin console's Account return URI. |
 | `updated_client_backchannel_logout` | An administrator saved a client's back-channel logout URI, or whether it requires the session identifier. |
 | `updated_client_dpop` | An administrator saved a client's **Require DPoP for token requests**, on or off. |
 | `updated_client_brand` | An administrator gave a client a brand of its own, or put it back on the default brand. |

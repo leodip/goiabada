@@ -83,8 +83,8 @@ The choice disappears when no unused codes remain. If the set is [disabled after
 Open **Recovery codes** on the auth server (`/account/recovery-codes`) to check how many codes are unused and whether the set is disabled. Generating or deleting codes requires a recent sign-in.
 
 - **Generate recovery codes** if you have no set.
-- **Generate new recovery codes** to replace a set, even if it's exhausted or disabled. Confirm and save the ten new codes. The old ones stop working immediately.
-- **Delete recovery codes** to remove the set without replacing it. Confirm only if you can still use your second sign-in method.
+- **Generate new recovery codes** to replace a set, even if it's exhausted or disabled. Save the ten new codes—the old ones stop working immediately.
+- **Delete recovery codes** to remove the set immediately without replacing it. Use this only if you can still use your second sign-in method.
 
 These changes leave your sign-in methods and sessions intact. Any app with `authserver:manage-account` can [read the status](/reference/api/authentication/#which-tokens-each-api-accepts); creating or deleting codes through the Account API requires a Trusted First-Party client and a non-administrator account. Otherwise, launch the auth server's **Recovery codes** card—see [Let users manage their account](/guides/let-users-manage-their-account/).
 
@@ -112,7 +112,7 @@ If you're still signed in, open **Two-factor authentication** on the auth server
 
 1. If the authenticator was disabled after 100 wrong codes, treat the password as compromised. Change it on the **Password** page (`/account/password`) first. That keeps the current session and signs out every other one.
 
-2. On the **Two-factor authentication** page (`/account/otp`), click **Turn off two-factor authentication** and confirm. If this was your last level 2 method, this also deletes your recovery codes.
+2. On the **Two-factor authentication** page (`/account/otp`), click **Turn off two-factor authentication**. If this was your last level 2 method, this also deletes your recovery codes.
 
 3. On the same page, scan the new QR code, enter a code from the new authenticator app, and save any new recovery codes.
 

@@ -76,9 +76,9 @@ An expired ID token still works as `id_token_hint` (its signature, issuer and au
 
 ## Link to the Account Hub
 
-The auth server serves a full self-service Account Hub at `/account` (such as `https://auth.example.com/account`), with direct links to all thirteen pages above. Anyone can open it directly—and the `profile` OpenID Connect claim points straight to `/account/profile` on the auth server.
+The auth server serves a full self-service Account Hub at `/account` (such as `https://auth.example.com/account`), with direct links to all thirteen pages above. While it's enabled, anyone can open it directly—and the `profile` OpenID Connect claim points straight to `/account/profile` on the auth server.
 
-**Enable Account Hub** under **Admin**, **General** is on by default. Turn it off only when every app launches individual cards itself; off-the-shelf OpenID Connect apps can't launch cards, so turning the Hub off leaves their users with no way to reach their account settings or replace lost recovery codes.
+**Enable Account Hub** under **Admin**, **General**, **Account Hub** is on by default. Turning it off disables `/account` and direct visits to `/account/{card}` (`404`) and omits the `profile` claim; turn it off only when every app launches individual cards itself, since off-the-shelf OpenID Connect apps can't launch cards and their users won't be able to reach their account settings or replace lost recovery codes.
 
 ## Build your own UI with the Account API
 

@@ -90,9 +90,9 @@ To remove a user for good, delete them: see [Deleting users](#deleting-users).
 
 You delete a user from the **Users** list, with the user's **Delete** link, typing the sign-in name shown to confirm, or the subject if both names are absent.
 
-Users can also delete their own account on the auth server's **Delete account** page (`/account/delete`, or launched from your app). They sign in again with their password and, while two-factor authentication is on, a code from their authenticator or an unused [recovery code](/guides/require-two-factor-authentication/#recovery-codes) from an active set, then type the sign-in name shown on the page to confirm. The account is deleted at once.
+Users can also delete their own account on the auth server's **Delete your account** page (`/account/delete`, or launched from your app). They sign in again with their password and, while two-factor authentication is on, a code from their authenticator or an unused [recovery code](/guides/require-two-factor-authentication/#recovery-codes) from an active set, then type the sign-in name shown on the page to confirm. The account is deleted at once.
 
-Whether users can do this is **Let users delete their own account**, under **Admin**, **General**, **Account deletion**. It's on by default. Turned off, the **Delete account** page is gone and only an administrator can delete users. It never limits what you can delete.
+Whether users can do this is **Let users delete their own account**, under **Admin**, **General**, **Account deletion**. It's on by default. Turned off, the **Delete your account** page is gone and only an administrator can delete users. It never limits what you can delete.
 
 Goiabada refuses to delete the last enabled user holding `authserver:manage`, whoever asks: see [the last administrator](/reference/api/administrators/#the-last-administrator).
 
@@ -140,7 +140,7 @@ An entry an administrator made about the person says an administrator did it, wi
 
 Each download is recorded in the audit log as `exported_user_data`, under the user and under you.
 
-People can also download the same file themselves, with **Download my data** on the auth server's **Your data** page (`/account/data`, or launched from your app). If their [sign-in doesn't meet the download requirements](/reference/api/authentication/#a-recent-sign-in), they're asked to sign in again with the same account. Then they click **Download my data** again. Their own download is recorded as `exported_own_user_data`.
+People can also download the same JSON document themselves (saved as `account-data.json`), with **Download my data** on the auth server's **Download your data** page (`/account/data`, or launched from your app). If their session doesn't meet the [fresh sign-in requirements](/guides/let-users-manage-their-account/#available-cards), they're asked to sign in again with the same account first. Their own download is recorded as `exported_own_user_data`.
 
 The file doesn't hold:
 

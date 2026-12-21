@@ -24,7 +24,7 @@ This page helps you report a security issue in Goiabada, and shows what it does 
 - **Two-factor authentication** uses one-time codes from an authenticator app, optional or required per client. See [ACR and AMR](/concepts/acr-and-amr/).
 - **A one-time code works once.** Once a code has been accepted, it's refused everywhere, at sign-in, while setting up an authenticator and through the account API, with the same error a wrong code gets. Two submissions of the same code at the same moment get at most one success. A refused replay leaves an `otp_code_replay_detected` entry in the [audit log](/concepts/audit-log/). Removing an authenticator clears that history.
 - **[PKCE](/concepts/pkce/) is required** for every public client, and by default for every other one.
-- **Guessing is rate limited.** Wrong passwords for one account, at the sign-in form and through the password grant together, wrong one-time codes, wrong recovery codes, email verification, credential changes on the Account pages, and password-reset and registration mails to one address each get a fixed budget that always applies. `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED`, off by default, adds the limits counted by an IP address, among them dynamic client registration. See [rate limits](/reference/environment-variables/#rate-limits).
+- **Guessing is rate limited.** Wrong passwords for one account, at the sign-in form and through the password grant together, wrong one-time codes, wrong recovery codes, email verification, account credential changes, and password-reset and registration mails to one address each get a fixed budget that always applies. `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED`, off by default, adds the limits counted by an IP address, among them dynamic client registration. See [rate limits](/reference/environment-variables/#rate-limits).
 - **Anyone who knows a sign-in name can block its password sign-in** for up to an hour, with 100 wrong passwords, since the limit on wrong passwords for one account holds whatever address they come from. Anyone already signed in stays signed in. The [Turnstile challenge](/guides/require-a-turnstile-challenge/) closes this, unless a public client has the password grant enabled: see [What it can't protect](/guides/require-a-turnstile-challenge/#what-it-cant-protect). Without it, block the attacker at your proxy or CDN. See [rate limits](/reference/environment-variables/#rate-limits).
 - **An optional Turnstile challenge** keeps scripts off the sign-in, forgot-password and registration forms, so they can't spend an account's or an address's rate limits there. It's off by default. When Cloudflare can't answer, the forms work as they do without it. See [Require a Turnstile challenge](/guides/require-a-turnstile-challenge/).
 - **Wrong passwords are limited by a rate, not disabled at a count.** NIST SP 800-63B section 3.2.2 asks for the password, like the one-time code, to be disabled after 100 wrong attempts in a row. Goiabada departs from that on purpose: anyone who knows a sign-in name could run up that count, and the disable would block the account's sign-in for good rather than for up to an hour. Instead, Goiabada uses a per-account sliding rate configured for 100 wrong passwords an hour, and a successful sign-in doesn't clear the earlier ones: they wear off as the hour moves on.
@@ -43,12 +43,12 @@ Goiabada emails a user when their sign-in details change or their account is del
 | What changed | Who's told |
 |---|---|
 | Their sign-in username, changed by the user or an administrator | The account's address |
-| Their email address, changed on the Account pages, or removed by the user or an administrator | The address the account had |
-| Their password, changed on the Account pages | The account's address |
+| Their email address, changed or removed by the user, or removed by an administrator | The address the account had |
+| Their password, changed by the user | The account's address |
 | Their password, changed by an administrator | The account's address |
 | Their password, reset with a **Forgot your password?** link | The account's address |
-| Authenticator app set up, on the Account pages or during a sign-in | The account's address |
-| Authenticator app removed on the Account pages | The account's address |
+| Authenticator app set up, by the user or during a sign-in | The account's address |
+| Authenticator app removed by the user | The account's address |
 | Authenticator app removed by an administrator | The account's address |
 | Their authenticator, disabled after 100 wrong codes in a row | The account's address |
 | A recovery code, used to sign in. The email says how many unused codes are left | The account's address |
@@ -108,6 +108,7 @@ The protocol endpoints are called from other sites by design, so the auth server
 | `/userinfo` | It takes an access token, never a cookie. |
 | `/connect/register` | It creates a client and acts on no signed-in user. It's off by default. |
 | `/auth/logout` | Only a POST carrying an `id_token_hint`, which [RP-initiated logout](/reference/endpoints/logout/) requires. The POST ends nothing and changes no session: it parks a valid hint under a one-time handle and answers `303 See Other` to a GET. When the POST was a top-level form submission, the browser sends its `SameSite=Lax` cookie on that GET so the auth server can compare the hint with the browser's session; without a cookie, the sign-out leaves the browser's session alone. A POST without a hint is checked. |
+| `/account/launch/{card}` | Each of the 13 [account card](/guides/let-users-manage-their-account/#available-cards) launch paths accepts a cross-site POST from a client app. The POST reads no browser session and changes no account data: it validates and parks only the five launch parameters and answers `303 See Other` to a GET. Every card page and form under `/account/{card}` stays checked. |
 | `/api/` and everything under it | Every API route takes an access token, never a cookie. |
 | `/static/` and everything under it | Images, styles and scripts, read with a GET, which the check never applies to. |
 
