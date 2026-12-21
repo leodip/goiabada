@@ -2,14 +2,17 @@ package renderintegration
 
 import (
 	"html"
+	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -176,4 +179,59 @@ func TestRender_UserConnectedClientsTabReplacesConsents(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(out, `class="tab-item" href="/admin/users/7/connected-clients`))
 	assert.NotContains(t, out, "/consents", "the Consents tab is gone")
 	assert.Contains(t, out, "<title>Connected clients – someone@example.com – Test</title>")
+}
+
+// Hostile client identifiers and display names stay HTML-escaped in both the row and data-confirm,
+// and row-actions.js shows data-confirm as plain text before posting data-action-body (#120, #135).
+func TestRender_UserConnectedClientsTabEscapesClientInConfirmAndName(t *testing.T) {
+	const clientMarkup = `<b>web-app</b>`
+	const nameMarkup = `<script>alert(1)</script>`
+
+	out := renderMenuPage(t, "/admin_users_connected_clients.html", connectedClientsBind([]render.ConnectedClientInfo{
+		{ClientID: 4, Client: clientMarkup, ClientName: nameMarkup, GrantScope: "openid"},
+	}))
+
+	assert.NotContains(t, out, clientMarkup, "the client identifier must never reach the page as markup")
+	assert.NotContains(t, out, nameMarkup, "the client name must never reach the page as markup")
+	assert.Contains(t, out, `<span class="font-semibold"><bdi>&lt;script&gt;alert(1)&lt;/script&gt;</bdi></span>`)
+	assert.Contains(t, out, `data-action-url="/admin/users/7/connected-clients" data-action-body="{&#34;clientId&#34;:4}"`,
+		"the button names the route and what it disconnects")
+	assert.Regexp(t, `data-dialog="disconnectClient"[^>]*data-confirm="[^"]*&lt;b&gt;web-app&lt;/b&gt;`, out)
+	assert.Contains(t, out, `id="disconnectClient_modalDialog"`)
+	assert.Contains(t, out, `id="row-actions-status" role="status"`)
+
+	script, err := fs.ReadFile(web.StaticFS(), "pages/row-actions.js")
+	require.NoError(t, err)
+	assert.Contains(t, string(script), `showModalDialog(button.dataset.dialog, title, button.dataset.confirm, null,`,
+		"the sentence reaches the dialog as its plain message, which is drawn as text")
+	assert.Contains(t, string(script), `bodyData: button.dataset.actionBody || null,`)
+}
+
+// The user's Connected clients tab localizes GrantedAt through DateTime rather than English
+// RFC1123 (#373 decision 8), and renders a nil GrantedAt on an existing consent as a blank cell.
+func TestRender_UserConnectedClientsTabLocalizesGrantedAtCell(t *testing.T) {
+	granted := time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
+
+	t.Run("present timestamp is localized in pt-BR", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_users_connected_clients.html", connectedClientsBind([]render.ConnectedClientInfo{{
+			ClientID: 1, Client: "web-app", ClientDescription: "The web app",
+			HasConsent: true, GrantedAt: &granted, ConsentScope: "openid profile",
+		}}))
+
+		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Consentimento"><bdi dir="ltr">16/09/2026 12:00</bdi></td>`,
+			"the granted-at cell must be localized")
+		assert.NotContains(t, out, granted.Format(time.RFC1123),
+			"RFC1123 names the month and weekday in English under every locale")
+	})
+
+	t.Run("missing timestamp renders blank", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_users_connected_clients.html", connectedClientsBind([]render.ConnectedClientInfo{{
+			ClientID: 1, Client: "web-app", HasConsent: true, ConsentScope: "openid",
+		}}))
+
+		assert.Contains(t, out, `<td class="sm:whitespace-nowrap" data-label="Consentimento"></td>`,
+			"a nil instant must render an empty cell")
+		assert.NotContains(t, out, "0001", "year 1 is what a zero instant renders as")
+		assert.NotContains(t, out, "Não solicitado", "a consent with no date was still asked for")
+	})
 }

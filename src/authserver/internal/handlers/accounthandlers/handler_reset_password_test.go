@@ -941,74 +941,88 @@ func TestHandleResetPasswordPost_MarkerRejectionsDoNotChangeThePassword(t *testi
 }
 
 func TestHandleResetPasswordPost_HappyPath(t *testing.T) {
-	pageRenderer := handlersmocks.NewPageRenderer(t)
-	database := datamocks.NewDatabase(t)
-	passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	store := newMarkerTestStore()
-
 	const codeHash = "the-code-hash"
 	const newPassword = "Str0ngP4ss!"
 
-	// Verified, as every address a forgot-password link goes to is, so the reset writes no
-	// verified_email entry: the strict audit mock refuses one.
-	user := &record.User{ID: 1, Enabled: true, Email: "test@example.com", Username: "janedoe", EmailVerified: true, PasswordHash: "the-previous-hash"}
+	for _, tc := range []struct {
+		name              string
+		accountHubEnabled bool
+		wantAccountHubURL string
+	}{
+		{"account hub disabled", false, ""},
+		{"account hub enabled", true, testBaseURL + "/account"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			database := datamocks.NewDatabase(t)
+			passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			store := newMarkerTestStore()
 
-	// The words the password is held to are the user the link names and the request's app name
-	// (#550 decision 6).
-	passwordValidator.On("ValidatePassword", resetPasswordSettings.PasswordPolicy, newPassword,
-		accountvalidation.AccountWords{Email: "test@example.com", Username: "janedoe", AppName: "Goiabada"}).Return(nil).Once()
-	database.On("GetUserByForgotPasswordCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(user, nil).Once()
+			// Verified, as every address a forgot-password link goes to is, so the reset writes no
+			// verified_email entry: the strict audit mock refuses one.
+			user := &record.User{ID: 1, Enabled: true, Email: "test@example.com", Username: "janedoe", EmailVerified: true, PasswordHash: "the-previous-hash"}
 
-	var savedHash string
-	// The claim's predicate is the marker's own hash, which is what refuses a replay: a
-	// second call with the same hash matches no row once the first cleared it.
-	stubResetRowRead(database, 1, true)
-	database.On("TryConsumeForgotPasswordCode", mock.Anything, revokeTx, int64(1), codeHash, mock.Anything).
-		Run(func(args mock.Arguments) {
-			savedHash = args.Get(4).(string)
-		}).Return(true, nil).Once()
-	stubRevocationSweepTx(database, 1, 4)
+			// The words the password is held to are the user the link names and the request's app name
+			// (#550 decision 6).
+			passwordValidator.On("ValidatePassword", resetPasswordSettings.PasswordPolicy, newPassword,
+				accountvalidation.AccountWords{Email: "test@example.com", Username: "janedoe", AppName: "Goiabada"}).Return(nil).Once()
+			database.On("GetUserByForgotPasswordCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(user, nil).Once()
 
-	auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+			var savedHash string
+			// The claim's predicate is the marker's own hash, which is what refuses a replay: a
+			// second call with the same hash matches no row once the first cleared it.
+			stubResetRowRead(database, 1, true)
+			database.On("TryConsumeForgotPasswordCode", mock.Anything, revokeTx, int64(1), codeHash, mock.Anything).
+				Run(func(args mock.Arguments) {
+					savedHash = args.Get(4).(string)
+				}).Return(true, nil).Once()
+			stubRevocationSweepTx(database, 1, 4)
 
-	pageRenderer.On("RenderTemplate",
-		mock.Anything,
-		mock.Anything,
-		"/layouts/auth_layout.html",
-		"/reset_password.html",
-		mock.MatchedBy(func(data map[string]interface{}) bool {
-			done, ok := data["passwordReset"].(bool)
-			return ok && done
-		}),
-	).Return(nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
 
-	handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
-	rr := httptest.NewRecorder()
-	req := postWithMarker(t, store, newPassword, newPassword,
-		emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
-	handler.ServeHTTP(rr, req)
+			pageRenderer.On("RenderTemplate",
+				mock.Anything,
+				mock.Anything,
+				"/layouts/auth_layout.html",
+				"/reset_password.html",
+				mock.MatchedBy(func(data map[string]interface{}) bool {
+					done, ok := data["passwordReset"].(bool)
+					return ok && done && data["accountHubUrl"] == tc.wantAccountHubURL
+				}),
+			).Return(nil).Once()
 
-	pageRenderer.AssertExpectations(t)
-	database.AssertExpectations(t)
+			handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+			rr := httptest.NewRecorder()
+			req := postWithMarker(t, store, newPassword, newPassword,
+				emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
+			settings := *resetPasswordSettings
+			settings.AccountHubEnabled = tc.accountHubEnabled
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &settings))
+			handler.ServeHTTP(rr, req)
 
-	assert.NotEmpty(t, savedHash)
-	assert.NotEqual(t, "the-previous-hash", savedHash, "the password hash must be replaced")
-	assert.True(t, passwordhash.Verify(savedHash, newPassword),
-		"the stored hash must verify against the new password")
+			pageRenderer.AssertExpectations(t)
+			database.AssertExpectations(t)
 
-	// The browser's own copy of the marker is dropped. Hygiene rather than the boundary:
-	// what refuses a captured copy is the claim above, which the integration tier observes
-	// with a real cookie jar. Read through nextBrowserRequest so this cannot pass against a
-	// handler that simply never touched the session.
-	_, rejection, err := emaillinks.GetLinkMarker(store, nextBrowserRequest(t, req, rr, resetCleanGetRequest), emaillinks.LinkMarkerFlowResetPassword)
-	require.NoError(t, err)
-	assert.Equal(t, emaillinks.LinkMarkerMissing, rejection)
+			assert.NotEmpty(t, savedHash)
+			assert.NotEqual(t, "the-previous-hash", savedHash, "the password hash must be replaced")
+			assert.True(t, passwordhash.Verify(savedHash, newPassword),
+				"the stored hash must verify against the new password")
 
-	// The narrow conditional write is the only one: a full-row update would undo a
-	// concurrent admin disable (#106 decision 14).
-	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
-	database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			// The browser's own copy of the marker is dropped. Hygiene rather than the boundary:
+			// what refuses a captured copy is the claim above, which the integration tier observes
+			// with a real cookie jar. Read through nextBrowserRequest so this cannot pass against a
+			// handler that simply never touched the session.
+			_, rejection, err := emaillinks.GetLinkMarker(store, nextBrowserRequest(t, req, rr, resetCleanGetRequest), emaillinks.LinkMarkerFlowResetPassword)
+			require.NoError(t, err)
+			assert.Equal(t, emaillinks.LinkMarkerMissing, rejection)
+
+			// The narrow conditional write is the only one: a full-row update would undo a
+			// concurrent admin disable (#106 decision 14).
+			database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "SetUserPasswordHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // The link an administrator emails a new user goes to an address nobody has verified yet.

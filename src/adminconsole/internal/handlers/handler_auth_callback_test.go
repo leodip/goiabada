@@ -709,6 +709,12 @@ func TestHandleAuthCallbackPost_SignsInAndRotatesTheIdentifier(t *testing.T) {
 		// A session written before #620 can still hold a handshake of its own; it is not
 		// carried into the signed-in session.
 		{"over a session holding a handshake of its own", callbackGrantedScope, callbackGrantedScope, staleHandshake},
+		// A session holding pending Account launch keys must clear them across a new sign-in (#1277).
+		{"over a session holding pending account launch keys", callbackGrantedScope, callbackGrantedScope, map[string]any{
+			sessionkeys.AccountLaunchState:    "launch-nonce",
+			sessionkeys.AccountLaunchCard:     "profile",
+			sessionkeys.AccountLaunchReturnTo: "/admin/users/7/profile",
+		}},
 	}
 
 	for _, tc := range testCases {
@@ -744,7 +750,11 @@ func TestHandleAuthCallbackPost_SignsInAndRotatesTheIdentifier(t *testing.T) {
 			want.Scope = tc.wantScope
 			newCookies := h.assertHandshakeRemoved(w, true, true)
 			assert.Equal(t, 1, h.backend.creates, "one row, the signed-in administrator's")
-			assertSignedIn(t, h.readBack(newCookies), want, before, after)
+			signedInSess := h.readBack(newCookies)
+			assertSignedIn(t, signedInSess, want, before, after)
+			assert.NotContains(t, signedInSess.Values, sessionkeys.AccountLaunchState)
+			assert.NotContains(t, signedInSess.Values, sessionkeys.AccountLaunchCard)
+			assert.NotContains(t, signedInSess.Values, sessionkeys.AccountLaunchReturnTo)
 
 			if planted != nil {
 				assert.True(t, h.readBack([]*http.Cookie{planted}).IsNew,

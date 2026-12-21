@@ -278,4 +278,97 @@ func TestHandleIndexGet_LaunchReturnFlows(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rec.Code)
 	})
+
+	t.Run("done while signed in without admin clears launch keys and redirects away from launchReturnTo", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			hubEnabled bool
+			wantDest   string
+		}{
+			{"hub enabled redirects to Account Hub", true, "https://auth.example.test/account"},
+			{"hub disabled redirects to /unauthorized", false, "/unauthorized"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				store := newIndexTestStore()
+				cookies := seedLaunchSession(t, store, "nonce-nonadmin", "profile", "/admin/users/7/email")
+				profiles := &indexProfileStub{profile: &api.UserResponse{PageLanguage: "pt-BR"}}
+
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+
+				req := handlertest.Request(http.MethodGet, "/?status=done&state=nonce-nonadmin",
+					handlertest.WithJWTInfo(oauthclient.JWTInfo{
+						TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+						IDToken:       &oauth.JWTToken{TokenBase64: "id"},
+					}))
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &api.PublicSettingsResponse{AccountHubEnabled: tc.hubEnabled}))
+				for _, c := range cookies {
+					req.AddCookie(c)
+				}
+
+				rec := httptest.NewRecorder()
+				HandleIndexGet(indexAuthStub{authed: true}, httpHelper, store, indexPageAccessStub{admin: false}, profiles, "https://auth.example.test").
+					ServeHTTP(rec, req)
+
+				assert.Equal(t, http.StatusFound, rec.Code)
+				assert.Equal(t, tc.wantDest, rec.Header().Get("Location"))
+				assert.Zero(t, profiles.calls)
+
+				checkReq := httptest.NewRequest(http.MethodGet, "/", nil)
+				for _, c := range rec.Result().Cookies() {
+					checkReq.AddCookie(c)
+				}
+				if len(checkReq.Cookies()) == 0 {
+					for _, c := range cookies {
+						checkReq.AddCookie(c)
+					}
+				}
+				sess, err := store.Get(checkReq, builtin.AdminConsoleSessionName)
+				require.NoError(t, err)
+				assert.Nil(t, sess.Values[sessionkeys.AccountLaunchState])
+				assert.Nil(t, sess.Values[sessionkeys.AccountLaunchCard])
+				assert.Nil(t, sess.Values[sessionkeys.AccountLaunchReturnTo])
+			})
+		}
+	})
+
+	t.Run("done while signed out clears launch keys and renders anonymous index", func(t *testing.T) {
+		store := newIndexTestStore()
+		cookies := seedLaunchSession(t, store, "nonce-signedout", "profile", "/admin/users/7/email")
+		profiles := &indexProfileStub{profile: &api.UserResponse{PageLanguage: "pt-BR"}}
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/index.html").Once()
+
+		req := handlertest.Request(http.MethodGet, "/?status=done&state=nonce-signedout")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+
+		rec := httptest.NewRecorder()
+		HandleIndexGet(indexAuthStub{authed: false}, httpHelper, store, indexPageAccessStub{admin: false}, profiles, "https://auth.example.test").
+			ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Zero(t, profiles.calls)
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, false, bind["IsAuthenticated"])
+		assert.Equal(t, "/admin", bind["AdminLink"])
+
+		checkReq := httptest.NewRequest(http.MethodGet, "/", nil)
+		for _, c := range rec.Result().Cookies() {
+			checkReq.AddCookie(c)
+		}
+		if len(checkReq.Cookies()) == 0 {
+			for _, c := range cookies {
+				checkReq.AddCookie(c)
+			}
+		}
+		sess, err := store.Get(checkReq, builtin.AdminConsoleSessionName)
+		require.NoError(t, err)
+		assert.Nil(t, sess.Values[sessionkeys.AccountLaunchState])
+		assert.Nil(t, sess.Values[sessionkeys.AccountLaunchCard])
+		assert.Nil(t, sess.Values[sessionkeys.AccountLaunchReturnTo])
+	})
 }

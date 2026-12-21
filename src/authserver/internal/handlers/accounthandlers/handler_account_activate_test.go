@@ -871,102 +871,116 @@ func TestHandleActivatePost_HappyPath(t *testing.T) {
 	const code = "the-emitted-code"
 	const chosenPassword = "Str0ngP4ss!"
 
-	pageRenderer := handlersmocks.NewPageRenderer(t)
-	database := datamocks.NewDatabase(t)
-	userCreator := accounthandlersmocks.NewTransactionalUserCreator(t)
-	passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	store := newMarkerTestStore()
+	for _, tc := range []struct {
+		name              string
+		accountHubEnabled bool
+		wantAccountHubURL string
+	}{
+		{"account hub disabled", false, ""},
+		{"account hub enabled", true, testBaseURL + "/account"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			database := datamocks.NewDatabase(t)
+			userCreator := accounthandlersmocks.NewTransactionalUserCreator(t)
+			passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			store := newMarkerTestStore()
 
-	preReg, codeHash := preRegistrationWithCode(t, 7, activateTestEmail, code, time.Now().UTC())
-	database.On("GetPreRegistrationByVerificationCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(preReg, nil).Once()
-	database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), activateTestEmail).Return(nil, nil).Once()
-	// The words the password is held to are the address registered and the request's app name;
-	// an account being activated has no username yet (#550 decision 6).
-	passwordValidator.On("ValidatePassword", record.PasswordPolicyMedium, chosenPassword,
-		accountvalidation.AccountWords{Email: activateTestEmail, AppName: "Goiabada"}).Return(nil).Once()
+			preReg, codeHash := preRegistrationWithCode(t, 7, activateTestEmail, code, time.Now().UTC())
+			database.On("GetPreRegistrationByVerificationCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(preReg, nil).Once()
+			database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), activateTestEmail).Return(nil, nil).Once()
+			// The words the password is held to are the address registered and the request's app name;
+			// an account being activated has no username yet (#550 decision 6).
+			passwordValidator.On("ValidatePassword", record.PasswordPolicyMedium, chosenPassword,
+				accountvalidation.AccountWords{Email: activateTestEmail, AppName: "Goiabada"}).Return(nil).Once()
 
-	// The account and the consumption are written on the one transaction, and both success
-	// entries are recorded after it commits (docs/development/data.md, Multi-row writes and list saves).
-	var steps []string
-	datamocks.ExpectRunInTransaction(database, activationTx, func(step string) { steps = append(steps, step) })
-	database.On("DeletePreRegistrationHoldingCode", mock.Anything, activationTx, int64(7), codeHash).
-		Run(func(mock.Arguments) { steps = append(steps, "consume") }).Return(true, nil).Once()
-	var created *usercreation.Input
-	userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
-		Run(func(args mock.Arguments) {
-			created = args.Get(2).(*usercreation.Input)
-			steps = append(steps, "create account")
-		}).
-		Return(&usercreation.Result{
-			User: &record.User{ID: 3, Email: activateTestEmail},
-			Defaults: record.NewUserDefaults{
-				Roles:  []record.NewUserDefaultRoleItem{{ID: 11, RoleIdentifier: "customer"}},
-				Groups: []record.NewUserDefaultGroupItem{{ID: 21, GroupIdentifier: "everyone"}},
-			},
-		}, nil).Once()
+			// The account and the consumption are written on the one transaction, and both success
+			// entries are recorded after it commits (docs/development/data.md, Multi-row writes and list saves).
+			var steps []string
+			datamocks.ExpectRunInTransaction(database, activationTx, func(step string) { steps = append(steps, step) })
+			database.On("DeletePreRegistrationHoldingCode", mock.Anything, activationTx, int64(7), codeHash).
+				Run(func(mock.Arguments) { steps = append(steps, "consume") }).Return(true, nil).Once()
+			var created *usercreation.Input
+			userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
+				Run(func(args mock.Arguments) {
+					created = args.Get(2).(*usercreation.Input)
+					steps = append(steps, "create account")
+				}).
+				Return(&usercreation.Result{
+					User: &record.User{ID: 3, Email: activateTestEmail},
+					Defaults: record.NewUserDefaults{
+						Roles:  []record.NewUserDefaultRoleItem{{ID: 11, RoleIdentifier: "customer"}},
+						Groups: []record.NewUserDefaultGroupItem{{ID: 21, GroupIdentifier: "everyone"}},
+					},
+				}, nil).Once()
 
-	var createdDetails, activatedDetails map[string]interface{}
-	auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Run(func(args mock.Arguments) {
-		createdDetails = args.Get(2).(map[string]interface{})
-		steps = append(steps, audit.EventCreatedUser)
-	}).Return().Once()
-	auditLogger.On("Log", mock.Anything, audit.EventActivatedAccount, mock.Anything).Run(func(args mock.Arguments) {
-		activatedDetails = args.Get(2).(map[string]interface{})
-		steps = append(steps, audit.EventActivatedAccount)
-	}).Return().Once()
-	pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
-		"/account_register_activation_result.html", mock.MatchedBy(func(data map[string]interface{}) bool {
-			_, expired := data["linkHasExpired"]
-			return !expired && data["accountHubUrl"] == ""
-		})).Return(nil).Once()
+			var createdDetails, activatedDetails map[string]interface{}
+			auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Run(func(args mock.Arguments) {
+				createdDetails = args.Get(2).(map[string]interface{})
+				steps = append(steps, audit.EventCreatedUser)
+			}).Return().Once()
+			auditLogger.On("Log", mock.Anything, audit.EventActivatedAccount, mock.Anything).Run(func(args mock.Arguments) {
+				activatedDetails = args.Get(2).(map[string]interface{})
+				steps = append(steps, audit.EventActivatedAccount)
+			}).Return().Once()
+			pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
+				"/account_register_activation_result.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+					_, expired := data["linkHasExpired"]
+					return !expired && data["accountHubUrl"] == tc.wantAccountHubURL
+				})).Return(nil).Once()
 
-	handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
-	rr := httptest.NewRecorder()
-	sent := postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash)
-	handler.ServeHTTP(rr, sent)
+			handler := HandleActivatePost(pageRenderer, store, heldCeremonies{}, database, userCreator, passwordValidator, auditLogger, testBaseURL)
+			rr := httptest.NewRecorder()
+			sent := postActivationWithMarker(t, store, chosenPassword, chosenPassword, 7, codeHash)
+			settings := *activationSettings
+			settings.AccountHubEnabled = tc.accountHubEnabled
+			sent = sent.WithContext(reqctx.WithSettings(sent.Context(), &settings))
+			handler.ServeHTTP(rr, sent)
 
-	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.Equal(t, []string{"begin", "create account", "consume", "commit",
-		audit.EventCreatedUser, audit.EventActivatedAccount}, steps)
-	// Both entries name the new account by its id and its address by the digest, never the
-	// address itself (#779 decision 1). created_user carries the committed direct default grants;
-	// activated_account keeps its own distinct payload (#1122 decision 6).
-	assert.Equal(t, map[string]interface{}{
-		"user_id":      int64(3),
-		"email_digest": lowercaseAddressDigest("user+tag@example.com"),
-		"default_roles": []map[string]interface{}{
-			{"id": int64(11), "role_identifier": "customer"},
-		},
-		"default_groups": []map[string]interface{}{
-			{"id": int64(21), "group_identifier": "everyone"},
-		},
-	}, createdDetails)
-	assert.Equal(t, map[string]interface{}{
-		"user_id":      int64(3),
-		"email_digest": lowercaseAddressDigest("user+tag@example.com"),
-	}, activatedDetails)
-	database.AssertNotCalled(t, "DeletePreRegistration", mock.Anything, mock.Anything, mock.Anything)
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, []string{"begin", "create account", "consume", "commit",
+				audit.EventCreatedUser, audit.EventActivatedAccount}, steps)
+			// Both entries name the new account by its id and its address by the digest, never the
+			// address itself (#779 decision 1). created_user carries the committed direct default grants;
+			// activated_account keeps its own distinct payload (#1122 decision 6).
+			assert.Equal(t, map[string]interface{}{
+				"user_id":      int64(3),
+				"email_digest": lowercaseAddressDigest("user+tag@example.com"),
+				"default_roles": []map[string]interface{}{
+					{"id": int64(11), "role_identifier": "customer"},
+				},
+				"default_groups": []map[string]interface{}{
+					{"id": int64(21), "group_identifier": "everyone"},
+				},
+			}, createdDetails)
+			assert.Equal(t, map[string]interface{}{
+				"user_id":      int64(3),
+				"email_digest": lowercaseAddressDigest("user+tag@example.com"),
+			}, activatedDetails)
+			database.AssertNotCalled(t, "DeletePreRegistration", mock.Anything, mock.Anything, mock.Anything)
 
-	// The account gets the password typed into this form, whoever registered the address: the
-	// person who proved control of the mailbox chooses it (#207 decision 1).
-	require.NotNil(t, created)
-	assert.Equal(t, activateTestEmail, created.Email)
-	assert.True(t, created.EmailVerified, "following the emailed link proved the address")
-	assert.True(t, passwordhash.Verify(created.PasswordHash, chosenPassword),
-		"the account's password must be the one chosen at activation")
+			// The account gets the password typed into this form, whoever registered the address: the
+			// person who proved control of the mailbox chooses it (#207 decision 1).
+			require.NotNil(t, created)
+			assert.Equal(t, activateTestEmail, created.Email)
+			assert.True(t, created.EmailVerified, "following the emailed link proved the address")
+			assert.True(t, passwordhash.Verify(created.PasswordHash, chosenPassword),
+				"the account's password must be the one chosen at activation")
 
-	_, rejection, err := emaillinks.GetLinkMarker(store, nextBrowserRequest(t, sent, rr, activationCleanGetRequest),
-		emaillinks.LinkMarkerFlowAccountActivate)
-	require.NoError(t, err)
-	assert.Equal(t, emaillinks.LinkMarkerMissing, rejection,
-		"a completed activation must clear the marker from the session")
+			_, rejection, err := emaillinks.GetLinkMarker(store, nextBrowserRequest(t, sent, rr, activationCleanGetRequest),
+				emaillinks.LinkMarkerFlowAccountActivate)
+			require.NoError(t, err)
+			assert.Equal(t, emaillinks.LinkMarkerMissing, rejection,
+				"a completed activation must clear the marker from the session")
 
-	database.AssertExpectations(t)
-	userCreator.AssertExpectations(t)
-	passwordValidator.AssertExpectations(t)
-	auditLogger.AssertExpectations(t)
-	pageRenderer.AssertExpectations(t)
+			database.AssertExpectations(t)
+			userCreator.AssertExpectations(t)
+			passwordValidator.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+			pageRenderer.AssertExpectations(t)
+		})
+	}
 }
 
 // A refused password redraws the form with the reason, as the reset form does, and nothing is

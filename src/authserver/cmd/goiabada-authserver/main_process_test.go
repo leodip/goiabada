@@ -585,6 +585,33 @@ func TestMain_AdminConsoleURIsStartWarning(t *testing.T) {
 	assert.Contains(t, stderr, "no listener is enabled")
 	assert.Empty(t, adminClientWarnings(t, stderr), "a successful recovery silences the startup warning")
 
+	// Simulating an upgraded pre-#1277 database where admin-console-client has zero rows in
+	// client_account_return_uris: startup seeds the configured console URL's Account return URI
+	// before checking registered URIs, so no warning is logged and the URI is persisted (#1277).
+	db, err = sqlitedb.New(ctx, "file:"+path, false)
+	require.NoError(t, err)
+	client, err = db.GetClientByClientIdentifier(ctx, nil, "admin-console-client")
+	require.NoError(t, err)
+	require.NotNil(t, client)
+	_, err = db.DB.ExecContext(ctx, "DELETE FROM client_account_return_uris WHERE client_id = ?", client.ID)
+	require.NoError(t, err)
+	require.NoError(t, db.DB.Close())
+
+	code, stderr = runMainProcessWith(t, path, newEnv)
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	assert.Contains(t, stderr, "no listener is enabled")
+	assert.Empty(t, adminClientWarnings(t, stderr), "startup seeds the missing Account return URI before checking URIs")
+
+	db, err = sqlitedb.New(ctx, "file:"+path, false)
+	require.NoError(t, err)
+	client, err = db.GetClientByClientIdentifier(ctx, nil, "admin-console-client")
+	require.NoError(t, err)
+	require.NotNil(t, client)
+	require.NoError(t, db.ClientLoadAccountReturnURIs(ctx, nil, client))
+	require.Len(t, client.AccountReturnURIs, 1)
+	assert.Equal(t, "https://admin-new.example.com", client.AccountReturnURIs[0].URI)
+	require.NoError(t, db.DB.Close())
+
 	// When admin-console-client is absent, start writes one WARN naming it, with no registration remedy.
 	db, err = sqlitedb.New(ctx, "file:"+path, false)
 	require.NoError(t, err)

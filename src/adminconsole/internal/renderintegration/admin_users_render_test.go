@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +17,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/countries"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/locales"
 	"github.com/leodip/goiabada/core/oauth"
+	"github.com/leodip/goiabada/core/phonecountries"
+	"github.com/leodip/goiabada/core/timezones"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
@@ -853,4 +858,147 @@ func TestRender_AdminUsersAuthentication_RecoveryCodes(t *testing.T) {
 	_, panel, _ := strings.Cut(out, `id="recoveryCodes"`)
 	assert.Contains(t, panel, "No recovery codes.")
 	assert.Contains(t, panel, "Recovery codes removed.")
+}
+
+var (
+	purposeAttrRe     = regexp.MustCompile(`\sautocomplete="([^"]*)"`)
+	localeSelectRe    = regexp.MustCompile(`(?s)<select[^>]*\bid="locale"[^>]*>(.*?)</select>`)
+	zoneOptionRe      = regexp.MustCompile(`<option value="([^"]*___[^"]*)"\s*(selected)?>`)
+	numberFieldHintRe = regexp.MustCompile(`(?s)<input[^>]*\sname="phoneNumber"[^>]*>(.*?)<(?:input|button|select)\b`)
+)
+
+func controlTag(t *testing.T, page, id string) string {
+	t.Helper()
+	m := regexp.MustCompile(`(?s)<(?:input|select)\b[^>]*\sid="` + regexp.QuoteMeta(id) + `"[^>]*>`).FindString(page)
+	require.NotEmpty(t, m, "the page has no control with id %q", id)
+	return m
+}
+
+func purposeOf(t *testing.T, page, id string) string {
+	t.Helper()
+	if m := purposeAttrRe.FindStringSubmatch(controlTag(t, page, id)); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+func addressBind() map[string]interface{} {
+	return map[string]interface{}{
+		"user":              &api.UserResponse{ID: 7},
+		"callerCan":         api.UserCallerCanResponse{Change: true},
+		"address":           map[string]interface{}{"AddressCountry": "BR"},
+		"countries":         countries.All(),
+		"page":              "1",
+		"query":             "",
+		"savedSuccessfully": false,
+	}
+}
+
+// The administrator's pages about another user declare none of WCAG 2.2 SC 1.3.5's input purposes,
+// since they collect data about someone else and autofill would fill them with the administrator's
+// own (#722).
+func TestRender_AdminUserPagesDeclareNoInputPurposes(t *testing.T) {
+	profile := renderMenuPage(t, "/admin_users_profile.html", profileBind())
+	assert.Equal(t, "off", purposeOf(t, profile, "username"), "the user's username")
+	assert.Empty(t, purposeOf(t, profile, "locale"), "the user's language and region")
+	assert.Empty(t, purposeOf(t, profile, "zoneInfo"), "the user's time zone")
+
+	address := renderMenuPage(t, "/admin_users_address.html", addressBind())
+	assert.Empty(t, purposeOf(t, address, "addressCountry"), "the user's country")
+
+	phone := renderMenuPage(t, "/admin_users_phone.html", phoneBind())
+	assert.Empty(t, purposeOf(t, phone, "phoneCountryUniqueId"), "the user's phone country")
+	assert.NotRegexp(t, `\sdata-calling-code=`, phone, "the user's phone country options")
+}
+
+// The admin user profile keeps dateOfBirth in machine YYYY-MM-DD format under pt-BR (#373 decision
+// 8), labels locales by their native name with the stored locale selected (#432, #1195), selects
+// the stored (country, zone) row rather than the first country sharing that zone (#432), and the
+// admin user phone page hints how to type the international number under phoneNumber (#563
+// decision 6).
+func TestRender_AdminUsersProfile_DateOfBirthMachineFormatAndSelectors(t *testing.T) {
+	t.Run("dateOfBirth stays machine format under pt-BR", func(t *testing.T) {
+		born := time.Date(1990, 1, 2, 0, 0, 0, 0, time.UTC)
+		out := renderMenuPage(t, "/admin_users_profile.html", map[string]interface{}{
+			"user":              &api.UserResponse{ID: 7, Email: "someone@example.com", BirthDate: &born},
+			"callerCan":         api.UserCallerCanResponse{Change: true},
+			"timezones":         timezones.All(),
+			"locales":           locales.All(),
+			"page":              "1",
+			"query":             "",
+			"savedSuccessfully": false,
+		})
+
+		assert.Contains(t, out, `value="1990-01-02"`,
+			"the dateOfBirth input must stay the machine format the server parses back")
+		assert.NotContains(t, out, `value="02/01/1990"`,
+			"the catalog layout here would break the form's round trip")
+	})
+
+	t.Run("locales are labelled by native name and stored locale is selected", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_users_profile.html", map[string]interface{}{
+			"user":              &api.UserResponse{ID: 7, Locale: "sw-CD"},
+			"callerCan":         api.UserCallerCanResponse{Change: true},
+			"timezones":         timezones.All(),
+			"locales":           locales.All(),
+			"page":              "1",
+			"query":             "",
+			"savedSuccessfully": false,
+		})
+
+		assert.Contains(t, out, "português (Brasil) (Portuguese (Brazil))")
+		m := localeSelectRe.FindStringSubmatch(out)
+		require.NotNil(t, m, "the Language and region select is drawn")
+		assert.Contains(t, m[1], `<option value="sw-CD" selected>sw-CD – Kiswahili (Kongo - Kinshasa) (Swahili (Congo - Kinshasa))</option>`)
+	})
+
+	t.Run("stored timezone row is selected over earlier countries sharing the zone", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_users_profile.html", map[string]interface{}{
+			"user":              &api.UserResponse{ID: 7, ZoneInfoCountryName: "Sweden", ZoneInfo: "Europe/Berlin"},
+			"callerCan":         api.UserCallerCanResponse{Change: true},
+			"timezones":         timezones.All(),
+			"locales":           locales.All(),
+			"page":              "1",
+			"query":             "",
+			"savedSuccessfully": false,
+		})
+
+		var values, selected []string
+		for _, m := range zoneOptionRe.FindAllStringSubmatch(out, -1) {
+			value := html.UnescapeString(m[1])
+			values = append(values, value)
+			if m[2] != "" {
+				selected = append(selected, value)
+			}
+		}
+		require.Len(t, values, len(timezones.All()), "one option per zone row")
+		assert.Contains(t, values, "Germany___Europe/Berlin", "the row sharing the zone is offered")
+		assert.Equal(t, []string{"Sweden___Europe/Berlin"}, selected)
+	})
+
+	t.Run("phone page hints how to type the number under phoneNumber", func(t *testing.T) {
+		hints := map[string]string{
+			"en":    "Enter the number as it's dialled from another country, after the country code.",
+			"pt-BR": "Digite o número como é discado de outro país, depois do código do país.",
+		}
+		for locale, hint := range hints {
+			t.Run(locale, func(t *testing.T) {
+				out := renderMenuPageIn(t, "/admin_users_phone.html", map[string]interface{}{
+					"user":                         &api.UserResponse{ID: 7, Email: "someone@example.com"},
+					"callerCan":                    api.UserCallerCanResponse{Change: true},
+					"selectedPhoneCountryUniqueId": "PRT_0",
+					"phoneNumber":                  "912 345 678",
+					"phoneNumberVerified":          false,
+					"phoneCountries":               phonecountries.All(),
+					"page":                         "1",
+					"query":                        "",
+					"savedSuccessfully":            false,
+				}, locale, true)
+
+				m := numberFieldHintRe.FindStringSubmatch(out)
+				require.NotNil(t, m, "no form control follows the number field")
+				assert.Contains(t, html.UnescapeString(m[1]), hint, "the hint is not under the number field")
+			})
+		}
+	})
 }
