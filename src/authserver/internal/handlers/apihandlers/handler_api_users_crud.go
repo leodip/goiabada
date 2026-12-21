@@ -124,14 +124,15 @@ func HandleUserGet(
 	}
 }
 
-// The caller changes their own sign-in name and credentials through Account,
-// which checks the current password and any required second factor.
+// Administrators change their own sign-in name and credentials on the auth server's
+// account pages (which enforce a fresh sign-in), because Tier 2 Account API refuses
+// administrator accounts (#1278).
 func refuseSelfCredentialChange(w http.ResponseWriter, r *http.Request, userID int64) bool {
 	actor, ok := reqctx.ActingUserIDFrom(r.Context())
 	if !ok || actor != userID {
 		return false
 	}
-	writeJSONError(w, "Use the Account API to change your own email, sign-in username, password, two-factor authentication or recovery codes.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
+	writeJSONError(w, "Use the auth server's account pages to change your own email, sign-in username, password, two-factor authentication or recovery codes.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
 	return true
 }
 

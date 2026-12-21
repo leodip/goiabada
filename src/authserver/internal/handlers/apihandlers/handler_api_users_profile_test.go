@@ -159,6 +159,9 @@ func TestHandleUserProfilePut_ProtectsSignInNameUnderLock(t *testing.T) {
 			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), handlersmocks.NewAuditLogger(t), &recordingAccountNotifier{}).ServeHTTP(rr, r.WithContext(ctx))
 			require.Equal(t, tc.status, rr.Code, rr.Body.String())
 			assert.Contains(t, rr.Body.String(), tc.code)
+			if tc.code == "SELF_CHANGE_REQUIRES_ACCOUNT" {
+				assert.Contains(t, rr.Body.String(), "Use the auth server's account pages")
+			}
 		})
 	}
 }
