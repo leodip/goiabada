@@ -414,44 +414,6 @@ func TestOpenDatabase_Dispatch(t *testing.T) {
 	}
 }
 
-// TestNewDatabase_WritesTheNoMigrationRecordOnlyWhenNothingRan is the startup record's two rows.
-// The four engines each wrote "no need to migrate the database" until #438 moved the step to head
-// into the migrator's UpToHead and the record here, beside the caller that knows a process is
-// starting. A first start migrates and writes nothing of the kind; a restart on the same file
-// finds the schema at head and says so once, at Info, which is lifecycle.
-//
-// A real SQLite file rather than a double: the migrator is a concrete type, and the file is the
-// one thing that can be at head on the second open and not on the first.
-func TestNewDatabase_WritesTheNoMigrationRecordOnlyWhenNothingRan(t *testing.T) {
-	const record = "no need to migrate the database"
-	cfg := &config.DatabaseConfig{Type: "sqlite", DSN: filepath.Join(t.TempDir(), "startup.db")}
-	aesKey := []byte("0123456789abcdef0123456789abcdef")
-
-	start := func(t *testing.T) []logtest.CapturedRecord {
-		t.Helper()
-		capture := logtest.CaptureSlog(t)
-		database, err := NewDatabase(context.Background(), cfg, aesKey, nil, false)
-		require.NoError(t, err)
-		concrete, ok := database.(*sqlitedb.Database)
-		require.True(t, ok, "a sqlite type opens the sqlite engine")
-		require.NoError(t, concrete.DB.Close(), "released so the next start is a fresh open")
-
-		var found []logtest.CapturedRecord
-		for _, r := range capture.Records() {
-			if r.Message == record {
-				found = append(found, r)
-			}
-		}
-		return found
-	}
-
-	assert.Empty(t, start(t), "the first start ran the whole chain, so nothing was left unmigrated to report")
-
-	second := start(t)
-	require.Len(t, second, 1, "a restart at head says so exactly once")
-	assert.Equal(t, slog.LevelInfo, second[0].Level, "a start finding nothing to migrate is lifecycle, which is Info")
-}
-
 // TestNewDatabase_SaysWhenItMigratesAndWhenItHasMigrated is #390 decision 7's two records around
 // the migrations: a start that runs files says so before the first, with where the schema goes
 // from and to and how many files that is, and again after the last, with how many ran and how
@@ -510,7 +472,9 @@ func TestNewDatabase_SaysWhenItMigratesAndWhenItHasMigrated(t *testing.T) {
 	second := start(t)
 	assert.Empty(t, recordsNamed(second, "migrating the database"), "a restart at head runs nothing")
 	assert.Empty(t, recordsNamed(second, "database migrated"), "so it has migrated nothing")
-	assert.Len(t, recordsNamed(second, "no need to migrate the database"), 1, "and says that instead")
+	noNeed := recordsNamed(second, "no need to migrate the database")
+	require.Len(t, noNeed, 1, "and says that instead")
+	assert.Equal(t, slog.LevelInfo, noNeed[0].Level, "a start finding nothing to migrate is lifecycle, which is Info")
 }
 
 // TestStartupProgress_SaysTheWaitOncePerStart: a start can queue for the migration lock twice,

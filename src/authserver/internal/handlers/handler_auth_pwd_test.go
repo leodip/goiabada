@@ -14,7 +14,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
@@ -930,8 +929,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 					credentialFailures: failures,
 				})
 
-				passwordHash, err := passwordhash.Hash(tc.password)
-				require.NoError(t, err)
+				passwordHash := hashTestPassword(t, tc.password)
 
 				form := url.Values{}
 				form.Add(ceremony.IDField, testCeremonyID)
@@ -1010,8 +1008,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 					credentialFailures: failures,
 				})
 
-				passwordHash, err := passwordhash.Hash(tc.stored)
-				require.NoError(t, err)
+				passwordHash := hashTestPassword(t, tc.stored)
 
 				form := url.Values{}
 				form.Add(ceremony.IDField, testCeremonyID)
@@ -1212,8 +1209,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 			auditLogger:   auditLogger,
 		})
 
-		passwordHash, err := passwordhash.Hash("the-right-password")
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, "the-right-password")
 
 		form := url.Values{}
 		form.Add(ceremony.IDField, testCeremonyID)
@@ -1452,8 +1448,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		})
 
 		password := "testpassword"
-		passwordHash, err := passwordhash.Hash(password)
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, password)
 
 		form := url.Values{}
 		form.Add(ceremony.IDField, testCeremonyID)
@@ -1562,8 +1557,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		})
 
 		password := "testpassword"
-		passwordHash, err := passwordhash.Hash(password)
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, password)
 
 		form := url.Values{}
 		form.Add(ceremony.IDField, testCeremonyID)
@@ -1623,8 +1617,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		})
 
 		password := "testpassword"
-		passwordHash, err := passwordhash.Hash(password)
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, password)
 
 		form := url.Values{}
 		form.Add(ceremony.IDField, testCeremonyID)
@@ -1698,8 +1691,7 @@ func TestHandleAuthPwdPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 	const email = "victim@example.com"
 
 	password := "correct horse battery staple"
-	passwordHash, err := passwordhash.Hash(password)
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, password)
 
 	knownAccount := func() *record.User {
 		return &record.User{ID: 1, Enabled: true, Email: email, PasswordHash: passwordHash}

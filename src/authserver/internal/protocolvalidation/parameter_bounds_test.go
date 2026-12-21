@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
@@ -283,8 +282,7 @@ func TestValidateTokenRequest_ROPC_ScopeBound(t *testing.T) {
 		validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
 			permissionChecker, testDataCipher)
 
-		passwordHash, err := passwordhash.Hash("correctpassword")
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, "correctpassword")
 		user := &record.User{ID: 1, Email: "user@example.com", PasswordHash: passwordHash, Enabled: true}
 		ropcEnabled := true
 		client := &record.Client{

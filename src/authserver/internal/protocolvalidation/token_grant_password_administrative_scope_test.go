@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
@@ -64,8 +63,7 @@ func TestValidateTokenRequest_ROPC_AdministrativeScope(t *testing.T) {
 			mockPermissionChecker := protocolvalidationmocks.NewPermissionChecker(t)
 			validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t), mockPermissionChecker, testDataCipher)
 
-			passwordHash, err := passwordhash.Hash("correctpassword")
-			require.NoError(t, err)
+			passwordHash := hashTestPassword(t, "correctpassword")
 			user := &record.User{ID: 7, Email: "user@example.com", PasswordHash: passwordHash, Enabled: true}
 
 			ropcEnabled := true

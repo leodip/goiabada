@@ -1,4 +1,4 @@
-package turnstile_test
+package turnstile
 
 import (
 	"context"
@@ -16,7 +16,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
 	"github.com/stretchr/testify/assert"
@@ -122,7 +121,7 @@ func (s *standIn) callCount() int {
 type harness struct {
 	standIn  *standIn
 	registry *metrics.Registry
-	verifier *turnstile.Verifier
+	verifier *Verifier
 	settings *record.Settings
 	logs     *logtest.SlogCapture
 }
@@ -139,7 +138,7 @@ func newHarness(t *testing.T) *harness {
 	return &harness{
 		standIn:  s,
 		registry: registry,
-		verifier: turnstile.NewVerifier(registry, dataCipher, baseURL, s.server.URL+"/turnstile/v0/siteverify"),
+		verifier: NewVerifier(registry, dataCipher, baseURL, s.server.URL+"/turnstile/v0/siteverify"),
 		settings: &record.Settings{
 			TurnstileEnabled:            true,
 			TurnstileSiteKey:            "0x4AAAAAAAstand-in-site-key",
@@ -149,7 +148,7 @@ func newHarness(t *testing.T) *harness {
 	}
 }
 
-func (h *harness) check(form turnstile.Form, token string) turnstile.Outcome {
+func (h *harness) check(form Form, token string) Outcome {
 	return h.verifier.Check(context.Background(), h.settings, form, token)
 }
 
@@ -194,8 +193,8 @@ func TestCheck_ATokenVerifiedForThisHostAndFormPasses(t *testing.T) {
 	h := newHarness(t)
 	h.standIn.answer(http.StatusOK, passingLogin)
 
-	assert.Equal(t, turnstile.Passed, h.check(turnstile.FormLogin, token))
-	assert.False(t, turnstile.Passed.Refuses())
+	assert.Equal(t, Passed, h.check(FormLogin, token))
+	assert.False(t, Passed.Refuses())
 
 	require.Equal(t, 1, h.standIn.callCount(), "one attempt, no retry")
 	got := h.standIn.calls[0]
@@ -214,7 +213,7 @@ func TestCheck_TheHostnameIsComparedWithoutCase(t *testing.T) {
 	h := newHarness(t)
 	h.standIn.answer(http.StatusOK, strings.Replace(passingLogin, "auth.example.com", "AUTH.example.COM", 1))
 
-	assert.Equal(t, turnstile.Passed, h.check(turnstile.FormLogin, token))
+	assert.Equal(t, Passed, h.check(FormLogin, token))
 }
 
 // An empty token, or one longer than the 2048 characters Cloudflare allows, is refused without a
@@ -231,9 +230,9 @@ func TestCheck_AMissingOrOversizedTokenIsRefusedWithoutACall(t *testing.T) {
 			h := newHarness(t)
 			h.standIn.answer(http.StatusOK, passingLogin)
 
-			outcome := h.check(turnstile.FormLogin, tt.token)
+			outcome := h.check(FormLogin, tt.token)
 
-			assert.Equal(t, turnstile.Missing, outcome)
+			assert.Equal(t, Missing, outcome)
 			assert.True(t, outcome.Refuses())
 			assert.Zero(t, h.standIn.callCount(), "no call to siteverify")
 			assert.Equal(t, "1", h.count(t, "login", "missing"))
@@ -245,7 +244,7 @@ func TestCheck_AMissingOrOversizedTokenIsRefusedWithoutACall(t *testing.T) {
 		h := newHarness(t)
 		h.standIn.answer(http.StatusOK, passingLogin)
 
-		assert.Equal(t, turnstile.Passed, h.check(turnstile.FormLogin, strings.Repeat("a", 2048)))
+		assert.Equal(t, Passed, h.check(FormLogin, strings.Repeat("a", 2048)))
 		assert.Equal(t, 1, h.standIn.callCount())
 	})
 }
@@ -255,26 +254,26 @@ func TestCheck_AMissingOrOversizedTokenIsRefusedWithoutACall(t *testing.T) {
 func TestCheck_AVerdictOnTheTokenIsRefused(t *testing.T) {
 	for _, tt := range []struct {
 		name string
-		form turnstile.Form
+		form Form
 		body string
 	}{
-		{"invalid-input-response", turnstile.FormLogin,
+		{"invalid-input-response", FormLogin,
 			`{"success":false,"error-codes":["invalid-input-response"],"messages":[]}`},
-		{"timeout-or-duplicate", turnstile.FormLogin,
+		{"timeout-or-duplicate", FormLogin,
 			`{"success":false,"error-codes":["timeout-or-duplicate"],"messages":[]}`},
-		{"a test key's always-fail answer", turnstile.FormLogin,
+		{"a test key's always-fail answer", FormLogin,
 			`{"error-codes":["invalid-input-response"],"success":false,"messages":[],"metadata":{"result_with_testing_key":true}}`},
-		{"a token solved on another hostname", turnstile.FormLogin,
+		{"a token solved on another hostname", FormLogin,
 			`{"success":true,"hostname":"other.example.com","action":"login","error-codes":[]}`},
-		{"a token solved on a subdomain of the host", turnstile.FormLogin,
+		{"a token solved on a subdomain of the host", FormLogin,
 			`{"success":true,"hostname":"evil.auth.example.com","action":"login","error-codes":[]}`},
-		{"a token with no hostname", turnstile.FormLogin,
+		{"a token with no hostname", FormLogin,
 			`{"success":true,"action":"login","error-codes":[]}`},
-		{"a token solved for the registration form, submitted to sign-in", turnstile.FormLogin,
+		{"a token solved for the registration form, submitted to sign-in", FormLogin,
 			`{"success":true,"hostname":"auth.example.com","action":"register","error-codes":[]}`},
-		{"a token solved for sign-in, submitted to forgot-password", turnstile.FormForgotPassword,
+		{"a token solved for sign-in, submitted to forgot-password", FormForgotPassword,
 			`{"success":true,"hostname":"auth.example.com","action":"login","error-codes":[]}`},
-		{"a token with no action", turnstile.FormLogin,
+		{"a token with no action", FormLogin,
 			`{"success":true,"hostname":"auth.example.com","error-codes":[]}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -283,7 +282,7 @@ func TestCheck_AVerdictOnTheTokenIsRefused(t *testing.T) {
 
 			outcome := h.check(tt.form, token)
 
-			assert.Equal(t, turnstile.Refused, outcome)
+			assert.Equal(t, Refused, outcome)
 			assert.True(t, outcome.Refuses())
 			label := strings.ReplaceAll(string(tt.form), "-", "_")
 			assert.Equal(t, "1", h.count(t, label, "refused"))
@@ -296,20 +295,20 @@ func TestCheck_AVerdictOnTheTokenIsRefused(t *testing.T) {
 // Each form's action is its own, and the counter's form label is its name with an underscore.
 func TestCheck_EachFormPassesOnItsOwnAction(t *testing.T) {
 	for _, tt := range []struct {
-		form   turnstile.Form
+		form   Form
 		action string
 		label  string
 	}{
-		{turnstile.FormLogin, "login", "login"},
-		{turnstile.FormForgotPassword, "forgot-password", "forgot_password"},
-		{turnstile.FormRegister, "register", "register"},
+		{FormLogin, "login", "login"},
+		{FormForgotPassword, "forgot-password", "forgot_password"},
+		{FormRegister, "register", "register"},
 	} {
 		t.Run(tt.action, func(t *testing.T) {
 			h := newHarness(t)
 			h.standIn.answer(http.StatusOK,
 				`{"success":true,"hostname":"auth.example.com","action":"`+tt.action+`","error-codes":[]}`)
 
-			assert.Equal(t, turnstile.Passed, h.check(tt.form, token))
+			assert.Equal(t, Passed, h.check(tt.form, token))
 			assert.Equal(t, "1", h.count(t, tt.label, "passed"))
 		})
 	}
@@ -323,7 +322,7 @@ func TestCheck_ATestKeysAnswerSkipsTheHostnameAndActionChecksAndWarns(t *testing
 	h.standIn.answer(http.StatusOK,
 		`{"challenge_ts":"2026-10-31T19:54:09.112Z","error-codes":[],"hostname":"example.com","metadata":{"result_with_testing_key":true},"success":true}`)
 
-	assert.Equal(t, turnstile.Passed, h.check(turnstile.FormLogin, token))
+	assert.Equal(t, Passed, h.check(FormLogin, token))
 	assert.Equal(t, "1", h.count(t, "login", "passed"))
 
 	warnings := h.recordsAt(slog.LevelWarn)
@@ -351,9 +350,9 @@ func TestCheck_AFaultInTheSecretKeyFailsOpenAsMisconfigured(t *testing.T) {
 			h := newHarness(t)
 			h.standIn.answer(tt.status, `{"success":false,"error-codes":["`+code+`"],"messages":[]}`)
 
-			outcome := h.check(turnstile.FormLogin, token)
+			outcome := h.check(FormLogin, token)
 
-			assert.Equal(t, turnstile.Misconfigured, outcome)
+			assert.Equal(t, Misconfigured, outcome)
 			assert.False(t, outcome.Refuses(), "the submission goes on as with the challenge off")
 			assert.Equal(t, "1", h.count(t, "login", "misconfigured"))
 			errors := h.recordsAt(slog.LevelError)
@@ -385,9 +384,9 @@ func TestCheck_ASecretKeyThatCannotBeOpenedFailsOpenWithoutACall(t *testing.T) {
 			h.standIn.answer(http.StatusOK, passingLogin)
 			h.settings.TurnstileSecretKeyEncrypted = tt.sealed
 
-			outcome := h.check(turnstile.FormLogin, token)
+			outcome := h.check(FormLogin, token)
 
-			assert.Equal(t, turnstile.Misconfigured, outcome)
+			assert.Equal(t, Misconfigured, outcome)
 			assert.False(t, outcome.Refuses())
 			assert.Zero(t, h.standIn.callCount())
 			assert.Equal(t, "1", h.count(t, "login", "misconfigured"))
@@ -444,9 +443,9 @@ func TestCheck_NoUsableAnswerFailsOpenAsUnavailable(t *testing.T) {
 			h.standIn.answer(tt.status, tt.body)
 			h.standIn.header = tt.header
 
-			outcome := h.check(turnstile.FormLogin, token)
+			outcome := h.check(FormLogin, token)
 
-			assert.Equal(t, turnstile.Unavailable, outcome)
+			assert.Equal(t, Unavailable, outcome)
 			assert.False(t, outcome.Refuses(), "the submission goes on as with the challenge off")
 			assert.Equal(t, 1, h.standIn.callCount(), "one attempt, no retry")
 			assert.Equal(t, "1", h.count(t, "login", "unavailable"))
@@ -460,27 +459,35 @@ func TestCheck_NoUsableAnswerFailsOpenAsUnavailable(t *testing.T) {
 	}
 }
 
-// One attempt with a 3-second deadline: a siteverify that does not answer in time is given up and
-// the submission goes on.
+func TestVerifyTimeout_Default(t *testing.T) {
+	assert.Equal(t, 3*time.Second, verifyTimeout, "decision 4: three seconds for the one siteverify attempt")
+	v := NewVerifier(metrics.NewRegistry(), nil, baseURL, SiteverifyURL)
+	assert.Equal(t, verifyTimeout, v.timeout)
+}
+
+// One attempt with a 3-second deadline in production: a siteverify that does not answer in time is
+// given up and the submission goes on. The test sets the verifier's deadline short so it runs fast.
 func TestCheck_ASiteverifyThatDoesNotAnswerInThreeSecondsFailsOpen(t *testing.T) {
 	h := newHarness(t)
+	h.verifier.timeout = 200 * time.Millisecond
 	h.standIn.answer(http.StatusOK, passingLogin)
 	release := make(chan struct{})
 	h.standIn.hold = release
 	t.Cleanup(func() { close(release) })
 
 	started := time.Now()
-	outcome := h.check(turnstile.FormLogin, token)
+	outcome := h.check(FormLogin, token)
 	elapsed := time.Since(started)
 
-	assert.Equal(t, turnstile.Unavailable, outcome)
-	assert.GreaterOrEqual(t, elapsed, 3*time.Second, "the deadline is three seconds")
-	assert.Less(t, elapsed, 4*time.Second, "and no more")
+	assert.Equal(t, Unavailable, outcome)
+	assert.GreaterOrEqual(t, elapsed, h.verifier.timeout, "the check ended before its deadline")
+	assert.Less(t, elapsed, time.Second, "and no more")
 	assert.Equal(t, 1, h.standIn.callCount())
 	assert.Equal(t, "1", h.count(t, "login", "unavailable"))
 	errors := h.recordsAt(slog.LevelError)
 	require.Len(t, errors, 1)
 	assert.Equal(t, "timeout", errors[0].Attrs["reason"])
+	assert.Equal(t, h.verifier.timeout.String(), errors[0].Attrs["timeout"])
 	h.assertNothingSecretLogged(t, token)
 }
 
@@ -493,9 +500,9 @@ func TestCheck_AnAnswerWhoseBodyBreaksOffFailsOpen(t *testing.T) {
 	h.standIn.answer(http.StatusOK, verdict)
 	h.standIn.header = http.Header{"Content-Length": {strconv.Itoa(len(verdict) + 20)}}
 
-	outcome := h.check(turnstile.FormLogin, token)
+	outcome := h.check(FormLogin, token)
 
-	assert.Equal(t, turnstile.Unavailable, outcome, "a verdict that did not arrive whole is not a verdict")
+	assert.Equal(t, Unavailable, outcome, "a verdict that did not arrive whole is not a verdict")
 	assert.False(t, outcome.Refuses(), "the submission goes on as with the challenge off")
 	assert.Equal(t, 1, h.standIn.callCount(), "one attempt, no retry")
 	assert.Equal(t, "1", h.count(t, "login", "unavailable"))
@@ -511,29 +518,30 @@ func TestCheck_AnAnswerWhoseBodyBreaksOffFailsOpen(t *testing.T) {
 	h.assertNothingSecretLogged(t, token)
 }
 
-// The 3-second deadline covers the body too: an answer that sends its status and headers, then
-// stalls part way through its body, is given up as a timeout and the submission goes on.
+// The deadline covers the body too: an answer that sends its status and headers, then stalls part
+// way through its body, is given up as a timeout and the submission goes on.
 func TestCheck_AnAnswerThatStallsInItsBodyFailsOpenAtTheDeadline(t *testing.T) {
 	h := newHarness(t)
+	h.verifier.timeout = 200 * time.Millisecond
 	h.standIn.answer(http.StatusOK, `{"success":false,"error-codes":["invalid-input-response"]`)
 	release := make(chan struct{})
 	h.standIn.holdBody = release
 	t.Cleanup(func() { close(release) })
 
 	started := time.Now()
-	outcome := h.check(turnstile.FormLogin, token)
+	outcome := h.check(FormLogin, token)
 	elapsed := time.Since(started)
 
-	assert.Equal(t, turnstile.Unavailable, outcome)
+	assert.Equal(t, Unavailable, outcome)
 	assert.False(t, outcome.Refuses())
-	assert.GreaterOrEqual(t, elapsed, 3*time.Second, "the deadline is three seconds")
-	assert.Less(t, elapsed, 4*time.Second, "and no more")
+	assert.GreaterOrEqual(t, elapsed, h.verifier.timeout, "the check ended before its deadline")
+	assert.Less(t, elapsed, time.Second, "and no more")
 	assert.Equal(t, 1, h.standIn.callCount())
 	assert.Equal(t, "1", h.count(t, "login", "unavailable"))
 	errors := h.recordsAt(slog.LevelError)
 	require.Len(t, errors, 1)
 	assert.Equal(t, "timeout", errors[0].Attrs["reason"])
-	assert.Equal(t, "3s", errors[0].Attrs["timeout"])
+	assert.Equal(t, h.verifier.timeout.String(), errors[0].Attrs["timeout"])
 	h.assertNothingSecretLogged(t, token)
 }
 
@@ -541,9 +549,9 @@ func TestCheck_AnUnreachableSiteverifyFailsOpen(t *testing.T) {
 	h := newHarness(t)
 	h.standIn.server.Close()
 
-	outcome := h.check(turnstile.FormLogin, token)
+	outcome := h.check(FormLogin, token)
 
-	assert.Equal(t, turnstile.Unavailable, outcome)
+	assert.Equal(t, Unavailable, outcome)
 	assert.Equal(t, "1", h.count(t, "login", "unavailable"))
 	errors := h.recordsAt(slog.LevelError)
 	require.Len(t, errors, 1)
@@ -561,13 +569,13 @@ func TestCheck_AtMost64CallsAreInFlightAndTheRestWaitForASlot(t *testing.T) {
 	release := make(chan struct{})
 	h.standIn.hold = release
 
-	outcomes := make([]turnstile.Outcome, submissions)
+	outcomes := make([]Outcome, submissions)
 	var wg sync.WaitGroup
 	for i := range submissions {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			outcomes[i] = h.check(turnstile.FormLogin, token)
+			outcomes[i] = h.check(FormLogin, token)
 		}()
 	}
 
@@ -578,7 +586,7 @@ func TestCheck_AtMost64CallsAreInFlightAndTheRestWaitForASlot(t *testing.T) {
 	close(release)
 	wg.Wait()
 	for i, outcome := range outcomes {
-		assert.Equal(t, turnstile.Passed, outcome, "submission %d is asked once a slot frees", i)
+		assert.Equal(t, Passed, outcome, "submission %d is asked once a slot frees", i)
 	}
 	assert.Equal(t, submissions, h.standIn.callCount())
 	assert.Equal(t, strconv.Itoa(submissions), h.count(t, "login", "passed"))
@@ -605,7 +613,7 @@ func TestCheck_ACallThatFindsNoFreeSlotBeforeItsDeadlineFailsOpenAsBusy(t *testi
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			h.check(turnstile.FormLogin, token)
+			h.check(FormLogin, token)
 		}()
 	}
 	t.Cleanup(func() {
@@ -618,10 +626,10 @@ func TestCheck_ACallThatFindsNoFreeSlotBeforeItsDeadlineFailsOpenAsBusy(t *testi
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	outcome := h.verifier.Check(ctx, h.settings, turnstile.FormRegister, token)
+	outcome := h.verifier.Check(ctx, h.settings, FormRegister, token)
 	elapsed := time.Since(started)
 
-	assert.Equal(t, turnstile.Unavailable, outcome)
+	assert.Equal(t, Unavailable, outcome)
 	assert.GreaterOrEqual(t, elapsed, 300*time.Millisecond, "it waits for a slot until its deadline")
 	assert.Less(t, elapsed, 3*time.Second, "and no longer")
 	assert.Equal(t, 64, h.standIn.callCount(), "siteverify is not asked")
@@ -635,36 +643,48 @@ func TestCheck_ACallThatFindsNoFreeSlotBeforeItsDeadlineFailsOpenAsBusy(t *testi
 	h.assertNothingSecretLogged(t, token)
 }
 
-// The three seconds a check has cover its wait for a slot as well as its call: a submission with no
-// deadline of its own, queued behind 64 calls siteverify never answers, fails open three seconds
-// after it arrived, not three seconds after a slot freed.
+// The deadline a check has covers its wait for a slot as well as its call: a submission with no
+// deadline of its own, queued while all 64 slots are held and then hitting a siteverify that never
+// answers once a slot frees, fails open at its deadline from arrival rather than a full deadline
+// after the slot freed.
 func TestCheck_TheWaitForASlotAndTheCallShareTheThreeSeconds(t *testing.T) {
 	h := newHarness(t)
+	h.verifier.timeout = 200 * time.Millisecond
 	h.standIn.answer(http.StatusOK, passingLogin)
 	release := make(chan struct{})
 	h.standIn.hold = release
+	t.Cleanup(func() { close(release) })
 
-	var wg sync.WaitGroup
-	for range 64 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			h.check(turnstile.FormLogin, token)
-		}()
+	for range maxConcurrentChecks {
+		h.verifier.slots <- struct{}{}
 	}
-	t.Cleanup(func() {
-		close(release)
-		wg.Wait()
-	})
-	require.Eventually(t, func() bool { return h.standIn.callCount() == 64 }, 2*time.Second, 5*time.Millisecond)
 
+	const slotWait = 100 * time.Millisecond
+	slotReleased := make(chan struct{})
 	started := time.Now()
-	outcome := h.check(turnstile.FormRegister, token)
+	timer := time.AfterFunc(slotWait, func() {
+		<-h.verifier.slots
+		close(slotReleased)
+	})
+	t.Cleanup(func() {
+		if !timer.Stop() {
+			<-slotReleased
+		}
+	})
+
+	outcome := h.check(FormRegister, token)
 	elapsed := time.Since(started)
 
-	assert.Equal(t, turnstile.Unavailable, outcome)
-	assert.GreaterOrEqual(t, elapsed, 3*time.Second, "the deadline is three seconds")
-	assert.Less(t, elapsed, 4*time.Second, "counted from its arrival, the wait for a slot included")
+	assert.Equal(t, Unavailable, outcome)
+	assert.Equal(t, 1, h.standIn.callCount(), "a slot freed before the deadline, so siteverify was asked")
+	assert.GreaterOrEqual(t, elapsed, h.verifier.timeout, "the check ended before its deadline")
+	assert.Less(t, elapsed, h.verifier.timeout+slotWait, "counted from its arrival, the wait for a slot included")
+	assert.Equal(t, "1", h.count(t, "register", "unavailable"))
+	errors := h.recordsAt(slog.LevelError)
+	require.Len(t, errors, 1)
+	assert.Equal(t, "timeout", errors[0].Attrs["reason"])
+	assert.Equal(t, h.verifier.timeout.String(), errors[0].Attrs["timeout"])
+	h.assertNothingSecretLogged(t, token)
 }
 
 // stalledListener accepts every connection and never answers, so a TLS handshake over it never
@@ -717,13 +737,13 @@ func TestCheck_TheDialsCanceledChecksLeaveRunningCountAgainstTheCap(t *testing.T
 	listener := newStalledListener(t)
 	dataCipher, err := encryption.NewDataCipher([]byte(dataKey))
 	require.NoError(t, err)
-	verifier := turnstile.NewVerifier(metrics.NewRegistry(), dataCipher, baseURL,
+	verifier := NewVerifier(metrics.NewRegistry(), dataCipher, baseURL,
 		"https://"+listener.listener.Addr().String()+"/turnstile/v0/siteverify")
 
 	// checks runs n checks at once, each with a deadline short of the dials', and answers their
 	// outcomes once all have returned.
-	checks := func(n int) []turnstile.Outcome {
-		outcomes := make([]turnstile.Outcome, n)
+	checks := func(n int) []Outcome {
+		outcomes := make([]Outcome, n)
 		var wg sync.WaitGroup
 		for i := range n {
 			wg.Add(1)
@@ -731,7 +751,7 @@ func TestCheck_TheDialsCanceledChecksLeaveRunningCountAgainstTheCap(t *testing.T
 				defer wg.Done()
 				ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 				defer cancel()
-				outcomes[i] = verifier.Check(ctx, h.settings, turnstile.FormLogin, token)
+				outcomes[i] = verifier.Check(ctx, h.settings, FormLogin, token)
 			}()
 		}
 		wg.Wait()
@@ -739,12 +759,12 @@ func TestCheck_TheDialsCanceledChecksLeaveRunningCountAgainstTheCap(t *testing.T
 	}
 
 	for _, outcome := range checks(64) {
-		require.Equal(t, turnstile.Unavailable, outcome)
+		require.Equal(t, Unavailable, outcome)
 	}
 	require.Eventually(t, func() bool { return listener.accepted() == 64 }, 2*time.Second, 5*time.Millisecond)
 
 	for _, outcome := range checks(16) {
-		assert.Equal(t, turnstile.Unavailable, outcome, "a check that finds no connection fails open")
+		assert.Equal(t, Unavailable, outcome, "a check that finds no connection fails open")
 	}
 	assert.Equal(t, 64, listener.accepted(), "no 65th dial while 64 are still in progress")
 }
@@ -757,9 +777,9 @@ func TestCheck_AnExpiredDeadlineWithFreeSlotsIsATimeoutNotBusy(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 
-	outcome := h.verifier.Check(ctx, h.settings, turnstile.FormLogin, token)
+	outcome := h.verifier.Check(ctx, h.settings, FormLogin, token)
 
-	assert.Equal(t, turnstile.Unavailable, outcome)
+	assert.Equal(t, Unavailable, outcome)
 	errors := h.recordsAt(slog.LevelError)
 	require.Len(t, errors, 1)
 	assert.Equal(t, "timeout", errors[0].Attrs["reason"])
@@ -768,7 +788,7 @@ func TestCheck_AnExpiredDeadlineWithFreeSlotsIsATimeoutNotBusy(t *testing.T) {
 // The counter's label sets are closed and declared, every series there from the start.
 func TestNewVerifier_RegistersTheCounterWithItsClosedLabelSets(t *testing.T) {
 	registry := metrics.NewRegistry()
-	turnstile.NewVerifier(registry, nil, baseURL, turnstile.SiteverifyURL)
+	NewVerifier(registry, nil, baseURL, SiteverifyURL)
 
 	var found *metrics.Family
 	for _, family := range registry.Families() {
@@ -796,7 +816,7 @@ func TestNewVerifier_RegistersTheCounterWithItsClosedLabelSets(t *testing.T) {
 
 const offeredSecretKey = "0x4AAAAAAAoffered-secret-key"
 
-func (h *harness) checkSecretKey() turnstile.SecretKeyCheck {
+func (h *harness) checkSecretKey() SecretKeyCheck {
 	return h.verifier.CheckSecretKey(context.Background(), offeredSecretKey)
 }
 
@@ -815,7 +835,7 @@ func TestCheckSecretKey_IsAnsweredWhileTheFormsChecksFillEverySlot(t *testing.T)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			h.check(turnstile.FormLogin, token)
+			h.check(FormLogin, token)
 		}()
 	}
 	t.Cleanup(func() {
@@ -828,7 +848,7 @@ func TestCheckSecretKey_IsAnsweredWhileTheFormsChecksFillEverySlot(t *testing.T)
 	// slots would give up before any frees.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	assert.Equal(t, turnstile.SecretKeyAccepted, h.verifier.CheckSecretKey(ctx, offeredSecretKey))
+	assert.Equal(t, SecretKeyAccepted, h.verifier.CheckSecretKey(ctx, offeredSecretKey))
 	assert.Equal(t, 65, h.standIn.callCount(), "the secret key's check is asked at once")
 }
 
@@ -859,7 +879,7 @@ func TestCheckSecretKey_ASecretKeyCloudflareAnswersAboutTheTokenIsAccepted(t *te
 			h := newHarness(t)
 			h.standIn.answer(c.status, c.body)
 
-			assert.Equal(t, turnstile.SecretKeyAccepted, h.checkSecretKey())
+			assert.Equal(t, SecretKeyAccepted, h.checkSecretKey())
 
 			require.Equal(t, 1, h.standIn.callCount(), "one attempt, no retry")
 			got := h.standIn.calls[0]
@@ -883,7 +903,7 @@ func TestCheckSecretKey_AFaultInTheSecretKeyRejectsIt(t *testing.T) {
 				h := newHarness(t)
 				h.standIn.answer(status, `{"success":false,"error-codes":["`+code+`"],"messages":[]}`)
 
-				assert.Equal(t, turnstile.SecretKeyRejected, h.checkSecretKey())
+				assert.Equal(t, SecretKeyRejected, h.checkSecretKey())
 				assert.Equal(t, 1, h.standIn.callCount())
 				h.assertNoFormCounted(t)
 				assert.NotContains(t, h.logs.Text(), offeredSecretKey, "the secret key is never logged")
@@ -912,7 +932,7 @@ func TestCheckSecretKey_NoUsableAnswerLeavesItUnchecked(t *testing.T) {
 			h := newHarness(t)
 			h.standIn.answer(c.status, c.body)
 
-			assert.Equal(t, turnstile.SecretKeyUnchecked, h.checkSecretKey())
+			assert.Equal(t, SecretKeyUnchecked, h.checkSecretKey())
 			h.assertNoFormCounted(t)
 			warnings := h.recordsAt(slog.LevelWarn)
 			require.Len(t, warnings, 1)
@@ -926,7 +946,7 @@ func TestCheckSecretKey_AnUnreachableSiteverifyLeavesItUnchecked(t *testing.T) {
 	h := newHarness(t)
 	h.standIn.server.Close()
 
-	assert.Equal(t, turnstile.SecretKeyUnchecked, h.checkSecretKey())
+	assert.Equal(t, SecretKeyUnchecked, h.checkSecretKey())
 	warnings := h.recordsAt(slog.LevelWarn)
 	require.Len(t, warnings, 1)
 	assert.Equal(t, "unreachable", warnings[0].Attrs["reason"])

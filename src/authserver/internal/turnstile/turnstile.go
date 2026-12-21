@@ -164,6 +164,8 @@ type Verifier struct {
 	hostname      string
 	dataCipher    *encryption.DataCipher
 	checks        *metrics.Counter
+	// timeout bounds each siteverify check; zero falls back to verifyTimeout.
+	timeout time.Duration
 }
 
 // NewVerifier builds the verifier, registering goiabada_challenge_verifications_total on reg. A
@@ -184,6 +186,7 @@ func NewVerifier(reg *metrics.Registry, dataCipher *encryption.DataCipher, authS
 		siteverifyURL: siteverifyURL,
 		hostname:      hostname,
 		dataCipher:    dataCipher,
+		timeout:       verifyTimeout,
 		checks: reg.Counter("goiabada_challenge_verifications_total",
 			"Turnstile challenge checks of the forms that carry it, by form and outcome.",
 			metrics.Enum("form", FormLogin.label(), FormForgotPassword.label(), FormRegister.label()),
@@ -243,12 +246,19 @@ type siteverifyAnswer struct {
 	} `json:"metadata"`
 }
 
+func (v *Verifier) callTimeout() time.Duration {
+	if v.timeout > 0 {
+		return v.timeout
+	}
+	return verifyTimeout
+}
+
 // verify asks siteverify about token under secretKey, once a slot is free, and decides the outcome
 // from its answer. The deadline covers the wait for a slot as well as the call. A check that finds
 // no slot in time, or gets no usable answer, is logged at error with its reason, and what shows
 // it: the slots, the timeout, the status or the error.
 func (v *Verifier) verify(ctx context.Context, form Form, secretKey, token string) Outcome {
-	ctx, cancel := context.WithTimeout(ctx, verifyTimeout)
+	ctx, cancel := context.WithTimeout(ctx, v.callTimeout())
 	defer cancel()
 
 	if busy := v.takeSlot(ctx); busy != nil {
@@ -307,7 +317,8 @@ type noAnswer struct {
 // else (decision 3), and reads its answer whatever its status, under the bound. It answers the
 // answer, or why there is none to use, within the deadline, or the earlier one ctx carries.
 func (v *Verifier) ask(ctx context.Context, client *http.Client, secretKey, token string) (*siteverifyAnswer, *noAnswer) {
-	ctx, cancel := context.WithTimeout(ctx, verifyTimeout)
+	timeout := v.callTimeout()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	body := url.Values{"secret": {secretKey}, "response": {token}}.Encode()
@@ -320,7 +331,7 @@ func (v *Verifier) ask(ctx context.Context, client *http.Client, secretKey, toke
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, &noAnswer{reason: "timeout", detail: slog.String("timeout", verifyTimeout.String())}
+			return nil, &noAnswer{reason: "timeout", detail: slog.String("timeout", timeout.String())}
 		}
 		return nil, &noAnswer{reason: "unreachable", detail: slog.Any("error", err)}
 	}
@@ -343,7 +354,7 @@ func (v *Verifier) ask(ctx context.Context, client *http.Client, secretKey, toke
 		return nil, &noAnswer{reason: "status", detail: slog.Int("status", resp.StatusCode)}
 	}
 	if errors.Is(readErr, context.DeadlineExceeded) {
-		return nil, &noAnswer{reason: "timeout", detail: slog.String("timeout", verifyTimeout.String())}
+		return nil, &noAnswer{reason: "timeout", detail: slog.String("timeout", timeout.String())}
 	}
 	if parseErr != nil {
 		return nil, &noAnswer{reason: "unreadable", detail: slog.Any("error", parseErr)}

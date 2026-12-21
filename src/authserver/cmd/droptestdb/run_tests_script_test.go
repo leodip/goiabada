@@ -315,6 +315,7 @@ func runScript(t *testing.T, env []string, heldLock string, args ...string) (int
 // run-tests.sh exits 1 naming it and pointing at the README's remedy, before droptestdb or a test
 // is run.
 func TestRunTests_AMissingStackVariableIsRefusedFirst(t *testing.T) {
+	t.Parallel()
 	for variable, db := range map[string]string{
 		"GOIABADA_AES_ENCRYPTION_KEY": "sqlite",
 		"MYSQL_ROOT_PASSWORD":         "mysql",
@@ -323,6 +324,7 @@ func TestRunTests_AMissingStackVariableIsRefusedFirst(t *testing.T) {
 	} {
 		for _, missing := range []string{"unset", "empty"} {
 			t.Run(variable+"/"+missing, func(t *testing.T) {
+				t.Parallel()
 				markers := t.TempDir()
 				var others []string
 				for _, other := range stackVariables {
@@ -349,11 +351,13 @@ func TestRunTests_AMissingStackVariableIsRefusedFirst(t *testing.T) {
 // TestRunTests_AFlagWithoutItsValueIsRefused: --type, --db and --run given last, with no value
 // after them, exit 2 naming the flag, before any tier starts.
 func TestRunTests_AFlagWithoutItsValueIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{"--type"}, {"-t"}, {"--db"}, {"-d"}, {"--run"}, {"-r"},
 		{"--no-build", "--type"}, {"--type", "core", "--run"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -376,6 +380,7 @@ func TestRunTests_AFlagWithoutItsValueIsRefused(t *testing.T) {
 // listener or removes a file, and leaves the record as it found it. The record names a live process
 // named as a run is.
 func TestRunTests_ASecondStackRunIsRefusedNamingTheFirst(t *testing.T) {
+	t.Parallel()
 	record := holderRecord(liveRunPid(t))
 	for _, args := range [][]string{
 		{"--type", "data", "--db", "sqlite"},
@@ -383,6 +388,7 @@ func TestRunTests_ASecondStackRunIsRefusedNamingTheFirst(t *testing.T) {
 		{"--type", "all"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			lock := filepath.Join(lockDir, "lock")
@@ -409,6 +415,7 @@ func TestRunTests_ASecondStackRunIsRefusedNamingTheFirst(t *testing.T) {
 // program has now, or a zombie's, is not a live run, though both are in /proc. A record that never
 // names a live run is reported for what it is.
 func TestRunTests_ARefusedRunReadsTheRecordUntilItsHolderIsAlive(t *testing.T) {
+	t.Parallel()
 	live := holderRecord(liveRunPid(t))
 	exited := holderRecord(exitedPid(t))
 	reused := holderRecord(os.Getpid())
@@ -428,6 +435,7 @@ func TestRunTests_ARefusedRunReadsTheRecordUntilItsHolderIsAlive(t *testing.T) {
 		{"unreadable", "pid not-a-pid (--type data --db mysql)", "", "its pid is not recorded."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			lock := filepath.Join(lockDir, "lock")
@@ -452,6 +460,7 @@ func TestRunTests_ARefusedRunReadsTheRecordUntilItsHolderIsAlive(t *testing.T) {
 // refused. This process holds the lock, and the sleep stub has it freed during the run's first
 // wait.
 func TestRunTests_ARunWhoseHolderFinishesWhileItWaitsGoesOn(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	lock := filepath.Join(lockDir, "lock")
@@ -477,6 +486,7 @@ func TestRunTests_ARunWhoseHolderFinishesWhileItWaitsGoesOn(t *testing.T) {
 // it rather than to a refusal that says the holder's commands still hold it. The cat stub stands in
 // for the read, and has the lock freed during its tenth call.
 func TestRunTests_ARunTakesALockFreedDuringItsLastRead(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	lock := filepath.Join(lockDir, "lock")
@@ -503,6 +513,7 @@ func TestRunTests_ARunTakesALockFreedDuringItsLastRead(t *testing.T) {
 // another run holds the lock, and neither kill a listener nor remove a SQLite file, on the way in
 // or on exit. Each stops on its stubbed tool, so the tier is known to have started.
 func TestRunTests_TheOtherTiersNeitherLockNorCleanUp(t *testing.T) {
+	t.Parallel()
 	for tier, tool := range map[string]string{
 		"internal":     "go",
 		"core":         "go",
@@ -512,6 +523,7 @@ func TestRunTests_TheOtherTiersNeitherLockNorCleanUp(t *testing.T) {
 		"lint":         "gofmt",
 	} {
 		t.Run(tier, func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			lock := filepath.Join(lockDir, "lock")
@@ -532,6 +544,7 @@ func TestRunTests_TheOtherTiersNeitherLockNorCleanUp(t *testing.T) {
 // itself in the lock while it holds it. Each cleanup checks the listeners with netstat and then
 // removes the files, so the calls are two runs of netstat, each followed by rm.
 func TestRunTests_AStackRunCleansUpOnExit(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 
@@ -841,7 +854,9 @@ func assertSeededFallbackRmCalls(t *testing.T, rmCalls [][]string, seeded []stri
 // directory is absent, both paths fall back to /tmp (overridable via TEST_SQLITE_FALLBACK_DIR for
 // isolated sidecar assertions) and Go's inherited environment.
 func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhenAbsent(t *testing.T) {
+	t.Parallel()
 	t.Run("in-memory directory present", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		memDir := t.TempDir()
@@ -883,6 +898,7 @@ func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhen
 	})
 
 	t.Run("in-memory directory absent defaults to /tmp", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
@@ -934,6 +950,7 @@ func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhen
 	})
 
 	t.Run("in-memory directory absent removes shared DBs and WAL/SHM sidecars", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
@@ -972,6 +989,7 @@ func TestRunTests_SQLiteDataTierUsesInMemoryDirectoryWhenPresentAndFallsBackWhen
 // auth server under test and the integration tests, without redirecting the test binary's temporary
 // root, and cleans up the chosen directory (including WAL/SHM sidecars) before the run and on exit.
 func TestRunTests_SQLiteIntegrationTierHandsSharedDatabasePathToServerAndTests(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name           string
 		present        bool
@@ -982,6 +1000,7 @@ func TestRunTests_SQLiteIntegrationTierHandsSharedDatabasePathToServerAndTests(t
 		{"in-memory directory absent removes shared DBs and WAL/SHM sidecars", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			workDir := t.TempDir()
@@ -1074,6 +1093,7 @@ func TestRunTests_SQLiteIntegrationTierHandsSharedDatabasePathToServerAndTests(t
 // directory (which Docker mounts noexec, while postgres/mssql tests execute a built binary inside
 // t.TempDir()).
 func TestRunTests_NonSQLiteDataTierLeavesTestBinaryTemporaryRootAlone(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	memDir := t.TempDir()
@@ -1113,7 +1133,9 @@ func TestRunTests_NonSQLiteDataTierLeavesTestBinaryTemporaryRootAlone(t *testing
 // symlink) named `tests` under TEST_SQLITE_TMPFS_DIR is refused and its contents survive, while a
 // stale directory created by an earlier run is reclaimed.
 func TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory(t *testing.T) {
+	t.Parallel()
 	t.Run("pre-existing directory without marker survives", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		memDir := t.TempDir()
@@ -1138,6 +1160,7 @@ func TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory(t *testing.T) {
 	})
 
 	t.Run("symlinked tests directory survives", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		memDir := t.TempDir()
@@ -1163,6 +1186,7 @@ func TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory(t *testing.T) {
 	})
 
 	t.Run("stale directory created by the runner is reclaimed", func(t *testing.T) {
+		t.Parallel()
 		memDir := t.TempDir()
 		testsParent := filepath.Join(memDir, "tests")
 
@@ -1214,6 +1238,7 @@ func TestRunTests_SQLiteCleanupRefusesUnownedTestsDirectory(t *testing.T) {
 // nonempty 0700 subdirectory inside the runner-owned tests parent, the next run as a non-root
 // container user (vscode) reclaims it instead of printing Permission denied and exiting 0.
 func TestRunTests_SQLiteCleanupReclaimsRootOwnedPrivateDir(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("must run as a non-root user to test reclaiming a root-owned 0700 directory")
 	}
@@ -1267,7 +1292,9 @@ func TestRunTests_SQLiteCleanupReclaimsRootOwnedPrivateDir(t *testing.T) {
 // TestRunTests_SQLiteCleanupFailureFailsTheRun: startup and exit cleanup failures both propagate
 // as non-zero exit statuses rather than being swallowed.
 func TestRunTests_SQLiteCleanupFailureFailsTheRun(t *testing.T) {
+	t.Parallel()
 	t.Run("startup cleanup failure stops before go test", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		memDir := t.TempDir()
 		seedDummySQLiteFiles(t, memDir, true)
@@ -1286,6 +1313,7 @@ func TestRunTests_SQLiteCleanupFailureFailsTheRun(t *testing.T) {
 	})
 
 	t.Run("exit cleanup failure fails an otherwise passing run", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		memDir := t.TempDir()
 		rmCount := filepath.Join(markers, "rm-count")
@@ -1315,6 +1343,7 @@ func TestRunTests_SQLiteCleanupFailureFailsTheRun(t *testing.T) {
 // goiabada_integration.db) and their SQLite sidecars (-wal, -shm, -journal). Similarly named
 // unrelated files and directories in the fallback directory survive and never reach sudo.
 func TestRunTests_SQLiteSharedCleanupIgnoresUnrelatedFallbackFiles(t *testing.T) {
+	t.Parallel()
 	allowedNames := func(dir string) []string {
 		return []string{
 			filepath.Join(dir, "goiabada_data.db"),
@@ -1329,6 +1358,7 @@ func TestRunTests_SQLiteSharedCleanupIgnoresUnrelatedFallbackFiles(t *testing.T)
 	}
 
 	t.Run("unrelated files and directory survive and tier starts without sudo", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
 		fallbackDir := t.TempDir()
@@ -1382,6 +1412,7 @@ func TestRunTests_SQLiteSharedCleanupIgnoresUnrelatedFallbackFiles(t *testing.T)
 	})
 
 	t.Run("privileged retry never passes unrelated entries to sudo", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		absentDir := filepath.Join(t.TempDir(), "absent-mem-dir")
 		fallbackDir := t.TempDir()
@@ -1455,6 +1486,7 @@ func TestRunTests_SQLiteSharedCleanupIgnoresUnrelatedFallbackFiles(t *testing.T)
 // the ownership marker remains valid so a subsequent retry reclaims the leftover databases while
 // unowned directories are still refused.
 func TestRunTests_SQLiteCleanupRecoversAfterPartialRemoval(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		privileged bool
@@ -1463,6 +1495,7 @@ func TestRunTests_SQLiteCleanupRecoversAfterPartialRemoval(t *testing.T) {
 		{"privileged removal interrupted partway", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			memDir := t.TempDir()
 			testsParent := filepath.Join(memDir, "tests")
 			markerPath := filepath.Join(testsParent, sqliteTestTmpMarker)
@@ -1569,7 +1602,9 @@ func TestRunTests_SQLiteCleanupRecoversAfterPartialRemoval(t *testing.T) {
 // parent allocates a unique staging directory via mktemp -d and never removes a pre-existing
 // staging path on collision or allocation failure.
 func TestRunTests_SQLitePrepareStagingPreservesPreExistingDirectory(t *testing.T) {
+	t.Parallel()
 	t.Run("pre-existing PID-named staging directory with sentinel survives", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		memDir := t.TempDir()
@@ -1608,6 +1643,7 @@ func TestRunTests_SQLitePrepareStagingPreservesPreExistingDirectory(t *testing.T
 	})
 
 	t.Run("failed mktemp allocation returns without deleting pre-existing path", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		memDir := t.TempDir()
@@ -1748,6 +1784,7 @@ func nonEmptyLines(s string) []string {
 // lock, building or running any tool, when combined with --race, with --shard, with --type lint, or
 // with --no-build for a run that starts the integration server (integration or all).
 func TestRunTests_CoverRefusals(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -1785,6 +1822,7 @@ func TestRunTests_CoverRefusals(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			lock := filepath.Join(lockDir, "lock")
@@ -1811,6 +1849,7 @@ func TestRunTests_CoverRefusals(t *testing.T) {
 // TestRunTests_CoverWithNoBuildAcceptedForUnitAndData: --cover with --no-build is accepted for every
 // unit tier and for the data tier (reaching go test with coverage settings rather than exiting 2).
 func TestRunTests_CoverWithNoBuildAcceptedForUnitAndData(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -1823,6 +1862,7 @@ func TestRunTests_CoverWithNoBuildAcceptedForUnitAndData(t *testing.T) {
 		{"data sqlite", []string{"--type", "data", "--db", "sqlite", "--no-build", "--cover"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			logDir := filepath.Join(t.TempDir(), "logs")
 			bin := stubBin(t, markers)
@@ -1853,6 +1893,7 @@ func TestRunTests_CoverWithNoBuildAcceptedForUnitAndData(t *testing.T) {
 // coverage settings, keeps the server alive through the test leg, and stops it through the ordinary
 // port-kill path (SIGKILL rather than SIGTERM).
 func TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	workDir := t.TempDir()
@@ -1964,6 +2005,7 @@ func TestRunTests_WithoutCoverStartsOrdinaryServerAndKillsOnStop(t *testing.T) {
 // and prints the per-package coverage table with mocks and test-support packages listed apart and
 // left out of the totals.
 func TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	workDir := t.TempDir()
@@ -2134,6 +2176,7 @@ func TestRunTests_CoverIntegrationBuildsAndStopsOwnServerWithSIGTERM(t *testing.
 // leg fails under --cover, cleanup sends SIGTERM to the owned coverage server and reaps it before
 // port cleanup so its counters are written, while preserving the non-zero test exit status.
 func TestRunTests_CoverIntegrationFailingLegStopsCoverageServerWithSIGTERM(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	workDir := t.TempDir()
@@ -2220,6 +2263,7 @@ func TestRunTests_CoverIntegrationFailingLegStopsCoverageServerWithSIGTERM(t *te
 // times out ignoring SIGTERM or stops without writing a covcounters record for its PID, the runner
 // fails non-zero and reports an incomplete coverage measurement.
 func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name              string
 		serverBody        string
@@ -2263,6 +2307,7 @@ func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			workDir := t.TempDir()
@@ -2356,6 +2401,7 @@ func TestRunTests_CoverIntegrationReportsIncompleteMeasurement(t *testing.T) {
 // TEST_LOG_DIR refuses the second run with exit 2 and a clear message rather than silently mixing
 // the first run's coverage records into the second run.
 func TestRunTests_CoverRefusesNonEmptyDestinationOnSecondRun(t *testing.T) {
+	t.Parallel()
 	markers1 := t.TempDir()
 	logDir := filepath.Join(t.TempDir(), "shared-logs")
 
@@ -2419,6 +2465,7 @@ func TestRunTests_CoverRefusesNonEmptyDestinationOnSecondRun(t *testing.T) {
 // and records only its own counters, while the competing run is refused with exit 2 before running
 // go or writing into the shared directory.
 func TestRunTests_CoverOverlappingRunsClaimDestinationAtomically(t *testing.T) {
+	t.Parallel()
 	logDir := filepath.Join(t.TempDir(), "shared-logs")
 
 	makeGoStub := func(markers, runName string) string {
@@ -2605,6 +2652,7 @@ func TestRunTests_CoverOverlappingRunsClaimDestinationAtomically(t *testing.T) {
 // statements and no test files are inventoried through Go and merged into the coverage table by
 // statement block without dropping them or double-counting packages already present in covdata.
 func TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	logDir := filepath.Join(t.TempDir(), "logs")
 
@@ -2677,6 +2725,7 @@ func TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator(t *testing.T
 // --cover and the in-memory temp directory present, go test -exec sets TMPDIR, GOTMPDIR and
 // GOCOVERDIR together without dropping any of them.
 func TestRunTests_CoverSQLiteDataPreservesInMemoryTempDirAndPassesGOCOVERDIR(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	tmpBase := t.TempDir()
@@ -2716,6 +2765,7 @@ func TestRunTests_CoverSQLiteDataPreservesInMemoryTempDirAndPassesGOCOVERDIR(t *
 // records and table into the resolved directory rather than failing with an inaccessible relative
 // path.
 func TestRunTests_CoverRelativeLogDirResolvesAgainstInvocationDir(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	workDir := filepath.Join(root, "authserver")
 	coreDir := filepath.Join(root, "core")
@@ -2804,6 +2854,7 @@ func TestRunTests_CoverRelativeLogDirResolvesAgainstInvocationDir(t *testing.T) 
 // during EXIT cleanup, the runner still stops the server cleanly and preserves the original test
 // failure rather than masking it.
 func TestRunTests_CoverIntegrationFailingLegPreservesStatusWhenServerExitsNonZero(t *testing.T) {
+	t.Parallel()
 	markers := t.TempDir()
 	lockDir := t.TempDir()
 	workDir := t.TempDir()
@@ -2874,7 +2925,9 @@ func TestRunTests_CoverIntegrationFailingLegPreservesStatusWhenServerExitsNonZer
 // fresh CSS (leaving any ordinary ./tmp/goiabada-authserver untouched), and fails the build
 // without invoking `go build` when CSS generation fails.
 func TestRunTests_CoverIntegrationRefreshesCSSBeforeBuild(t *testing.T) {
+	t.Parallel()
 	t.Run("regenerates CSS before go build", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		workDir := t.TempDir()
@@ -2937,6 +2990,7 @@ func TestRunTests_CoverIntegrationRefreshesCSSBeforeBuild(t *testing.T) {
 	})
 
 	t.Run("propagates CSS generation failure without running go build", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		lockDir := t.TempDir()
 		workDir := t.TempDir()
@@ -2964,6 +3018,7 @@ func TestRunTests_CoverIntegrationRefreshesCSSBeforeBuild(t *testing.T) {
 	})
 
 	t.Run("build.sh shares CSS generation step and propagates failure", func(t *testing.T) {
+		t.Parallel()
 		markers := t.TempDir()
 		workDir := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "tmp"), 0o700))
@@ -3023,6 +3078,7 @@ func TestRunTests_CoverIntegrationRefreshesCSSBeforeBuild(t *testing.T) {
 	})
 
 	t.Run("both callers run build-css.sh even when helper lacks execute bit", func(t *testing.T) {
+		t.Parallel()
 		srcDir := authserverDir(t)
 		workDir := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(workDir, "tmp"), 0o700))
@@ -3155,6 +3211,7 @@ func withoutEnv(env []string, keys ...string) []string {
 // Engines that do not get faster (sqlite and mysql) and the integration tier receive no -parallel
 // flag.
 func TestRunTests_DataTierParallelFloor(t *testing.T) {
+	t.Parallel()
 	realGo, err := exec.LookPath("go")
 	require.NoError(t, err, "pinned go binary must be on PATH")
 
@@ -3184,6 +3241,7 @@ func TestRunTests_DataTierParallelFloor(t *testing.T) {
 
 	for _, db := range []string{"postgres", "mssql"} {
 		t.Run("data "+db+" raises GOMAXPROCS=4 to -parallel 8", func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			logDir := filepath.Join(t.TempDir(), "logs")
@@ -3205,6 +3263,7 @@ func TestRunTests_DataTierParallelFloor(t *testing.T) {
 		})
 
 		t.Run("data "+db+" keeps GOMAXPROCS=12 above the floor", func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			logDir := filepath.Join(t.TempDir(), "logs")
@@ -3228,6 +3287,7 @@ func TestRunTests_DataTierParallelFloor(t *testing.T) {
 	}
 
 	t.Run("data mssql respects CPU affinity when GOMAXPROCS is unset", func(t *testing.T) {
+		t.Parallel()
 		tasksetPath, lookErr := exec.LookPath("taskset")
 		if lookErr != nil {
 			t.Skip("taskset not available on PATH")
@@ -3262,6 +3322,7 @@ func TestRunTests_DataTierParallelFloor(t *testing.T) {
 
 	for _, db := range []string{"sqlite", "mysql"} {
 		t.Run("data "+db+" keeps default command without -parallel", func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			logDir := filepath.Join(t.TempDir(), "logs")
@@ -3284,6 +3345,7 @@ func TestRunTests_DataTierParallelFloor(t *testing.T) {
 
 	for _, db := range []string{"postgres", "mssql"} {
 		t.Run("integration "+db+" carries no -parallel flag", func(t *testing.T) {
+			t.Parallel()
 			markers := t.TempDir()
 			lockDir := t.TempDir()
 			workDir := t.TempDir()

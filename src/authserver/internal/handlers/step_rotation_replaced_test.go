@@ -20,7 +20,6 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/useragent"
@@ -348,8 +347,7 @@ func TestHandleAuthPwdPost_ARotationResumingAfterANewerAuthorize(t *testing.T) {
 			cookies := seed.Result().Cookies()
 			require.Len(t, cookies, 1)
 
-			passwordHash, err := passwordhash.Hash("testpassword")
-			require.NoError(t, err)
+			passwordHash := hashTestPassword(t, "testpassword")
 
 			pageRendererA := handlersmocks.NewPageRenderer(t)
 			databaseA := datamocks.NewDatabase(t)

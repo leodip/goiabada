@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/encryption"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
@@ -17,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation/mocks"
@@ -69,8 +67,7 @@ func TestValidateTokenRequest_ROPC_ALegalDocumentOwedIsRefused(t *testing.T) {
 		"To offer sign-in here instead, turn on 'Authorization code with PKCE' under 'OAuth2 flows', register a redirect URI, and have this app start a browser sign-in."
 
 	on, off := true, false
-	passwordHash, err := passwordhash.Hash("correctpassword")
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, "correctpassword")
 
 	tests := []struct {
 		name            string
@@ -175,7 +172,7 @@ func TestValidateTokenRequest_ROPC_AFailedReadOfTheDocumentsOwedIsAnError(t *tes
 	validator := NewTokenValidator(mockDB, protocolvalidationmocks.NewTokenParser(t),
 		protocolvalidationmocks.NewPermissionChecker(t), testDataCipher)
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{ID: 1, Email: "user@example.com", PasswordHash: passwordHash, Enabled: true}
 	ropcEnabled := true
 	client := &record.Client{ID: 7, ClientIdentifier: "ropc-client", Enabled: true, IsPublic: true,
@@ -210,7 +207,7 @@ func TestValidateTokenRequest_ROPC_Success(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",
@@ -261,7 +258,7 @@ func TestValidateTokenRequest_ROPC_ClientOverrideEnabled(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",
@@ -578,7 +575,7 @@ func TestValidateTokenRequest_ROPC_UserDisabled(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{
 		ID:           47,
 		Email:        "user@example.com",
@@ -635,9 +632,7 @@ func TestValidateTokenRequest_ROPC_UserWith2FA(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	rawHash, err := bcrypt.GenerateFromPassword([]byte("correctpassword"), bcrypt.MinCost)
-	require.NoError(t, err)
-	passwordHash := string(rawHash)
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",
@@ -876,7 +871,7 @@ func TestValidateTokenRequest_ROPC_ClientACRLevel2MandatoryWithCodeFlowOffStillV
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",
@@ -933,7 +928,7 @@ func TestValidateTokenRequest_ROPC_ClientACRLevel2OptionalStillValidates(t *test
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",
@@ -1031,7 +1026,7 @@ func TestValidateTokenRequest_ROPC_ConfidentialClient_Success(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("userpassword")
+	passwordHash := hashTestPassword(t, "userpassword")
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",
@@ -1091,8 +1086,7 @@ func TestValidateTokenRequest_ROPC_ClaimScopesWithoutOpenid(t *testing.T) {
 			}
 			ctx := context.Background()
 
-			passwordHash, err := passwordhash.Hash("correctpassword")
-			require.NoError(t, err)
+			passwordHash := hashTestPassword(t, "correctpassword")
 			user := &record.User{
 				ID:           1,
 				Email:        "user@example.com",
@@ -1142,7 +1136,7 @@ func TestValidateTokenRequest_ROPC_InvalidScopeFormat(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	passwordHash, _ := passwordhash.Hash("correctpassword")
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{
 		ID:           1,
 		Email:        "user@example.com",
@@ -1239,7 +1233,7 @@ func TestValidateTokenRequest_ROPC_ResourcePermission_ResolutionFailures(t *test
 			settings := &record.Settings{ResourceOwnerPasswordCredentialsEnabled: true}
 			ctx := context.Background()
 
-			passwordHash, _ := passwordhash.Hash("correctpassword")
+			passwordHash := hashTestPassword(t, "correctpassword")
 			user := &record.User{
 				ID:           1,
 				Email:        "user@example.com",
@@ -1287,8 +1281,7 @@ func TestValidateTokenRequest_ROPC_ResourcePermission_ResolutionFailures(t *test
 func TestValidateTokenRequest_ROPC_OfflineAccessAlone(t *testing.T) {
 	const offlineOnlyDesc = "The 'scope' parameter holds only 'offline_access', which grants nothing by itself. Include at least one other scope, such as 'openid' or a resource:permission scope."
 
-	passwordHash, err := passwordhash.Hash("correctpassword")
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, "correctpassword")
 
 	for _, tc := range []struct {
 		name           string
@@ -1407,8 +1400,7 @@ func TestValidateTokenRequest_ROPC_OfflineAccessAlone(t *testing.T) {
 // invalid_scope answer. The validator and the real permissions.Checker each read from their own
 // strict database stub, so neither removed read can be hidden behind the checker's own read.
 func TestValidateTokenRequest_ROPC_SkipsUserPermissionAndGroupLoads(t *testing.T) {
-	passwordHash, err := passwordhash.Hash("correctpassword")
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, "correctpassword")
 
 	resource := &record.Resource{ID: 1, ResourceIdentifier: "api"}
 	resourcePermissions := []record.Permission{

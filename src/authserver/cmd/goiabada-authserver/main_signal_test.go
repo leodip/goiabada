@@ -41,7 +41,8 @@ import (
 // marks a phase: the open, the migrations, the step after them, the seed, and the running server,
 // where the existing drain answers. What every case asserts holds whichever step the signal
 // actually lands in, so the cases do not depend on timing; what each phase adds is asserted when
-// the records show the signal landed there.
+// the records show the signal landed there. Every stopped start also closes the SQLite database so
+// the WAL checkpoints into the single database file and leaves no -wal or -shm beside it (#542, #570).
 func TestMain_AShutdownSignalDuringStartupStopsCleanly(t *testing.T) {
 	for _, at := range []string{
 		"opening the database",
@@ -71,6 +72,12 @@ func TestMain_AShutdownSignalDuringStartupStopsCleanly(t *testing.T) {
 			assert.Less(t, indexOf(messages, at), indexOf(messages, "shutdown signal received"))
 			assert.NotContains(t, messages, "unable to create the database connection", "a stop is not a failure")
 			assert.NotContains(t, messages, "unable to bootstrap the database", "a stop is not a failure")
+			assert.NotContainsf(t, messages, "unable to close the database",
+				"a close that failed says why in its record\n%s", dump(records))
+
+			left, leftErr := describeFilesLeftBesideTheDatabase(path)
+			require.NoError(t, leftErr, "what the stop left beside the database file can be read")
+			assert.Emptyf(t, left, "the stop left %s beside the database file\n%s", left, dump(records))
 
 			version, dirty, versionErr := schemaVersion(t, path)
 			assert.False(t, dirty, "the schema is left clean wherever the signal landed")
@@ -99,43 +106,6 @@ func TestMain_AShutdownSignalDuringStartupStopsCleanly(t *testing.T) {
 				// The chain is dozens of files; the signal is sent as the first begins.
 				assert.NotNilf(t, recordNamed(records, "database migration stopped"),
 					"a signal sent as the migrations begin stops them part of the way\n%s", dump(records))
-			}
-		})
-	}
-}
-
-// TestMain_AStopLeavesTheSQLiteDatabaseInOneFile: a stopped auth server closes its database, which
-// on SQLite checkpoints the WAL into the database file and removes the -wal and -shm beside it.
-// Left open, as it was until #542's live check, a fresh install's data sat in the -wal beside a
-// 4 KB database file, so a copy of the database file alone backed up almost nothing, and a
-// directory another user took over afterwards still started, read-only. The signal lands in the
-// migrations, which NewDatabase answers by closing what it opened, after them, and at the running
-// server's drain, which main follows with the close.
-func TestMain_AStopLeavesTheSQLiteDatabaseInOneFile(t *testing.T) {
-	for _, at := range []string{
-		"migrating the database",
-		"database migrated",
-		"starting the http listener",
-	} {
-		t.Run("signalled at "+at, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "s.db")
-			if signalledAfterTheMigrations(at) {
-				sqlitedbtest.WriteMigrated(t, path)
-			}
-
-			// Keep a listening HTTP port (serial, via freePort) so that even if the parent's
-			// SIGTERM arrives after seeding finishes, the child stays up waiting for the signal
-			// and shuts down cleanly with exit 0 instead of failing with "no listener is enabled".
-			code, records := runMainSignalledAt(t, path, at)
-
-			require.Equalf(t, 0, code, "a stop the platform asked for, carried out cleanly, exits 0\n%s", dump(records))
-			assert.NotContainsf(t, messagesOf(records), "unable to close the database",
-				"a close that failed says why in its record\n%s", dump(records))
-			left, err := describeFilesLeftBesideTheDatabase(path)
-			require.NoError(t, err, "what the stop left beside the database file can be read")
-			if left != "" {
-				require.FailNowf(t, "the database is left in more than one file",
-					"the stop left %s beside the database file\n%s", left, dump(records))
 			}
 		})
 	}

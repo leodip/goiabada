@@ -11,7 +11,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/stretchr/testify/assert"
@@ -129,8 +128,7 @@ func TestHandleAuthPwdPost_IgnoresLegacyKeepSignedInAndClearsPriorAnswer(t *test
 			handler := buildAuthPwdPost(authPwdPostDeps{pageRenderer: handlersmocks.NewPageRenderer(t),
 				ceremonyStore: ceremonyStore, database: database, auditLogger: auditLogger})
 
-			passwordHash, err := passwordhash.Hash("the-right-password")
-			require.NoError(t, err)
+			passwordHash := hashTestPassword(t, "the-right-password")
 			form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {"alice@example.com"},
 				"password": {"the-right-password"}}
 			if tc.bodyField != "" {

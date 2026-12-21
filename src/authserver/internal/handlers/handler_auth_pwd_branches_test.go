@@ -12,7 +12,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/i18n"
@@ -148,8 +147,7 @@ func TestHandleAuthPwdPost_AClientReadFailingOnARefusalAnswers500AfterTheCredent
 	req := pwdPostRequest("test@example.com", "a-wrong-password")
 	rr := httptest.NewRecorder()
 	m.armPasswordCeremony()
-	passwordHash, err := passwordhash.Hash("testpassword")
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, "testpassword")
 	m.database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
 		ID: 1, Email: "test@example.com", PasswordHash: passwordHash, Enabled: true,
 	}, nil).Once()
@@ -236,8 +234,7 @@ func TestHandleAuthPwdPost_ARefusalThatCannotRenderAnswers500(t *testing.T) {
 // armAcceptedPassword arms a user whose password "testpassword" is right, with the page language
 // given and a Language and region of fr, and the success audit record.
 func (m pwdStepMocks) armAcceptedPassword(t *testing.T, pageLanguage string) {
-	passwordHash, err := passwordhash.Hash("testpassword")
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, "testpassword")
 	m.database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
 		ID: 1, Email: "test@example.com", PasswordHash: passwordHash, Enabled: true, Locale: "fr",
 		PageLanguage: pageLanguage,
@@ -292,8 +289,7 @@ func TestHandleAuthPwdPost_AnswersInTheUsersPageLanguageOnlyOnceThePasswordIsVer
 		rr := httptest.NewRecorder()
 		m.armPasswordCeremony()
 		m.armClient()
-		passwordHash, err := passwordhash.Hash("testpassword")
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, "testpassword")
 		m.database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
 			ID: 1, Email: "test@example.com", PasswordHash: passwordHash, Enabled: true, Locale: "fr",
 			PageLanguage: "pt-BR",
@@ -313,8 +309,7 @@ func TestHandleAuthPwdPost_AnswersInTheUsersPageLanguageOnlyOnceThePasswordIsVer
 		rr := httptest.NewRecorder()
 		m.armPasswordCeremony()
 		m.armClient()
-		passwordHash, err := passwordhash.Hash("testpassword")
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, "testpassword")
 		m.database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
 			ID: 2, Email: "test@example.com", PasswordHash: passwordHash, Enabled: false, Locale: "fr",
 			PageLanguage: "pt-BR",
@@ -338,8 +333,7 @@ func TestHandleAuthPwdPost_AnswersInTheUsersPageLanguageOnlyOnceThePasswordIsVer
 		rr := httptest.NewRecorder()
 		m.armPasswordCeremony()
 		m.armClient()
-		passwordHash, err := passwordhash.Hash("testpassword")
-		require.NoError(t, err)
+		passwordHash := hashTestPassword(t, "testpassword")
 		m.database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
 			ID: 2, Email: "test@example.com", PasswordHash: passwordHash, Enabled: false, Locale: "fr",
 		}, nil)

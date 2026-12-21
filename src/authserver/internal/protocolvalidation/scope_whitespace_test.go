@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -188,8 +187,7 @@ func newWhitespaceROPC(t *testing.T, scope string) (*TokenValidator, *datamocks.
 		ResourceOwnerPasswordCredentialsEnabled: true,
 	}
 
-	passwordHash, err := passwordhash.Hash("correctpassword")
-	require.NoError(t, err)
+	passwordHash := hashTestPassword(t, "correctpassword")
 	user := &record.User{ID: 1, Email: "user@example.com", PasswordHash: passwordHash, Enabled: true}
 	ropcEnabled := true
 	client := &record.Client{
