@@ -298,6 +298,22 @@ func TestClientPolicy(t *testing.T) {
 		assert.Nil(t, res.Display)
 	})
 
+	t.Run("password prompt refuses unusable client policy without lookup or save", func(t *testing.T) {
+		app := client
+		app.DisabledSignInMethods = `["otp","security_key"]`
+		db := datamocks.NewDatabase(t)
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app").Return(&app, nil).Once()
+		saver := &spyLevel1StepSaver{}
+		ac := ceremony.NewAuthContext(req)
+		ac.AuthState = ceremony.AuthStateLevel1Password
+		res, err := NewPasswordPrompt(db).WithRegistry(reg).Run(ctx, saver, settings, ac)
+		require.ErrorIs(t, err, signinmethods.ErrUnusablePolicy)
+		assert.Empty(t, res.NextStep)
+		assert.Nil(t, res.Display)
+		assert.Empty(t, saver.saves)
+		assert.Equal(t, ceremony.AuthStateLevel1Password, ac.AuthState)
+	})
+
 	t.Run("password submission restarts before lookup", func(t *testing.T) {
 		db := &fakePasswordSubmissionDatabase{client: client}
 		db.client.DisabledSignInMethods = `["pwd"]`
@@ -308,5 +324,21 @@ func TestClientPolicy(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, PasswordRestarted, res.Answer)
 		assert.Empty(t, db.lookups)
+	})
+
+	t.Run("password submission refuses unusable client policy before lookup or save", func(t *testing.T) {
+		db := &fakePasswordSubmissionDatabase{client: client}
+		db.client.DisabledSignInMethods = `["otp","security_key"]`
+		browser := &fakePasswordSubmissionBrowser{}
+		ac := ceremony.NewAuthContext(req)
+		ac.AuthState = ceremony.AuthStateLevel1Password
+		op := NewPasswordSubmission(db, db, &fakeAuditLogger{}).WithRegistry(reg)
+		_, err := op.Run(ctx, browser, settings, ac, "alice@example.com", "secret")
+		require.ErrorIs(t, err, signinmethods.ErrUnusablePolicy)
+		assert.Empty(t, db.lookups)
+		assert.Empty(t, browser.saves)
+		assert.Zero(t, browser.rotations)
+		assert.Zero(t, browser.credentialFailures)
+		assert.Equal(t, ceremony.AuthStateLevel1Password, ac.AuthState)
 	})
 }

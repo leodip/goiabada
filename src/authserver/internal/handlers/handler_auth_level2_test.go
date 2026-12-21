@@ -5,12 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -680,4 +683,214 @@ func TestHandleAuthLevel2Get_UnenrolledOptionalSkipStripsRememberedBrowserMarker
 	assert.Equal(t, http.StatusFound, rr.Code)
 	assert.Contains(t, rr.Header().Get("Location"), "/auth/completed")
 	ceremonyStore.AssertExpectations(t)
+}
+
+func TestHandleAuthLevel2_ChoicesSetupPickerAndRefusals(t *testing.T) {
+	pwd, ok := signinmethods.Default().Method(signinmethods.IDPassword)
+	require.True(t, ok)
+	otp, ok := signinmethods.Default().Method(signinmethods.IDOTP)
+	require.True(t, ok)
+	recoveryCode, ok := signinmethods.Default().Method(signinmethods.IDRecoveryCode)
+	require.True(t, ok)
+	securityKey := signinmethods.Method{
+		Protocol: signinmethods.Protocol{
+			ID:          "security_key",
+			FactorKinds: signinmethods.FactorPossession,
+			AMRValues:   []string{"hwk"},
+		},
+		Flow: signinmethods.Flow{
+			ChoiceLabel:        "auth.otp.method",
+			AllowedLevels:      signinmethods.Level2,
+			RequiresEnrollment: true,
+			Held:               func(u *record.User) bool { return u != nil && u.EmailVerified },
+			Step:               signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+			SetupStep:          signinmethods.Step{State: "level2_key_setup", Path: "/auth/key/setup"},
+		},
+	}
+	reg, err := signinmethods.NewRegistry(pwd, securityKey, otp, recoveryCode)
+	require.NoError(t, err)
+
+	settings := &record.Settings{
+		SignInMethodsLevel1: `["pwd"]`,
+		SignInMethodsLevel2: `["security_key","otp"]`,
+	}
+
+	newAuthContext := func(state ceremony.AuthState) *ceremony.AuthContext {
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		ac.AuthState = state
+		ac.UserID = 1
+		ac.AuthMethods = "pwd"
+		ac.Level1AuthCompleted = true
+		ac.Level1VerifiedAt = recentPasswordVerifiedAt()
+		return ac
+	}
+
+	for _, tc := range []struct {
+		name    string
+		methods []string
+	}{
+		{"empty body method ignores query parameter", nil},
+		{"duplicate body method", []string{signinmethods.IDRecoveryCode, signinmethods.IDOTP}},
+		{"unknown method", []string{"unknown"}},
+		{"ineligible method", []string{"security_key"}},
+	} {
+		t.Run("POST refusal/"+tc.name, func(t *testing.T) {
+			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			database := datamocks.NewDatabase(t)
+			handler := buildAuthLevel2Get(authLevel2GetDeps{
+				pageRenderer:  stateMismatchPageRenderer(),
+				ceremonyStore: ceremonyStore,
+				database:      database,
+				auditLogger:   handlersmocks.NewAuditLogger(t),
+				registry:      reg,
+			})
+
+			form := url.Values{ceremony.IDField: {testCeremonyID}}
+			if tc.methods != nil {
+				form["method"] = tc.methods
+			}
+			req := httptest.NewRequest(http.MethodPost, "/auth/level2?method=recovery_code", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req = withSettings(req, settings)
+			rr := httptest.NewRecorder()
+
+			authContext := newAuthContext(ceremony.AuthStateLevel2OTP)
+			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil).Once()
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.User{
+				ID:               1,
+				Enabled:          true,
+				OTPEnabled:       true,
+				EmailVerified:    false,
+				Level2Generation: 4,
+			}, nil).Once()
+			database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(&record.Client{
+				ID:               1,
+				ClientIdentifier: "test-client",
+				DefaultACRLevel:  record.ACRLevel2Mandatory,
+			}, nil).Once()
+
+			handler.ServeHTTP(rr, req)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			body := rr.Body.String()
+			assert.Contains(t, body, i18n.T(req.Context(), "auth_error.state_mismatch.title"))
+			assert.Contains(t, body, i18n.T(req.Context(), "auth_error.state_mismatch.message"))
+			assert.Equal(t, ceremony.AuthStateLevel2OTP, authContext.AuthState)
+			assert.Empty(t, rr.Header().Get("Location"))
+			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "CountUnusedUserRecoveryCodes", mock.Anything, mock.Anything, mock.Anything)
+			ceremonyStore.AssertExpectations(t)
+			database.AssertExpectations(t)
+		})
+	}
+
+	t.Run("GET renders setup picker in configured order for unenrolled mandatory user", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		handler := buildAuthLevel2Get(authLevel2GetDeps{
+			pageRenderer:  pageRenderer,
+			ceremonyStore: ceremonyStore,
+			database:      database,
+			auditLogger:   handlersmocks.NewAuditLogger(t),
+			registry:      reg,
+		})
+
+		req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil), settings)
+		rr := httptest.NewRecorder()
+
+		authContext := newAuthContext(ceremony.AuthStateRequiresLevel2)
+		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.User{
+			ID:               1,
+			Enabled:          true,
+			OTPEnabled:       false,
+			EmailVerified:    false,
+			Level2Generation: 4,
+		}, nil).Once()
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(&record.Client{
+			ID:               1,
+			ClientIdentifier: "test-client",
+			DefaultACRLevel:  record.ACRLevel2Mandatory,
+		}, nil).Once()
+
+		var renderedChoices []signinmethods.Level2Selection
+		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_level2.html",
+			mock.MatchedBy(func(bind map[string]interface{}) bool {
+				choices, ok := bind["choices"].([]signinmethods.Level2Selection)
+				if !ok {
+					return false
+				}
+				renderedChoices = choices
+				return bind["ceremonyId"] == testCeremonyID
+			})).Return(nil).Once()
+
+		handler.ServeHTTP(rr, req)
+
+		require.Len(t, renderedChoices, 2)
+		assert.Equal(t, "security_key", renderedChoices[0].Method.ID())
+		assert.Equal(t, signinmethods.Level2Setup, renderedChoices[0].Outcome)
+		assert.Equal(t, "level2_key_setup", renderedChoices[0].Step.State)
+		assert.Equal(t, signinmethods.IDOTP, renderedChoices[1].Method.ID())
+		assert.Equal(t, signinmethods.Level2Setup, renderedChoices[1].Outcome)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel2, authContext.AuthState)
+		assert.Empty(t, rr.Header().Get("Location"))
+		ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("POST from distinct SetupStep state switches to otp with 303", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		database := datamocks.NewDatabase(t)
+		handler := buildAuthLevel2Get(authLevel2GetDeps{
+			pageRenderer:  pageRenderer,
+			ceremonyStore: ceremonyStore,
+			database:      database,
+			auditLogger:   handlersmocks.NewAuditLogger(t),
+			registry:      reg,
+		})
+
+		form := url.Values{
+			ceremony.IDField: {testCeremonyID},
+			"method":         {signinmethods.IDOTP},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/auth/level2", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = withSettings(req, settings)
+		rr := httptest.NewRecorder()
+
+		authContext := newAuthContext(ceremony.AuthState("level2_key_setup"))
+		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.User{
+			ID:               1,
+			Enabled:          true,
+			OTPEnabled:       false,
+			EmailVerified:    false,
+			Level2Generation: 4,
+		}, nil).Once()
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(&record.Client{
+			ID:               1,
+			ClientIdentifier: "test-client",
+			DefaultACRLevel:  record.ACRLevel2Mandatory,
+		}, nil).Once()
+		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+			return ac.AuthState == ceremony.AuthStateLevel2OTP &&
+				ac.Level2Generation != nil && *ac.Level2Generation == 4
+		})).Return(nil).Once()
+
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Equal(t, testBaseURL+"/auth/otp?ceremony="+testCeremonyID, rr.Header().Get("Location"))
+		assert.Equal(t, ceremony.AuthStateLevel2OTP, authContext.AuthState)
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+		database.AssertExpectations(t)
+	})
 }

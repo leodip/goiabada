@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/authserver/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -107,4 +109,105 @@ func TestLevel1Choice_EntryOrderAndDispatch(t *testing.T) {
 	require.Equal(t, http.StatusFound, rr.Code)
 	require.Contains(t, rr.Header().Get("Location"), "/auth/pwd?")
 	require.Equal(t, ceremony.AuthStateLevel1Password, ac.AuthState)
+}
+
+type recordingChallengeVerifier struct {
+	outcome turnstile.Outcome
+	calls   int
+}
+
+func (v *recordingChallengeVerifier) Check(context.Context, *record.Settings, turnstile.Form, string) turnstile.Outcome {
+	v.calls++
+	return v.outcome
+}
+
+func TestRequirePasswordChallenge_Level1Choice(t *testing.T) {
+	files := fstest.MapFS{
+		"partials/sign_in_demo.html": {Data: []byte(`{{define "sign_in_demo"}}<button type="submit" name="method" value="demo" formaction="/auth/demo">Demo</button>{{end}}`)},
+	}
+	for _, name := range []string{"layouts/auth_layout.html", "layouts/no_menu_layout.html", "auth_pwd.html", "auth_error.html", "partials/sign_in_pwd.html"} {
+		data, err := fs.ReadFile(web.TemplateFS(), name)
+		require.NoError(t, err)
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	renderer := render.New(files, web.StaticFS(), nil)
+	demo := signinmethods.Method{
+		Protocol: signinmethods.Protocol{ID: "demo", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+		Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, EntryPartial: "sign_in_demo", Step: signinmethods.Step{State: "level1_demo", Path: "/auth/demo"}},
+	}
+	reg, err := signinmethods.NewRegistry(append(signinmethods.Default().Methods(), demo)...)
+	require.NoError(t, err)
+
+	cs := handlersmocks.NewCeremonyStore(t)
+	logger := handlersmocks.NewAuditLogger(t)
+	ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID, ClientID: "app"})
+	ac.AuthState = ceremony.AuthStateLevel1Choice
+	cs.On("GetAuthContext", mock.Anything).Return(ac, nil)
+
+	settings := &record.Settings{
+		AppName:             "Test",
+		TurnstileEnabled:    true,
+		TurnstileSiteKey:    "site-key",
+		SignInMethodsLevel1: `["demo","pwd"]`,
+		SignInMethodsLevel2: `["otp"]`,
+	}
+	boundary := testCeremonyBoundary(renderer, cs, logger)
+	prompt := authflow.NewPasswordPrompt(defaultStepClient{}).WithRegistry(reg)
+	verifier := &recordingChallengeVerifier{outcome: turnstile.Refused}
+	handler := RequirePasswordChallenge(boundary, renderer, prompt, verifier)(
+		HandleAuthPwdPost(boundary, renderer, cs, nil, prompt, nil),
+	)
+
+	send := func(target string, form url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, withSettings(r, settings))
+		return rr
+	}
+
+	for _, tc := range []struct {
+		name    string
+		target  string
+		methods []string
+	}{
+		{"missing method", "/auth/pwd", nil},
+		{"wrong method", "/auth/pwd", []string{"demo"}},
+		{"duplicate method", "/auth/pwd", []string{"pwd", "pwd"}},
+		{"query-only method", "/auth/pwd?method=pwd", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verifier.calls = 0
+			form := url.Values{
+				ceremony.IDField: {testCeremonyID},
+				"email":          {"joe@example.com"},
+				"password":       {"secret"},
+			}
+			if tc.methods != nil {
+				form["method"] = tc.methods
+			}
+			rr := send(tc.target, form)
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			assert.Zero(t, verifier.calls)
+		})
+	}
+
+	t.Run("valid method refused by turnstile re-renders both entry blocks", func(t *testing.T) {
+		verifier.calls = 0
+		form := url.Values{
+			ceremony.IDField: {testCeremonyID},
+			"email":          {"joe@example.com"},
+			"password":       {"secret"},
+			"method":         {signinmethods.IDPassword},
+		}
+		rr := send("/auth/pwd", form)
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, 1, verifier.calls)
+		body := rr.Body.String()
+		assert.Contains(t, body, `formaction="/auth/demo"`)
+		assert.Contains(t, body, `formaction="/auth/pwd"`)
+		assert.Contains(t, body, `data-sitekey="site-key"`)
+		assert.Contains(t, body, `value="joe@example.com"`)
+		assert.Equal(t, ceremony.AuthStateLevel1Choice, ac.AuthState)
+	})
 }

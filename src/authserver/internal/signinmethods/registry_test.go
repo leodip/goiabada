@@ -1016,14 +1016,42 @@ func TestCredentialMethodLimitsAndAudit(t *testing.T) {
 		require.ErrorContains(t, err, "composite password budget")
 	})
 
+	t.Run("a linked fallback of otp must share its failure tier", func(t *testing.T) {
+		otp, _ := Default().Method(IDOTP)
+		fallback, _ := Default().Method(IDRecoveryCode)
+		fallback.Flow.AccountFallback = false
+		fallback.Flow.Step = Step{}
+		fallback.Flow.FallbackOf = IDOTP
+		fallback.Flow.AllowedLevels = 0
+		fallback.Flow.Credential.Failure = FailureTier{Name: "other_otp", Limit: 5, Window: 15 * time.Minute}
+		_, err := NewRegistry(otp, fallback)
+		require.ErrorContains(t, err, "must share the failure tier")
+	})
+
 	m, _ := Default().Method(IDPassword)
 	m.Protocol.ID = "example"
-	for _, bad := range []FailureTier{{}, {Name: "example", Limit: 101, Window: time.Minute}} {
-		m.Flow.Credential = &CredentialLimits{Failure: bad}
-		_, err := NewRegistry(m)
-		require.Error(t, err)
+	validTier := FailureTier{Name: "example", Limit: 10, Window: time.Minute}
+	for _, tc := range []struct {
+		name   string
+		limits CredentialLimits
+	}{
+		{"empty failure tier", CredentialLimits{}},
+		{"limit above 100", CredentialLimits{Failure: FailureTier{Name: "example", Limit: 101, Window: time.Minute}}},
+		{"zero failure window", CredentialLimits{Failure: FailureTier{Name: "example", Limit: 10, Window: 0}}},
+		{"consecutive above 100", CredentialLimits{Failure: validTier, Consecutive: 101}},
+		{"negative consecutive", CredentialLimits{Failure: validTier, Consecutive: -1}},
+		{"non-password network tier", CredentialLimits{Failure: validTier, Network: FailureTier{Name: "example_net", Limit: 10, Window: time.Minute}}},
+		{"non-password IP tier", CredentialLimits{Failure: validTier, IP: FailureTier{Name: "example_ip", Limit: 10, Window: time.Minute}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := m
+			limits := tc.limits
+			bad.Flow.Credential = &limits
+			_, err := NewRegistry(bad)
+			require.Error(t, err)
+		})
 	}
-	m.Flow.Credential.Failure.Limit = 100
+	m.Flow.Credential = &CredentialLimits{Failure: FailureTier{Name: "example", Limit: 100, Window: time.Minute}}
 	r, err := NewRegistry(m)
 	require.NoError(t, err)
 	log := &attemptLog{}
