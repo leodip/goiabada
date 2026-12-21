@@ -15,8 +15,8 @@ replace github.com/leodip/goiabada/core => ../core
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
-	github.com/stretchr/objx v0.8.0 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	github.com/stretchr/objx v0.9.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect

@@ -79,7 +79,7 @@
 tools:
   go: "1.27.5"
   tailwind: "4.3.5"
-  node: "26.15.0"
+  node: "26.15.1"
   golangci-lint: "2.16.0"
   mockery: "3.9.2"
   oapi-codegen: "2.9.0"
@@ -88,7 +88,7 @@ tools:
   unparam: "0.0.0-20261102141913-394cd0a56cd5"
   govulncheck: "1.11.0"
   trivy: "0.77.0"
-  grype: "0.122.1"
+  grype: "0.124.0"
   npm-check-updates: "23.1.1"
   mailpit: "1.35.1"
 

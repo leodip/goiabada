@@ -13,7 +13,7 @@
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.5.0",
     "@astrojs/starlight": "^0.43.3",
-    "astro": "^7.5.1",
+    "astro": "^7.5.2",
     "hast-util-from-html": "^2.1.0",
     "hast-util-select": "^7.0.0",
     "hast-util-to-mdast": "^10.1.4",
@@ -35,6 +35,6 @@
     "postcss-nested": "7.0.2"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0"
+    "@playwright/test": "1.66.1"
   }
 }
