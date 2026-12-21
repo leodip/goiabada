@@ -467,6 +467,109 @@ func TestSessionsRememberedBrowsersConnectedClientsConsentsLegalAndExport(t *tes
 		assert.Equal(t, audit.RememberedBrowserReasonForgotten, auditor.events[0].details["reason"])
 	})
 
+	t.Run("ForgetAllRememberedBrowsers locks, deletes, and audits forgotten_all only when affected_count > 0", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			affectedCount int64
+			wantAudited   bool
+		}{
+			{name: "deletes rows and audits", affectedCount: 3, wantAudited: true},
+			{name: "zero affected rows emits no audit", affectedCount: 0, wantAudited: false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				tx := &sql.Tx{}
+				owner := &record.User{ID: 30, Subject: "sub-30"}
+				settings := &record.Settings{ID: 1}
+
+				datamocks.ExpectRunInTransaction(db, tx)
+				db.EXPECT().AcquireManagePermissionRowForShare(ctx, tx).Return(int64(1), nil).Once()
+				db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(30)).Return(owner, nil).Once()
+				db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(settings, nil).Once()
+				db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(30)).Return(tc.affectedCount, nil).Once()
+
+				auditor := &fakeAuditLogger{}
+				err := ForgetAllRememberedBrowsers(ctx, db, auditor, ForgetAllRememberedBrowsersInput{
+					Subject:    "sub-30",
+					OwnerID:    30,
+					SettingsID: 1,
+				})
+				require.NoError(t, err)
+				if !tc.wantAudited {
+					assert.Empty(t, auditor.events)
+					return
+				}
+				require.Len(t, auditor.events, 1)
+				assert.Equal(t, audit.EventRememberedBrowserForgotten, auditor.events[0].event)
+				assert.Equal(t, audit.RememberedBrowserReasonForgottenAll, auditor.events[0].details["reason"])
+				assert.Equal(t, tc.affectedCount, auditor.events[0].details["affected_count"])
+			})
+		}
+	})
+
+	t.Run("non-token ForgetRememberedBrowser and ForgetAllRememberedBrowsers reject missing or mismatched locked owner", func(t *testing.T) {
+		mgmtID := "0123456789abcdef0123456789abcdef"
+		ops := []struct {
+			name string
+			run  func(db *datamocks.Database, auditor *fakeAuditLogger) error
+		}{
+			{
+				name: "ForgetRememberedBrowser",
+				run: func(db *datamocks.Database, auditor *fakeAuditLogger) error {
+					return ForgetRememberedBrowser(ctx, db, auditor, ForgetRememberedBrowserInput{
+						Subject:      "sub-30",
+						OwnerID:      30,
+						SettingsID:   1,
+						ManagementID: mgmtID,
+					})
+				},
+			},
+			{
+				name: "ForgetAllRememberedBrowsers",
+				run: func(db *datamocks.Database, auditor *fakeAuditLogger) error {
+					return ForgetAllRememberedBrowsers(ctx, db, auditor, ForgetAllRememberedBrowsersInput{
+						Subject:    "sub-30",
+						OwnerID:    30,
+						SettingsID: 1,
+					})
+				},
+			},
+		}
+		cases := []struct {
+			name        string
+			lockedOwner *record.User
+			wantErrIs   error
+		}{
+			{name: "locked owner nil returns ErrAccountGone", lockedOwner: nil, wantErrIs: ErrAccountGone},
+			{name: "locked owner subject mismatch", lockedOwner: &record.User{ID: 30, Subject: "sub-other"}},
+			{name: "locked owner ID mismatch", lockedOwner: &record.User{ID: 999, Subject: "sub-30"}},
+		}
+
+		for _, op := range ops {
+			for _, tc := range cases {
+				t.Run(op.name+"/"+tc.name, func(t *testing.T) {
+					db := datamocks.NewDatabase(t)
+					tx := &sql.Tx{}
+					datamocks.ExpectRunInTransaction(db, tx)
+					db.EXPECT().AcquireManagePermissionRowForShare(ctx, tx).Return(int64(1), nil).Once()
+					db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(30)).Return(tc.lockedOwner, nil).Once()
+					db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(&record.Settings{ID: 1}, nil).Once()
+
+					auditor := &fakeAuditLogger{}
+					err := op.run(db, auditor)
+					if tc.wantErrIs != nil {
+						require.ErrorIs(t, err, tc.wantErrIs)
+					} else {
+						require.Error(t, err)
+					}
+					db.AssertNotCalled(t, "DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+					db.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
+					assert.Empty(t, auditor.events)
+				})
+			}
+		}
+	})
+
 	t.Run("ForgetAllRememberedBrowsersWithToken refuses expired token under lock without deleting", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		tx := &sql.Tx{}
@@ -556,6 +659,75 @@ func TestDeleteAccountAndRecoveryCodeLockoutRerun(t *testing.T) {
 		err := CheckAccountDeletionEnabled(&record.Settings{AccountDeletionEnabled: false})
 		require.ErrorIs(t, err, ErrAccountDeletionDisabled)
 		require.NoError(t, CheckAccountDeletionEnabled(&record.Settings{AccountDeletionEnabled: true}))
+	})
+
+	t.Run("CheckSoleAdministrator", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			user        *record.User
+			holdsManage bool
+			holders     int
+			wantSole    bool
+			wantCounted bool
+		}{
+			{
+				name:        "enabled admin with 1 holder returns true",
+				user:        &record.User{ID: 50, Enabled: true},
+				holdsManage: true,
+				holders:     1,
+				wantSole:    true,
+				wantCounted: true,
+			},
+			{
+				name:        "enabled admin with 2 holders returns false",
+				user:        &record.User{ID: 50, Enabled: true},
+				holdsManage: true,
+				holders:     2,
+				wantSole:    false,
+				wantCounted: true,
+			},
+			{
+				name:        "non-admin returns false without counting holders",
+				user:        &record.User{ID: 50, Enabled: true},
+				holdsManage: false,
+				wantSole:    false,
+				wantCounted: false,
+			},
+			{
+				name:        "disabled admin returns false without counting holders",
+				user:        &record.User{ID: 50, Enabled: false},
+				holdsManage: true,
+				wantSole:    false,
+				wantCounted: false,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				tx := &sql.Tx{}
+				datamocks.ExpectRunInTransaction(db, tx)
+				db.EXPECT().AcquireManagePermissionRow(ctx, tx).Return(int64(1), nil).Once()
+				if tc.holdsManage {
+					db.EXPECT().GetUserPermissionByUserIDAndPermissionID(ctx, tx, tc.user.ID, int64(1)).
+						Return(&record.UserPermission{UserID: tc.user.ID, PermissionID: 1}, nil).Once()
+				} else {
+					db.EXPECT().GetUserPermissionByUserIDAndPermissionID(ctx, tx, tc.user.ID, int64(1)).Return(nil, nil).Once()
+					db.EXPECT().GetUserRolesByUserID(ctx, tx, tc.user.ID).Return(nil, nil).Once()
+					db.EXPECT().GetUserGroupsByUserID(ctx, tx, tc.user.ID).Return(nil, nil).Once()
+				}
+				if tc.wantCounted {
+					db.EXPECT().CountEnabledUsersHoldingPermission(ctx, tx, int64(1)).Return(tc.holders, nil).Once()
+				}
+
+				sole, err := CheckSoleAdministrator(ctx, db, tc.user)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantSole, sole)
+				if !tc.wantCounted {
+					db.AssertNotCalled(t, "CountEnabledUsersHoldingPermission", mock.Anything, mock.Anything, mock.Anything)
+				}
+			})
+		}
 	})
 
 	t.Run("DeleteAccount purges remembered browsers, collects logout deliveries, deletes user, audits, and notifies", func(t *testing.T) {
