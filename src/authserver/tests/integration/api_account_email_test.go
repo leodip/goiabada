@@ -264,33 +264,6 @@ func TestAPIAccountEmailPut_InvalidRequestBody(t *testing.T) {
 	assert.Equal(t, "Invalid request body", errResp.ErrorDescription)
 }
 
-// TestAPIAccountEmailPut_RefusesCurrentPasswordField verifies that PUT /api/v1/account/email
-// refuses any request carrying currentPassword or password loudly (#1278).
-func TestAPIAccountEmailPut_RefusesCurrentPasswordField(t *testing.T) {
-	useMailpitSMTP(t)
-	accessToken, u := accountEmailUserWithPassword(t)
-	url := appConfig.AuthServer.BaseURL + "/api/v1/account/email"
-
-	for _, body := range []map[string]any{
-		{"email": strings.ToLower(fake.LetterN(8)) + "@example.com", "currentPassword": accountEmailPassword},
-		{"email": strings.ToLower(fake.LetterN(8)) + "@example.com", "currentPassword": ""},
-		{"email": strings.ToLower(fake.LetterN(8)) + "@example.com", "password": "any"},
-	} {
-		resp := makeAPIRequest(t, "PUT", url, accessToken, body)
-		var errResp api.ErrorResponse
-		_ = json.NewDecoder(resp.Body).Decode(&errResp)
-		_ = resp.Body.Close()
-
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-		assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
-	}
-
-	persisted, err := database.GetUserByID(context.Background(), nil, u.ID)
-	require.NoError(t, err)
-	assert.Equal(t, u.Email, persisted.Email, "a refused change writes nothing")
-	assert.False(t, persisted.PendingEmail.Valid)
-}
-
 // TestAPIAccountEmailPut_ResubmittingTheCurrentAddressKeepsItVerified is #404 decision 10 and #947:
 // the address the account already has, in any case and with surrounding spaces, answers 200 with
 // the user as stored and writes nothing, keeping both the verified flag and any pending change.

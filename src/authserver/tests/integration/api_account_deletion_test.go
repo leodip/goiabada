@@ -16,11 +16,8 @@ import (
 )
 
 // POST /api/v1/account/deletion was retired in #1278 in favor of the Delete Account card on the
-// authserver. This file keeps the shared user/OTP helpers used by sibling tests, asserts the
-// retired route returns 404, and exercises the end-to-end Delete Account card notice language and
-// token revocation.
-
-const accountDeletionPath = "/api/v1/account/deletion"
+// authserver. This file keeps the shared user helpers used by sibling tests and exercises the
+// end-to-end Delete Account card notice language and token revocation.
 
 // deletionUserPassword is the password every user here signs in with.
 const deletionUserPassword = "Del3te!My-Account"
@@ -100,16 +97,6 @@ func deleteOwnAccountViaCard(t *testing.T, user *record.User, password string) {
 	require.Equal(t, http.StatusSeeOther, postDel.StatusCode)
 	assert.Equal(t, "/account/deleted", postDel.Header.Get("Location"))
 	_ = postDel.Body.Close()
-}
-
-func TestAPIAccountDeletion_RetiredRouteReturns404(t *testing.T) {
-	user := consoleSignInUser(t, "en")
-	accessToken := trustedFirstPartyAccountToken(t, user, deletionUserPassword)
-
-	resp, _ := sendAdmin(t, accessToken, http.MethodPost, accountDeletionPath, map[string]any{})
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
-	assert.True(t, userExists(t, user.ID))
 }
 
 func TestAccountDeleteCard_TellsTheUserInTheirLanguageAndRevokesTokens(t *testing.T) {

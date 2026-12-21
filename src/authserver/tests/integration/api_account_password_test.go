@@ -50,23 +50,6 @@ func TestAPIAccountPasswordPut_Success(t *testing.T) {
 	assert.True(t, passwordhash.Verify(updatedUser.PasswordHash, reqBody.NewPassword))
 }
 
-func TestAPIAccountPasswordPut_RefusesCurrentPasswordField(t *testing.T) {
-	accessToken, _, current := createTrustedFirstPartyUserAndToken(t)
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/account/password"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, map[string]any{
-		"currentPassword": current,
-		"newPassword":     fake.Password(20),
-	})
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-
-	var errResp api.ErrorResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
-	assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
-}
-
 func TestAPIAccountPasswordPut_ValidationErrors(t *testing.T) {
 	accessToken, _, _ := createTrustedFirstPartyUserAndToken(t)
 

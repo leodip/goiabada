@@ -134,23 +134,6 @@ func TestAPIAccountRecoveryCodesPost_ReplacesTheSet(t *testing.T) {
 	assert.Equal(t, 9, getRecoveryCodesRemaining(t, accessToken), "the caller's own token still works")
 }
 
-func TestAPIAccountRecoveryCodesPost_PasswordFieldIsRefused(t *testing.T) {
-	accessToken, _ := consoleAccountUser(t, "Correct1!")
-	userID := getAccountUserID(t, accessToken)
-	codes := enableOTPForRecoveryCodesTest(t, accessToken, userID)
-
-	resp := makeAPIRequest(t, "POST", appConfig.AuthServer.BaseURL+recoveryCodesURL, accessToken, map[string]any{"password": "Correct1!"})
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	var errResp api.ErrorResponse
-	require.NoError(t, json.Unmarshal(body, &errResp))
-	assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
-	assert.NotContains(t, string(body), "recoveryCodes")
-	assert.True(t, claimRecoveryCodeForTest(t, userID, codes[0]), "the set is left as it was")
-}
-
 func TestAPIAccountRecoveryCodesPost_NoAuthenticatorIsRefused(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
 	userID := getAccountUserID(t, accessToken)

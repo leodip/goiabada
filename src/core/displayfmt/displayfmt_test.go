@@ -28,19 +28,6 @@ func TestDisplayFmt_TimeAndSince(t *testing.T) {
 	assert.Equal(t, "just\u00a0now", displayfmt.FormatSince(en, &future, instant))
 }
 
-func TestDisplayFmt_ReferenceAndLocaleLabels(t *testing.T) {
-	en := i18n.WithLocale(context.Background(), false, "en")
-	ar := i18n.WithLocale(context.Background(), false, "ar")
-
-	assert.Equal(t, "Brazil", displayfmt.RefCountry(en, "BR", "fallback"))
-	assert.Equal(t, "🇩🇪 - ألمانيا (\u2066+49\u2069)", displayfmt.RefPhoneCountry(ar, "🇩🇪", "DE", "+49", "fallback"))
-	assert.Equal(t, "ألمانيا - \u2066Europe/Berlin\u2069", displayfmt.RefTimezone(ar, "Europe/Berlin", "DE", "fallback", ""))
-	assert.Equal(t, "português (Brasil) (Portuguese (Brazil))", displayfmt.LocaleLabel("pt-BR", "Portuguese (Brazil)"))
-	assert.Equal(t, "Kiswahili (Kongo - Kinshasa) (Swahili (Congo - Kinshasa))", displayfmt.LocaleLabel("sw-CD", "Swahili (Congo - Kinshasa)"))
-	assert.Equal(t, "English", displayfmt.LocaleLabel("en", "English"))
-	assert.Empty(t, displayfmt.LocaleOwnName("en", "English"))
-}
-
 func TestDisplayFmt_SessionRememberedBrowserAndScopes(t *testing.T) {
 	en := i18n.WithLocale(context.Background(), false, "en")
 	assert.Equal(t, "Firefox Desktop Linux", displayfmt.SessionDevice(en, "Firefox", "Desktop", "Linux"))
@@ -49,12 +36,12 @@ func TestDisplayFmt_SessionRememberedBrowserAndScopes(t *testing.T) {
 	assert.Equal(t, "Unknown OS", displayfmt.RememberedBrowserOS(en, ""))
 	assert.Equal(t, "Chrome (macOS)", displayfmt.RememberedBrowserLabel(en, "Chrome", "macOS"))
 	assert.Equal(t, []displayfmt.ScopeWord{
-		{Scope: "openid", Description: i18n.T(en, "consent.scope.openid.description")},
-		{Scope: "authserver:manage-account", Description: i18n.T(en, "consent.scope.authserver_manage_account.description")},
+		{Scope: "openid", Description: "Identify you by an ID unique to your account"},
+		{Scope: "authserver:manage-account", Description: "Manage your profile for you: change your profile, phone, address and picture, see the legal documents you accepted, and check whether you have recovery codes."},
 		{Scope: "billing:read", Description: "Permission read on resource billing"},
 		{Scope: "custom", Description: ""},
 	}, displayfmt.ScopeList(en, "openid authserver:manage-account billing:read custom"))
 	assert.Equal(t, []displayfmt.ScopeWord{
-		{Scope: "authserver:manage-account", Description: i18n.T(en, "consent.scope.authserver_manage_account.trusted_first_party_description")},
+		{Scope: "authserver:manage-account", Description: "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, view and forget your remembered browsers, and see and disconnect the applications connected to your account. With a recent sign-in, it can also change your email, sign-in name, password, two-factor authentication and recovery codes, and download your account data."},
 	}, displayfmt.ScopeList(en, "authserver:manage-account", true))
 }

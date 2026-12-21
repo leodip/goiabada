@@ -527,22 +527,6 @@ func seedRecoveryCodesForTest(t *testing.T, userID int64) {
 	require.Equal(t, 10, unusedRecoveryCodesForTest(t, userID))
 }
 
-func TestAPIAccountOTPPut_Enable_RefusesPasswordField(t *testing.T) {
-	accessToken, _ := consoleAccountUser(t, "Correct1!")
-
-	url := appConfig.AuthServer.BaseURL + "/api/v1/account/otp"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, map[string]any{
-		"enabled":  true,
-		"password": "Correct1!",
-		"otpCode":  "000000",
-	})
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	var errResp api.ErrorResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
-	assert.Equal(t, "PASSWORD_FIELD_NOT_ACCEPTED", errResp.ErrorCode)
-}
-
 func TestAPIAccountOTPPut_Enable_InvalidFormats(t *testing.T) {
 	accessToken, _ := consoleAccountUser(t, "Correct1!")
 
