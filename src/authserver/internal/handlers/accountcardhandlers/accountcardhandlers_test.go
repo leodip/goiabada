@@ -557,14 +557,45 @@ func TestAccessControl_FreshnessAndNoRememberedBrowser(t *testing.T) {
 		assert.Equal(t, http.StatusFound, rrGetFromNonFresh.Code)
 		assert.Contains(t, rrGetFromNonFresh.Header().Get("Location"), "?ceremony=")
 
-		// An AccessFresh PRG flash whose 1-minute grace has elapsed must not unlock GET /account/email either.
+		// An AccessFresh POST at minute 7 sets a fresh PRG flash bound to card, user/session, and ACR.
 		reqPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/email", strings.NewReader("email=ada@example.com&confirmEmail=ada@example.com")), st, us.SessionIdentifier)
 		reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rrPost := httptest.NewRecorder()
 		th.router.ServeHTTP(rrPost, reqPost)
 		require.Equal(t, http.StatusSeeOther, rrPost.Code)
 
-		th.now = th.now.Add(cardFlashPRGGrace + time.Second)
+		// (1) Different card (/account/password) must not be unlocked by the /account/email PRG flash.
+		reqOtherCard := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/password", nil), st, us.SessionIdentifier)
+		rrOtherCard := httptest.NewRecorder()
+		th.router.ServeHTTP(rrOtherCard, reqOtherCard)
+		assert.Equal(t, http.StatusFound, rrOtherCard.Code)
+		assert.Contains(t, rrOtherCard.Header().Get("Location"), "?ceremony=")
+
+		// (2) Different stale session/user on /account/email must not be unlocked by another session's PRG flash.
+		otherUser := &record.User{ID: 27, Subject: "sub-27", Enabled: true, Email: "other@example.com"}
+		otherUS := freshSession(th.now, otherUser)
+		otherUS.SessionIdentifier = "sess-other-27"
+		otherUS.AuthTime = th.now.Add(-7 * time.Minute)
+		otherUS.Level1AuthTime = otherUS.AuthTime
+		th.stubLiveSession(otherUS)
+
+		reqOtherSession := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), st, otherUS.SessionIdentifier)
+		rrOtherSession := httptest.NewRecorder()
+		th.router.ServeHTTP(rrOtherSession, reqOtherSession)
+		assert.Equal(t, http.StatusFound, rrOtherSession.Code)
+		assert.Contains(t, rrOtherSession.Header().Get("Location"), "?ceremony=")
+
+		// (3) Lowering the session to ACRLevel1 must still trigger step-up even with a live PRG flash.
+		us.ACRLevel = record.ACRLevel1
+		reqLowACR := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), st, us.SessionIdentifier)
+		rrLowACR := httptest.NewRecorder()
+		th.router.ServeHTTP(rrLowACR, reqLowACR)
+		assert.Equal(t, http.StatusFound, rrLowACR.Code)
+		assert.Contains(t, rrLowACR.Header().Get("Location"), "?ceremony=")
+		us.ACRLevel = record.ACRLevel2Optional
+
+		// An AccessFresh PRG flash whose 1-minute grace has elapsed must not unlock GET /account/email either.
+		th.now = th.now.Add(time.Minute + time.Second)
 		reqGetExpired := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/email", nil), st, us.SessionIdentifier)
 		rrGetExpired := httptest.NewRecorder()
 		th.router.ServeHTTP(rrGetExpired, reqGetExpired)
@@ -693,6 +724,75 @@ func TestDeleteFlow_HubMarkerSoleAdminOrderProofAndLoopStopCancel(t *testing.T) 
 		assert.Contains(t, rr.Header().Get("Location"), "?ceremony=")
 		require.Len(t, h.ceremonyStore.added, 1)
 		assert.Equal(t, flowID, h.ceremonyStore.added[0].Request().AccountFlowID)
+	})
+
+	t.Run("AccountDeletionEnabled=false returns 404 on direct, client-launched GET/POST and omits Hub delete link", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		settings.AccountDeletionEnabled = false
+		user := &record.User{ID: 3, Subject: "sub-3", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+		h.db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Once()
+
+		flowID, err := accountlaunch.NewFlowID()
+		require.NoError(t, err)
+		require.NoError(t, h.launchStore.SaveLaunch(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), accountlaunch.StoredLaunch{
+			FlowID:          flowID,
+			Card:            CardDelete,
+			ClientID:        "portal",
+			ReturnTo:        "https://portal.example/cb",
+			ExpectedSubject: user.Subject,
+		}))
+
+		// Direct GET /account/delete -> 404.
+		reqDirect := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete", nil), settings, us.SessionIdentifier)
+		rrDirect := httptest.NewRecorder()
+		h.router.ServeHTTP(rrDirect, reqDirect)
+		assert.Equal(t, http.StatusNotFound, rrDirect.Code)
+
+		// Client-launched GET /account/delete?flow=... -> 404.
+		reqClientGet := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		rrClientGet := httptest.NewRecorder()
+		h.router.ServeHTTP(rrClientGet, reqClientGet)
+		assert.Equal(t, http.StatusNotFound, rrClientGet.Code)
+
+		// Client-launched POST /account/delete?flow=... -> 404.
+		reqClientPost := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, strings.NewReader("confirmIdentifier=ada@example.com")), settings, us.SessionIdentifier)
+		reqClientPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rrClientPost := httptest.NewRecorder()
+		h.router.ServeHTTP(rrClientPost, reqClientPost)
+		assert.Equal(t, http.StatusNotFound, rrClientPost.Code)
+
+		// Hub GET /account omits /account/delete from dataLinks.
+		reqHub := withRequestContext(httptest.NewRequest(http.MethodGet, "/account", nil), settings, us.SessionIdentifier)
+		rrHub := httptest.NewRecorder()
+		h.router.ServeHTTP(rrHub, reqHub)
+		require.Equal(t, http.StatusOK, rrHub.Code)
+		dataLinks, ok := h.renderer.last.data["dataLinks"].([]hubCardLink)
+		require.True(t, ok)
+		for _, link := range dataLinks {
+			assert.NotEqual(t, "/account/delete", link.Href, "Hub dataLinks must omit /account/delete when AccountDeletionEnabled is false")
+		}
+	})
+
+	t.Run("AccountDeletionEnabled=true POST /account/delete without flow returns 400 without minting a launch", func(t *testing.T) {
+		h := newTestHarness(t)
+		settings := defaultSettings()
+		user := &record.User{ID: 4, Subject: "sub-4", Enabled: true, Email: "ada@example.com"}
+		us := freshSession(h.now, user)
+		h.stubLiveSession(us)
+
+		req := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete", strings.NewReader("confirmIdentifier=ada@example.com")), settings, us.SessionIdentifier)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		assert.Equal(t, "/auth_error.html", h.renderer.last.template)
+		sess, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.Nil(t, sess.Values[sessionkeys.AccountLaunches], "POST /account/delete without flow must not mint a launch")
 	})
 }
 
@@ -866,12 +966,24 @@ func TestDeleteFlow_RequiresTypedIdentifierConfirmationWithoutConsumingProof(t *
 
 		// GET binds username as the expected identifier.
 		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
+		datamocks.ExpectRunInTransaction(h.db, new(sql.Tx))
 		reqGet := withRequestContext(httptest.NewRequest(http.MethodGet, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
 		rrGet := httptest.NewRecorder()
 		h.router.ServeHTTP(rrGet, reqGet)
 		require.Equal(t, http.StatusOK, rrGet.Code)
 		assert.Equal(t, "eve_user", h.renderer.last.data["confirmIdentifier"])
 		assert.Equal(t, false, h.renderer.last.data["confirmIsEmail"])
+
+		// Empty POST is refused with username-required message and preserves deletion proof.
+		reqEmpty := withRequestContext(httptest.NewRequest(http.MethodPost, "/account/delete?flow="+flowID, nil), settings, us.SessionIdentifier)
+		rrEmpty := httptest.NewRecorder()
+		h.router.ServeHTTP(rrEmpty, reqEmpty)
+		assert.Equal(t, http.StatusBadRequest, rrEmpty.Code)
+		assert.Equal(t, "confirmIdentifier", h.renderer.last.data["errorField"])
+		assert.Equal(t, "Type your username to confirm.", h.renderer.last.data["error"])
+		stillValidEmpty, err := h.launchStore.HasValidDeletionProof(httptest.NewRequest(http.MethodGet, "/", nil), flowID, user.ID, us.SessionIdentifier, user.AuthStateGeneration, h.now)
+		require.NoError(t, err)
+		assert.True(t, stillValidEmpty)
 
 		// POST with email instead of username is refused with username mismatch error.
 		form := url.Values{"confirmIdentifier": {"eve@example.com"}}
@@ -1474,9 +1586,19 @@ func TestRecoveryCodesFlash_ExpiredEntryPurgedFromSession(t *testing.T) {
 		user := &record.User{ID: 151, Subject: "sub-151", Enabled: true, Email: "ada@example.com", OTPEnabled: true}
 		us := freshSession(h.now, user)
 		h.stubLiveSession(us)
-		h.db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Once()
+		h.db.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil).Twice()
 
 		require.NoError(t, h.deps.setRecoveryCodesFlash(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/otp", nil), user, us.SessionIdentifier, "", CardOTP, []string{"EXPIRED-HUB"}))
+
+		// Before expiration, Hub GET /account keeps the active flash intact.
+		reqBefore := withRequestContext(httptest.NewRequest(http.MethodGet, "/account", nil), settings, us.SessionIdentifier)
+		rrBefore := httptest.NewRecorder()
+		h.router.ServeHTTP(rrBefore, reqBefore)
+		require.Equal(t, http.StatusOK, rrBefore.Code)
+		sessBefore, err := h.deps.SessionStore.Get(httptest.NewRequest(http.MethodGet, "/", nil), sessionkeys.AuthServerSessionName)
+		require.NoError(t, err)
+		assert.NotNil(t, sessBefore.Values[sessionkeys.AccountRecoveryCodesFlash], "unexpired recovery codes flash must remain on Hub GET")
+
 		h.now = h.now.Add(16 * time.Minute)
 
 		req := withRequestContext(httptest.NewRequest(http.MethodGet, "/account", nil), settings, us.SessionIdentifier)

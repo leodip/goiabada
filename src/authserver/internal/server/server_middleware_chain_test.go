@@ -299,3 +299,49 @@ func TestInitRoutes_ThePagesASignInLinksToNameItsClientAheadOfTheirGuards(t *tes
 		assert.True(t, seen[page], "the route table has %s", page)
 	}
 }
+
+// Every non-launch, non-register/activate /account* route names the referring client of an active
+// client-launched account card flow once ahead of its guards and rate limiters, while
+// /account/launch/* routes do not (#1275, #1276).
+func TestInitRoutes_AccountCardRoutesNameTheirClientAheadOfTheirGuards(t *testing.T) {
+	s := newFaultsTestServer(datamocks.NewDatabase(t))
+	// By prefix: the compiler may name the closure AccountCardPageClient.func1 or, inlined, .1.
+	const namer = "github.com/leodip/goiabada/authserver/internal/middleware.AccountCardPageClient."
+
+	cardRoutes := 0
+	launchRoutes := 0
+	err := s.router.Walk(func(method string, route string, _ http.Handler, middlewares ...func(http.Handler) http.Handler) error {
+		key := method + " " + route
+		names := make([]string, len(middlewares))
+		for i, mounted := range middlewares {
+			names[i] = runtime.FuncForPC(reflect.ValueOf(mounted).Pointer()).Name()
+		}
+		at := slices.IndexFunc(names, func(name string) bool { return strings.HasPrefix(name, namer) })
+
+		isAccount := route == "/account" || strings.HasPrefix(route, "/account/")
+		isLaunch := strings.HasPrefix(route, "/account/launch/")
+		isLinked := route == "/account/register" || route == "/account/activate"
+
+		if !isAccount || isLaunch || isLinked {
+			if isLaunch {
+				launchRoutes++
+			}
+			assert.Equal(t, -1, at, "%s names no account card launch client", key)
+			return nil
+		}
+
+		cardRoutes++
+		if assert.NotEqual(t, -1, at, "%s names the client of its account card flow: %v", key, names) {
+			assert.Equal(t, 1, strings.Count(strings.Join(names, " "), namer), key)
+			for _, guard := range names[:at] {
+				assert.NotContains(t, guard, "accountcardhandlers", "%s guards ahead of naming its client", key)
+				assert.NotContains(t, guard, "RateLimiter", "%s limits ahead of naming its client", key)
+				assert.NotContains(t, guard, "Challenge", "%s challenges ahead of naming its client", key)
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Positive(t, cardRoutes, "account card routes are registered")
+	assert.Positive(t, launchRoutes, "account launch routes are registered")
+}

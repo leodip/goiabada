@@ -74,6 +74,7 @@ func TestBodyLimitPolicy_EachRowAtItsBoundary(t *testing.T) {
 		{"the admin user picture upload", http.MethodPost, "/api/v1/admin/users/{id}/profile-picture", "/api/v1/admin/users/1/profile-picture", uploadLimit},
 		{"the client logo upload", http.MethodPost, "/api/v1/admin/clients/{id}/logo", "/api/v1/admin/clients/1/logo", uploadLimit},
 		{"the account picture upload", http.MethodPost, "/api/v1/account/profile-picture", "/api/v1/account/profile-picture", uploadLimit},
+		{"the account card picture upload", http.MethodPost, "/account/picture", "/account/picture", uploadLimit},
 		// A brand asset's row is its kind's fixed byte limit plus the multipart allowance, whatever
 		// the configured picture size (#813 decision 3).
 		{"the brand logo upload", http.MethodPost, "/api/v1/admin/brand-assets/logo", "/api/v1/admin/brand-assets/logo", 1<<20 + 64*1024},
@@ -104,6 +105,7 @@ func TestBodyLimitPolicy_EachRowHoldsItsHandlersBound(t *testing.T) {
 		"POST /api/v1/admin/users/{id}/profile-picture",
 		"POST /api/v1/admin/clients/{id}/logo",
 		"POST /api/v1/account/profile-picture",
+		"POST /account/picture",
 	}
 
 	// The upload handlers bound their bodies at the image size plus 1 KiB, and the image size

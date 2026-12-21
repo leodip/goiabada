@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -580,40 +581,69 @@ func TestProfilePhoneAddressPictureCards_RenderFieldErrors(t *testing.T) {
 		}, db
 	}
 
+	distinctSortedValues := func(m map[string]string) []string {
+		seen := make(map[string]struct{}, len(m))
+		out := make([]string, 0, len(m))
+		for _, v := range m {
+			if _, ok := seen[v]; ok {
+				continue
+			}
+			seen[v] = struct{}{}
+			out = append(out, v)
+		}
+		sort.Strings(out)
+		return out
+	}
+
 	t.Run("profile inline field error on text input, select, and name orderings", func(t *testing.T) {
-		for _, tc := range []struct {
-			name  string
-			lang  string
-			field string
-			msg   string
-		}{
-			{"website input", "en", "website", "Enter a valid website URL."},
-			{"familyName given-first", "en", "familyName", "Family name is invalid."},
-			{"familyName family-first", "ja", "familyName", "姓が無効です。"},
-			{"zoneInfo select", "en", "zoneInfo", "Select a valid time zone."},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
+		for _, field := range distinctSortedValues(profileErrorFields) {
+			t.Run(field, func(t *testing.T) {
 				deps, _ := newDeps(t)
 				settings := defaultSettings()
+				settings.SignInIdentifier = identity.Email
 				user := &record.User{ID: 90, Subject: "sub-90", Enabled: true, Email: "ada@example.com"}
 				us := freshSession(now, user)
 				req := httptest.NewRequest(http.MethodPost, "/account/profile", nil)
-				ctx := i18n.WithLocale(req.Context(), true, tc.lang)
+				ctx := i18n.WithLocale(req.Context(), true, "en")
 				ctx = reqctx.WithSettings(ctx, settings)
 				ctx = reqctx.WithSessionIdentifier(ctx, us.SessionIdentifier)
 				req = req.WithContext(ctx)
 				rr := httptest.NewRecorder()
+				msg := "Invalid value for " + field + "."
 
-				deps.renderProfileCard(rr, req, &cardContext{settings: settings, session: us, user: user}, profileFormValues{Website: "bad"}, tc.msg, tc.field, "")
+				deps.renderProfileCard(rr, req, &cardContext{settings: settings, session: us, user: user}, profileFormValues{Website: "bad"}, msg, field, "")
 				require.Equal(t, http.StatusBadRequest, rr.Code)
 				html := rr.Body.String()
 				assert.Contains(t, html, `aria-invalid="true"`)
-				assert.Contains(t, html, `aria-describedby="`+tc.field+`-error"`)
+				assert.Contains(t, html, `aria-describedby="`+field+`-error"`)
 				assert.Contains(t, html, `autofocus`)
-				assert.Contains(t, html, `<p class="field-error" id="`+tc.field+`-error">`+tc.msg+`</p>`)
+				assert.Contains(t, html, `<p class="field-error" id="`+field+`-error">`+msg+`</p>`)
 				assert.NotContains(t, html, `role="alert"`)
 			})
 		}
+
+		t.Run("familyName family-first", func(t *testing.T) {
+			deps, _ := newDeps(t)
+			settings := defaultSettings()
+			user := &record.User{ID: 90, Subject: "sub-90", Enabled: true, Email: "ada@example.com"}
+			us := freshSession(now, user)
+			req := httptest.NewRequest(http.MethodPost, "/account/profile", nil)
+			ctx := i18n.WithLocale(req.Context(), true, "ja")
+			ctx = reqctx.WithSettings(ctx, settings)
+			ctx = reqctx.WithSessionIdentifier(ctx, us.SessionIdentifier)
+			req = req.WithContext(ctx)
+			rr := httptest.NewRecorder()
+			const msg = "姓が無効です。"
+
+			deps.renderProfileCard(rr, req, &cardContext{settings: settings, session: us, user: user}, profileFormValues{}, msg, "familyName", "")
+			require.Equal(t, http.StatusBadRequest, rr.Code)
+			html := rr.Body.String()
+			assert.Contains(t, html, `aria-invalid="true"`)
+			assert.Contains(t, html, `aria-describedby="familyName-error"`)
+			assert.Contains(t, html, `autofocus`)
+			assert.Contains(t, html, `<p class="field-error" id="familyName-error">`+msg+`</p>`)
+			assert.NotContains(t, html, `role="alert"`)
+		})
 	})
 
 	t.Run("profile non-field error and hidden username fallback render top alert", func(t *testing.T) {
@@ -714,7 +744,7 @@ func TestProfilePhoneAddressPictureCards_RenderFieldErrors(t *testing.T) {
 	})
 
 	t.Run("address inline field error and non-field top alert", func(t *testing.T) {
-		for _, field := range []string{"addressLine1", "addressCountry"} {
+		for _, field := range distinctSortedValues(addressErrorFields) {
 			t.Run(field, func(t *testing.T) {
 				deps, _ := newDeps(t)
 				settings := defaultSettings()

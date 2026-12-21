@@ -5,7 +5,7 @@ import { addAccountReturnUri } from "../../../lib/admin-console";
 import { declineKeepSignedInIfShown, signInThroughClient, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
-import { solidPng } from "../../../lib/images";
+import { twoTonePng } from "../../../lib/images";
 import { codeToken } from "../../../lib/oauth";
 import { emptyBrowser } from "../../../lib/rfc6749";
 import { browserSignInClient } from "../../../lib/test-clients";
@@ -121,7 +121,7 @@ test("Profile picture card crops progressively with cropperjs and removes pictur
     const avatar = {
       name: "avatar.png",
       mimeType: "image/png",
-      buffer: solidPng(640, 640, [32, 110, 210]),
+      buffer: twoTonePng(800, 400),
     };
     await pictureInput.setInputFiles(avatar);
     await expect(pictureError).toBeHidden();
@@ -136,12 +136,38 @@ test("Profile picture card crops progressively with cropperjs and removes pictur
     await expect(cropDialog).toBeHidden();
     await expect(pictureInput).toHaveValue("");
 
-    // Re-selecting the image reopens the crop dialog and confirms the cropped upload.
+    // Re-selecting the image reopens the crop dialog, moves the crop to the red left half, and confirms the cropped upload.
     await pictureInput.setInputFiles(avatar);
     await expect(cropDialog).toBeVisible();
+    await cropDialog.locator("#cropX").fill("0");
     await cropDialog.locator("#confirmCropBtn").click();
     await expect(tab.locator('[role="status"]')).toBeVisible();
-    await expect(tab.locator(".image-preview img")).toBeVisible();
+    const preview = tab.locator(".image-preview img");
+    await expect(preview).toBeVisible();
+
+    const source = await preview.evaluate((image: HTMLImageElement) => image.currentSrc || image.src);
+    const saved = await tab.request.get(source);
+    expect(saved.status()).toBe(200);
+    const edgesOfSaved = await tab.evaluate(
+      async ([data, type]) => {
+        const image = new Image();
+        image.src = `data:${type};base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        const at = (x: number) => Array.from(ctx.getImageData(x, Math.floor(canvas.height / 2), 1, 1).data.slice(0, 3));
+        return [at(2), at(canvas.width - 3)];
+      },
+      [(await saved.body()).toString("base64"), saved.headers()["content-type"]] as const,
+    );
+    for (const [red, green, blue] of edgesOfSaved) {
+      expect(red).toBeGreaterThan(150);
+      expect(green).toBeLessThan(100);
+      expect(blue).toBeLessThan(100);
+    }
 
     // Removing the picture works cleanly via POST /account/picture/delete.
     await tab.locator('form[action="/account/picture/delete"] button[type="submit"]').click();

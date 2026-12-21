@@ -2,17 +2,21 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/accountcardhandlers"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -288,4 +292,187 @@ func TestAccountLaunch_UnknownCardReturns404AndLimiterEnforces120PerMin(t *testi
 	s.router.ServeHTTP(rrOver, reqOver)
 	assert.Equal(t, http.StatusTooManyRequests, rrOver.Code)
 	assert.Equal(t, "60", rrOver.Header().Get("Retry-After"))
+}
+
+// TestAccountCards_WiredPerSubjectRateLimitersEnforceAfterGuard exercises the real
+// accountcardhandlers.Register + middleware.RateLimiter wiring:
+// (a) stale-session POST /account/password redirects to step-up without spending
+// account_credential_change budget;
+// (b) allowed requests on each of the 5 per-subject limiter kinds hit HTML 429 with their tier's
+// Retry-After after their exact budget.
+func TestAccountCards_WiredPerSubjectRateLimitersEnforceAfterGuard(t *testing.T) {
+	t.Parallel()
+
+	const (
+		accountExportBudget = 5
+		accountExportWindow = 3600
+	)
+
+	stubSessions := func(s *Server) (*record.Settings, string, string) {
+		now := time.Now().UTC()
+		settings := routesTestSettings()
+		settings.AccountHubEnabled = true
+		settings.UserSessionIdleTimeoutInSeconds = 7200
+		settings.UserSessionMaxLifetimeInSeconds = 86400
+
+		user := record.User{
+			ID:            1,
+			Enabled:       true,
+			Subject:       routesTestSubject,
+			Email:         "victim@example.com",
+			EmailVerified: false,
+		}
+		freshID := "account-card-fresh-session"
+		staleID := "account-card-stale-session"
+
+		fresh := &record.UserSession{
+			ID:                10,
+			SessionIdentifier: freshID,
+			UserID:            user.ID,
+			User:              user,
+			Started:           now.Add(-2 * time.Minute),
+			LastAccessed:      now.Add(-10 * time.Second),
+			AuthTime:          now.Add(-1 * time.Minute),
+			Level1AuthTime:    now.Add(-1 * time.Minute),
+			AuthMethods:       "pwd",
+			ACRLevel:          record.ACRLevel2Optional,
+		}
+		stale := &record.UserSession{
+			ID:                11,
+			SessionIdentifier: staleID,
+			UserID:            user.ID,
+			User:              user,
+			Started:           now.Add(-30 * time.Minute),
+			LastAccessed:      now.Add(-1 * time.Minute),
+			AuthTime:          now.Add(-20 * time.Minute),
+			Level1AuthTime:    now.Add(-20 * time.Minute),
+			AuthMethods:       "pwd",
+			ACRLevel:          record.ACRLevel2Optional,
+		}
+
+		db := s.database.(*datamocks.Database)
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, freshID).Return(fresh, nil).Maybe()
+		db.On("UserSessionLoadUser", mock.Anything, mock.Anything, fresh).Return(nil).Maybe()
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, staleID).Return(stale, nil).Maybe()
+		db.On("UserSessionLoadUser", mock.Anything, mock.Anything, stale).Return(nil).Maybe()
+		return settings, freshID, staleID
+	}
+
+	cardPost := func(path, body, sessionID string, settings *record.Settings) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		ctx := reqctx.WithSettings(req.Context(), settings)
+		ctx = reqctx.WithSessionIdentifier(ctx, sessionID)
+		return req.WithContext(ctx)
+	}
+
+	t.Run("stale-session POST /account/password redirects to step-up without spending credential change budget", func(t *testing.T) {
+		t.Parallel()
+		s := newRoutesTestServer(t)
+		settings, freshID, staleID := stubSessions(s)
+
+		for i := range accountCredentialChangeBudget + 2 {
+			rr := serve(s, cardPost("/account/password", "", staleID, settings))
+			require.Equal(t, http.StatusFound, rr.Code, "stale attempt %d must redirect to step-up, never 429", i+1)
+			assert.True(t, strings.HasPrefix(rr.Header().Get("Location"), "/auth/level1?ceremony="),
+				"stale attempt %d location = %q", i+1, rr.Header().Get("Location"))
+		}
+
+		for i := range accountCredentialChangeBudget {
+			rr := serve(s, cardPost("/account/password", "", freshID, settings))
+			require.Equal(t, http.StatusBadRequest, rr.Code, "fresh attempt %d/%d must reach handler", i+1, accountCredentialChangeBudget)
+		}
+		assertRefused(t, serve(s, cardPost("/account/password", "", freshID, settings)), accountCredentialChangeWindow, shapeBrowser)
+	})
+
+	cases := []struct {
+		name           string
+		path           string
+		body           string
+		budget         int
+		window         int
+		allowedStatus  int
+		disableSMTP    bool
+		stubExportRead bool
+	}{
+		{
+			name:          "POST /account/password (account_credential_change)",
+			path:          "/account/password",
+			budget:        accountCredentialChangeBudget,
+			window:        accountCredentialChangeWindow,
+			allowedStatus: http.StatusBadRequest,
+		},
+		{
+			name:          "POST /account/email (account_email_change)",
+			path:          "/account/email",
+			budget:        accountEmailChangeBudget,
+			window:        accountEmailChangeWindow,
+			allowedStatus: http.StatusBadRequest,
+		},
+		{
+			name:          "POST /account/email/verify/send (email_verification_send)",
+			path:          "/account/email/verify/send",
+			budget:        emailVerificationSendBudget,
+			window:        emailVerificationSendWindow,
+			allowedStatus: http.StatusBadRequest,
+			disableSMTP:   true,
+		},
+		{
+			name:           "POST /account/data (account_export)",
+			path:           "/account/data",
+			budget:         accountExportBudget,
+			window:         accountExportWindow,
+			allowedStatus:  http.StatusOK,
+			stubExportRead: true,
+		},
+		{
+			name:          "failing POST /account/email/verify (email_verification)",
+			path:          "/account/email/verify",
+			body:          "verificationCode=ABCD1234",
+			budget:        emailVerificationBudget,
+			window:        emailVerificationWindow,
+			allowedStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newRoutesTestServer(t)
+			settings, freshID, _ := stubSessions(s)
+			if tc.disableSMTP {
+				settings.SMTPEnabled = false
+			}
+			if tc.stubExportRead {
+				settings.RememberBrowserLifetimeDays = 30
+				tx := &sql.Tx{}
+				user := record.User{ID: 1, Enabled: true, Subject: routesTestSubject, Email: "victim@example.com"}
+				db := s.database.(*datamocks.Database)
+				db.On("GetUserAttributesByUserID", mock.Anything, mock.Anything, int64(1)).Return([]record.UserAttribute{}, nil).Maybe()
+				db.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+				db.On("GetUserRolesByUserID", mock.Anything, mock.Anything, int64(1)).Return([]record.UserRole{}, nil).Maybe()
+				db.On("UserLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+				db.On("GetConsentsByUserID", mock.Anything, mock.Anything, int64(1)).Return([]record.UserConsent{}, nil).Maybe()
+				db.On("UserConsentsLoadClients", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+				db.On("GetUserSessionsByUserID", mock.Anything, mock.Anything, int64(1)).Return([]record.UserSession{}, nil).Maybe()
+				db.On("UserSessionsLoadClients", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+				for range tc.budget {
+					datamocks.ExpectRunInTransaction(db, tx)
+				}
+				db.On("GetUserByIDForUpdate", mock.Anything, tx, int64(1)).Return(&user, nil).Maybe()
+				db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(settings, nil).Maybe()
+				db.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, mock.Anything, int64(1)).Return([]record.LegalDocumentAcceptance{}, nil).Maybe()
+				db.On("GetUserProfilePictureByUserID", mock.Anything, mock.Anything, int64(1)).Return((*record.UserProfilePicture)(nil), nil).Maybe()
+				db.On("GetRefreshTokensByUserID", mock.Anything, mock.Anything, int64(1)).Return([]*record.RefreshToken{}, nil).Maybe()
+				db.On("GetClientsByIDs", mock.Anything, mock.Anything, mock.Anything).Return([]record.Client{}, nil).Maybe()
+				db.On("GetAuditLogsByUserID", mock.Anything, mock.Anything, int64(1)).Return([]record.AuditLog{}, nil).Maybe()
+			}
+
+			for i := range tc.budget {
+				rr := serve(s, cardPost(tc.path, tc.body, freshID, settings))
+				require.Equal(t, tc.allowedStatus, rr.Code, "attempt %d/%d must reach handler", i+1, tc.budget)
+			}
+			assertRefused(t, serve(s, cardPost(tc.path, tc.body, freshID, settings)), tc.window, shapeBrowser)
+		})
+	}
 }
