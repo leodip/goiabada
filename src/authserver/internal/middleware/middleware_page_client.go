@@ -129,8 +129,8 @@ func AccountCardPageClient(launches accountLaunchReader) func(next http.Handler)
 
 // TokenPageClient puts a reqctx.PageClient on an account API request naming the client the caller's
 // access token was issued to, its client_id claim (RFC 9068 section 2.2), so an email the request
-// sends is drawn in that client's brand, its own or the default (#817 decision 1). For the admin
-// console's token that is the brand its Account pages are drawn in. It names no sign-in, so the email
+// sends is drawn in that client's brand, its own or the default (#817 decision 1). It names no
+// sign-in, so the email
 // follows the operator's safe mode switch alone (decision 6).
 //
 // It is mounted on the account API after RequireValidSession, which has resolved the claim to a live,

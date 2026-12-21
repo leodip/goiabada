@@ -16,12 +16,11 @@
 // The two things each caller chooses are inputs here, not merges. Each is observable on the wire,
 // so the mapper reads neither from anywhere else, and tests pin both (#387 decision 6):
 //
-//   - the two base URLs the profile and picture claims are built from, which the caller supplies:
-//     /userinfo the ones its handler is constructed with, issuance the ones injected into
-//     TokenIssuer, all from the loaded configuration. The mapper reads no configuration of its
-//     own. That is Mapper.BaseURL, the auth server's, which serves the picture, and
-//     Mapper.BaseURL, which serves both the picture claim and (when Settings.AccountHubEnabled is
-//     true) the profile claim (#1277).
+//   - the auth server base URL and live settings the profile and picture claims are built from,
+//     which the caller supplies: /userinfo the ones its handler is constructed with, issuance the
+//     ones injected into TokenIssuer. The mapper reads no configuration of its own. That is
+//     Mapper.BaseURL, which serves both the picture claim and (when Mapper.Settings.AccountHubEnabled
+//     is true) the profile claim (#1277).
 //   - which of a group's, attribute's or role's two include flags decides. /userinfo reads
 //     IncludeInIDToken at every filter site; issuance reads IncludeInAccessToken in the access
 //     token and IncludeInIDToken in the ID token. That is Mapper.Inclusion.

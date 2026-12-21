@@ -16,8 +16,9 @@ type sessionReader interface {
 }
 
 // PageLanguage draws a signed-in user's pages in their page language: the console's copy of it,
-// which the sign-in reads from the Account API and the profile page keeps current
-// (sessionkeys.PageLanguage). It is the console's half of #631 decision 7, mounted in each
+// which sign-in reads from the Account API and which returning from the launched Profile card or
+// saving one's own admin user Profile page keeps current (sessionkeys.PageLanguage). It is the
+// console's half of #631 decision 7, mounted in each
 // authenticated chain right after SessionHandler, which says whether anyone is signed in.
 //
 // A chosen language wins over everything the locale middleware resolved, ?ui_locales and the

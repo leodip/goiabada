@@ -6,7 +6,8 @@
 // alone: the authenticated-session key with the access token's recorded expiry beside it, and the
 // signed-in user's page language. A live session carries these spellings, so renaming one of the
 // first two signs every administrator out at deploy, and renaming the third puts every signed-in
-// user on Automatic until they sign in again or open their profile. The
+// user on Automatic until they sign in again, save their own user Profile page, or return from the
+// launched Profile card. The
 // auth server stores that session server-side but never opens it, so there is nothing for the two
 // binaries to agree on beyond the session's name, which core/builtin declares (#385).
 //
@@ -37,8 +38,8 @@ const JWTExpiresAt string = "JwtExpiresAt"
 
 // PageLanguage is the console's copy of the signed-in user's page language: the tag of the catalog
 // they chose for Goiabada's own pages, or empty for Automatic. It is read from the Account API at
-// sign-in and again whenever the profile page fetches the profile, and written when the user saves
-// it there or on their own user Profile page as an administrator; every signed-in page reads it, so a save shows on the user's next page without an auth
+// sign-in and when returning with status=done from the console-launched auth server Profile card,
+// and written when an administrator saves their own user Profile page; every signed-in page reads it, so a save shows on the user's next page without an auth
 // server round trip per page (#631 decision 7).
 const PageLanguage string = "PageLanguage"
 

@@ -587,7 +587,7 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// human lifetime. It needs a bound at all because the chain in front of it is short:
 		// PUT /api/v1/account/email stores any well-formed address as pending and mails it a
 		// code, so guessing the code from there buys email_verified: true on an address the
-		// attacker does not control. That change needs the account password too (#404), which
+		// attacker does not control. That change needs a fresh sign-in too (#1278), which
 		// shortens the chain without removing it. Failures only, so a user reading the code
 		// out of their inbox spends nothing (#219).
 		emailVerification: failure("email_verification", countedByTokenUser, 5, 15*time.Minute),

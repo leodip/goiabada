@@ -11,9 +11,10 @@ import (
 	"github.com/leodip/goiabada/core/loopback"
 )
 
-// A client holds two lists of URIs a browser is sent to: its redirect URIs, where an authorization
-// response goes, and its sign-out redirect URIs, where a sign-out may return. The admin API saves
-// both under one rule set — apart from reserved query parameter names, which apply to redirect URIs
+// A client holds three lists of URIs a browser is sent to: its redirect URIs, where an authorization
+// response goes, its sign-out redirect URIs, where a sign-out may return, and its Account return
+// URIs, where an auth server account card may return. The admin API saves all three under one rule
+// set — apart from reserved query parameter names, which apply to redirect URIs
 // only — and each list refuses with its own messages, so a refusal says which list it is about
 // (#147 decision 4, #712 decision 2). The rules live here, and each save passes its list and its
 // list's catalog keys.

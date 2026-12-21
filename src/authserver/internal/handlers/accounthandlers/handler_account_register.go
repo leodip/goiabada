@@ -91,7 +91,7 @@ func RefuseUnavailableRegistration(pageRenderer PageRenderer) func(http.Handler)
 // that is not an id is dropped and not repeated into the page, whatever the visitor put in the query:
 // a length and an alphabet that need no escaping and leave no room to smuggle a URL through. Empty
 // means the page was reached from anywhere else, an emailed link or a bookmark, and its sign-in link
-// leads to the admin console's account page, which starts the console's own sign-in, rather than a
+// leads to the auth server's Account Hub (/account) when enabled (or is omitted when off), rather than a
 // bare /auth/pwd: in a browser holding any other sign-in, an app's open in another tab, that is
 // refused as no longer active and audited as a ceremony mismatch (#812).
 func registrationCeremonyID(r *http.Request) string {

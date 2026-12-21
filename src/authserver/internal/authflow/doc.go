@@ -22,17 +22,20 @@
 //   - Level1Completion, GET /auth/level1completed: checks first that the sign-in's level 1 proof
 //     still stands (checkStepProof), then delivers an authorization error parked by /auth/authorize
 //     or decides whether level 2 is owed (ceremony.StepUpOwed).
-//   - Level2Selection, GET /auth/level2: checks first that the sign-in's level 1 proof still stands
-//     (checkStepProof), then offers the eligible level 2 methods and captures the user's
+//   - Level2Selection, GET and POST /auth/level2: checks first that the sign-in's level 1 proof still
+//     stands (checkStepProof), then offers the eligible level 2 methods and captures the user's
 //     OTP configuration generation.
 //   - OTPPrompt, GET /auth/otp: checks first that the sign-in's level 1 proof still stands
 //     (checkStepProof), then chooses the code form or the enrolment form, and keeps, or mints,
 //     the ceremony's enrolment key; the handler renders the form.
 //   - OTPSubmission, POST /auth/otp: checks first that the sign-in's level 1 proof still stands
-//     (checkStepProof) before using the submitted code or recovery code, then checks the code the
+//     (checkStepProof) before using the submitted code, then checks the code the
 //     handler read from the form, stores the enrolment key as the user's authenticator when the
 //     user is enrolling, and records level 2 on the ceremony, or ends a sign-in whose enrolment can
 //     no longer be stored.
+//   - RecoveryCodePrompt, GET /auth/recovery-code, and RecoveryCodeSubmission, POST
+//     /auth/recovery-code: check that the sign-in's level 1 proof still stands, then verify an
+//     account recovery code as a dedicated level 2 step and record level 2 on the ceremony.
 //   - RecoveryCodesPrompt, GET /auth/recovery-codes, and RecoveryCodesContinuation, POST
 //     /auth/recovery-codes: both check first that the sign-in's level 1 proof still stands
 //     (checkStepProof); GET then takes the enrolment's recovery codes off the ceremony to show

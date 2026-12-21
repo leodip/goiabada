@@ -495,8 +495,7 @@ func RemoveTx(ctx context.Context, db Database, tx *sql.Tx, user *record.User) (
 // statement, not here, and the count a fresh enrolment clears is cleared in Establish's
 // transaction: rebinding is the one path back.
 //
-// Two callers today: authflow.OTPSubmission's already-enrolled arm and the Account API's
-// account deletion.
+// One caller today: authflow.OTPSubmission's already-enrolled arm.
 func VerifyStored(ctx context.Context, db Database, dataCipher *encryption.DataCipher, user *record.User, code string, now time.Time) (VerifyResult, error) {
 	// Before the seed is touched, for the replay's reason: nothing about the refusal
 	// tells the submitter whether the code matched, was replayed, or was never looked at

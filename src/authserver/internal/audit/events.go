@@ -373,7 +373,7 @@ const (
 	EventSentEmailVerificationMessage = "sent_email_verification_message"
 	EventFailedEmailVerificationCode  = "failed_email_verification_code"
 	EventFailedResetPasswordCode      = "failed_reset_password_code"
-	// EventDeletedOwnAccount records a user deleting their own account through the Account API,
+	// EventDeletedOwnAccount records a user deleting their own account from the auth server's account pages,
 	// written after the deletion commits, naming the user by user_id and logged_in_user and never by
 	// address (#783 decision 7). EventDeletedUser keeps meaning an administrator's deletion.
 	EventDeletedOwnAccount = "deleted_own_account"
@@ -620,10 +620,10 @@ const (
 	// by ordinary session housekeeping.
 	EventCrossUserSessionReplaced = "cross_user_session_replaced"
 
-	// EventRecoveryCodesCreated records a new set of recovery codes: with a new authenticator,
-	// beside enabled_otp, at the account API or the sign-in setup. It carries user_id and, from
-	// the account API, logged_in_user; never a code or its hash. Written after the commit (#257
-	// decision 10).
+	// EventRecoveryCodesCreated records a new set of recovery codes: on first level-2 enrollment
+	// (beside enabled_otp) or when a user generates or replaces a set on their Recovery codes
+	// page or through the Account API. It carries user_id and, outside sign-in setup,
+	// logged_in_user; never a code or its hash. Written after the commit (#257 decision 10).
 	EventRecoveryCodesCreated  = "recovery_codes_created"
 	EventRecoveryCodesDeleted  = "recovery_codes_deleted"
 	EventRecoveryCodesDisabled = "recovery_codes_disabled"
@@ -794,8 +794,9 @@ const (
 	// Payload: user_id, the user exported, and logged_in_user, the subject of the token that asked.
 	EventExportedUserData = "exported_user_data"
 
-	// EventExportedOwnUserData records a user's download of their own data through GET
-	// /api/v1/account/export (#782 decision 4), beside an administrator's exported_user_data. It is
+	// EventExportedOwnUserData records a user's download of their own data from /account/data or
+	// through GET /api/v1/account/export (#782 decision 4, #1276), beside an administrator's
+	// exported_user_data. It is
 	// written as that one is: once the answer has been sent, whether or not the caller received all
 	// of it, and never for a refused or failed download.
 	//
@@ -820,7 +821,9 @@ const (
 
 	// EventUpdatedAccountReturnURIs records a successful save of a client's Account return URIs
 	// through PUT /api/v1/admin/clients/{id}/account-return-uris (with client_id and
-	// logged_in_user, emitted even when the saved list is unchanged, #1275).
+	// logged_in_user, emitted even when the saved list is unchanged, #1275), or an addition of
+	// the admin console's Account return URI by `recover --register-admin-console-uris` (with
+	// command recovery.Actor) or auth server startup seeding (with command recovery.StartupActor, #1277).
 	EventUpdatedAccountReturnURIs = "updated_account_return_uris"
 
 	// EventUpdatedClientBackchannelLogout records an administrator's save of a client's
@@ -908,7 +911,7 @@ const (
 // Stored data like the event names: consumers filter on these exact strings, so values here cannot
 // change.
 const (
-	// RememberedBrowserActorSourceSelf identifies a user-bound Account API action.
+	// RememberedBrowserActorSourceSelf identifies a self-service action on the auth server's account pages or the Account API.
 	RememberedBrowserActorSourceSelf = "self"
 	// RememberedBrowserActorSourceAdministrator identifies a user-bound Admin API action, even
 	// when the administrator acts on their own account.

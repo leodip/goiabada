@@ -265,16 +265,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   a page that sets a password shows under the field, built from `api.PasswordRulesResponse`, the
   rules as data the anonymous public settings carry, the length, the kinds of character required and
   whether common passwords and the account's words are refused. The auth server's registration,
-  activation and reset forms and the admin console's change-password, new user and Authentication
+  activation, reset and `/account/password` forms and the admin console's new user and Authentication
   tab pages all call it, so the two applications cannot word the same rules differently; the auth
   server maps a policy to its rules in `internal/apimapping`, from what its validator applies (#550)
 - `phonecountries/` - The phone country list a user picks a phone number's country from: one entry
   per country and E.164 calling code, built once from `countries/`, sorted by country name, with
   `ByUniqueID` its lookup. An entry's id, `<alpha3>_<index>`, is stored on the user row, so the
-  order of a country's codes is stored data (#432). It left core for
-  `authserver/internal/phonecountries` in #344, when no console code read it, and came back in #563
-  so the admin console's two phone pages can build their list from it instead of asking the admin
-  API, which refuses a token carrying `authserver:manage-account` alone
+  order of a country's codes is stored data (#432). Shared by the auth server's `/account/phone`
+  card and the admin console's user Phone page
 - `pkgload/` - The shared loader: `Load` returns a module's packages type-checked for one `Build`
   through `golang.org/x/tools/go/packages`, each build of a module at most once in a process, a
   package that does not load or type-check, or that imports a package of its module `./...` skips,
@@ -561,10 +559,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/recoverycode/` - Account recovery codes (#1259). Generates ten 120-bit codes,
   normalizes input and stores only hashes. `UseRecoveryCode` serializes the single-use claim,
   replay check and consecutive-failure counter under the user lock. At sign-in it rechecks
-  that the user holds a primary accepted by the effective policy. Account deletion calls
-  `UseRecoveryCodeTx` with the row it already locked. Any held Level 2 primary qualifies.
-  Both paths share `verifyLocked`. A refusal commits only the counter and a successful
-  claim rolls back if account deletion fails. `CreateOrReplace` counts
+  that the user holds a primary accepted by the effective policy. `CreateOrReplace` counts
   spent codes too when identifying an existing set. `Delete` and `DeleteTx` report actual
   deletions. An explicit delete clears the counter only when a set existed. Removal of the
   last primary clears it even when no set remains. Every level-2 primary calls `EnsureOnFirstLevel2Tx` with pre-enrollment holdings

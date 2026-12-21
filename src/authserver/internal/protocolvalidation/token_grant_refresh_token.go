@@ -397,9 +397,9 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 	//
 	// consentEveryScope is the client's own rule: every scope is re-checked when the client requires
 	// consent or the token is offline. owed is what is re-checked whatever the client says,
-	// authserver:manage-account to any client but the admin console's, judged on the scope this
-	// refresh would issue, so a refresh narrowed to leave it out drops that scope's special consent
-	// requirement (#509 decision 3).
+	// authserver:manage-account to every client except the admin console's and confidential
+	// Trusted First-Party clients, judged on the scope this refresh would issue, so a refresh
+	// narrowed to leave it out drops that scope's special consent requirement (#509 decision 3, #1278).
 	// A token issued before the upgrade gets no exception: nothing in it tells one obtained with no
 	// consent from one obtained with it. The refusals are a client requiring consent's, and come
 	// before the token is spent. A retired token has already been handed to replay containment

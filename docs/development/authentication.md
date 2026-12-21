@@ -2338,11 +2338,13 @@ and list both in the audit catalog. Before identification use the normalized typ
 digest. Include `user_id` when known. Never digest an empty address. Keep method labels on
 metrics closed over registry IDs.
 
-Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP
-and email changes, account deletion, email verification and its resend, forgot/reset password, self-registration,
-activation, DCR, the authorization endpoint, both methods of which share one admission budget
-per client block (#504), and `POST /auth/logout`, which has its own `logout` budget of 120 a minute
-per client block while the switch is on, #948 decision 5). Credential checks count failures only, so a successful attempt spends
+Applied to credential checks and unauthenticated endpoints (login, OTP, recovery codes, ROPC,
+account credential and email changes, account data export, email verification and its resend,
+forgot/reset password, self-registration, activation, DCR, the authorization endpoint, both methods
+of which share one admission budget per client block (#504), `POST /auth/logout`, which has its own
+`logout` budget of 120 a minute per client block while the switch is on (#948 decision 5), and
+`POST`/`GET /account/launch/{card}`, which share the `account_launch` budget of 120 a minute per
+client block while the switch is on (#1276)). Credential checks count failures only, so a successful attempt spends
 nothing. At the sign-in form and the password grant alike a failure is a wrong password, an
 address with no account or an account with no password yet; a password grant refused after a right
 password (a disabled user, two-factor authentication, a legal document owed) spends none of
@@ -2816,7 +2818,7 @@ password confirmation on the card itself.
     requires typing the user's sign-in identifier from `signinmethods.AccountLabel` via
     `r.PostFormValue("confirmIdentifier")`, trimmed and matched case-insensitively before consuming
     the proof, returning `400` with an inline field error and keeping the proof intact on empty or
-    mismatched input; `accountops.DeleteAccount` runs with `CeremonyVerified: true` and keeps all
+    mismatched input; `accountops.DeleteAccount` runs and keeps all
     in-lock account/session/admin checks).
   - An explicit `flow` query parameter whose `StoredLaunch` is absent or expired renders a
     localized `400` expired-launch refusal and never silently falls back to the Hub. Loop-stopped

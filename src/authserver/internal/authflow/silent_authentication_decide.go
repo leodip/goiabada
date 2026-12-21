@@ -115,11 +115,12 @@ type silentAuthenticationAnswer struct {
 //     off is refused without its stored consent being read, so the answer does not tell an app
 //     that has not proven its identity whether the user approved the real one before (#711
 //     decision 3). A consent is owed when the client requires consent or offline_access is asked
-//     for, or when the scope holds authserver:manage-account and the client is not the admin
-//     console's;
+//     for, or when the scope holds authserver:manage-account and the client is neither the admin
+//     console's nor a confidential Trusted First-Party client;
 //  12. when the client requires consent or offline_access is asked for, a consent covers every
 //     scope, and otherwise it covers authserver:manage-account when the scope holds it and the
-//     client is not the admin console's (userconsent.AlwaysOwed, #509 decision 3).
+//     client is neither the admin console's nor a confidential Trusted First-Party client
+//     (userconsent.AlwaysOwed, #509 decision 3, #1278).
 //
 // The user-facing refusals (steps 2 to 12), their order and their descriptions are documented in
 // the silent checks table on the docs' prompt page.

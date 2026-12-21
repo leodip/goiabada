@@ -976,7 +976,7 @@ and the console read the single ability table in `src/core/abilities`.
   (showing only open entries and omitting empty lists and the Settings heading when none of its
   entries open), and `GET /admin`'s redirect to the first open page in menu order. The user menu
   launches the auth server's 13 account cards via `POST /auth/account/{card}` (gating **Delete
-  account** on `accountDeletionEnabled`) rather than serving retired console `/account/*` pages
+  your account** on `accountDeletionEnabled`) rather than serving retired console `/account/*` pages
   (#1277). Templates check individual abilities with `{{ Can $.ctx "ability-name" }}`, which errors
   on an unknown ability name rather than silently returning false.
 

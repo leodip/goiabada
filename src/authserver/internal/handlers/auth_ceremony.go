@@ -175,9 +175,10 @@ func (b *CeremonyBoundary) answerCeremonyReplaced(w http.ResponseWriter, r *http
 // reached its next step would act on another sign-in and could finish another application's
 // authorization (#246 decision 22).
 //
-//   - A browser holding no ceremony at all is redirected to the account page with a warn line: a
-//     visitor who reaches a step after the ceremony ended has nothing to resume, whatever the
-//     request names.
+//   - A browser holding no ceremony at all is redirected to the auth server's Account Hub (/account)
+//     with a warn line while Account Hub is enabled, or answered with renderCeremonyNoLongerActive
+//     when Account Hub is disabled: a visitor who reaches a step after the ceremony ended has
+//     nothing to resume, whatever the request names.
 //   - A request naming a ceremony the browser does not hold, or none, while it holds others, is
 //     rejectCeremonyMismatch's 400, before the state gate and before anything else is read: a
 //     submission never reaches a credential check and a page load never reaches a step's loads (#79

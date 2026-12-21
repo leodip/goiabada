@@ -101,8 +101,9 @@ func isHTTPSURL(u string) bool {
 }
 
 // AdminConsoleConfig is the peer's configuration as far as the auth server is concerned, which is
-// two values rather than the whole of it. BaseURL is a peer endpoint: the auth server puts it in
-// the links it mails and redirects `/` to it. OAuthClientSecret is the one shared bootstrap
+// two values rather than the whole of it. BaseURL is a peer endpoint: the auth server redirects
+// `/` to it, allows its origin to load brand fonts, and registers its URIs on the admin console
+// client. OAuthClientSecret is the one shared bootstrap
 // secret -- goiabada-setup writes GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET into both services'
 // environment blocks, the auth server seeds the admin console's client row with it, and the admin
 // console authenticates with it. Neither is the peer's own listener, logging or session

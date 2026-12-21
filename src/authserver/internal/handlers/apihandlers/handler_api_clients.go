@@ -911,8 +911,8 @@ func HandleClientSecretGet(
 		}
 
 		// Only authserver:manage reads an administrator client's secret, which is signing in as it
-		// (#402 decisions 1 and 8), or the secret of a client listed for the authserver resource's
-		// tokens (#676 decision 14).
+		// (#402 decisions 1 and 8), a Trusted First-Party client's secret (#1278), or the secret of a
+		// client listed for the authserver resource's tokens (#676 decision 14).
 		if !clientCredentialsCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
