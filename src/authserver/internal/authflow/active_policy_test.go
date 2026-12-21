@@ -247,6 +247,7 @@ func TestActivePolicy_Level2SelectionUsesActiveSettingsAndRefusesUnusable(t *tes
 		{"choose setup", false, false, record.ACRLevel2Mandatory, ceremony.AuthStateRequiresLevel2, "security_key", "/auth/key/setup"},
 		{"change setup", false, false, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "security_key", "/auth/key/setup"},
 		{"switch held method", true, true, record.ACRLevel2Optional, ceremony.AuthStateLevel2OTP, "security_key", "/auth/key"},
+		{"choose already-active method", true, true, record.ACRLevel2Optional, ceremony.AuthStateLevel2OTP, signinmethods.IDOTP, ""},
 		{"no setup when holding another method", true, false, record.ACRLevel2Mandatory, ceremony.AuthStateLevel2OTP, "security_key", ""},
 		{"no optional setup", false, false, record.ACRLevel2Optional, ceremony.AuthStateRequiresLevel2, "security_key", ""},
 		{"recovery for key alone", false, true, record.ACRLevel2Mandatory, "level2_key", "recovery_code", "/auth/recovery-code"},
@@ -261,9 +262,16 @@ func TestActivePolicy_Level2SelectionUsesActiveSettingsAndRefusesUnusable(t *tes
 			client := &record.Client{ID: 1, ClientIdentifier: "app", DefaultACRLevel: tc.target}
 			db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
 			db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
-			ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c1", ClientID: "app"})
+			req := ceremony.Request{CeremonyID: "c1", ClientID: "app"}
+			if tc.from == ceremony.AuthStateLevel2OTP {
+				req.RememberBrowserMaxDays = 30
+			}
+			ac := ceremony.NewAuthContext(req)
 			ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-time.Minute))
 			ac.AuthState = tc.from
+			if tc.from == ceremony.AuthStateLevel2OTP {
+				ac.RememberBrowserOffer = &ceremony.RememberBrowserOffer{OfferID: "offer-1", DisplayedDays: 14}
+			}
 			if tc.choice == "recovery_code" && (tc.key || tc.otp) {
 				count := 0
 				if tc.want != "" {
@@ -291,6 +299,9 @@ func TestActivePolicy_Level2SelectionUsesActiveSettingsAndRefusesUnusable(t *tes
 				assert.Empty(t, browser.saves)
 				assert.Equal(t, tc.from, ac.AuthState)
 				assert.Empty(t, res.NextStep)
+				if tc.from == ceremony.AuthStateLevel2OTP {
+					assert.NotNil(t, ac.RememberBrowserOffer)
+				}
 				if tc.want == "picker" {
 					require.Len(t, res.Choices, 2)
 					assert.Equal(t, "security_key", res.Choices[0].Method.ID())
@@ -300,9 +311,76 @@ func TestActivePolicy_Level2SelectionUsesActiveSettingsAndRefusesUnusable(t *tes
 				assert.Len(t, browser.saves, 1)
 				assert.Equal(t, tc.want, res.NextStep)
 				assert.Empty(t, ac.OTPKeyURL)
+				if tc.from == ceremony.AuthStateLevel2OTP {
+					assert.Nil(t, ac.RememberBrowserOffer)
+				}
 			}
 		})
 	}
+
+	t.Run("explicit otp selection under optional target does not skip with remembered browser cookie", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		secret := rememberedbrowser.MintSecret()
+		user := &record.User{
+			ID:                  7,
+			Enabled:             true,
+			PasswordHash:        "hash",
+			OTPEnabled:          true,
+			OTPSecretEncrypted:  []byte("enc-secret"),
+			EmailVerified:       true,
+			AuthStateGeneration: 1,
+			Level2Generation:    2,
+		}
+		client := &record.Client{
+			ID:                     1,
+			ClientIdentifier:       "app",
+			DefaultACRLevel:        record.ACRLevel2Optional,
+			AllowRememberedBrowser: true,
+		}
+		entry := &record.RememberedBrowser{
+			ID:                  44,
+			UserID:              user.ID,
+			ManagementID:        "0123456789abcdef0123456789abcdef",
+			CreatedAt:           now.Add(-2 * time.Hour),
+			ExpiresAt:           now.Add(20 * 24 * time.Hour),
+			AuthStateGeneration: user.AuthStateGeneration,
+			Level2Generation:    user.Level2Generation,
+		}
+		db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+		db.On("GetRememberedBrowserBySecretHash", mock.Anything, (*sql.Tx)(nil), secret.Digest()).Return(entry, nil).Maybe()
+
+		req := ceremony.Request{
+			CeremonyID:             "c-rb-explicit",
+			ClientID:               "app",
+			RememberBrowserMaxDays: 30,
+		}
+		req.SetTargetACRLevel(record.ACRLevel2Optional)
+		ac := ceremony.NewAuthContext(req)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-time.Minute))
+		ac.AuthState = ceremony.AuthState("level2_key")
+
+		settings := &record.Settings{
+			RememberBrowserEnabled:      true,
+			RememberBrowserLifetimeDays: 30,
+			SignInMethodsLevel1:         `["pwd"]`,
+			SignInMethodsLevel2:         `["security_key","otp"]`,
+		}
+		browser := &activePolicyRememberBrowserStub{secret: secret, hasCookie: true}
+		trustedRB := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
+		op := NewLevel2Selection(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, trustedRB).
+			WithRegistry(reg).WithNow(func() time.Time { return now })
+
+		res, err := op.Select(t.Context(), browser, settings, ac, "", func() string { return signinmethods.IDOTP })
+		require.NoError(t, err)
+		require.NoError(t, res.SaveErr)
+		assert.False(t, res.Refused)
+		assert.Equal(t, "/auth/otp", res.NextStep)
+		assert.Equal(t, ceremony.AuthStateLevel2OTP, ac.AuthState)
+		assert.Nil(t, ac.RememberBrowserSkip)
+		assert.Len(t, browser.saves, 1)
+		db.AssertNotCalled(t, "GetRememberedBrowserBySecretHash", mock.Anything, mock.Anything, mock.Anything)
+	})
 
 	t.Run("unusable level 2 refuses even for optional target", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)

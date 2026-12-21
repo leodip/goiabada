@@ -31,8 +31,9 @@ import (
 type noticeRoute struct {
 	name string
 	// An OTP change can also create or delete recovery codes.
-	email *emailtemplate.Email
-	codes *emailtemplate.Email
+	email    *emailtemplate.Email
+	codes    *emailtemplate.Email
+	wantBody string
 	// arm stubs the change for before, the user the request reads first, and returns the handler
 	// and the request that make it.
 	arm func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
@@ -117,6 +118,17 @@ func noticeRoutes() []noticeRoute {
 					recoveryNoticeRequest(t, passwordNoticeSettings())
 			},
 		},
+		{
+			name: "recovery codes removed on the account", email: emailtemplate.RecoveryCodesRemoved,
+			wantBody: `{"success":true}`,
+			user:     recoveryNoticeUser,
+			arm: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, before *record.User,
+				jobs *heldJobs, pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) (http.Handler, *http.Request) {
+				stubDeleteRecoveryCodes(database, auditLogger, before)
+				return recoveryDeleteNoticeHandler(database, auditLogger, jobs, pageRenderer, emailSender),
+					recoveryDeleteNoticeRequest(t, passwordNoticeSettings())
+			},
+		},
 	}
 }
 
@@ -144,7 +156,7 @@ func TestCredentialNotices_ACommittedChangeIsToldWhenItsResponseCannotBeRead(t *
 	routes := noticeRoutes()
 	for _, route := range routes {
 		if route.email == emailtemplate.PasswordChanged || route.email == emailtemplate.RecoveryCodesReplaced ||
-			route.email == emailtemplate.AccountDeletedByAdministrator {
+			route.email == emailtemplate.RecoveryCodesRemoved || route.email == emailtemplate.AccountDeletedByAdministrator {
 			// Answered from what was read before the change, or with no read at all: no read after
 			// it to fail.
 			continue
@@ -221,6 +233,9 @@ func TestCredentialNotices_GoToTheRowTheChangeCommittedBeside(t *testing.T) {
 				handler.ServeHTTP(rr, req)
 
 				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				if route.wantBody != "" {
+					assert.JSONEq(t, route.wantBody, rr.Body.String())
+				}
 				if !tc.wantSent {
 					assert.Empty(t, jobs.jobs, "the address the change committed beside is unverified")
 					return

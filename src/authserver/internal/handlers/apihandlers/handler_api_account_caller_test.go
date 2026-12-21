@@ -95,6 +95,9 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 		"HandleAccountRecoveryCodesPost": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountRecoveryCodesPost(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), heldNotifier(t, &heldJobs{}))
 		},
+		"HandleAccountRecoveryCodesDelete": func(t *testing.T) http.HandlerFunc {
+			return HandleAccountRecoveryCodesDelete(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t), heldNotifier(t, &heldJobs{}))
+		},
 		"HandleAccountSessionsGet": func(t *testing.T) http.HandlerFunc {
 			return HandleAccountSessionsGet(datamocks.NewDatabase(t))
 		},
@@ -103,7 +106,7 @@ func TestAccountHandlers_ACallerWithoutATokenOrSubjectIsAWiringFault(t *testing.
 		},
 	}
 	// The account API handlers covered by this guard check (POST /api/v1/account/deletion retired in #1278).
-	require.Len(t, handlers, 25)
+	require.Len(t, handlers, 26)
 
 	callers := map[string]func(r *http.Request) *http.Request{
 		"no validated token": func(r *http.Request) *http.Request { return r },

@@ -66,6 +66,28 @@ func recoveryNoticeRequest(t *testing.T, settings *record.Settings) *http.Reques
 	return withNoticeContext(recoveryCodesPostRequest(t), settings)
 }
 
+func stubDeleteRecoveryCodes(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, user *record.User) {
+	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+	datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
+	database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+	database.On("DeleteUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(true, nil).Once()
+	database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, recoveryCodesTx, user.ID).Return(nil).Once()
+	auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesDeleted, mock.Anything).Return().Once()
+}
+
+func recoveryDeleteNoticeHandler(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, jobs *heldJobs,
+	pageRenderer *handlersmocks.PageRenderer, emailSender *accounthandlersmocks.EmailSender) http.Handler {
+	return HandleAccountRecoveryCodesDelete(database, auditLogger,
+		accountnotice.New(pageRenderer, emailSender, jobs))
+}
+
+func recoveryDeleteNoticeRequest(t *testing.T, settings *record.Settings) *http.Request {
+	t.Helper()
+	req := recoveryCodesPostRequest(t)
+	req.Method = http.MethodDelete
+	return withNoticeContext(req, settings)
+}
+
 func TestHandleAccountRecoveryCodesPost_TellsTheUserANewSetWasMade(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -211,4 +233,51 @@ func TestHandleAccountRecoveryCodesPost_AFailedNoticeIsOneErrorRecord(t *testing
 	assert.Equal(t, otpNoticeRequestID, records[0].Attrs["request_id"])
 	assert.Equal(t, user.ID, records[0].Attrs["user_id"])
 	assert.NotContains(t, capture.Text(), recoveryNoticeAddress, "the record names no address")
+}
+
+func TestHandleAccountRecoveryCodesDelete_RollbackSendsNoNoticeOrAudit(t *testing.T) {
+	cases := []struct {
+		name    string
+		arrange func(database *datamocks.Database, user *record.User)
+	}{
+		{
+			name: "DeleteUserRecoveryCodes fails",
+			arrange: func(database *datamocks.Database, user *record.User) {
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+				database.On("DeleteUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).
+					Return(false, errors.New("delete failed")).Once()
+			},
+		},
+		{
+			name: "ClearUserRecoveryCodeConsecutiveFailures fails",
+			arrange: func(database *datamocks.Database, user *record.User) {
+				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
+				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, recoveryCodesTx, user.ID).Return(user, nil).Once()
+				database.On("DeleteUserRecoveryCodes", mock.Anything, recoveryCodesTx, user.ID).Return(true, nil).Once()
+				database.On("ClearUserRecoveryCodeConsecutiveFailures", mock.Anything, recoveryCodesTx, user.ID).
+					Return(errors.New("clear failed")).Once()
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			jobs := &heldJobs{}
+			user := recoveryNoticeUser(t)
+			tc.arrange(database, user)
+
+			rr := httptest.NewRecorder()
+			recoveryDeleteNoticeHandler(database, auditLogger, jobs, handlersmocks.NewPageRenderer(t), accounthandlersmocks.NewEmailSender(t)).
+				ServeHTTP(rr, recoveryDeleteNoticeRequest(t, passwordNoticeSettings()))
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+			assert.Empty(t, jobs.jobs, "no notice is handed off on rollback")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }

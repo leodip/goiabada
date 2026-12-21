@@ -311,11 +311,15 @@ func TestUserRecoveryCodeExists(t *testing.T) {
 func TestRecoveryCodeConsecutiveFailures(t *testing.T) {
 	ctx := context.Background()
 	user := createTestUser(t)
+	staleUser, err := database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	require.Zero(t, staleUser.RecoveryCodeConsecutiveFailures)
+
 	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		for i := 1; i <= 101; i++ {
-			disabled, err := database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
-			if err != nil {
-				return err
+			disabled, incErr := database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
+			if incErr != nil {
+				return incErr
 			}
 			assert.Equal(t, i == 100, disabled, "attempt %d", i)
 		}
@@ -325,6 +329,32 @@ func TestRecoveryCodeConsecutiveFailures(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 100, current.RecoveryCodeConsecutiveFailures)
 	assert.Zero(t, current.OTPConsecutiveFailures)
+
+	_, err = database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, nil, user.ID)
+	require.Error(t, err, "incrementing outside a transaction must be refused")
+	require.Error(t, database.ClearUserRecoveryCodeConsecutiveFailures(ctx, nil, user.ID),
+		"clearing outside a transaction must be refused")
+	require.Error(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		_, incErr := database.IncrementUserRecoveryCodeConsecutiveFailures(ctx, tx, 0)
+		return incErr
+	}), "incrementing with a zero user id must be refused")
+	require.Error(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		return database.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, 0)
+	}), "clearing with a zero user id must be refused")
+
+	current, err = database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 100, current.RecoveryCodeConsecutiveFailures,
+		"refused increment and clear calls must leave the stored count at 100")
+
+	staleUser.GivenName = "edited-" + staleUser.GivenName
+	require.NoError(t, database.UpdateUser(ctx, nil, staleUser), "UpdateUser")
+	current, err = database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 100, current.RecoveryCodeConsecutiveFailures,
+		"UpdateUser must not clobber recovery_code_consecutive_failures")
+	assert.Equal(t, staleUser.GivenName, current.GivenName)
+
 	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		return database.ClearUserRecoveryCodeConsecutiveFailures(ctx, tx, user.ID)
 	}))
