@@ -36,7 +36,7 @@ The web app where you manage clients, users, groups, roles, resources, permissio
 
 ### Administrator
 
-A user, group or client with an [administrative permission](/concepts/resources-and-permissions/#the-authserver-resource), such as `authserver:manage`, held directly, through a [role](#role) or through a [group](#group). The admin console's own client and any client allowed to request administrative scopes are also administrators (and [Trusted First-Party](/concepts/clients/#trusted-first-party) clients are guarded by the same `authserver:manage` target policy). See [Administrators](/reference/api/administrators/).
+A user, group or client with an [administrative permission](/concepts/resources-and-permissions/#the-authserver-resource), such as `authserver:manage`, held directly, through a [role](#role) or through a [group](#group). The admin console's own client and any client allowed to request administrative scopes are also administrators, and only an administrator with `authserver:manage` can change or delete a [Trusted First-Party](/concepts/clients/#trusted-first-party) client or read its secret. See [Administrators](/reference/api/administrators/).
 
 ### AMR
 

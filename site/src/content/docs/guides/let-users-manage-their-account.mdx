@@ -54,7 +54,7 @@ A card launch sends the browser to one focused page on the auth server—drawn i
 
 If your app can't submit a top-level form, you can send the same parameters on `GET /account/launch/{card}`. The auth server redirects immediately to the card with an opaque `flow` parameter so the ID token stays off the card's URL, though a GET launch still leaves `id_token_hint` in browser history and proxy logs.
 
-An expired ID token still works as `id_token_hint` (its signature, issuer and audience are checked, and `aud` must match `client_id`). A confidential client can also encrypt `id_token_hint` with a key derived from its client secret, using the same scheme as [encrypting the logout hint](/reference/endpoints/logout/#encrypting-the-hint).
+An expired ID token still works as `id_token_hint` (its signature, issuer and audience are checked, and `aud` must match `client_id`). A confidential client can also encrypt `id_token_hint` with a key derived from its client secret, using the same scheme as [encrypting the sign-out hint](/reference/endpoints/logout/#encrypting-the-hint).
 
 ### Available cards
 

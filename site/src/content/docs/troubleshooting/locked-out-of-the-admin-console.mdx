@@ -48,7 +48,7 @@ The auth server and every other client keep working.
 
 The auth server reads `GOIABADA_ADMIN_EMAIL` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. On every later start they do nothing, so the password you set there is refused at sign-in with "Authentication failed.", and the old one still works.
 
-Sign in with the password the administrator had, and change it on the auth server's **Password** page (`/account/password`). If nobody knows it any more, see the next section.
+Sign in with the password the administrator had, and change it on the auth server's **Change password** page (`/account/password`). If nobody knows it any more, see the next section.
 
 ## The last administrator can't sign in
 
@@ -110,7 +110,7 @@ One run can combine several flags. Type the new password at the first line, wher
 When you don't need a new password, leave out the first line, the pipe and `--password-stdin`.
 
 <Aside type="danger">
-**Don't give the password with `--password` on a server.** A password on the command line is kept in the shell's history and shown in the process list while the command runs. `sudo` writes its whole command line to the system log, and with an audit policy, the Kubernetes API server writes a `kubectl exec` command to its audit log. Keep `--password` for a script that has no other way to pass it, and when it was used, change the password on the auth server's **Password** page (`/account/password`) once the administrator is back in.
+**Don't give the password with `--password` on a server.** A password on the command line is kept in the shell's history and shown in the process list while the command runs. `sudo` writes its whole command line to the system log, and with an audit policy, the Kubernetes API server writes a `kubectl exec` command to its audit log. Keep `--password` for a script that has no other way to pass it, and when it was used, change the password on the auth server's **Change password** page (`/account/password`) once the administrator is back in.
 </Aside>
 
 The recovery doesn't reset the limits on wrong passwords. If the sign-in page then says "Too many attempts", first stop whatever is still making attempts. [Too many attempts or 429](/troubleshooting/too-many-attempts-or-429/) says which limits a restart of the auth server resets and which only time does.

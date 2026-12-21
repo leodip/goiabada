@@ -223,7 +223,7 @@ New clients start at `urn:goiabada:level2_optional`. The field shows only while 
 
 The default is a floor. An authorization request can ask for a stronger level with `acr_values`, but never a weaker one: the auth server uses the stronger of the two. A sign-in keeps the level it started with.
 
-To require two different factor kinds, see [Require two-factor authentication](/guides/require-two-factor-authentication/).
+To require two different [factor kinds](/concepts/glossary/#factor-kind), see [Require two-factor authentication](/guides/require-two-factor-authentication/).
 
 ## Sign-in methods
 
@@ -274,7 +274,7 @@ Each switch leaves an `updated_client_administrative_scopes` event in the [audit
 
 Mark a client **Trusted First-Party** only when it's your own application building custom self-service account screens on top of the Tier 2 [Account API](/reference/api/authentication/#which-tokens-each-api-accepts). For most apps, launch the auth server's [account cards](/guides/let-users-manage-their-account/) instead—no switch or scope is required.
 
-Turn on **Trusted First-Party** on the client's **Settings** tab, click **Save**, and confirm with **Save**, or call [`PUT /api/v1/admin/clients/{id}/trusted-first-party`](/reference/api/admin/operations/updateclienttrustedfirstparty/). Only an administrator with `authserver:manage` can switch it, on or off.
+Turn on **Trusted first-party client** on the client's **Settings** tab, click **Save**, and confirm with **Save**, or call [`PUT /api/v1/admin/clients/{id}/trusted-first-party`](/reference/api/admin/operations/updateclienttrustedfirstparty/). Only an administrator with `authserver:manage` can switch it, on or off.
 
 - **New clients start off**, including self-registered clients. The admin console's own client (`admin-console-client`) can never be marked Trusted First-Party.
 - **Tier 2 Account API access.** A Trusted First-Party client can call Tier 2 Account API routes for non-administrator accounts (administrator accounts are refused with `403 ADMIN_ACCOUNT_NOT_ALLOWED`). Switching it on or off takes effect immediately on already-issued access tokens, and existing `authserver:manage-account` consents are reused without prompting again.

@@ -59,7 +59,7 @@ To open the **Admin** pages, a user needs any of the sixteen administrative perm
 
 The admin console's client starts at **Level 2** with **Allow remembering a browser** on. To require a code for everyone who signs in to the console, see [Require a code for administrators](/guides/require-two-factor-authentication/#require-a-code-for-administrators).
 
-The auth server seeds the account from `GOIABADA_ADMIN_EMAIL`, `GOIABADA_ADMIN_USERNAME` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. Changing them later does nothing, so change your password on the auth server's **Password** page (`/account/password`). Changed them and can't sign in? See [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/).
+The auth server seeds the account from `GOIABADA_ADMIN_EMAIL`, `GOIABADA_ADMIN_USERNAME` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. Changing them later does nothing, so change your password on the auth server's **Change password** page (`/account/password`). Changed them and can't sign in? See [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/).
 
 The admin console's home page also links to the auth server's discovery document, at `/.well-known/openid-configuration` on the auth server, such as `http://localhost:9090/.well-known/openid-configuration`. It lists the auth server's endpoints, scopes and claims, and every OpenID Connect library can configure itself from it.
 
