@@ -265,7 +265,7 @@ Turn on **Trusted First-Party** on the client's **Settings** tab, click **Save**
 
 - **New clients start off**, including self-registered clients. The admin console's own client (`admin-console-client`) can never be marked Trusted First-Party.
 - **Tier 2 Account API access.** A Trusted First-Party client can call Tier 2 Account API routes for non-administrator accounts (administrator accounts are refused with `403 ADMIN_ACCOUNT_NOT_ALLOWED`). Switching it on or off takes effect immediately on already-issued access tokens, and existing `authserver:manage-account` consents are reused without prompting again.
-- **Consent exemption for confidential clients.** When a confidential Trusted First-Party client has **Ask users for consent** off, requesting `authserver:manage-account` doesn't show the consent screen. A public Trusted First-Party client still triggers the mandatory `authserver:manage-account` consent screen. Switching Trusted First-Party off causes refreshes renewing `authserver:manage-account` without stored consent to fail with `invalid_grant` until the user consents once.
+- **Consent exemption for confidential clients.** Confidential Trusted First-Party clients with **Ask users for consent** off skip the mandatory `authserver:manage-account` consent screen; see [Consent required](#consent-required).
 
 <Aside type="danger">
 **A Trusted First-Party client is a privileged target.** Changing its settings, reading its secret or deleting it requires `authserver:manage`. Enable this only for first-party apps you control.

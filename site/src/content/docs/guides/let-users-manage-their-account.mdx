@@ -15,7 +15,7 @@ Goiabada offers three ways to do it, and you can combine them:
 | **Account Hub** | Letting users reach all self-service pages at `/account` on the auth server, including from off-the-shelf OpenID Connect apps | None | Yes |
 | **Account API** | Building your own account screens inside your app: Tier 1 for profile data (any client), Tier 2 for security-sensitive actions ([Trusted First-Party](/concepts/clients/#trusted-first-party) clients only) | `authserver:manage-account` | Tier 1 only (Tier 2 refuses administrators) |
 
-For security-sensitive changes, launching a single card on the auth server is the simplest option: the auth server handles fresh authentication, step-up codes, branding and return navigation itself, and your app never handles credentials or needs `authserver:manage-account`. Account deletion is available only through the auth server's card (and the Account Hub), never through the Account API.
+For security-sensitive changes, launching a single card on the auth server is the simplest option: the auth server handles fresh authentication, step-up codes, branding and return navigation itself, and your app never handles credentials or needs `authserver:manage-account`.
 
 ## Launch an account card
 
@@ -82,12 +82,7 @@ The auth server serves a full self-service Account Hub at `/account` (such as `h
 
 ## Build your own UI with the Account API
 
-If you want account screens inside your own app, ask for `authserver:manage-account` when the user signs in and call the [Account API](/reference/api/authentication/#call-the-account-api). The API is split into two tiers:
-
-- **Tier 1** works for any client, and for administrators too: profile, profile picture, phone, address, legal-document acceptances, recovery-code status and sign-out preparation.
-- **Tier 2** requires your client to have [**Trusted First-Party**](/concepts/clients/#trusted-first-party) turned on under **Admin**, **Clients**, **Settings** (settable only by a full administrator holding `authserver:manage`), and refuses administrator accounts with `403 ADMIN_ACCOUNT_NOT_ALLOWED`.
-  - **Tier 2a** covers sessions, remembered browsers, connected applications, consents, and email-verification follow-ups (the email follow-ups also refuse tokens issued via a remembered browser).
-  - **Tier 2b** covers email address, sign-in username, password, two-factor authentication, recovery-code generation/deletion, and personal-data export.
+If you want account screens inside your own app, ask for `authserver:manage-account` when the user signs in and call the [Account API](/reference/api/authentication/#call-the-account-api). Tier 1 works for any client (administrators included). Tier 2 requires turning on **Trusted first-party client** on the client's **Settings** tab (see [Trusted First-Party](/concepts/clients/#trusted-first-party)) and refuses administrator accounts. See [Which tokens each API accepts](/reference/api/authentication/#which-tokens-each-api-accepts) for the full Tier 1, Tier 2a and Tier 2b lists.
 
 <Aside type="note">
 Account deletion isn't exposed on the Account API. Even in a Trusted First-Party app, launch `/account/launch/delete` to let users delete their account.
@@ -95,17 +90,7 @@ Account deletion isn't exposed on the Account API. Even in a Trusted First-Party
 
 ### Fresh sign-in confirmation for Tier 2b
 
-Tier 2b operations accept no confirmation password in the request body—sending `password` or `currentPassword` (in any letter case) is refused with `400 PASSWORD_FIELD_NOT_ACCEPTED`. Instead, they require a token from a recent sign-in (`auth_time` within 5 minutes), at least `urn:goiabada:level2_optional`, and without `remembered_browser` in `amr`.
-
-When a token doesn't satisfy those checks, the auth server answers `401 Unauthorized` with an [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470.html) `WWW-Authenticate` challenge:
-
-```http
-HTTP/1.1 401 Unauthorized
-WWW-Authenticate: Bearer realm="goiabada", error="insufficient_user_authentication", error_description="This endpoint requires a more recent sign-in, or a stronger one.", acr_values="urn:goiabada:level2_optional", max_age="300", DPoP realm="goiabada", algs="ES256 ES384 ES512 PS256 PS384 PS512 RS256 RS384 RS512 Ed25519 EdDSA"
-Content-Type: application/json
-
-{"error_code":"INSUFFICIENT_USER_AUTHENTICATION","error_description":"This endpoint requires a more recent sign-in, or a stronger one."}
-```
+Tier 2b operations confirm identity with a [recent sign-in](/reference/api/authentication/#a-recent-sign-in) instead of a password in the request body, answering `401 Unauthorized` (`INSUFFICIENT_USER_AUTHENTICATION`) when the token's sign-in is too old, below `urn:goiabada:level2_optional`, or marked `remembered_browser` in [`amr`](/concepts/acr-and-amr/#methods).
 
 <Steps>
 

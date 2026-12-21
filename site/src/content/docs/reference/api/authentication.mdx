@@ -92,14 +92,7 @@ The Account API acts on the account of the user the token was issued for, so it 
 
 </Steps>
 
-Every user holds the `manage-account` permission from the moment they're created, and it isn't an administrative permission, so your client needs no permission of its own, and no allowance, to ask for it. Unless your client is a confidential [Trusted First-Party](/concepts/clients/#trusted-first-party) client with **Ask users for consent** off, the consent screen is shown the first time each user signs in asking for `authserver:manage-account`—and again if they untick it or disconnect your app on their account's **Applications** page. [Add sign-in to a web app](/guides/add-sign-in-to-a-web-app/) covers the sign-in itself, PKCE included.
-
-Until a user has approved it (or while the client isn't confidential Trusted First-Party with consent off), your app can't get the scope without them:
-
-- a `prompt=none` request asking for it is answered `consent_required`;
-- a refresh renewing it is refused with `invalid_grant`, and the refresh token isn't spent, so a refresh whose `scope` leaves `authserver:manage-account` out still works.
-
-A session or a live refresh token from an earlier authorization-code sign-in—or one issued while the client was confidential Trusted First-Party before that switch was turned off—can encounter these checks until the user approves the scope. Send the user through an ordinary sign-in: they approve once, and the refreshes after it work. So do silent requests, unless your client is public with [**Remember consent**](/concepts/clients/#consent-required) off. Refresh tokens from the [password grant](/legacy-flows/ropc/) don't need this consent.
+Every user holds the `manage-account` permission from the moment they're created, and it isn't an administrative permission, so your client needs no permission of its own, and no allowance, to ask for it. Unless your client is a confidential client marked [**Trusted first-party client**](/concepts/clients/#trusted-first-party) with **Ask users for consent** off, the user approves `authserver:manage-account` on the consent screen before your app can get or refresh it—see [Consent required](/concepts/clients/#consent-required) for the full rule. [Add sign-in to a web app](/guides/add-sign-in-to-a-web-app/) covers the sign-in itself, PKCE included.
 
 ## Change a user's account from your app
 
@@ -138,7 +131,7 @@ The Account API is split into two tiers:
 
 ## A recent sign-in
 
-Tier 2b Account API operations confirm identity with a fresh sign-in rather than a password in the request body (sending `password` or `currentPassword` is refused with `400 PASSWORD_FIELD_NOT_ACCEPTED`). The token's sign-in must meet all three conditions, checked before rate limiting:
+Tier 2b Account API operations confirm identity with a fresh sign-in rather than a password in the request body (sending `password` or `currentPassword` is refused with `400 PASSWORD_FIELD_NOT_ACCEPTED`). The token's sign-in must meet all three conditions:
 
 - `auth_time` is within the last 300 seconds;
 - `acr` is `urn:goiabada:level2_optional` or higher;
@@ -150,7 +143,7 @@ The nine Tier 2b operations are:
 - email changes and removal: `PUT /api/v1/account/email` and `DELETE /api/v1/account/email`;
 - personal data download: `GET /api/v1/account/export`.
 
-For the three Tier 2a email follow-up operations (`DELETE /api/v1/account/email/pending`, `POST /api/v1/account/email/verification/send` and `POST /api/v1/account/email/verification`), only the `amr` check applies—there's no sign-in age limit (on `send` and `verification`, the rate limiter runs first). The remaining Tier 2a operations (sessions, remembered browsers, connected clients and consents) and all Tier 1 operations skip this check.
+For the three Tier 2a email follow-up operations (`DELETE /api/v1/account/email/pending`, `POST /api/v1/account/email/verification/send` and `POST /api/v1/account/email/verification`), only the `amr` check applies—there's no sign-in age limit. The remaining Tier 2a operations (sessions, remembered browsers, connected clients and consents) and all Tier 1 operations skip this check.
 
 For the Admin API, [administrator verification](/guides/require-two-factor-authentication/#administrator-verification) applies after the permission check. Client credentials tokens are unaffected. Read or set `adminVerification` with `GET` or `PUT /api/v1/admin/settings/remember-browser`. Omitting it on update preserves the current policy.
 

@@ -64,7 +64,7 @@ Check `acr` for the policy so your app keeps working when the accepted methods c
 
 **At `urn:goiabada:level2_optional`, check whether `amr` contains `mfa` before relying on a second factor.** The user might have no accepted second method or might have skipped the code.
 
-With the default methods, `urn:goiabada:level2_mandatory` requires two different factor kinds. If your app needs that guarantee regardless of the [methods chosen](/guides/require-two-factor-authentication/#choose-methods-for-level-2), check for `mfa` too. Checking for `otp` alone or requiring an exact match with `["pwd", "otp", "mfa"]` would exclude users who entered a recovery code.
+With the default methods, `urn:goiabada:level2_mandatory` requires two different factor kinds. If your app needs that guarantee regardless of the [methods chosen](/guides/choose-how-users-sign-in/), check for `mfa` too. Checking for `otp` alone or requiring an exact match with `["pwd", "otp", "mfa"]` would exclude users who entered a recovery code.
 
 Tokens from a refresh token—session-bound and offline alike—carry the `acr`, `amr` and `auth_time` of the sign-in they came from, even if the session later steps up to a second factor or a remembered browser is forgotten ([RFC 9068 section 2.2.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1), [OpenID Connect Core 1.0 section 12.2](https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse)). Tokens from the [password grant](/legacy-flows/ropc/) carry `urn:goiabada:level1` and `["pwd"]`.
 

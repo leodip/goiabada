@@ -8508,7 +8508,7 @@ paths:
       description: |
         Cancel an active pending email change for the authenticated user, clearing `pendingEmail`
         and its verification code while leaving the account's current `email` and `emailVerified`
-        unchanged. Requires no password and works whether or not SMTP is enabled.
+        unchanged. Works whether or not SMTP is enabled.
 
         When no pending email change is active (including one that has lapsed after 24 hours),
         answers 200 with the user as stored and changes nothing, leaving any verification code
@@ -8916,7 +8916,7 @@ paths:
       description: |
         Tier 1: returns whether the user can generate recovery codes, how many exist and remain
         unused, and whether verification is locked out. Accepts remembered-browser grants,
-        non-Trusted First-Party clients, and administrator accounts. No password is required.
+        non-Trusted First-Party clients, and administrator accounts.
         This operation never returns the codes themselves.
       operationId: getAccountRecoveryCodes
       responses:

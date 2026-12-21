@@ -7,19 +7,11 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This guide shows you how to require [two-factor authentication](/concepts/glossary/#two-factor-authentication) for your app or the admin console.
 
-## Choose methods for level 2
-
-Under [**Sign-in methods**](/guides/choose-how-users-sign-in/), choose level 2 methods that prove a different [factor kind](/concepts/glossary/#factor-kind) from the first step. The defaults pair **Password** (knowledge) with **Authenticator app** (possession).
-
-When the console warns that the levels share a factor kind, check the combinations you allow. If both methods prove only the same kind, [`amr`](/concepts/acr-and-amr/#methods) omits `mfa`.
-
-The client's [ACR level](/concepts/acr-and-amr/#levels) decides when the second step is required. Use **Level 3** to require it for everyone.
-
 ## Require a code for your app
 
 <Steps>
 
-1. In the admin console, open your client under **Admin**, **Clients**. On the **Settings** tab, set **Default ACR level** to **Level 3**, which is `urn:goiabada:level2_mandatory`, and click **Save**. Sign-ins that start after the change use it.
+1. In the admin console, open your client under **Admin**, **Clients**. On the **Settings** tab, set **Default ACR level** to **Level 3** (`urn:goiabada:level2_mandatory`, the strongest [ACR level](/concepts/acr-and-amr/#levels)), and click **Save**. Sign-ins that start after the change use it.
 
 2. Sign in to your app as a user with no authenticator. After the password, the sign-in page asks you to set one up: scan the QR code with an authenticator app, then enter the code it shows. The next page shows ten [recovery codes](#recovery-codes), once: save them, then click **Continue** to reach your app. From then on, a sign-in that starts a new session asks for your password and then a code. A session that meets the next request's requirements saves you both steps. A request that asks for a fresh sign-in, with `prompt=login`, asks for both, whatever the session already gave. See [Users who are already signed in](#users-who-are-already-signed-in).
 
