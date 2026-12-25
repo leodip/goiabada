@@ -220,11 +220,15 @@
     syncSliders();
   }
 
-  function teardown() {
+  function disconnectResizeObserver() {
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;
     }
+  }
+
+  function teardown() {
+    disconnectResizeObserver();
     if (cropper) {
       cropper.destroy();
       cropper = null;
@@ -345,6 +349,7 @@
   });
 
   cropDialog.addEventListener("close", function () {
+    disconnectResizeObserver();
     if (!submitting) {
       fileInput.value = "";
       teardown();

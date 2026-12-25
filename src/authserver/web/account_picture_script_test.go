@@ -65,6 +65,9 @@ function makeEnv(scriptSource, opts) {
   const resizeObservers = [];
   let resizeDisconnectCount = 0;
   let resizeTriggerCount = 0;
+  let centerCalls = 0;
+  let centerTranslatable = false;
+  let centerScalable = false;
   const imgWidth = options.naturalWidth || 800;
   const imgHeight = options.naturalHeight || 600;
   let canvasWidth = 200;
@@ -243,6 +246,9 @@ function makeEnv(scriptSource, opts) {
         scalable: false,
         getBoundingClientRect: function () { return imageRect; },
         $center: function (mode) {
+          centerCalls++;
+          centerTranslatable = this.translatable;
+          centerScalable = this.scalable;
           if (mode === "contain") {
             imageRect = fittedImageRect();
           }
@@ -405,7 +411,12 @@ function makeEnv(scriptSource, opts) {
         resizeTriggers: resizeTriggerCount,
         resizeObservedCanvas: resizeObservers.some(function (observer) {
           return observer.targets.indexOf(lastCanvas) !== -1;
-        })
+        }),
+        centerCalls: centerCalls,
+        centerTranslatable: centerTranslatable,
+        centerScalable: centerScalable,
+        imageTranslatable: lastCImage ? lastCImage.translatable : false,
+        imageScalable: lastCImage ? lastCImage.scalable : false
       };
     }
   };
@@ -505,17 +516,20 @@ process.stdin.on("end", async function () {
     out.oob_after_zero = env.snapshot();
   }
 
-  // 8. Resizing the canvas refits and redraws the crop; teardown disconnects the observer.
+  // 8. Resizing the canvas refits and redraws an edited crop without resetting it;
+  // confirming disconnects the observer and exports the same natural-image region.
   {
     const env = makeEnv(req.script, { naturalWidth: 1600, naturalHeight: 1200 });
     env.pickFile("portrait.png");
     await flushMicrotasks();
+    env.setZoomSlider(100);
+    env.setXSlider(20);
     out.resize_before = env.snapshot();
     env.resizeCanvas(200, 100);
     await flushMicrotasks();
     out.resize_after = env.snapshot();
-    env.clickCancel();
-    out.resize_closed = env.snapshot();
+    env.clickConfirm();
+    out.resize_confirm = env.snapshot();
   }
 
   process.stdout.write(JSON.stringify(out));
@@ -591,6 +605,11 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		ResizeDisconnects    int               `json:"resizeDisconnects"`
 		ResizeTriggers       int               `json:"resizeTriggers"`
 		ResizeObservedCanvas bool              `json:"resizeObservedCanvas"`
+		CenterCalls          int               `json:"centerCalls"`
+		CenterTranslatable   bool              `json:"centerTranslatable"`
+		CenterScalable       bool              `json:"centerScalable"`
+		ImageTranslatable    bool              `json:"imageTranslatable"`
+		ImageScalable        bool              `json:"imageScalable"`
 	}
 	var got struct {
 		EscapeOpened          snap `json:"escape_opened"`
@@ -614,7 +633,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		OOBAfterZero          snap `json:"oob_after_zero"`
 		ResizeBefore          snap `json:"resize_before"`
 		ResizeAfter           snap `json:"resize_after"`
-		ResizeClosed          snap `json:"resize_closed"`
+		ResizeConfirm         snap `json:"resize_confirm"`
 	}
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got), "raw: %s", stdout.String())
 
@@ -628,6 +647,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Empty(t, got.EscapeClosed.FileValue)
 		assert.Zero(t, got.EscapeClosed.FileCount)
 		assert.Equal(t, 1, got.EscapeClosed.DestroyCount)
+		assert.Equal(t, 1, got.EscapeClosed.ResizeDisconnects)
 		assert.Zero(t, got.EscapeClosed.CropAreaChildren)
 		assert.True(t, got.EscapeClosed.ConfirmDisabled)
 	})
@@ -637,6 +657,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Empty(t, got.CancelClosed.FileValue)
 		assert.Zero(t, got.CancelClosed.FileCount)
 		assert.Equal(t, 1, got.CancelClosed.DestroyCount)
+		assert.Equal(t, 1, got.CancelClosed.ResizeDisconnects)
 		assert.Zero(t, got.CancelClosed.CropAreaChildren)
 	})
 
@@ -653,6 +674,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Equal(t, 1, got.SubmitAfterResolve.FileCount)
 		require.Len(t, got.SubmitAfterResolve.Submits, 1)
 		assert.Equal(t, []submittedFile{{Name: "picture.jpg", Type: "image/jpeg", Size: 1234}}, got.SubmitAfterResolve.Submits[0])
+		assert.Equal(t, 1, got.SubmitAfterResolve.ResizeDisconnects, "confirmed close must disconnect the resize observer")
 	})
 
 	t.Run("export failure clears file input, re-enables cancel, and shows error", func(t *testing.T) {
@@ -717,25 +739,44 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		require.NotNil(t, got.OOBAfterZero.Selection)
 		assert.InDelta(t, 200.0/3.0, got.OOBAfterZero.Selection.Width, 0.5)
 	})
-	t.Run("canvas resize recenters image and redraws crop, teardown disconnects observer", func(t *testing.T) {
+	t.Run("canvas resize recenters an edited crop and confirmed close disconnects observer", func(t *testing.T) {
 		assert.True(t, got.ResizeBefore.ResizeObservedCanvas)
 		assert.Equal(t, 1, got.ResizeBefore.ResizeObservers)
 		assert.Zero(t, got.ResizeBefore.ResizeDisconnects)
+		assert.Equal(t, "100", got.ResizeBefore.ZoomValue)
+		assert.Equal(t, "20", got.ResizeBefore.XValue)
 		require.NotNil(t, got.ResizeBefore.Selection)
-		assert.InDelta(t, 25, got.ResizeBefore.Selection.X, 0.5)
-		assert.InDelta(t, 25, got.ResizeBefore.Selection.Y, 0.5)
-		assert.InDelta(t, 150, got.ResizeBefore.Selection.Width, 0.5)
-		assert.InDelta(t, 150, got.ResizeBefore.Selection.Height, 0.5)
+		assert.InDelta(t, 37, got.ResizeBefore.Selection.X, 0.5)
+		assert.InDelta(t, 92.5, got.ResizeBefore.Selection.Y, 0.5)
+		assert.InDelta(t, 15, got.ResizeBefore.Selection.Width, 0.5)
+		assert.InDelta(t, 15, got.ResizeBefore.Selection.Height, 0.5)
 
 		assert.Equal(t, 1, got.ResizeAfter.ResizeTriggers)
 		assert.Zero(t, got.ResizeAfter.ResizeDisconnects)
+		assert.Equal(t, 1, got.ResizeAfter.CenterCalls)
+		assert.True(t, got.ResizeAfter.CenterTranslatable)
+		assert.True(t, got.ResizeAfter.CenterScalable)
+		assert.False(t, got.ResizeAfter.ImageTranslatable)
+		assert.False(t, got.ResizeAfter.ImageScalable)
+		assert.Equal(t, "100", got.ResizeAfter.ZoomValue)
+		assert.Equal(t, "20", got.ResizeAfter.XValue)
+		assert.Equal(t, "50", got.ResizeAfter.YValue)
 		require.NotNil(t, got.ResizeAfter.Selection)
-		assert.InDelta(t, 50, got.ResizeAfter.Selection.X, 0.5)
-		assert.InDelta(t, 0, got.ResizeAfter.Selection.Y, 0.5)
-		assert.InDelta(t, 100, got.ResizeAfter.Selection.Width, 0.5)
-		assert.InDelta(t, 100, got.ResizeAfter.Selection.Height, 0.5)
+		assert.InDelta(t, 58, got.ResizeAfter.Selection.X, 0.5)
+		assert.InDelta(t, 45, got.ResizeAfter.Selection.Y, 0.5)
+		assert.InDelta(t, 10, got.ResizeAfter.Selection.Width, 0.5)
+		assert.InDelta(t, 10, got.ResizeAfter.Selection.Height, 0.5)
 
-		assert.Equal(t, 1, got.ResizeClosed.ResizeDisconnects)
+		assert.Equal(t, 1, got.ResizeConfirm.ResizeDisconnects)
+		require.Len(t, got.ResizeConfirm.Submits, 1)
+		require.Len(t, got.ResizeConfirm.DrawCalls, 1)
+		dc := got.ResizeConfirm.DrawCalls[0]
+		assert.InDelta(t, 296, dc.SX, 1)
+		assert.InDelta(t, 540, dc.SY, 1)
+		assert.InDelta(t, 120, dc.SW, 1)
+		assert.InDelta(t, 120, dc.SH, 1)
+		assert.InDelta(t, 120, dc.DW, 1)
+		assert.InDelta(t, 120, dc.DH, 1)
 	})
 
 }
