@@ -44,14 +44,18 @@ func createPrivateFile(dir, pattern string) (*os.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		pathPtr, err := windows.UTF16PtrFromString(path)
+		createPath, err := extendedWindowsPath(path)
+		if err != nil {
+			return nil, err
+		}
+		pathPtr, err := windows.UTF16PtrFromString(createPath)
 		if err != nil {
 			return nil, err
 		}
 		handle, err := windows.CreateFile(
 			pathPtr,
 			windows.GENERIC_READ|windows.GENERIC_WRITE,
-			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
 			&sa,
 			windows.CREATE_NEW,
 			windows.FILE_ATTRIBUTE_NORMAL,
@@ -71,6 +75,27 @@ func createPrivateFile(dir, pattern string) (*os.File, error) {
 		return file, nil
 	}
 	return nil, &os.PathError{Op: "open", Path: filepath.Join(dir, pattern), Err: errors.New("could not create a unique temporary file")}
+}
+
+// extendedWindowsPath returns an absolute extended-length path (\\?\ or
+// \\?\UNC\) for CreateFile, which otherwise applies the legacy MAX_PATH
+// limit. The os.File keeps the original path so later os operations can apply
+// Go's own long-path handling.
+func extendedWindowsPath(path string) (string, error) {
+	if strings.HasPrefix(path, `\\?\`) || strings.HasPrefix(path, `\??\`) {
+		return path, nil
+	}
+	absolute, err := windows.FullPath(path)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(absolute, `\\?\`) || strings.HasPrefix(absolute, `\??\`) {
+		return absolute, nil
+	}
+	if strings.HasPrefix(absolute, `\\`) {
+		return `\\?\UNC\` + strings.TrimPrefix(absolute, `\\`), nil
+	}
+	return `\\?\` + absolute, nil
 }
 
 func privateTempName(dir, pattern string) (string, error) {

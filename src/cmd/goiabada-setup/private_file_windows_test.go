@@ -3,7 +3,9 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -12,7 +14,11 @@ import (
 
 func assertOwnerOnlyDACL(t *testing.T, path string) {
 	t.Helper()
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	queryPath, err := extendedWindowsPath(path)
+	if err != nil {
+		t.Fatalf("extendedWindowsPath: %v", err)
+	}
+	sd, err := windows.GetNamedSecurityInfo(queryPath, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatalf("GetNamedSecurityInfo: %v", err)
 	}
@@ -65,4 +71,59 @@ func TestCreatePrivateFileAppliesRestrictedDACLAtCreation(t *testing.T) {
 	}
 	defer func() { _ = file.Close() }()
 	assertOwnerOnlyDACL(t, file.Name())
+}
+
+func TestCreatePrivateFileHoldsStagingNameWhileOpen(t *testing.T) {
+	file, err := createPrivateFile(t.TempDir(), ".goiabada.env.*")
+	if err != nil {
+		t.Fatalf("createPrivateFile: %v", err)
+	}
+	if err := os.Remove(file.Name()); err == nil {
+		_ = file.Close()
+		t.Fatal("staged file could be removed while its handle was open")
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := os.Remove(file.Name()); err != nil {
+		t.Fatalf("Remove after close: %v", err)
+	}
+}
+
+func TestWritePrivateFileSupportsLongPaths(t *testing.T) {
+	dir := t.TempDir()
+	segment := strings.Repeat("a", 40)
+	for len(filepath.Join(dir, "goiabada.env")) <= 270 {
+		dir = filepath.Join(dir, segment)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	path := filepath.Join(dir, "goiabada.env")
+	if err := writePrivateFile(path, "secrets"); err != nil {
+		t.Fatalf("writePrivateFile: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(data) != "secrets" {
+		t.Fatalf("file content = %q, want %q", data, "secrets")
+	}
+	assertOwnerOnlyDACL(t, path)
+}
+
+func TestExtendedWindowsPathUNC(t *testing.T) {
+	got, err := extendedWindowsPath(`\\server\share\dir\file`)
+	if err != nil {
+		t.Fatalf("extendedWindowsPath: %v", err)
+	}
+	want := `\\?\UNC\server\share\dir\file`
+	if got != want {
+		t.Fatalf("extendedWindowsPath(UNC) = %q, want %q", got, want)
+	}
+	already := `\\?\C:\dir\file`
+	if got, err := extendedWindowsPath(already); err != nil || got != already {
+		t.Fatalf("extendedWindowsPath(extended) = %q, %v, want %q", got, err, already)
+	}
 }
