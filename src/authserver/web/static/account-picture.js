@@ -31,6 +31,7 @@
   let natural = null;
   let crop = null;
   let drawn = null;
+  let resizeObserver = null;
   let submitting = false;
   let choice = 0;
   let announceTimer = 0;
@@ -178,7 +179,56 @@
       + '</cropper-canvas>';
   }
 
+  // fit measures where the image is drawn in the canvas.
+  function fit() {
+    if (!cropper) {
+      return;
+    }
+    const canvas = cropper.getCropperCanvas();
+    const image = cropper.getCropperImage();
+    if (!canvas || !image) {
+      return;
+    }
+    const cRect = canvas.getBoundingClientRect();
+    const iRect = image.getBoundingClientRect();
+    drawn = {
+      x: iRect.left - cRect.left,
+      y: iRect.top - cRect.top,
+      width: iRect.width,
+      height: iRect.height
+    };
+  }
+
+  // refit re-centers the image when the dialog or viewport resizes, then redraws the crop in the
+  // newly measured canvas. The image takes no move or scale from the person, so it allows them
+  // for this call alone, matching adminconsole's image-upload.js.
+  function refit() {
+    if (!cropper || !drawn) {
+      return;
+    }
+    const image = cropper.getCropperImage();
+    if (!image) {
+      return;
+    }
+    image.translatable = true;
+    image.scalable = true;
+    image.$center("contain");
+    image.translatable = false;
+    image.scalable = false;
+    fit();
+    drawSelection();
+    syncSliders();
+  }
+
+  function disconnectResizeObserver() {
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
+  }
+
   function teardown() {
+    disconnectResizeObserver();
     if (cropper) {
       cropper.destroy();
       cropper = null;
@@ -229,17 +279,14 @@
       if (cropper !== opened) {
         return;
       }
-      const cRect = canvas.getBoundingClientRect();
-      const iRect = cImage.getBoundingClientRect();
-      drawn = {
-        x: iRect.left - cRect.left,
-        y: iRect.top - cRect.top,
-        width: iRect.width,
-        height: iRect.height
-      };
+      fit();
       drawSelection();
       syncSliders();
       setSlidersEnabled(true);
+      if (typeof ResizeObserver === "function") {
+        resizeObserver = new ResizeObserver(refit);
+        resizeObserver.observe(canvas);
+      }
     });
 
     sel.addEventListener("change", readSelection);
@@ -302,6 +349,7 @@
   });
 
   cropDialog.addEventListener("close", function () {
+    disconnectResizeObserver();
     if (!submitting) {
       fileInput.value = "";
       teardown();
