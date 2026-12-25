@@ -10,12 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestWritePrivateFileRestrictsWindowsDACLToOwner(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "goiabada.env")
-	if err := writePrivateFile(path, "secrets"); err != nil {
-		t.Fatalf("writePrivateFile: %v", err)
-	}
-
+func assertOwnerOnlyDACL(t *testing.T, path string) {
+	t.Helper()
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatalf("GetNamedSecurityInfo: %v", err)
@@ -52,4 +48,21 @@ func TestWritePrivateFileRestrictsWindowsDACLToOwner(t *testing.T) {
 	if !windows.EqualSid(aceSID, owner.User.Sid) {
 		t.Fatalf("DACL ACE SID = %s, want current user %s", aceSID, owner.User.Sid)
 	}
+}
+
+func TestWritePrivateFileRestrictsWindowsDACLToOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "goiabada.env")
+	if err := writePrivateFile(path, "secrets"); err != nil {
+		t.Fatalf("writePrivateFile: %v", err)
+	}
+	assertOwnerOnlyDACL(t, path)
+}
+
+func TestCreatePrivateFileAppliesRestrictedDACLAtCreation(t *testing.T) {
+	file, err := createPrivateFile(t.TempDir(), ".goiabada.env.*")
+	if err != nil {
+		t.Fatalf("createPrivateFile: %v", err)
+	}
+	defer func() { _ = file.Close() }()
+	assertOwnerOnlyDACL(t, file.Name())
 }

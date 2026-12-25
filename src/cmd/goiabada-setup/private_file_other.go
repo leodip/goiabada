@@ -2,5 +2,10 @@
 
 package main
 
-// restrictPrivateFile is a no-op on Unix: os.CreateTemp already creates the staged file with 0600.
-func restrictPrivateFile(string) error { return nil }
+import "os"
+
+// createPrivateFile stages a new file with owner-only permissions. On Unix
+// os.CreateTemp already creates the file with mode 0600 and O_EXCL.
+func createPrivateFile(dir, pattern string) (*os.File, error) {
+	return os.CreateTemp(dir, pattern)
+}

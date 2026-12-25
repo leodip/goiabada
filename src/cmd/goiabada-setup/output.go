@@ -124,17 +124,17 @@ func gitignorePattern(root, path string) string {
 
 // writePrivateFile writes a generated file readable by its owner alone. Every file this wizard
 // generates carries the admin password, the session keys and the AES key, and each was written
-// 0644, readable by every account on the host (#426). The content goes into a new file that
-// os.CreateTemp creates 0600 beside the destination, and that file is renamed over it, so the
-// secrets are never in a file anyone else could open. On Windows Go applies only the write bit of
-// the mode and leaves the inherited directory ACL in place, so the staged file's DACL is replaced
-// with an owner-only protected ACL before any content is written (#952). Writing into the existing
-// file and narrowing it afterwards is not enough on a re-run: an account that opened an earlier
-// run's 0644 output keeps its descriptor through a chmod and would read the new secrets through it,
-// and the old inode is what that descriptor names. Staging in the same directory keeps the rename
-// on one filesystem.
+// 0644, readable by every account on the host (#426). The content goes into a new file beside the
+// destination, and that file is renamed over it, so the secrets are never in a file anyone else
+// could open. On Unix os.CreateTemp creates the staged file 0600. On Windows Go applies only the
+// write bit of the mode, so createPrivateFile opens it with a protected owner-only DACL at creation
+// rather than inheriting the directory ACL first (#952). Writing into the existing file and
+// narrowing it afterwards is not enough on a re-run: an account that opened an earlier run's 0644
+// output keeps its descriptor through a chmod and would read the new secrets through it, and the
+// old inode is what that descriptor names. Staging in the same directory keeps the rename on one
+// filesystem.
 func writePrivateFile(path, content string) error {
-	staged, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	staged, err := createPrivateFile(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
@@ -142,9 +142,6 @@ func writePrivateFile(path, content string) error {
 		_ = staged.Close()
 		_ = os.Remove(staged.Name())
 		return err
-	}
-	if err := restrictPrivateFile(staged.Name()); err != nil {
-		return discard(err)
 	}
 	if _, err := staged.WriteString(content); err != nil {
 		return discard(err)
