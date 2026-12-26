@@ -46,6 +46,10 @@ func assertOwnerOnlyDACL(t *testing.T, path string) {
 	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 		t.Fatalf("ACE type = %d, want access allowed", ace.Header.AceType)
 	}
+	const fileAllAccess = windows.ACCESS_MASK(0x001f01ff)
+	if ace.Mask != fileAllAccess {
+		t.Fatalf("ACE mask = %#x, want FILE_ALL_ACCESS (%#x)", ace.Mask, fileAllAccess)
+	}
 	owner, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatalf("GetTokenUser: %v", err)
@@ -125,5 +129,23 @@ func TestExtendedWindowsPathUNC(t *testing.T) {
 	already := `\\?\C:\dir\file`
 	if got, err := extendedWindowsPath(already); err != nil || got != already {
 		t.Fatalf("extendedWindowsPath(extended) = %q, %v, want %q", got, err, already)
+	}
+	device := `\\.\C:\deploy\goiabada.env`
+	if got, err := extendedWindowsPath(device); err != nil || got != device {
+		t.Fatalf("extendedWindowsPath(device) = %q, %v, want %q", got, err, device)
+	}
+}
+
+func TestPrivateTempNameKeepsLongBasenameWithinComponentLimit(t *testing.T) {
+	base := strings.Repeat("a", 238)
+	name, err := privateTempName("", "."+base+".*")
+	if err != nil {
+		t.Fatalf("privateTempName: %v", err)
+	}
+	if got := len(filepath.Base(name)); got > 255 {
+		t.Fatalf("staged filename component length = %d, want <= 255", got)
+	}
+	if !strings.HasPrefix(filepath.Base(name), "."+base+".") {
+		t.Fatalf("staged name = %q, want prefix %q", name, "."+base+".")
 	}
 }

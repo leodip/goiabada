@@ -4,11 +4,12 @@ package main
 
 import (
 	"crypto/rand"
-	"encoding/hex"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -82,14 +83,14 @@ func createPrivateFile(dir, pattern string) (*os.File, error) {
 // limit. The os.File keeps the original path so later os operations can apply
 // Go's own long-path handling.
 func extendedWindowsPath(path string) (string, error) {
-	if strings.HasPrefix(path, `\\?\`) || strings.HasPrefix(path, `\??\`) {
+	if hasWindowsNamespacePrefix(path) {
 		return path, nil
 	}
 	absolute, err := windows.FullPath(path)
 	if err != nil {
 		return "", err
 	}
-	if strings.HasPrefix(absolute, `\\?\`) || strings.HasPrefix(absolute, `\??\`) {
+	if hasWindowsNamespacePrefix(absolute) {
 		return absolute, nil
 	}
 	if strings.HasPrefix(absolute, `\\`) {
@@ -98,12 +99,24 @@ func extendedWindowsPath(path string) (string, error) {
 	return `\\?\` + absolute, nil
 }
 
+func hasWindowsNamespacePrefix(path string) bool {
+	if strings.HasPrefix(path, `\??\`) {
+		return true
+	}
+	if len(path) < 4 {
+		return false
+	}
+	isSeparator := func(c byte) bool { return c == '\\' || c == '/' }
+	return isSeparator(path[0]) && isSeparator(path[1]) &&
+		(path[2] == '?' || path[2] == '.') && isSeparator(path[3])
+}
+
 func privateTempName(dir, pattern string) (string, error) {
-	var suffix [8]byte
+	var suffix [4]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return "", err
 	}
-	random := hex.EncodeToString(suffix[:])
+	random := strconv.FormatUint(uint64(binary.LittleEndian.Uint32(suffix[:])), 10)
 	if i := strings.LastIndex(pattern, "*"); i >= 0 {
 		return filepath.Join(dir, pattern[:i]+random+pattern[i+1:]), nil
 	}
