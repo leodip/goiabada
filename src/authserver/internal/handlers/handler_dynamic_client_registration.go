@@ -515,18 +515,18 @@ func validateDCRURIList(uris []string, isPublic bool, field dcrURIField) error {
 }
 
 // keptDCRDocumentURI returns a registration's policy_uri or tos_uri when it is kept, and "" when it
-// is dropped. It is kept when it is an absolute http or https URL naming a host, of at most
-// clientDocumentURIMaxLength characters, carrying none of the characters RFC 3986 excludes, whose
-// scheme and host are those of one of the redirect URIs: RFC 7591 section 5 says the server SHOULD
+// is dropped. It is kept when it is a valid http or https link naming a host, of at most
+// clientDocumentURIMaxLength characters, without user information, whose scheme and host are those
+// of one of the redirect URIs: RFC 7591 section 5 says the server SHOULD
 // check that they are, since a client could otherwise have the consent screen link a page of its
 // choosing as its own. Schemes and hosts compare without regard to case (RFC 3986 sections 3.1 and
 // 3.2.2), and the port is no part of the host. The redirect URIs were validated before this runs.
 func keptDCRDocumentURI(uri string, redirectURIs []string) string {
-	if uri == "" || inputvalidation.TextLength(uri) > clientDocumentURIMaxLength || strings.ContainsAny(uri, excludedURIChars) {
+	if uri == "" || inputvalidation.TextLength(uri) > clientDocumentURIMaxLength || !rfc3986.IsHTTPLink(uri) {
 		return ""
 	}
 	parsed, err := url.Parse(uri)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+	if err != nil {
 		return ""
 	}
 	for _, redirectURI := range redirectURIs {
@@ -544,11 +544,6 @@ func keptDCRDocumentURI(uri string, redirectURIs []string) string {
 // clientDocumentURIMaxLength bounds a kept policy_uri or tos_uri at the 256 characters the admin API
 // takes for a client's privacy policy and terms of service URLs, their columns' width.
 const clientDocumentURIMaxLength = 256
-
-// excludedURIChars are the characters RFC 3986 excludes from URIs, kept here for policy_uri and
-// tos_uri in keptDCRDocumentURI (#712 decision 11). The two redirect URI lists use the full RFC
-// 3986 absolute-URI grammar check through urlmatch.CheckRedirectURIRules instead.
-const excludedURIChars = "<>\"{}|\\^` "
 
 // deniedRedirectURISchemes are schemes a redirect URI may not use. Three groups, and the
 // reason differs per group, which is why they are commented separately rather than merged

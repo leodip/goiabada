@@ -13536,12 +13536,27 @@ components:
         websiteUrl:
           type: string
           description: The client's website URL
+        websiteUrlProblems:
+          type: array
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
+          description: The current link rule a stored legacy website URL breaks; [] when it conforms
         privacyPolicyUrl:
           type: string
           description: The client's own privacy policy, linked from the consent screen whenever set; empty when it has none
+        privacyPolicyUrlProblems:
+          type: array
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
+          description: The current link rule a stored legacy privacy policy URL breaks; [] when it conforms
         termsOfServiceUrl:
           type: string
           description: The client's own terms of service, linked from the consent screen whenever set; empty when it has none
+        termsOfServiceUrlProblems:
+          type: array
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
+          description: The current link rule a stored legacy terms of service URL breaks; [] when it conforms
         displayName:
           type: string
           description: A user-friendly name for the client
@@ -14056,13 +14071,13 @@ components:
           type: string
         websiteUrl:
           type: string
-          description: The client's website URL (http or https, max 256 chars)
+          description: The client's website URL (http or https, max 256 chars), in valid RFC 3986 syntax with a host and no user information; a fragment is allowed. Empty removes it
         privacyPolicyUrl:
           type: string
-          description: The client's own privacy policy (http or https, max 256 chars), linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
+          description: The client's own privacy policy, with the same link rule as websiteUrl, linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
         termsOfServiceUrl:
           type: string
-          description: The client's own terms of service (http or https, max 256 chars), linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
+          description: The client's own terms of service, with the same link rule as websiteUrl, linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
         displayName:
           type: string
           description: A user-friendly name for the client (max 100 chars)

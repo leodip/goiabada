@@ -705,8 +705,10 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			allowRemembered = `true`
 		}
 		return `"clientIdentifier":"` + identifier + `","description":"the web app",` +
-			`"websiteUrl":"https://app.example","privacyPolicyUrl":"https://app.example/privacy",` +
-			`"termsOfServiceUrl":"https://app.example/terms","displayName":"Web App","enabled":true,` +
+			`"websiteUrl":"https://app.example","websiteUrlProblems":[],` +
+			`"privacyPolicyUrl":"https://app.example/privacy","privacyPolicyUrlProblems":[],` +
+			`"termsOfServiceUrl":"https://app.example/terms","termsOfServiceUrlProblems":[],` +
+			`"displayName":"Web App","enabled":true,` +
 			`"consentRequired":true,"rememberConsent":true,` +
 			`"backchannelLogoutUri":"` + bclURI + `",` +
 			`"backchannelLogoutSessionRequired":true,"backchannelLogoutUriProblems":` + bclProblems +

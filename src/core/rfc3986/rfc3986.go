@@ -1,6 +1,7 @@
 // Package rfc3986 holds the strict, position-aware RFC 3986 section 4.3 absolute-URI grammar
-// check, IsAbsoluteURI. The auth server's redirect-URI and back-channel logout checks call it,
-// and the base-URL and issuer rules share it so every URI check applies one grammar (#713).
+// check, IsAbsoluteURI, and the HTTP-link check built on it, IsHTTPLink. The auth server's
+// redirect-URI, back-channel logout and client-document-link checks call them, and the base-URL
+// and issuer rules share the grammar too (#713).
 //
 // It is a package of its own, importing nothing beyond the standard library, for
 // core/adminpassword's reason: the setup wizard reaches it through the base-URL rule and links

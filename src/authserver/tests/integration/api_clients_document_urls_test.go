@@ -106,6 +106,13 @@ func TestAPIClientUpdatePut_PrivacyPolicyAndTermsOfServiceURLValidation(t *testi
 			"handler.client.privacy_policy_url_scheme_invalid", "Privacy policy URL must use http or https scheme."},
 		{"a terms of service URL on javascript", "", "javascript:alert(1)", http.StatusBadRequest,
 			"handler.client.terms_of_service_url_scheme_invalid", "Terms of service URL must use http or https scheme."},
+		{"a privacy policy URL with brackets", "https://example.com/privacy[1]", "", http.StatusBadRequest,
+			"handler.client.privacy_policy_url_invalid", "Invalid privacy policy URL."},
+		{"a terms of service URL with user information", "", "https://user:pw@example.com/terms", http.StatusBadRequest,
+			"handler.client.terms_of_service_url_invalid", "Invalid terms of service URL."},
+		{"a privacy policy URL without a host", "https:///privacy", "", http.StatusBadRequest,
+			"handler.client.privacy_policy_url_invalid", "Invalid privacy policy URL."},
+		{"a terms of service URL with a fragment", "", "https://example.com/terms#section-2", http.StatusOK, "", ""},
 	}
 
 	for _, tc := range cases {

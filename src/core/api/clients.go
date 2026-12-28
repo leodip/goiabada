@@ -84,13 +84,18 @@ type ClientResponse struct {
 	ClientIdentifier string     `json:"clientIdentifier"`
 	Description      string     `json:"description"`
 	WebsiteURL       string     `json:"websiteUrl"`
+	// WebsiteURLProblems, PrivacyPolicyURLProblems and TermsOfServiceURLProblems report the current
+	// link rule a stored legacy value breaks, always [] when it conforms (#973).
+	WebsiteURLProblems []URIProblemResponse `json:"websiteUrlProblems"`
 	// PrivacyPolicyURL and TermsOfServiceURL are the app's own privacy policy and terms of service,
 	// linked from the consent screen whenever set (#622 decision 12); empty when it has none.
-	PrivacyPolicyURL  string `json:"privacyPolicyUrl"`
-	TermsOfServiceURL string `json:"termsOfServiceUrl"`
-	DisplayName       string `json:"displayName"`
-	Enabled           bool   `json:"enabled"`
-	ConsentRequired   bool   `json:"consentRequired"`
+	PrivacyPolicyURL          string               `json:"privacyPolicyUrl"`
+	PrivacyPolicyURLProblems  []URIProblemResponse `json:"privacyPolicyUrlProblems"`
+	TermsOfServiceURL         string               `json:"termsOfServiceUrl"`
+	TermsOfServiceURLProblems []URIProblemResponse `json:"termsOfServiceUrlProblems"`
+	DisplayName               string               `json:"displayName"`
+	Enabled                   bool                 `json:"enabled"`
+	ConsentRequired           bool                 `json:"consentRequired"`
 	// RememberConsent is whether a user's earlier approval may skip the consent screen for this
 	// client, as stored. It is always true for a confidential client, which every writer keeps on;
 	// a public client starts with it off (#711 decisions 4 and 6).
