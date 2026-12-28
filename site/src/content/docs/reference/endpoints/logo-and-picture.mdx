@@ -59,7 +59,7 @@ Anyone who knows a user's subject can fetch their picture. A subject is a random
 
 ## Uploading
 
-An administrator uploads a client's logo on the client's **Logo** tab, and a user's picture on the user's **Picture** tab. See [Clients](/concepts/clients/#display-name-description-and-logo) and [Users and groups](/concepts/users-and-groups/). Both admin console forms take a JPEG, PNG, GIF or WebP file of up to 3 MiB and let you crop it before upload (raising [`GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`](/reference/environment-variables/#customization) doesn't raise the console's 3 MiB cap). A user's picture is uploaded at 512x512 pixels, and a client's logo keeps its shape scaled to at most 512 pixels on its longest side. Both keep their image type, except GIF, which is uploaded as PNG.
+An administrator uploads a client's logo on the client's **Logo** tab, and a user's picture on the user's **Picture** tab. See [Clients](/concepts/clients/#display-name-description-document-links-and-logo) and [Users and groups](/concepts/users-and-groups/). Both admin console forms take a JPEG, PNG, GIF or WebP file of up to 3 MiB and let you crop it before upload (raising [`GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`](/reference/environment-variables/#customization) doesn't raise the console's 3 MiB cap). A user's picture is uploaded at 512x512 pixels, and a client's logo keeps its shape scaled to at most 512 pixels on its longest side. Both keep their image type, except GIF, which is uploaded as PNG.
 
 Users—administrators included—upload their own picture on the auth server's **Picture** page (`/account/picture`), reached from the Account Hub, from the admin console's user menu, or launched from your app. See [Let users manage their account](/guides/let-users-manage-their-account/). It takes a JPEG, PNG, GIF or WebP file of up to `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES` (3 MiB by default) and crops it in the browser to a square JPEG of 10x10 to 512x512 pixels.
 
@@ -73,5 +73,5 @@ Both endpoints work in an `<img>` tag from any site, which needs nothing more. T
 
 <CardGrid>
   <LinkCard title="UserInfo" description="Read the picture claim and the user's other claims." href="/reference/endpoints/userinfo/" />
-  <LinkCard title="Clients" description="A client's display name, description and logo." href="/concepts/clients/#display-name-description-and-logo" />
+  <LinkCard title="Clients" description="A client's display name, description and logo." href="/concepts/clients/#display-name-description-document-links-and-logo" />
 </CardGrid>
