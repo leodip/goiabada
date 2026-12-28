@@ -33,6 +33,8 @@ func TestValidateOptionalClientURL(t *testing.T) {
 		{"trimmed", "  " + valid + "  ", "", valid},
 		{"fragment", valid, "", valid},
 		{"unchanged legacy value", "https://app.example/legal[1]", "https://app.example/legal[1]", "https://app.example/legal[1]"},
+		{"unchanged legacy value keeps its outer whitespace", "  https://app.example/legal[1]  ", "  https://app.example/legal[1]  ", "  https://app.example/legal[1]  "},
+		{"unchanged legacy value keeps a trailing non-breaking space", "https://app.example/legal[1]\u00a0", "https://app.example/legal[1]\u00a0", "https://app.example/legal[1]\u00a0"},
 		{"unchanged legacy value with a different field", valid, "https://app.example/legal[1]", valid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

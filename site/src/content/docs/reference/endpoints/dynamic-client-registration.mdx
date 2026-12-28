@@ -89,7 +89,7 @@ A `backchannel_logout_uri` follows the [rules for every client](/concepts/client
 
 The consent screen links a client's `policy_uri` and `tos_uri`, so users can read them before they allow the app in. Anyone can register a client, so the auth server keeps a URL only when it's on the app's own site. It keeps each one when it:
 
-- is an `http` or `https` URL of up to 256 characters, in valid RFC 3986 syntax, with a host and no user name or password. A fragment is allowed; non-ASCII characters must be percent-encoded;
+- is an `http` or `https` URL of up to 256 characters, in valid RFC 3986 syntax, with a host and no user name or password. A fragment is allowed. Percent-encode non-ASCII characters in paths, queries and fragments, and write an internationalized host in its `xn--` form;
 - has the same scheme and host as one of the client's `redirect_uris`. The host compares without regard to case, and the port isn't compared.
 
 Any other value is dropped, and the client is registered without it. The [answer](#the-answer) carries only the URLs that were kept. So a client whose redirect URIs are on `127.0.0.1` or a custom scheme, as a CLI or MCP tool's often are, can't register a privacy policy on its website. An administrator can set both URLs on the client's **Settings** tab, where they aren't checked against the redirect URIs.
