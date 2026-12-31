@@ -324,10 +324,14 @@ func TestMigrationLock_PostgresFailingDownFileRollsBackCleanly(t *testing.T) {
 	eng := migrationLockEngine(t, h.Name)
 
 	files := fstest.MapFS{
-		"migrations/000001_first.up.sql":    &fstest.MapFile{Data: []byte("CREATE TABLE pg_down_t1 (id INT NOT NULL);\n")},
-		"migrations/000001_first.down.sql":  &fstest.MapFile{Data: []byte("DROP TABLE pg_down_t1;\n")},
-		"migrations/000002_second.up.sql":   &fstest.MapFile{Data: []byte("CREATE TABLE pg_down_t2 (id INT NOT NULL);\n")},
-		"migrations/000002_second.down.sql": &fstest.MapFile{Data: []byte("DROP TABLE pg_down_t2;\nTHIS IS NOT SQL;\n")},
+		"migrations/000001_first.up.sql":   &fstest.MapFile{Data: []byte("CREATE TABLE pg_down_t1 (id INT NOT NULL);\n")},
+		"migrations/000001_first.down.sql": &fstest.MapFile{Data: []byte("DROP TABLE pg_down_t1;\n")},
+		"migrations/000002_second.up.sql":  &fstest.MapFile{Data: []byte("CREATE TABLE pg_down_t2 (id INT NOT NULL);\n")},
+		// Use a syntactically valid runtime error after DROP TABLE so PostgreSQL actually executes
+		// DROP TABLE before failing (a syntax error would reject the whole batch at parse time).
+		"migrations/000002_second.down.sql": &fstest.MapFile{
+			Data: []byte("DROP TABLE pg_down_t2;\nDO $$ BEGIN RAISE EXCEPTION 'injected down migration failure'; END $$;\n"),
+		},
 	}
 	m, err := migrator.New(h.SQL, files, "migrations", eng)
 	require.NoError(t, err)
@@ -338,6 +342,7 @@ func TestMigrationLock_PostgresFailingDownFileRollsBackCleanly(t *testing.T) {
 	var dirtyErr migrator.DirtyError
 	require.NotErrorAs(t, downErr, &dirtyErr)
 	assert.Contains(t, downErr.Error(), "000002_second.down.sql")
+	assert.Contains(t, downErr.Error(), "injected down migration failure")
 
 	version, dirty, verErr := m.Version(ctx)
 	require.NoError(t, verErr)
