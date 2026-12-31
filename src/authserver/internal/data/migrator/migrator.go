@@ -1,12 +1,13 @@
 // Package migrator applies a set of embedded .up.sql / .down.sql files to a database and records
 // how far it got in a schema_migrations table.
 //
-// It replaces github.com/golang-migrate/migrate/v4, whose bookkeeping it reproduces deliberately
-// and exactly: the same table, the same single row rewritten in one transaction per step, the
-// same dirty marker written before a file runs and cleared after it, the same per-engine decision
-// about whether a file runs inside a transaction, and the same cross-process lock resources. A
-// database migrated by the previous release and then opened by this one sees no difference: no
-// step is re-run and none is skipped (#268).
+// It replaces github.com/golang-migrate/migrate/v4, whose schema_migrations table and cross-process
+// lock resources it reproduces deliberately and exactly. SQLite, MySQL and SQL Server keep the
+// dirty marker written before a file runs and cleared after it (with SQLite wrapping each file in
+// a transaction and MySQL/SQL Server running files bare); PostgreSQL runs each step (lock check,
+// version check, file and clean version write) inside one transaction so a failed step rolls back
+// whole instead of leaving the database dirty (#1319). A database migrated by an earlier release
+// and then opened by this one sees no difference: no step is re-run and none is skipped (#268).
 //
 // What it does differently is narrow and deliberate. Every read of the version table is
 // fail-closed, where the library's SQLite driver answered "never migrated" on any read error and
@@ -186,7 +187,7 @@ func (m *Migrator) MigrateWithPreflight(ctx context.Context, target int, before 
 // one migration can be exercised on its own.
 func (m *Migrator) Force(ctx context.Context, version int) error {
 	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn, _ func()) error {
-		return m.setVersion(ctx, conn, version, false)
+		return m.setVersion(ctx, conn, version, false, true)
 	})
 }
 
@@ -248,18 +249,51 @@ func (m *Migrator) withConn(ctx context.Context, fn func(ctx context.Context, co
 	return fn(ctx, conn)
 }
 
+// RunInLockedTx opens a transaction on conn, confirms that the transaction's session still holds
+// this engine's migration lock, runs fn on it, and commits. PostgreSQL's schema_migrations
+// pre-create uses it so the lock check and CREATE TABLE run on one backend session even behind a
+// transaction-mode connection pooler (#1319).
+func (e Engine) RunInLockedTx(ctx context.Context, conn *sql.Conn, fn func(tx *sql.Tx) error) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return errs.Errorf("unable to start the transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	if err := e.CheckLockTx(ctx, tx); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return errs.Errorf("unable to commit the transaction: %w", err)
+	}
+	committed = true
+	return nil
+}
+
 // run is withConn plus the cross-process migration lock, taken before the work and released after
 // it whatever happened.
 //
 // A failed unlock is never swallowed. It joins the operation's error when there is one and
 // becomes the operation's error when there is not, because a lock that did not come back is one
-// every other migrator on this database waits on, on two of the three engines indefinitely, and
-// an operation reported as successful is the one nobody investigates.
+// every other migrator on this database waits on, on all three server engines, for as long as the
+// session holding it lives, and an operation reported as successful is the one nobody investigates.
 //
 // And the session that failed to unlock does not go back to the pool. It is handed
 // driver.ErrBadConn so database/sql discards it, rather than lending the next borrower a
 // connection that holds a migration lock for the rest of the process's life. Returning it is
 // exactly the leak this package exists to end, in the one case where it is invisible.
+//
+// When the connection failed a lock-ownership check (ErrMigrationLockNotHeld), the session is
+// discarded without calling unlock: on a direct connection closing it drops the session cleanly,
+// and behind a transaction-mode pooler skipping unlock avoids releasing another process's lock
+// or masking the pooler diagnosis with a secondary unlock error (#1319).
 //
 // progress is told when the lock is held by another session and the operation is about to wait
 // for it; see Engine.LockReporting.
@@ -279,12 +313,19 @@ func (m *Migrator) run(ctx context.Context, progress Progress, fn func(ctx conte
 			defer sqliteMigrationMu.Unlock()
 		} else {
 			if lockErr := m.eng.LockReporting(ctx, conn, progress); lockErr != nil {
+				if errors.Is(lockErr, ErrMigrationLockNotHeld) {
+					discard()
+				}
 				return lockErr
 			}
 			defer func() {
 				if discarded {
 					// Closing the discarded connection ends the session on the server, rolling
 					// back any open transaction and releasing the session-scoped migration lock.
+					return
+				}
+				if errors.Is(err, ErrMigrationLockNotHeld) {
+					discard()
 					return
 				}
 				// The release runs whatever became of ctx: an operation stopped between two files
@@ -303,12 +344,18 @@ func (m *Migrator) run(ctx context.Context, progress Progress, fn func(ctx conte
 // The version table
 // ---------------------------------------------------------------------------
 
+// queryer is the narrow QueryContext port shared by *sql.Conn and *sql.Tx so readVersion runs
+// identically inside and outside a transaction.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // readVersion reads schema_migrations fail-closed (decision 5): every driver error is returned,
 // an empty table is NilVersion, and more than one row is refused naming every row. The runner's
 // own writes cannot produce two rows, so a second one is a hand edit or corruption, and choosing
 // one of them is how a database gets migrated from a version it is not at.
-func (m *Migrator) readVersion(ctx context.Context, conn *sql.Conn) (int, bool, error) {
-	rows, err := conn.QueryContext(ctx, "SELECT version, dirty FROM "+migrationsTable)
+func (m *Migrator) readVersion(ctx context.Context, q queryer) (int, bool, error) {
+	rows, err := q.QueryContext(ctx, "SELECT version, dirty FROM "+migrationsTable)
 	if err != nil {
 		return NilVersion, false, errs.Errorf("unable to read %s: %w", migrationsTable, err)
 	}
@@ -383,7 +430,11 @@ func (m *Migrator) checkCarried(v int) error {
 }
 
 // setVersion rewrites the one row of schema_migrations, in a transaction, exactly as
-// golang-migrate's drivers did.
+// golang-migrate's drivers did. When checkLock is true, it confirms inside the same transaction
+// that the session still holds the migration lock before modifying schema_migrations (used before
+// marking a step dirty on MySQL and SQL Server and by Force, and intentionally omitted when
+// clearing dirty after a migration file has already succeeded so a pooler switching sessions
+// after the file cannot strand it dirty) (#1319).
 //
 // The transaction is the point: DELETE and INSERT standing alone would leave an empty table if
 // the insert failed, and an empty table reads as "never migrated", which re-runs the whole chain
@@ -392,7 +443,7 @@ func (m *Migrator) checkCarried(v int) error {
 // The nil version is written when it is dirty, and only then. That is golang-migrate's own
 // workaround for its issue 330: a down step off the first migration marks NilVersion, and without
 // the row an interruption there would look like a clean, unmigrated database.
-func (m *Migrator) setVersion(ctx context.Context, conn *sql.Conn, version int, dirty bool) error {
+func (m *Migrator) setVersion(ctx context.Context, conn *sql.Conn, version int, dirty bool, checkLock bool) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return errs.Errorf("unable to start the %s transaction: %w", migrationsTable, err)
@@ -404,6 +455,25 @@ func (m *Migrator) setVersion(ctx context.Context, conn *sql.Conn, version int, 
 		}
 	}()
 
+	if checkLock {
+		if err := m.eng.CheckLockTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+
+	if err := m.writeVersionTx(ctx, tx, version, dirty); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return errs.Errorf("unable to commit the %s transaction: %w", migrationsTable, err)
+	}
+	committed = true
+	return nil
+}
+
+// writeVersionTx rewrites schema_migrations inside a caller-owned transaction.
+func (m *Migrator) writeVersionTx(ctx context.Context, tx *sql.Tx, version int, dirty bool) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM "+migrationsTable); err != nil {
 		return errs.Errorf("unable to clear %s: %w", migrationsTable, err)
 	}
@@ -416,11 +486,6 @@ func (m *Migrator) setVersion(ctx context.Context, conn *sql.Conn, version int, 
 			return errs.Errorf("unable to record version %s in %s: %w", formatVersion(version), migrationsTable, err)
 		}
 	}
-
-	if err := tx.Commit(); err != nil {
-		return errs.Errorf("unable to commit the %s transaction: %w", migrationsTable, err)
-	}
-	committed = true
 	return nil
 }
 
@@ -490,17 +555,18 @@ func (m *Migrator) stepsFrom(current, target int) ([]step, error) {
 	return steps, nil
 }
 
-// apply runs the steps in order, writing the dirty marker before each file and clearing it after,
-// which is what makes an interruption visible as the version it stopped on. from is the version
-// the database is at before the first step.
+// apply runs the steps in order. On PostgreSQL (stepTx) each step runs in one transaction
+// holding the lock check, version check, file and clean version write; on the other engines it
+// writes the dirty marker before each file and clears it after. from is the version the database
+// is at before the first step.
 //
-// ctx is read before each step and reaches none of them. A step, its file and the two writes
-// around it, runs to its end under a context ctx's end cannot cut short, and once ctx has ended no
+// ctx is read before each step and reaches none of them. A step, its file and its bookkeeping
+// writes, runs to its end under a context ctx's end cannot cut short, and once ctx has ended no
 // further step starts: the runner answers StoppedError with the schema clean at the version it
-// reached (#390 decision 9). Cutting the running file short instead leaves it dirty, and on MySQL
-// and SQL Server, which run a file bare, partly applied; the next start then refuses until an
-// operator repairs it. A file longer than the time the platform allows a stop is still ended by its
-// kill, which nothing here can prevent.
+// reached (#390 decision 9). Cutting the running file short instead rolls back on PostgreSQL and
+// leaves it dirty on the other engines (and on MySQL and SQL Server, which run a file bare,
+// partly applied; the next start then refuses until an operator repairs it). A file longer than
+// the time the platform allows a stop is still ended by its kill, which nothing here can prevent.
 func (m *Migrator) apply(ctx context.Context, conn *sql.Conn, discard func(), from int, steps []step) error {
 	unstoppable := context.WithoutCancel(ctx)
 	reached := from
@@ -508,7 +574,7 @@ func (m *Migrator) apply(ctx context.Context, conn *sql.Conn, discard func(), fr
 		if stopErr := ctx.Err(); stopErr != nil {
 			return StoppedError{From: from, Reached: reached, Applied: i, Remaining: len(steps) - i, Cause: stopErr}
 		}
-		if err := m.applyStep(unstoppable, conn, discard, s); err != nil {
+		if err := m.applyStep(unstoppable, conn, discard, reached, s); err != nil {
 			return err
 		}
 		reached = s.marker
@@ -516,9 +582,14 @@ func (m *Migrator) apply(ctx context.Context, conn *sql.Conn, discard func(), fr
 	return nil
 }
 
-// applyStep is one step of apply: the dirty marker, the file and the clean marker.
-func (m *Migrator) applyStep(ctx context.Context, conn *sql.Conn, discard func(), s step) error {
-	if err := m.setVersion(ctx, conn, s.marker, true); err != nil {
+// applyStep runs one step of apply: in a single transaction on stepTx engines (PostgreSQL), or
+// with the dirty marker, the file and the clean marker on the others.
+func (m *Migrator) applyStep(ctx context.Context, conn *sql.Conn, discard func(), expectedFrom int, s step) error {
+	if m.eng.stepTx {
+		return m.applyStepInTx(ctx, conn, discard, expectedFrom, s)
+	}
+
+	if err := m.setVersion(ctx, conn, s.marker, true, true); err != nil {
 		return err
 	}
 
@@ -540,9 +611,69 @@ func (m *Migrator) applyStep(ctx context.Context, conn *sql.Conn, discard func()
 	// golang-migrate. Going down, stepsFrom already refused any path across a version with no
 	// down file before apply began.
 
-	if err := m.setVersion(ctx, conn, s.marker, false); err != nil {
+	if err := m.setVersion(ctx, conn, s.marker, false, false); err != nil {
 		return err
 	}
+	return nil
+}
+
+// applyStepInTx runs a PostgreSQL migration step in one transaction: confirm lock ownership on
+// this session, re-read schema_migrations to confirm the version has not moved, execute the file,
+// and write the clean new version row. Any failure rolls back the whole step, leaving the
+// database clean at expectedFrom rather than marked dirty (#1319).
+func (m *Migrator) applyStepInTx(ctx context.Context, conn *sql.Conn, discard func(), expectedFrom int, s step) (err error) {
+	body, name, present, readFileErr := m.readFile(s)
+	if readFileErr != nil {
+		return readFileErr
+	}
+
+	tx, beginErr := conn.BeginTx(ctx, nil)
+	if beginErr != nil {
+		return errs.Errorf("unable to start the migration transaction: %w", beginErr)
+	}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if rerr := tx.Rollback(); rerr != nil && !errors.Is(rerr, sql.ErrTxDone) {
+			err = errs.Join(err, rerr)
+			discard()
+		}
+	}()
+
+	if lockErr := m.eng.CheckLockTx(ctx, tx); lockErr != nil {
+		return lockErr
+	}
+
+	current, dirty, verErr := m.readVersion(ctx, tx)
+	if verErr != nil {
+		return verErr
+	}
+	if dirty || current != expectedFrom {
+		if dirty {
+			return errs.Errorf("schema version changed from %s to %s (dirty) before running migration %s: %w",
+				formatVersion(expectedFrom), formatVersion(current), formatVersion(s.apply), ErrMigrationLockNotHeld)
+		}
+		return errs.Errorf("schema version changed from %s to %s before running migration %s: %w",
+			formatVersion(expectedFrom), formatVersion(current), formatVersion(s.apply), ErrMigrationLockNotHeld)
+	}
+
+	if present {
+		if _, execErr := tx.ExecContext(ctx, string(body)); execErr != nil {
+			return errs.Errorf("migration %s failed (rolled back; schema remains clean at version %s): %w",
+				name, formatVersion(expectedFrom), execErr)
+		}
+	}
+
+	if writeErr := m.writeVersionTx(ctx, tx, s.marker, false); writeErr != nil {
+		return writeErr
+	}
+
+	if commitErr := tx.Commit(); commitErr != nil {
+		return errs.Errorf("unable to commit migration %s: %w", formatVersion(s.apply), commitErr)
+	}
+	committed = true
 	return nil
 }
 
@@ -557,13 +688,15 @@ func (m *Migrator) readFile(s step) ([]byte, string, bool, error) {
 // is what golang-migrate did on every engine. MySQL needs multiStatements=true in its DSN for
 // that to work and already has it.
 //
-// The transaction wrap is SQLite's alone. The other three engines run the file bare, and their
-// migrations are written around that: SQL Server's 000040 opens its own BEGIN TRANSACTION with
-// SET XACT_ABORT ON, which an outer transaction would break. When an unwrapped file fails, the
-// connection is discarded rather than returned to the pool: a MySQL file that opened its own
-// transaction and failed before COMMIT would otherwise leave that transaction open on the pooled
-// connection, exposing half-done writes to the next borrower and letting the next transaction on
-// it commit them (#1126 decision 26).
+// PostgreSQL steps do not reach runFile: applyStepInTx runs each PostgreSQL file and its clean
+// version write together in one transaction so a failed step rolls back cleanly (#1319).
+// Among the remaining engines, the transaction wrap here is SQLite's alone. MySQL and SQL Server
+// run the file bare, and their migrations are written around that: SQL Server's 000040 opens its
+// own BEGIN TRANSACTION with SET XACT_ABORT ON, which an outer transaction would break. When an
+// unwrapped file fails, the connection is discarded rather than returned to the pool: a MySQL
+// file that opened its own transaction and failed before COMMIT would otherwise leave that
+// transaction open on the pooled connection, exposing half-done writes to the next borrower and
+// letting the next transaction on it commit them (#1126 decision 26).
 func (m *Migrator) runFile(ctx context.Context, conn *sql.Conn, discard func(), body []byte) error {
 	if !m.eng.txWrap {
 		if _, err := conn.ExecContext(ctx, string(body)); err != nil {

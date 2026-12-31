@@ -29,7 +29,9 @@ So a start that writes `waiting for the migration lock` and nothing more is wait
 
 Usually, wait. Find the process holding the lock. An auth server's log has `migrating the database`, with how many files it has to run, and `database migrated` once it's done. A `goiabada-authserver migrate` command prints `migrations to run, in order:` and then `done: the database is now at schema version`. Every waiting replica starts within moments of that.
 
-The lock belongs to the holder's database session, so a holder that dies releases it. If the holder is stuck rather than slow, stop it, and the next waiting process takes the lock and migrates.
+The lock belongs to the holder's database session, so a holder that dies releases it on a direct connection or a session-mode pooler. If the holder is stuck rather than slow, stop it, and the next waiting process takes the lock and migrates.
+
+A transaction-mode pooler can keep the migration lock on a server session it holds open even after the auth server exits. Switch the auth server to the direct endpoint or a session-mode pooler (see [Connection poolers](/deploy/database/#connection-poolers)), and if a server still waits for the lock, restart the pooler so it drops the session holding it.
 
 <Aside type="caution">
 On Kubernetes, the startup probe has to cover the wait. The generated manifest allows 5 minutes, 60 failures 5 seconds apart. When an upgrade's migrations take longer, Kubernetes restarts the container before they finish. Raise the auth server's startup probe `failureThreshold` until `failureThreshold × periodSeconds` covers them.
@@ -49,9 +51,11 @@ The rest of the message says which versions the schema can be at, and what to re
 
 ### Why it happens
 
-Before each migration file runs, the auth server marks the version it's applying as dirty in the `schema_migrations` table, and clears the mark once the file has run. A mark left in place means a file started and didn't finish, so the schema sits somewhere between two versions. The auth server won't guess how far it got, so it refuses to migrate.
+On SQLite, MySQL and SQL Server, the auth server marks the version it's applying as dirty in the `schema_migrations` table before each migration file runs, and clears the mark once the file finishes. A mark left in place means a file started and didn't finish, so the schema sits somewhere between two versions. The auth server won't guess how far it got, so it refuses to migrate.
 
-A file stops partway when:
+On PostgreSQL, each migration step runs inside one transaction together with its `schema_migrations` update, so a failed or killed migration rolls back whole and leaves the database clean at the version before it instead of marking it dirty. You can still see a dirty mark on PostgreSQL if an older release or a manual edit left one behind.
+
+On SQLite, MySQL and SQL Server, a file leaves the dirty mark when:
 
 - **The file failed,** on one of its statements or on a lost connection to the database. The start that ran it said so: its `error` names the migration file that failed and the database's own error, before the dirty refusal.
 - **The process was killed mid-file,** by SIGKILL or a crash. A stop signal doesn't do it: the auth server lets the running file finish first. But when the platform's grace period runs out, `terminationGracePeriodSeconds` on Kubernetes or `stop_grace_period` in Compose, the platform kills it.

@@ -855,12 +855,17 @@ func TestAdvisoryLockID_MatchesGolangMigrate(t *testing.T) {
 }
 
 func TestEngines_CarryTheRightPlaceholdersAndTransactionBehaviour(t *testing.T) {
-	// SQLite is the one engine whose files run inside a transaction the runner opens; the other
-	// three run the file bare, which their migrations are written around.
+	// SQLite wraps each file in a transaction around separate dirty/clean writes; PostgreSQL runs
+	// each whole step (lock check, version check, file and clean version write) in one
+	// transaction; MySQL and SQL Server run files bare.
 	assert.True(t, SQLite().txWrap)
+	assert.False(t, SQLite().stepTx)
 	assert.False(t, MySQL("goiabada").txWrap)
+	assert.False(t, MySQL("goiabada").stepTx)
 	assert.False(t, Postgres("goiabada").txWrap)
+	assert.True(t, Postgres("goiabada").stepTx)
 	assert.False(t, SQLServer("goiabada").txWrap)
+	assert.False(t, SQLServer("goiabada").stepTx)
 
 	assert.Equal(t, "?", SQLite().placeholder(1))
 	assert.Equal(t, "?", MySQL("goiabada").placeholder(2))
@@ -870,20 +875,24 @@ func TestEngines_CarryTheRightPlaceholdersAndTransactionBehaviour(t *testing.T) 
 	// SQLite has no cross-process lock statement, so it takes the in-process mutex instead.
 	assert.Nil(t, SQLite().lock)
 	assert.Nil(t, SQLite().tryLock)
+	assert.Nil(t, SQLite().holdsLock)
 	assert.NotNil(t, MySQL("goiabada").lock)
 	assert.NotNil(t, MySQL("goiabada").tryLock)
+	assert.NotNil(t, MySQL("goiabada").holdsLock)
 	assert.NotNil(t, Postgres("goiabada").tryLock)
+	assert.NotNil(t, Postgres("goiabada").holdsLock)
 	assert.NotNil(t, SQLServer("goiabada").tryLock)
+	assert.NotNil(t, SQLServer("goiabada").holdsLock)
 	assert.NotNil(t, Postgres("goiabada").unlock)
 	assert.NotNil(t, SQLServer("goiabada").unlock)
 }
 
 // TestRun_AFailedUnlockIsReportedAndTheSessionIsDiscarded covers the two things the deferred
 // unlock has to settle. A lock that did not come back blocks every other migrator on the
-// database, on PostgreSQL and SQL Server indefinitely, so reporting the operation as successful
-// is the answer nobody investigates; and handing the connection back to the pool lends the next
-// borrower a session that holds a migration lock for the rest of the process's life, which is
-// exactly the leak this package exists to end.
+// database, on all three server engines, for as long as the session holding it lives, so
+// reporting the operation as successful is the answer nobody investigates; and handing the
+// connection back to the pool lends the next borrower a session that holds a migration lock for
+// the rest of the process's life, which is exactly the leak this package exists to end.
 func TestRun_AFailedUnlockIsReportedAndTheSessionIsDiscarded(t *testing.T) {
 	unlockErr := errors.New("the lock did not come back")
 	eng := SQLite()
@@ -969,5 +978,214 @@ func TestRun_ATryThatFailsIsRefusedAndNothingRuns(t *testing.T) {
 	err = m.Up(context.Background())
 	require.ErrorIs(t, err, tryErr)
 	assert.Empty(t, recorded(t, db))
+	assertPoolReturned(t, db)
+}
+
+func TestStepTx_RollsBackFailedStepAndVersionWriteWithoutMarkingDirty(t *testing.T) {
+	newStepTxEngine := func(unlocked *int) Engine {
+		eng := SQLite()
+		eng.txWrap = false
+		eng.stepTx = true
+		eng.lock = func(context.Context, *sql.Conn) error { return nil }
+		eng.unlock = func(context.Context, *sql.Conn) error {
+			*unlocked++
+			return nil
+		}
+		eng.holdsLock = func(context.Context, queryRower) (bool, error) { return true, nil }
+		return eng
+	}
+
+	t.Run("failed first step leaves table empty and clean", func(t *testing.T) {
+		files := set(map[string]string{
+			"000001_broken.up.sql": "CREATE TABLE half (id INTEGER);\nTHIS IS NOT SQL;",
+		})
+		db := openTestDB(t)
+		unlocked := 0
+		m, err := New(db, files, "migrations", newStepTxEngine(&unlocked))
+		require.NoError(t, err)
+
+		err = m.Up(context.Background())
+		require.Error(t, err)
+		var dirty DirtyError
+		require.NotErrorAs(t, err, &dirty, "a rolled-back stepTx failure must not report DirtyError")
+		assert.Contains(t, err.Error(), "000001_broken.up.sql")
+		assert.Empty(t, recorded(t, db))
+		assert.False(t, tableExists(t, db, "half"))
+		assert.Equal(t, 1, unlocked)
+		assertPoolReturned(t, db)
+	})
+
+	t.Run("failed later step leaves prior version clean", func(t *testing.T) {
+		files := set(map[string]string{
+			"000001_first.up.sql":  "CREATE TABLE t1 (id INTEGER);",
+			"000002_broken.up.sql": "CREATE TABLE half (id INTEGER);\nTHIS IS NOT SQL;",
+		})
+		db := openTestDB(t)
+		unlocked := 0
+		m, err := New(db, files, "migrations", newStepTxEngine(&unlocked))
+		require.NoError(t, err)
+
+		err = m.Up(context.Background())
+		require.Error(t, err)
+		var dirty DirtyError
+		require.NotErrorAs(t, err, &dirty)
+		assert.Equal(t, []RecordedVersion{{Version: 1, Dirty: false}}, recorded(t, db))
+		assert.True(t, tableExists(t, db, "t1"))
+		assert.False(t, tableExists(t, db, "half"))
+		assert.Equal(t, 1, unlocked)
+		assertPoolReturned(t, db)
+	})
+
+	t.Run("failed version write rolls back the file statements too", func(t *testing.T) {
+		db := openTestDB(t)
+		unlocked := 0
+		m, err := New(db, threeVersions(), "migrations", newStepTxEngine(&unlocked))
+		require.NoError(t, err)
+		require.NoError(t, m.Migrate(context.Background(), 1))
+
+		_, err = db.Exec(`CREATE TRIGGER refuse_two BEFORE INSERT ON schema_migrations
+			WHEN NEW.version = 2 BEGIN SELECT RAISE(ABORT, 'refused'); END;`)
+		require.NoError(t, err)
+
+		err = m.Migrate(context.Background(), 2)
+		require.Error(t, err)
+		assert.Equal(t, []RecordedVersion{{Version: 1, Dirty: false}}, recorded(t, db))
+		assert.False(t, tableExists(t, db, "t2"), "file DDL and version write share one transaction")
+		assertPoolReturned(t, db)
+	})
+}
+
+func TestStepTx_StopsCleanlyAndDiscardsOnLostLockOrMovedVersion(t *testing.T) {
+	t.Run("already held on LockReporting refuses, discards conn and skips unlock", func(t *testing.T) {
+		unlockCalled := false
+		eng := SQLite()
+		eng.txWrap = false
+		eng.stepTx = true
+		eng.tryLock = func(context.Context, *sql.Conn) (bool, error) { return false, ErrMigrationLockNotHeld }
+		eng.lock = func(context.Context, *sql.Conn) error { return ErrMigrationLockNotHeld }
+		eng.unlock = func(context.Context, *sql.Conn) error {
+			unlockCalled = true
+			return errors.New("unlock must not run when lock acquisition was refused")
+		}
+
+		db := openTestDB(t)
+		m, err := New(db, threeVersions(), "migrations", eng)
+		require.NoError(t, err)
+
+		err = m.Up(context.Background())
+		require.ErrorIs(t, err, ErrMigrationLockNotHeld)
+		assert.False(t, unlockCalled)
+		stats := db.Stats()
+		assert.Equal(t, 0, stats.InUse)
+		assert.Equal(t, 0, stats.OpenConnections, "refused connection must be discarded")
+		assert.Empty(t, recorded(t, db))
+		assert.False(t, tableExists(t, db, "t1"))
+		assertPoolReturned(t, db)
+	})
+
+	t.Run("lost lock before step 2 stops clean at step 1 and skips unlock", func(t *testing.T) {
+		checks := 0
+		unlockCalled := false
+		eng := SQLite()
+		eng.txWrap = false
+		eng.stepTx = true
+		eng.lock = func(context.Context, *sql.Conn) error { return nil }
+		eng.unlock = func(context.Context, *sql.Conn) error {
+			unlockCalled = true
+			return errors.New("unlock must not run after ErrMigrationLockNotHeld")
+		}
+		eng.holdsLock = func(context.Context, queryRower) (bool, error) {
+			checks++
+			return checks == 1, nil
+		}
+
+		db := openTestDB(t)
+		m, err := New(db, threeVersions(), "migrations", eng)
+		require.NoError(t, err)
+
+		err = m.Up(context.Background())
+		require.ErrorIs(t, err, ErrMigrationLockNotHeld)
+		assert.False(t, unlockCalled)
+		stats := db.Stats()
+		assert.Equal(t, 0, stats.InUse)
+		assert.Equal(t, 0, stats.OpenConnections)
+		assert.Equal(t, []RecordedVersion{{Version: 1, Dirty: false}}, recorded(t, db))
+		assert.True(t, tableExists(t, db, "t1"))
+		assert.False(t, tableExists(t, db, "t2"))
+		assertPoolReturned(t, db)
+	})
+
+	t.Run("version moved between steps stops clean and skips unlock", func(t *testing.T) {
+		unlockCalled := false
+		eng := SQLite()
+		eng.txWrap = false
+		eng.stepTx = true
+		eng.lock = func(context.Context, *sql.Conn) error { return nil }
+		eng.unlock = func(context.Context, *sql.Conn) error {
+			unlockCalled = true
+			return errors.New("unlock must not run after ErrMigrationLockNotHeld")
+		}
+		eng.holdsLock = func(context.Context, queryRower) (bool, error) { return true, nil }
+
+		db := openTestDB(t)
+		_, err := db.Exec(`CREATE TRIGGER move_after_one AFTER INSERT ON schema_migrations
+			WHEN NEW.version = 1 BEGIN UPDATE schema_migrations SET version = 99; END;`)
+		require.NoError(t, err)
+
+		m, err := New(db, threeVersions(), "migrations", eng)
+		require.NoError(t, err)
+
+		err = m.Up(context.Background())
+		require.ErrorIs(t, err, ErrMigrationLockNotHeld)
+		assert.False(t, unlockCalled)
+		stats := db.Stats()
+		assert.Equal(t, 0, stats.InUse)
+		assert.Equal(t, 0, stats.OpenConnections)
+		assert.Equal(t, []RecordedVersion{{Version: 99, Dirty: false}}, recorded(t, db))
+		assert.True(t, tableExists(t, db, "t1"))
+		assert.False(t, tableExists(t, db, "t2"))
+		assertPoolReturned(t, db)
+	})
+}
+
+func TestNonStepTx_ChecksLockBeforeDirtyWriteAndNotOnFinalCleanWrite(t *testing.T) {
+	held := true
+	unlockCalled := false
+	eng := SQLite()
+	eng.txWrap = false
+	eng.stepTx = false
+	eng.lock = func(context.Context, *sql.Conn) error { return nil }
+	eng.unlock = func(context.Context, *sql.Conn) error {
+		unlockCalled = true
+		return errors.New("unlock must not run after ErrMigrationLockNotHeld")
+	}
+	eng.holdsLock = func(context.Context, queryRower) (bool, error) {
+		ok := held
+		// Drop ownership immediately after the pre-step check for step 1 passes: step 1's final
+		// clean write must still succeed without stranding step 1 dirty, and step 2's pre-step
+		// dirty write must refuse cleanly.
+		held = false
+		return ok, nil
+	}
+
+	db := openTestDB(t)
+	m, err := New(db, threeVersions(), "migrations", eng)
+	require.NoError(t, err)
+
+	err = m.Up(context.Background())
+	require.ErrorIs(t, err, ErrMigrationLockNotHeld)
+	assert.False(t, unlockCalled)
+	stats := db.Stats()
+	assert.Equal(t, 0, stats.InUse)
+	assert.Equal(t, 0, stats.OpenConnections)
+	assert.Equal(t, []RecordedVersion{{Version: 1, Dirty: false}}, recorded(t, db),
+		"step 1 must finish clean and step 2 must never mark dirty")
+	assert.True(t, tableExists(t, db, "t1"))
+	assert.False(t, tableExists(t, db, "t2"))
+
+	// Force checks lock ownership before writing schema_migrations.
+	err = m.Force(context.Background(), 5)
+	require.ErrorIs(t, err, ErrMigrationLockNotHeld)
+	assert.Equal(t, []RecordedVersion{{Version: 1, Dirty: false}}, recorded(t, db))
 	assertPoolReturned(t, db)
 }
