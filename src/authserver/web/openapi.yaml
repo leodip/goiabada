@@ -15842,31 +15842,37 @@ components:
           type: boolean
           default: false
         logo:
+          type: object
           description: A stored asset of kind logo. Left out or null for none.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         darkLogo:
+          type: object
           description: A stored asset of kind logo, drawn in dark mode. Refused without a logo.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         favicon:
+          type: object
           description: A stored asset of kind favicon.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         background:
+          type: object
           description: A stored asset of kind background.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         regularFont:
+          type: object
           description: A stored asset of kind font. The uploaded font is drawn from it.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         boldFont:
+          type: object
           description: A stored asset of kind font, for the heavier weights. Refused without a regular font file.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
@@ -15904,6 +15910,7 @@ components:
             parentheses are accepted and removed, so `+44 20 7946 0958` is stored as
             `+442079460958`. Left out, null or empty for none.
         palette:
+          type: object
           description: |
             The brand's custom palette: required when `theme` is `custom`, and refused with a
             built-in theme, where it is left out or null. Saving a built-in theme drops a stored
@@ -15999,31 +16006,37 @@ components:
           type: boolean
           default: false
         logo:
+          type: object
           description: A stored asset of kind logo. Required; send null for none.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         darkLogo:
+          type: object
           description: A stored asset of kind logo, drawn in dark mode. Required; send null for none. Refused without a logo.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         favicon:
+          type: object
           description: A stored asset of kind favicon. Required; send null for none.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         background:
+          type: object
           description: A stored asset of kind background. Required; send null for none.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         regularFont:
+          type: object
           description: A stored asset of kind font. Required; send null for none. The uploaded font is drawn from it.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         boldFont:
+          type: object
           description: A stored asset of kind font, for the heavier weights. Required; send null for none. Refused without a regular font file.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
@@ -16057,6 +16070,7 @@ components:
             parentheses are accepted and removed, so `+44 20 7946 0958` is stored as
             `+442079460958`. Required; send `""` for none.
         palette:
+          type: object
           description: |
             The brand's custom palette: required when `theme` is `custom`, and refused with a
             built-in theme, where it must be `null`. Saving a built-in theme drops a stored
@@ -16198,6 +16212,7 @@ components:
 
     BrandPalette:
       type: object
+      nullable: true
       description: |
         A custom palette: how it was made, and the colors of each mode by color token name. A color
         is `#` and six hexadecimal digits, in either case, answered in lower case; no other form is
@@ -16299,6 +16314,7 @@ components:
 
     BrandAssetRef:
       type: object
+      nullable: true
       description: |
         A stored brand asset named by its id, as uploaded with a brand asset upload. A slot must
         name an asset of its own kind. An asset no brand names is deleted once it's a day old,

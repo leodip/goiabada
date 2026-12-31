@@ -71,7 +71,17 @@ func HandleSettingsTurnstilePut(
 		}
 
 		var req api.UpdateSettingsTurnstileRequest
-		if _, ok := decodePutBody(w, r, &req); !ok {
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"turnstileSiteKey": func(w http.ResponseWriter, r *http.Request) {
+					if req.TurnstileEnabled {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsTurnstileSiteKeyRequired, nil), "turnstileSiteKey"))
+						return
+					}
+					writeMissingPutFieldError(w, putFieldSpec{jsonName: "turnstileSiteKey", requirement: putFieldRequired, kind: putKindString})
+				},
+			},
+		}); !ok {
 			return
 		}
 

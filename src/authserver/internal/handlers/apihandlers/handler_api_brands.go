@@ -456,6 +456,31 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 		if _, ok = decodePutBody(w, r, &req, putDecodeOptions{
 			missingRefusals: map[string]putFieldRefusal{
 				"name": localizedRequiredField(i18n.ErrCodeBrandNameRequired, "name"),
+				"logo": func(w http.ResponseWriter, r *http.Request) {
+					if req.DarkLogo != nil {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandDarkLogoLogoRequired, nil), "logo"))
+						return
+					}
+					writeMissingPutFieldError(w, putFieldSpec{jsonName: "logo", requirement: putFieldNullable, kind: putKindObject})
+				},
+				"regularFont": func(w http.ResponseWriter, r *http.Request) {
+					if req.Font == string(record.BrandFontUploaded) {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandUploadedFontRegularRequired, nil), "regularFont"))
+						return
+					}
+					if req.BoldFont != nil {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandBoldFontRegularRequired, nil), "regularFont"))
+						return
+					}
+					writeMissingPutFieldError(w, putFieldSpec{jsonName: "regularFont", requirement: putFieldNullable, kind: putKindObject})
+				},
+				"palette": func(w http.ResponseWriter, r *http.Request) {
+					if req.Theme == record.BrandThemeCustom {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandPaletteRequired, nil), "palette"))
+						return
+					}
+					writeMissingPutFieldError(w, putFieldSpec{jsonName: "palette", requirement: putFieldNullable, kind: putKindObject})
+				},
 			},
 		}); !ok {
 			return

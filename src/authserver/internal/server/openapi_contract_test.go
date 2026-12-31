@@ -345,6 +345,47 @@ func resolveSchema(schemas map[string]yaml.Node, name string, seen map[string]bo
 	return props, required, findings
 }
 
+func isEffectiveNullable(schemas map[string]yaml.Node, node *yaml.Node, seen map[string]bool) bool {
+	if node == nil {
+		return false
+	}
+	if refNode := yamlMapField(node, "$ref"); refNode != nil {
+		if ref, ok := strings.CutPrefix(refNode.Value, "#/components/schemas/"); ok {
+			if seen[ref] {
+				return false
+			}
+			target, defined := schemas[ref]
+			if !defined {
+				return false
+			}
+			nextSeen := make(map[string]bool, len(seen)+1)
+			maps.Copy(nextSeen, seen)
+			nextSeen[ref] = true
+			return isEffectiveNullable(schemas, &target, nextSeen)
+		}
+		return false
+	}
+	typeNode := yamlMapField(node, "type")
+	nullableNode := yamlMapField(node, "nullable")
+	allOfNode := yamlMapField(node, "allOf")
+	// OpenAPI 3.0.3 §4.7.24.2: nullable is meaningful only alongside type in the same Schema Object.
+	if nullableNode != nil && yamlBool(nullableNode) && typeNode == nil {
+		return false
+	}
+	if typeNode != nil && !yamlBool(nullableNode) {
+		return false
+	}
+	if allOfNode != nil && allOfNode.Kind == yaml.SequenceNode && len(allOfNode.Content) > 0 {
+		for _, member := range allOfNode.Content {
+			if !isEffectiveNullable(schemas, member, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	return typeNode != nil && yamlBool(nullableNode)
+}
+
 func resolveSchemaDetail(schemas map[string]yaml.Node, name string, seen map[string]bool) (props, required, nullable map[string]bool, findings []string) {
 	props, required, nullable = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	node, defined := schemas[name]
@@ -359,7 +400,7 @@ func resolveSchemaDetail(schemas map[string]yaml.Node, name string, seen map[str
 			case "properties":
 				forEachMapping(val, func(p string, pNode *yaml.Node) {
 					props[p] = true
-					if yamlBool(yamlMapField(pNode, "nullable")) {
+					if isEffectiveNullable(schemas, pNode, map[string]bool{}) {
 						nullable[p] = true
 					}
 				})
@@ -798,6 +839,20 @@ func TestOpenAPI_PutRequestRequiredFinder(t *testing.T) {
 				"      properties:\n        name: {type: string}\n        slot: {type: integer}\n" +
 				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
 			`UpdateItemRequest schema does not mark "slot" nullable`},
+		{"nullable allOf without type or with non-nullable ref fails under OAS 3.0.3",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    SlotObj:\n      type: object\n      properties: {id: {type: integer}}\n" +
+				"    UpdateItemRequest:\n      required: [name, slot]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {nullable: true, allOf: [{$ref: '#/components/schemas/SlotObj'}]}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+			`UpdateItemRequest schema does not mark "slot" nullable`},
+		{"nullable allOf with type object and nullable ref passes",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    SlotObj:\n      type: object\n      nullable: true\n      properties: {id: {type: integer}}\n" +
+				"    UpdateItemRequest:\n      required: [name, slot]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/SlotObj'}]}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+			""},
 		{"optional field listed as required fails",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot, keepExisting]\n" +

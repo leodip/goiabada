@@ -84,7 +84,9 @@ func HandleUserPhonePut(
 
 		// Parse request body
 		var req api.UpdateUserPhoneRequest
-		if _, ok := decodePutBody(w, r, &req); !ok {
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: phoneMissingRefusals(&req.PhoneCountryUniqueID, &req.PhoneNumber),
+		}); !ok {
 			return
 		}
 

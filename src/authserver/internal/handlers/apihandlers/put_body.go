@@ -215,11 +215,17 @@ func decodePutBody(w http.ResponseWriter, r *http.Request, dst any, opts ...putD
 		return nil, false
 	}
 
-	for _, spec := range specs {
+	// Pass 1: validate key uniqueness and exact case for every recognized field (required, nullable,
+	// optional, and conditional) so duplicate or differently cased optional switches (such as
+	// remove / clearSmtpPassword / clearTurnstileSecretKey / keepBackchannelLogoutUri) can never
+	// slip through Go's case-insensitive json.Unmarshal (#1318).
+	type lookedUpField struct {
+		raw     json.RawMessage
+		present bool
+	}
+	lookedUp := make([]lookedUpField, len(specs))
+	for i, spec := range specs {
 		if cfg.skipFields[spec.jsonName] {
-			continue
-		}
-		if spec.requirement != putFieldRequired && spec.requirement != putFieldNullable {
 			continue
 		}
 		raw, present, fieldErr := obj.lookupKey(spec.jsonName, spec.jsonName, jsonPointer(spec.jsonName))
@@ -227,7 +233,19 @@ func decodePutBody(w http.ResponseWriter, r *http.Request, dst any, opts ...putD
 			writeExpectedFieldError(w, fieldErr)
 			return nil, false
 		}
-		missing := !present || (spec.requirement == putFieldRequired && isJSONNull(raw))
+		lookedUp[i] = lookedUpField{raw: raw, present: present}
+	}
+
+	// Pass 2: enforce presence and non-null rules on required and nullable fields.
+	for i, spec := range specs {
+		if cfg.skipFields[spec.jsonName] {
+			continue
+		}
+		if spec.requirement != putFieldRequired && spec.requirement != putFieldNullable {
+			continue
+		}
+		entry := lookedUp[i]
+		missing := !entry.present || (spec.requirement == putFieldRequired && isJSONNull(entry.raw))
 		if !missing {
 			continue
 		}

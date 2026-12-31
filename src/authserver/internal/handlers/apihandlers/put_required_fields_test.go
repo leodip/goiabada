@@ -112,6 +112,16 @@ func TestDecodePutBody_StrictObjectAndEdgeCases(t *testing.T) {
 				body:      `{"name":"a","count":1,"enabled":true,"tags":[],"nullable":null,"nullable":true}`,
 				wantField: "/nullable",
 			},
+			{
+				name:      "duplicate optional key",
+				body:      `{"name":"a","count":1,"enabled":true,"tags":[],"nullable":null,"optional":"x","optional":"y"}`,
+				wantField: "/optional",
+			},
+			{
+				name:      "wrong-cased optional key",
+				body:      `{"name":"a","count":1,"enabled":true,"tags":[],"nullable":null,"Optional":"x"}`,
+				wantField: "/optional",
+			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				rr, _, ok := serve(tc.body)
@@ -1065,5 +1075,257 @@ func TestPutConditionalFields_RequiredOnlyWhenApplicable(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
 		assert.Equal(t, i18n.ErrCodeEmailTemplateButtonLabelRequired, errResp.ErrorCode)
 		assert.Equal(t, "/buttonLabel", errResp.ErrorField)
+	})
+}
+
+// TestPutOptionalActionSwitches_RejectDuplicateAndWrongCase verifies that optional action switches
+// cannot slip past strict key uniqueness and exact-case checks to suppress conditional required-field
+// validation or trigger destructive actions (Code Review R2, #1318).
+func TestPutOptionalActionSwitches_RejectDuplicateAndWrongCase(t *testing.T) {
+	t.Run("user email rejects duplicate and wrong-cased remove switch", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{"duplicate mixed-case remove", `{"remove":false,"Remove":true}`},
+			{"wrong-cased remove", `{"Remove":true}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				al := handlersmocks.NewAuditLogger(t)
+				req := targetRequest(http.MethodPut, "/api/v1/admin/users/5/email", tc.body, "authserver:manage", map[string]string{"id": "5"})
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+				rr := httptest.NewRecorder()
+				HandleUserEmailPut(db, accountvalidation.NewEmailValidator(db), al, nil).ServeHTTP(rr, req)
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var errResp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+				assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
+				assert.Equal(t, "/remove", errResp.ErrorField)
+				db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+				al.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
+	})
+
+	t.Run("settings email rejects wrong-cased clearSmtpPassword", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		al := handlersmocks.NewAuditLogger(t)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/email",
+			strings.NewReader(`{"smtpEnabled":false,"ClearSmtpPassword":true}`))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+		rr := httptest.NewRecorder()
+		HandleSettingsEmailPut(db, accountvalidation.NewEmailValidator(nil), al, testDataCipher).ServeHTTP(rr, req)
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
+		assert.Equal(t, "/clearSmtpPassword", errResp.ErrorField)
+		db.AssertNotCalled(t, "UpdateSettings", mock.Anything, mock.Anything, mock.Anything)
+		al.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("settings turnstile rejects wrong-cased clearTurnstileSecretKey", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		al := handlersmocks.NewAuditLogger(t)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/turnstile",
+			strings.NewReader(`{"turnstileEnabled":false,"turnstileSiteKey":"","ClearTurnstileSecretKey":true}`))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+		rr := httptest.NewRecorder()
+		HandleSettingsTurnstilePut(db, al, testDataCipher, nil).ServeHTTP(rr, req)
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
+		assert.Equal(t, "/clearTurnstileSecretKey", errResp.ErrorField)
+		db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		al.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("client backchannel-logout rejects wrong-cased keepBackchannelLogoutUri", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		al := handlersmocks.NewAuditLogger(t)
+		db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Maybe()
+		req := clientRequest(http.MethodPut, "/api/v1/admin/clients/7/backchannel-logout",
+			`{"backchannelLogoutSessionRequired":false,"KeepBackchannelLogoutUri":true}`, "authserver:manage")
+		req.SetPathValue("id", "7")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+		rr := httptest.NewRecorder()
+		HandleClientBackchannelLogoutPut(db, al).ServeHTTP(rr, req)
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
+		assert.Equal(t, "/keepBackchannelLogoutUri", errResp.ErrorField)
+		db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		al.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+// TestPutRequiredFieldCompatibility_PreservesExistingErrorCodes verifies that endpoints with
+// pre-existing conditional required-field catalog codes keep those codes (and gain error_field)
+// when their condition holds, while returning VALIDATION_ERROR when the condition does not hold
+// (Code Review R3, #1318).
+func TestPutRequiredFieldCompatibility_PreservesExistingErrorCodes(t *testing.T) {
+	t.Run("brand update preserves conditional required-field codes", func(t *testing.T) {
+		baseBody := func() map[string]any {
+			return map[string]any{
+				"name":          "Acme",
+				"appearance":    "auto",
+				"theme":         "goiabada",
+				"corners":       "rounded",
+				"font":          "system",
+				"backgroundFit": "cover",
+				"hideAppName":   false,
+				"logo":          nil,
+				"darkLogo":      nil,
+				"favicon":       nil,
+				"background":    nil,
+				"regularFont":   nil,
+				"boldFont":      nil,
+				"footerLinks":   []any{},
+				"supportEmail":  "",
+				"supportUrl":    "",
+				"supportPhone":  "",
+				"palette":       nil,
+				"customCss":     "",
+			}
+		}
+
+		for _, tc := range []struct {
+			name      string
+			mutate    func(map[string]any)
+			wantCode  string
+			wantField string
+		}{
+			{
+				name: "custom theme omitting palette keeps palette_required",
+				mutate: func(m map[string]any) {
+					m["theme"] = "custom"
+					delete(m, "palette")
+				},
+				wantCode:  i18n.ErrCodeBrandPaletteRequired,
+				wantField: "/palette",
+			},
+			{
+				name: "built-in theme omitting palette returns VALIDATION_ERROR",
+				mutate: func(m map[string]any) {
+					delete(m, "palette")
+				},
+				wantCode:  "VALIDATION_ERROR",
+				wantField: "/palette",
+			},
+			{
+				name: "darkLogo set omitting logo keeps dark_logo_logo_required",
+				mutate: func(m map[string]any) {
+					m["darkLogo"] = map[string]any{"id": 2}
+					delete(m, "logo")
+				},
+				wantCode:  i18n.ErrCodeBrandDarkLogoLogoRequired,
+				wantField: "/logo",
+			},
+			{
+				name: "uploaded font omitting regularFont keeps uploaded_font_regular_required",
+				mutate: func(m map[string]any) {
+					m["font"] = "uploaded"
+					delete(m, "regularFont")
+				},
+				wantCode:  i18n.ErrCodeBrandUploadedFontRegularRequired,
+				wantField: "/regularFont",
+			},
+			{
+				name: "boldFont set omitting regularFont keeps bold_font_regular_required",
+				mutate: func(m map[string]any) {
+					m["boldFont"] = map[string]any{"id": 3}
+					delete(m, "regularFont")
+				},
+				wantCode:  i18n.ErrCodeBrandBoldFontRegularRequired,
+				wantField: "/regularFont",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				al := handlersmocks.NewAuditLogger(t)
+				db.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Brand{ID: 5, Name: "Acme"}, nil).Once()
+				body := baseBody()
+				tc.mutate(body)
+				status, answer := serveBrand(HandleBrandUpdatePut(db, al, brandBaseURL),
+					brandRequest(t, http.MethodPut, body, "id", "5"))
+				require.Equal(t, http.StatusBadRequest, status, "%v", answer)
+				assert.Equal(t, tc.wantCode, errorCode(answer))
+				assert.Equal(t, tc.wantField, answer["error_field"])
+			})
+		}
+	})
+
+	t.Run("settings turnstile preserves site_key_required when enabled", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			body      string
+			wantCode  string
+			wantField string
+		}{
+			{"enabled omitting siteKey", `{"turnstileEnabled":true}`, i18n.ErrCodeSettingsTurnstileSiteKeyRequired, "/turnstileSiteKey"},
+			{"enabled with null siteKey", `{"turnstileEnabled":true,"turnstileSiteKey":null}`, i18n.ErrCodeSettingsTurnstileSiteKeyRequired, "/turnstileSiteKey"},
+			{"disabled omitting siteKey", `{"turnstileEnabled":false}`, "VALIDATION_ERROR", "/turnstileSiteKey"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				al := handlersmocks.NewAuditLogger(t)
+				req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/turnstile", strings.NewReader(tc.body))
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+				rr := httptest.NewRecorder()
+				HandleSettingsTurnstilePut(db, al, testDataCipher, nil).ServeHTTP(rr, req)
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var errResp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+				assert.Equal(t, tc.wantCode, errResp.ErrorCode)
+				assert.Equal(t, tc.wantField, errResp.ErrorField)
+			})
+		}
+	})
+
+	t.Run("account and admin user phone preserve pair required codes", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			body      string
+			wantCode  string
+			wantField string
+		}{
+			{"country set omitting number", `{"phoneCountryUniqueId":"BRA_0"}`, i18n.ErrCodePhoneNumberRequired, "/phoneNumber"},
+			{"country set with null number", `{"phoneCountryUniqueId":"BRA_0","phoneNumber":null}`, i18n.ErrCodePhoneNumberRequired, "/phoneNumber"},
+			{"number set omitting country", `{"phoneNumber":"11999999999"}`, i18n.ErrCodePhoneCountryRequired, "/phoneCountryUniqueId"},
+			{"number set with null country", `{"phoneCountryUniqueId":null,"phoneNumber":"11999999999"}`, i18n.ErrCodePhoneCountryRequired, "/phoneCountryUniqueId"},
+			{"both omitted", `{}`, "VALIDATION_ERROR", "/phoneCountryUniqueId"},
+		} {
+			t.Run("account "+tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				al := handlersmocks.NewAuditLogger(t)
+				req := httptest.NewRequest(http.MethodPut, "/api/v1/account/phone", strings.NewReader(tc.body))
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+				req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage-account", "sub": "user-sub"})
+				rr := httptest.NewRecorder()
+				HandleAccountPhonePut(db, accountvalidation.NewPhoneValidator(), al).ServeHTTP(rr, req)
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var errResp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+				assert.Equal(t, tc.wantCode, errResp.ErrorCode)
+				assert.Equal(t, tc.wantField, errResp.ErrorField)
+			})
+
+			t.Run("admin "+tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				al := handlersmocks.NewAuditLogger(t)
+				req := targetRequest(http.MethodPut, "/api/v1/admin/users/5/phone", tc.body, "authserver:manage", map[string]string{"id": "5"})
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+				rr := httptest.NewRecorder()
+				HandleUserPhonePut(db, accountvalidation.NewPhoneValidator(), al).ServeHTTP(rr, req)
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var errResp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+				assert.Equal(t, tc.wantCode, errResp.ErrorCode)
+				assert.Equal(t, tc.wantField, errResp.ErrorField)
+			})
+		}
 	})
 }
