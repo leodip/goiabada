@@ -690,7 +690,7 @@ func printImportantNotes(out *console, config *Config) {
 	printConnectionSum(out, config, "    ")
 	out.println()
 	out.println("  • If using a managed database service (Supabase, PlanetScale, etc.),")
-	out.println("    use the connection pooler endpoint for better compatibility (IPv4).")
+	out.println("    use the direct endpoint or a session-mode connection pooler (IPv4) — never transaction mode.")
 	out.println()
 	printMetricsNotes(out, config)
 }

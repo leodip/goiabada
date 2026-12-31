@@ -1275,8 +1275,8 @@ func (w *wizard) askDatabaseConnection() error {
 	w.out.println()
 	if c.Deployment.kind == deploymentKubernetes {
 		w.out.printf("%sTip:%s If using a managed database service (Supabase, PlanetScale, Neon, etc.),\n", w.out.yellow, w.out.reset)
-		w.out.println("     use the connection pooler endpoint for better compatibility.")
-		w.out.println("     Direct connections may use IPv6 which some clusters don't support.")
+		w.out.println("     connect to the direct endpoint or a session-mode pooler — never a transaction-mode pooler.")
+		w.out.println("     Some direct endpoints use IPv6 only; if your cluster needs IPv4, use a session-mode pooler.")
 		w.out.println()
 	}
 
