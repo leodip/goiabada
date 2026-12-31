@@ -42,8 +42,10 @@ method on their own receiver.
   not open their own `BEGIN`/`COMMIT` transactions (#1319). SQLite wraps each file in a
   transaction around separate dirty/clean markers, while MySQL and SQL Server run files bare and
   check lock ownership before marking dirty. All three server engines refuse re-entrant migration
-  lock acquisition in the same statement that takes the lock, so transaction-mode poolers fail
-  cleanly with `migrator.ErrMigrationLockNotHeld` instead of corrupting the schema.
+  lock acquisition with `migrator.ErrMigrationLockNotHeld` in the same statement that takes the
+  lock. On MySQL and SQL Server, the pre-step lock check and the bare migration file can still run
+  on different sessions behind a transaction-mode pooler, so transaction-mode poolers remain
+  unsupported.
 
 **Supported**: SQLite, MySQL, PostgreSQL, SQL Server
 
