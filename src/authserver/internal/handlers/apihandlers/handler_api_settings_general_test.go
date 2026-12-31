@@ -231,7 +231,7 @@ func TestHandleSettingsGeneralGet_AnswersAccountDeletionEnabled(t *testing.T) {
 // caller that does not know the field must not choose for the deployment by leaving it out (#783
 // decision 5). The strict mocks are the assertion that nothing is written.
 func TestHandleSettingsGeneralPut_RequiresAccountDeletionEnabled(t *testing.T) {
-	const rest = `"appName":"Goiabada","issuer":"https://auth.example.com","passwordPolicy":"low"`
+	const rest = `"appName":"Goiabada","issuer":"https://auth.example.com","selfRegistrationEnabled":false,"selfRegistrationRequiresEmailVerification":false,"dynamicClientRegistrationEnabled":false,"passwordPolicy":"low","pkceRequired":true,"implicitFlowEnabled":false,"resourceOwnerPasswordCredentialsEnabled":false,"accountHubEnabled":true`
 	for name, body := range map[string]string{
 		"absent": `{` + rest + `}`,
 		"null":   `{` + rest + `,"accountDeletionEnabled":null}`,
@@ -264,7 +264,7 @@ func TestHandleSettingsGeneralPut_StoresAccountDeletionEnabledAsSent(t *testing.
 			Run(func(args mock.Arguments) { saved = args.Get(2).(*record.Settings) }).Return(nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedGeneralSettings, mock.Anything).Return().Once()
 
-		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","passwordPolicy":"low",` +
+		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","selfRegistrationEnabled":false,"selfRegistrationRequiresEmailVerification":false,"dynamicClientRegistrationEnabled":false,"passwordPolicy":"low","pkceRequired":true,"implicitFlowEnabled":false,"resourceOwnerPasswordCredentialsEnabled":false,` +
 			`"accountDeletionEnabled":` + map[bool]string{false: "false", true: "true"}[sent] + `,"accountHubEnabled":true}`
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", strings.NewReader(body))
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1,
@@ -302,7 +302,7 @@ func TestHandleSettingsGeneralGet_AnswersAccountHubEnabled(t *testing.T) {
 // The PUT requires accountHubEnabled: absent and null are refused with the refusal naming the
 // setting, nothing saved and nothing audited (#1276).
 func TestHandleSettingsGeneralPut_RequiresAccountHubEnabled(t *testing.T) {
-	const rest = `"appName":"Goiabada","issuer":"https://auth.example.com","passwordPolicy":"low","accountDeletionEnabled":true`
+	const rest = `"appName":"Goiabada","issuer":"https://auth.example.com","selfRegistrationEnabled":false,"selfRegistrationRequiresEmailVerification":false,"dynamicClientRegistrationEnabled":false,"passwordPolicy":"low","pkceRequired":true,"implicitFlowEnabled":false,"resourceOwnerPasswordCredentialsEnabled":false,"accountDeletionEnabled":true`
 	for name, body := range map[string]string{
 		"absent": `{` + rest + `}`,
 		"null":   `{` + rest + `,"accountHubEnabled":null}`,
@@ -335,7 +335,7 @@ func TestHandleSettingsGeneralPut_StoresAccountHubEnabledAsSent(t *testing.T) {
 			Run(func(args mock.Arguments) { saved = args.Get(2).(*record.Settings) }).Return(nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedGeneralSettings, mock.Anything).Return().Once()
 
-		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","passwordPolicy":"low",` +
+		body := `{"appName":"Goiabada","issuer":"https://auth.example.com","selfRegistrationEnabled":false,"selfRegistrationRequiresEmailVerification":false,"dynamicClientRegistrationEnabled":false,"passwordPolicy":"low","pkceRequired":true,"implicitFlowEnabled":false,"resourceOwnerPasswordCredentialsEnabled":false,` +
 			`"accountDeletionEnabled":true,"accountHubEnabled":` + map[bool]string{false: "false", true: "true"}[sent] + `}`
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", strings.NewReader(body))
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1,

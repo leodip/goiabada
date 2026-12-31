@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/oauth"
@@ -935,9 +936,10 @@ func TestProfileSave_RefusedWhenAdministratorGrantCommitsFirst_Concurrent(t *tes
 		"expectedPermissionIds": []int64{},
 	})
 	require.NoError(t, err)
-	profileBody, err := json.Marshal(map[string]string{
-		"givenName":  "Overwritten",
-		"familyName": "ByNarrowScope",
+	profileBody, err := json.Marshal(api.UpdateUserProfileRequest{
+		Username:   user.Username,
+		GivenName:  "Overwritten",
+		FamilyName: "ByNarrowScope",
 	})
 	require.NoError(t, err)
 
@@ -1012,9 +1014,10 @@ func TestProfileSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t *tes
 		"expectedPermissionIds": []int64{},
 	})
 	require.NoError(t, err)
-	profileBody, err := json.Marshal(map[string]string{
-		"givenName":  "OverwrittenSeq",
-		"familyName": "ByNarrowScopeSeq",
+	profileBody, err := json.Marshal(api.UpdateUserProfileRequest{
+		Username:   user.Username,
+		GivenName:  "OverwrittenSeq",
+		FamilyName: "ByNarrowScopeSeq",
 	})
 	require.NoError(t, err)
 

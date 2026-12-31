@@ -2,7 +2,6 @@ package apihandlers
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -44,12 +43,11 @@ func HandleClientTrustedFirstPartyPut(
 		}
 
 		var req api.UpdateClientTrustedFirstPartyRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		if req.TrustedFirstParty == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTrustedFirstPartyRequired, nil))
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"trustedFirstParty": localizedRequiredField(i18n.ErrCodeClientTrustedFirstPartyRequired, "trustedFirstParty"),
+			},
+		}); !ok {
 			return
 		}
 		trusted := *req.TrustedFirstParty

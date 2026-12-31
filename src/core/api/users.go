@@ -106,55 +106,55 @@ type CreateUserResponse struct {
 }
 
 type UpdateUserEnabledRequest struct {
-	Enabled bool `json:"enabled"`
+	Enabled bool `json:"enabled" put:"required"`
 }
 
 type UpdateUserProfileRequest struct {
-	Username            string `json:"username"`
-	GivenName           string `json:"givenName"`
-	MiddleName          string `json:"middleName"`
-	FamilyName          string `json:"familyName"`
-	Nickname            string `json:"nickname"`
-	Website             string `json:"website"`
-	Gender              string `json:"gender"`
-	DateOfBirth         string `json:"dateOfBirth"`
-	ZoneInfoCountryName string `json:"zoneInfoCountryName"`
-	ZoneInfo            string `json:"zoneInfo"`
-	Locale              string `json:"locale"`
+	Username            string `json:"username" put:"required"`
+	GivenName           string `json:"givenName" put:"required"`
+	MiddleName          string `json:"middleName" put:"required"`
+	FamilyName          string `json:"familyName" put:"required"`
+	Nickname            string `json:"nickname" put:"required"`
+	Website             string `json:"website" put:"required"`
+	Gender              string `json:"gender" put:"required"`
+	DateOfBirth         string `json:"dateOfBirth" put:"required"`
+	ZoneInfoCountryName string `json:"zoneInfoCountryName" put:"required"`
+	ZoneInfo            string `json:"zoneInfo" put:"required"`
+	Locale              string `json:"locale" put:"required"`
 	// PageLanguage is optional, unlike every other field here: nil leaves the stored page language
 	// as it is, so a client written before the field existed does not reset its users to
 	// Automatic; "" sets Automatic; any other value must be the tag of one of the auth server's
 	// loaded catalogs (#631 decision 8).
-	PageLanguage *string `json:"pageLanguage,omitempty"`
+	PageLanguage *string `json:"pageLanguage,omitempty" put:"optional"`
 }
 
 type UpdateUserAddressRequest struct {
-	AddressLine1      string `json:"addressLine1"`
-	AddressLine2      string `json:"addressLine2"`
-	AddressLocality   string `json:"addressLocality"`
-	AddressRegion     string `json:"addressRegion"`
-	AddressPostalCode string `json:"addressPostalCode"`
-	AddressCountry    string `json:"addressCountry"`
+	AddressLine1      string `json:"addressLine1" put:"required"`
+	AddressLine2      string `json:"addressLine2" put:"required"`
+	AddressLocality   string `json:"addressLocality" put:"required"`
+	AddressRegion     string `json:"addressRegion" put:"required"`
+	AddressPostalCode string `json:"addressPostalCode" put:"required"`
+	AddressCountry    string `json:"addressCountry" put:"required"`
 }
 
 type UpdateUserPhoneRequest struct {
-	PhoneCountryUniqueID string `json:"phoneCountryUniqueId"`
-	PhoneNumber          string `json:"phoneNumber"`
-	PhoneNumberVerified  bool   `json:"phoneNumberVerified"`
+	PhoneCountryUniqueID string `json:"phoneCountryUniqueId" put:"required"`
+	PhoneNumber          string `json:"phoneNumber" put:"required"`
+	PhoneNumberVerified  bool   `json:"phoneNumberVerified" put:"required"`
 }
 
 type UpdateUserEmailRequest struct {
-	Remove        bool   `json:"remove,omitempty"`
-	Email         string `json:"email"`
-	EmailVerified bool   `json:"emailVerified"`
+	Remove        bool   `json:"remove,omitempty" put:"optional"`
+	Email         string `json:"email" put:"conditional"`
+	EmailVerified bool   `json:"emailVerified" put:"conditional"`
 }
 
 type UpdateUserPasswordRequest struct {
-	NewPassword string `json:"newPassword"`
+	NewPassword string `json:"newPassword" put:"required"`
 }
 
 type UpdateUserOTPRequest struct {
-	Enabled bool `json:"enabled"`
+	Enabled bool `json:"enabled" put:"required"`
 }
 
 type UpdateUserResponse struct {
@@ -214,10 +214,10 @@ type CreateUserAttributeResponse struct {
 }
 
 type UpdateUserAttributeRequest struct {
-	Key                  string `json:"key"`
-	Value                string `json:"value"`
-	IncludeInIDToken     bool   `json:"includeInIdToken"`
-	IncludeInAccessToken bool   `json:"includeInAccessToken"`
+	Key                  string `json:"key" put:"required"`
+	Value                string `json:"value" put:"required"`
+	IncludeInIDToken     bool   `json:"includeInIdToken" put:"required"`
+	IncludeInAccessToken bool   `json:"includeInAccessToken" put:"required"`
 }
 
 type UpdateUserAttributeResponse struct {
@@ -228,8 +228,8 @@ type UpdateUserAttributeResponse struct {
 // ExpectedGroupIDs is the set as the caller last read it, as ExpectedPermissionIDs is on
 // UpdateUserPermissionsRequest (#428).
 type UpdateUserGroupsRequest struct {
-	GroupIDs         []int64 `json:"groupIds"`
-	ExpectedGroupIDs []int64 `json:"expectedGroupIds"`
+	GroupIDs         []int64 `json:"groupIds" put:"required"`
+	ExpectedGroupIDs []int64 `json:"expectedGroupIds" put:"required"`
 }
 
 type GetUserGroupsResponse struct {
@@ -243,8 +243,8 @@ type GetUserGroupsResponse struct {
 // ExpectedRedirectURIs is: absent or null is refused, [] means the caller read no grants, and a
 // stored set that differs answers 409 CONCURRENT_UPDATE (#428).
 type UpdateUserPermissionsRequest struct {
-	PermissionIDs         []int64 `json:"permissionIds"`
-	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds"`
+	PermissionIDs         []int64 `json:"permissionIds" put:"required"`
+	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds" put:"required"`
 }
 
 type GetUserPermissionsResponse struct {

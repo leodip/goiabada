@@ -97,7 +97,7 @@ func ToUserResponses(users []record.User) []api.UserResponse {
 	return responses
 }
 
-// ToSessionOwnerResponse projects a user down to the five fields a session page shows about
+// ToSessionOwnerResponse projects a user down to the six fields a session page shows about
 // whoever a listed session belongs to. It is not ToUserResponse narrowed for payload: the
 // client-sessions endpoint is the only caller and it is reached with the clients scopes alone,
 // so the fields left out are left out because that caller is not entitled to them (#373).

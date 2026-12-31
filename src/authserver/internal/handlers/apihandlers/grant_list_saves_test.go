@@ -95,7 +95,10 @@ var grantSaves = []grantSave{
 		},
 		body: func(t *testing.T, wanted, expected []int64) string {
 			t.Helper()
-			body, err := json.Marshal(map[string]any{"permissionIDs": wanted, "expectedPermissionIds": expected})
+			if wanted == nil {
+				wanted = []int64{}
+			}
+			body, err := json.Marshal(map[string]any{"permissionIds": wanted, "expectedPermissionIds": expected})
 			require.NoError(t, err)
 			return string(body)
 		},
@@ -129,7 +132,10 @@ var grantSaves = []grantSave{
 		},
 		body: func(t *testing.T, wanted, expected []int64) string {
 			t.Helper()
-			body, err := json.Marshal(map[string]any{"permissionIDs": wanted, "expectedPermissionIds": expected})
+			if wanted == nil {
+				wanted = []int64{}
+			}
+			body, err := json.Marshal(map[string]any{"permissionIds": wanted, "expectedPermissionIds": expected})
 			require.NoError(t, err)
 			return string(body)
 		},
@@ -162,7 +168,10 @@ var grantSaves = []grantSave{
 		},
 		body: func(t *testing.T, wanted, expected []int64) string {
 			t.Helper()
-			body, err := json.Marshal(map[string]any{"permissionIDs": wanted, "expectedPermissionIds": expected})
+			if wanted == nil {
+				wanted = []int64{}
+			}
+			body, err := json.Marshal(map[string]any{"permissionIds": wanted, "expectedPermissionIds": expected})
 			require.NoError(t, err)
 			return string(body)
 		},

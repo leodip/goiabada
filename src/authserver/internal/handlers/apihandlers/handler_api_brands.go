@@ -453,8 +453,40 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 		}
 
 		var req api.UpdateBrandRequest
-		if err = json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok = decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"name": localizedRequiredField(i18n.ErrCodeBrandNameRequired, "name"),
+				"logo": func(w http.ResponseWriter, r *http.Request) {
+					if req.DarkLogo != nil {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandDarkLogoLogoRequired, nil), "logo"))
+						return
+					}
+					writeMissingPutFieldError(w, putFieldSpec{jsonName: "logo", requirement: putFieldNullable, kind: putKindObject})
+				},
+				"regularFont": func(w http.ResponseWriter, r *http.Request) {
+					if req.Font == string(record.BrandFontUploaded) {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandUploadedFontRegularRequired, nil), "regularFont"))
+						return
+					}
+					if req.BoldFont != nil {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandBoldFontRegularRequired, nil), "regularFont"))
+						return
+					}
+					writeMissingPutFieldError(w, putFieldSpec{jsonName: "regularFont", requirement: putFieldNullable, kind: putKindObject})
+				},
+				"palette": func(w http.ResponseWriter, r *http.Request) {
+					if req.Theme == record.BrandThemeCustom {
+						writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandPaletteRequired, nil), "palette"))
+						return
+					}
+					writeMissingPutFieldError(w, putFieldSpec{jsonName: "palette", requirement: putFieldNullable, kind: putKindObject})
+				},
+			},
+		}); !ok {
+			return
+		}
+		if strings.TrimSpace(req.Name) == "" {
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeBrandNameRequired, nil), "name"))
 			return
 		}
 		fields, err := validateBrand(updateBrandFields(req))
@@ -463,9 +495,9 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 			return
 		}
 
-		// An update is a full replace: every field, each slot included, takes what the request
-		// names, and a slot it leaves out is emptied (#813 decision 10). The asset a slot named
-		// before is left unattached unless another slot names it, for the sweep.
+		// An update is a full replace: every field, each slot included, must be sent; a slot is
+		// emptied by sending null (#813 decision 10, #1318). The asset a slot named before is left
+		// unattached unless another slot names it, for the sweep.
 		fields.ID = stored.ID
 		fields.CreatedAt = stored.CreatedAt
 		fields.UpdatedAt = stored.UpdatedAt

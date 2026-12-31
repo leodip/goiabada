@@ -255,7 +255,7 @@ var lastAdministratorWrites = []lastAdministratorWrite{
 			return fmt.Sprintf("/api/v1/admin/users/%d/permissions", f.userID)
 		},
 		body: func(f lastAdministratorFixture) any {
-			return map[string]any{"permissionIDs": []int64{}, "expectedPermissionIds": []int64{f.manage}}
+			return map[string]any{"permissionIds": []int64{}, "expectedPermissionIds": []int64{f.manage}}
 		},
 		removed: func(t *testing.T, f lastAdministratorFixture) bool {
 			return len(userPermissionIDs(t, f.userID)) == 0
@@ -269,7 +269,7 @@ var lastAdministratorWrites = []lastAdministratorWrite{
 			return fmt.Sprintf("/api/v1/admin/groups/%d/permissions", f.groupID)
 		},
 		body: func(f lastAdministratorFixture) any {
-			return map[string]any{"permissionIDs": []int64{}, "expectedPermissionIds": []int64{f.manage}}
+			return map[string]any{"permissionIds": []int64{}, "expectedPermissionIds": []int64{f.manage}}
 		},
 		removed: func(t *testing.T, f lastAdministratorFixture) bool {
 			return len(groupPermissionIDs(t, f.groupID)) == 0
@@ -614,7 +614,7 @@ func TestLastAdministrator_ItCountsEnabledHoldersNotGrants(t *testing.T) {
 		require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{UserID: userID, PermissionID: manage}))
 
 		resp, _ := sendAdminRequest(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/permissions", userID),
-			map[string]any{"permissionIDs": []int64{}, "expectedPermissionIds": []int64{manage}})
+			map[string]any{"permissionIds": []int64{}, "expectedPermissionIds": []int64{manage}})
 		respBody, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusOK, resp.StatusCode, "they remain an administrator through the group: %s", respBody)
@@ -641,7 +641,7 @@ func TestLastAdministrator_ItCountsEnabledHoldersNotGrants(t *testing.T) {
 		require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{UserID: userID, PermissionID: manage}))
 
 		resp, _ := sendAdminRequest(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/permissions", userID),
-			map[string]any{"permissionIDs": []int64{}, "expectedPermissionIds": []int64{manage}})
+			map[string]any{"permissionIds": []int64{}, "expectedPermissionIds": []int64{manage}})
 		respBody, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusOK, resp.StatusCode, "they remain an administrator through the role: %s", respBody)

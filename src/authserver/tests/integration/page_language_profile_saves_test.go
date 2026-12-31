@@ -93,7 +93,7 @@ func TestPageLanguage_AProfileSaveLeavingItOutCannotUndoAChoiceSavedMeanwhile(t 
 			user, _ := newPageLanguageUser(t, true, "", "")
 			db := &choiceSavedDuringTheRead{Database: database, t: t}
 
-			rr := route.serve(t, db, user, `{"givenName":"Ada","familyName":"Lovelace"}`)
+			rr := route.serve(t, db, user, `{"username":"","givenName":"Ada","middleName":"","familyName":"Lovelace","nickname":"","website":"","gender":"","dateOfBirth":"","zoneInfoCountryName":"","zoneInfo":"","locale":""}`)
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			require.True(t, db.saved, "the choice was not saved during the read, so the case proves nothing")
 

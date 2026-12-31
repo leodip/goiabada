@@ -3,9 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -71,27 +68,18 @@ func HandleSettingsRememberBrowserPut(
 			return
 		}
 
-		dec := json.NewDecoder(r.Body)
-		var req *api.UpdateSettingsRememberBrowserRequest
-		if err := dec.Decode(&req); err != nil || req == nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		var req api.UpdateSettingsRememberBrowserRequest
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"enabled":      localizedRequiredField(i18n.ErrCodeSettingsRememberBrowserEnabledRequired, "enabled"),
+				"lifetimeDays": localizedRequiredField(i18n.ErrCodeSettingsRememberBrowserLifetimeDaysRequired, "lifetimeDays"),
+			},
+		}); !ok {
 			return
 		}
 
-		// Existing callers send enabled and lifetimeDays. Omission of the newer
+		// Existing callers send enabled and lifetimeDays. Omission or null of the newer
 		// verification field preserves the stored policy, even after a concurrent edit.
-		if req.Enabled == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsRememberBrowserEnabledRequired, nil))
-			return
-		}
-		if req.LifetimeDays == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsRememberBrowserLifetimeDaysRequired, nil))
-			return
-		}
 		if req.AdminVerification != nil && !record.ValidAdminVerification(*req.AdminVerification) {
 			writeJSONError(w, "Invalid adminVerification", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return

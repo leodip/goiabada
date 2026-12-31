@@ -1,7 +1,6 @@
 package apihandlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
@@ -49,8 +48,7 @@ func HandleAccountProfilePut(
 		}
 
 		var req api.UpdateUserProfileRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req); !ok {
 			return
 		}
 

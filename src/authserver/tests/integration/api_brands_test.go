@@ -45,10 +45,37 @@ func brandName(prefix string) string {
 	return prefix + " " + fake.LetterN(10)
 }
 
-// brandBody is a brand write's body: fields, with the kit's three required choices a brand nobody
+// brandBody is a brand create's body: fields, with the kit's three required choices a brand nobody
 // has changed holds for each fields leaves out.
 func brandBody(fields map[string]any) map[string]any {
 	body := map[string]any{"corners": "rounded", "font": "system-ui", "backgroundFit": "cover"}
+	for key, value := range fields {
+		body[key] = value
+	}
+	return body
+}
+
+// brandPutBody is a complete brand update representation (#1318), with empty defaults for fields
+// that fields leaves out.
+func brandPutBody(fields map[string]any) map[string]any {
+	body := map[string]any{
+		"corners":       "rounded",
+		"font":          "system-ui",
+		"backgroundFit": "cover",
+		"hideAppName":   false,
+		"palette":       nil,
+		"logo":          nil,
+		"darkLogo":      nil,
+		"favicon":       nil,
+		"background":    nil,
+		"regularFont":   nil,
+		"boldFont":      nil,
+		"footerLinks":   []any{},
+		"supportEmail":  "",
+		"supportUrl":    "",
+		"supportPhone":  "",
+		"customCss":     "",
+	}
 	for key, value := range fields {
 		body[key] = value
 	}
@@ -166,11 +193,23 @@ func TestAPIBrands_CreateReadUpdateAndDelete(t *testing.T) {
 	rewritten.UpdatedAt = stored.UpdatedAt
 	assert.Equal(t, stored, rewritten, "a brand read and written back is unchanged")
 
-	// An update is a full replace: hideAppName left out is false.
+	// Leaving a required field out on PUT is refused and saves nothing (#1318).
 	renamed := brandName("Zest")
 	status, body, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
 		map[string]any{"name": renamed, "appearance": "light", "theme": "high-contrast",
 			"corners": "square", "font": "serif", "backgroundFit": "contain"})
+	require.Equal(t, http.StatusBadRequest, status, "omitted hideAppName: %v", body)
+	assert.Equal(t, "VALIDATION_ERROR", body["error_code"])
+	assert.Equal(t, "/hideAppName", body["error_field"])
+	unchanged, err := database.GetBrandByID(ctx, nil, id)
+	require.NoError(t, err)
+	assert.Equal(t, name, unchanged.Name)
+	assert.True(t, unchanged.HideAppName, "nothing saved on refused PUT")
+
+	// Sending the full representation with explicit hideAppName: false replaces every field.
+	status, body, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
+		brandPutBody(map[string]any{"name": renamed, "appearance": "light", "theme": "high-contrast",
+			"corners": "square", "font": "serif", "backgroundFit": "contain", "hideAppName": false}))
 	require.Equal(t, http.StatusOK, status, "update: %v", body)
 	assert.Equal(t, renamed, body["brand"].(map[string]any)["name"])
 	assert.Equal(t, "square", body["brand"].(map[string]any)["corners"])
@@ -196,7 +235,7 @@ func TestAPIBrands_CreateReadUpdateAndDelete(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, status)
 	assert.Equal(t, "NOT_FOUND", body["error_code"])
 	status, _, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		brandBody(map[string]any{"name": renamed, "appearance": "light", "theme": "plum"}))
+		brandPutBody(map[string]any{"name": renamed, "appearance": "light", "theme": "plum"}))
 	assert.Equal(t, http.StatusNotFound, status)
 	status, _, _ = brandCall(t, accessToken, http.MethodDelete, brandPath(id, ""), nil)
 	assert.Equal(t, http.StatusNotFound, status)
@@ -249,58 +288,72 @@ func TestAPIBrands_Refusals(t *testing.T) {
 		edit(body)
 		return body
 	}
+	validPut := func(edit func(map[string]any)) map[string]any {
+		body := brandPutBody(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "avocado"})
+		edit(body)
+		return body
+	}
 	refusals := []struct {
-		name string
-		body map[string]any
-		code string
+		name     string
+		edit     func(map[string]any)
+		code     string
+		putCode  string
+		putField string
 	}{
-		{"no name", valid(func(b map[string]any) { b["name"] = "   " }), "handler.brand.name_required"},
-		{"61 characters", valid(func(b map[string]any) { b["name"] = strings.Repeat("b", 61) }), "handler.brand.name_too_long"},
-		{"an angle bracket", valid(func(b map[string]any) { b["name"] = "<script>" }), "handler.brand.name_angle_brackets"},
-		{"a name another brand holds", valid(func(b map[string]any) { b["name"] = takenName }), "handler.brand.name_in_use"},
-		{"a name another brand holds, with spaces around it", valid(func(b map[string]any) { b["name"] = " " + takenName + " " }), "handler.brand.name_in_use"},
-		{"no appearance", valid(func(b map[string]any) { delete(b, "appearance") }), "handler.brand.appearance_invalid"},
-		{"an unknown appearance", valid(func(b map[string]any) { b["appearance"] = "sepia" }), "handler.brand.appearance_invalid"},
-		{"no theme", valid(func(b map[string]any) { delete(b, "theme") }), "handler.brand.theme_invalid"},
-		{"an unknown theme", valid(func(b map[string]any) { b["theme"] = "graphite" }), "handler.brand.theme_invalid"},
-		{"no corners", valid(func(b map[string]any) { delete(b, "corners") }), "handler.brand.corners_invalid"},
-		{"unknown corners", valid(func(b map[string]any) { b["corners"] = "round" }), "handler.brand.corners_invalid"},
-		{"no font", valid(func(b map[string]any) { delete(b, "font") }), "handler.brand.font_invalid"},
-		{"an unknown font", valid(func(b map[string]any) { b["font"] = "Comic Sans" }), "handler.brand.font_invalid"},
-		{"no background fit", valid(func(b map[string]any) { delete(b, "backgroundFit") }), "handler.brand.background_fit_invalid"},
-		{"an unknown background fit", valid(func(b map[string]any) { b["backgroundFit"] = "stretch" }), "handler.brand.background_fit_invalid"},
-		{"the uploaded font with no font file", valid(func(b map[string]any) { b["font"] = "uploaded" }), "handler.brand.uploaded_font_regular_required"},
+		{"no name", func(b map[string]any) { b["name"] = "   " }, "handler.brand.name_required", "", ""},
+		{"61 characters", func(b map[string]any) { b["name"] = strings.Repeat("b", 61) }, "handler.brand.name_too_long", "", ""},
+		{"an angle bracket", func(b map[string]any) { b["name"] = "<script>" }, "handler.brand.name_angle_brackets", "", ""},
+		{"a name another brand holds", func(b map[string]any) { b["name"] = takenName }, "handler.brand.name_in_use", "", ""},
+		{"a name another brand holds, with spaces around it", func(b map[string]any) { b["name"] = " " + takenName + " " }, "handler.brand.name_in_use", "", ""},
+		{"no appearance", func(b map[string]any) { delete(b, "appearance") }, "handler.brand.appearance_invalid", "VALIDATION_ERROR", "/appearance"},
+		{"an unknown appearance", func(b map[string]any) { b["appearance"] = "sepia" }, "handler.brand.appearance_invalid", "", ""},
+		{"no theme", func(b map[string]any) { delete(b, "theme") }, "handler.brand.theme_invalid", "VALIDATION_ERROR", "/theme"},
+		{"an unknown theme", func(b map[string]any) { b["theme"] = "graphite" }, "handler.brand.theme_invalid", "", ""},
+		{"no corners", func(b map[string]any) { delete(b, "corners") }, "handler.brand.corners_invalid", "VALIDATION_ERROR", "/corners"},
+		{"unknown corners", func(b map[string]any) { b["corners"] = "round" }, "handler.brand.corners_invalid", "", ""},
+		{"no font", func(b map[string]any) { delete(b, "font") }, "handler.brand.font_invalid", "VALIDATION_ERROR", "/font"},
+		{"an unknown font", func(b map[string]any) { b["font"] = "Comic Sans" }, "handler.brand.font_invalid", "", ""},
+		{"no background fit", func(b map[string]any) { delete(b, "backgroundFit") }, "handler.brand.background_fit_invalid", "VALIDATION_ERROR", "/backgroundFit"},
+		{"an unknown background fit", func(b map[string]any) { b["backgroundFit"] = "stretch" }, "handler.brand.background_fit_invalid", "", ""},
+		{"the uploaded font with no font file", func(b map[string]any) { b["font"] = "uploaded" }, "handler.brand.uploaded_font_regular_required", "", ""},
 	}
 	for _, c := range refusals {
 		t.Run("create: "+c.name, func(t *testing.T) {
-			status, body, _ := brandCall(t, accessToken, http.MethodPost, brandsPath, c.body)
+			status, body, _ := brandCall(t, accessToken, http.MethodPost, brandsPath, valid(c.edit))
 			assert.Equal(t, http.StatusBadRequest, status)
 			assert.Equal(t, c.code, body["error_code"])
 		})
 		t.Run("update: "+c.name, func(t *testing.T) {
-			status, body, _ := brandCall(t, accessToken, http.MethodPut, brandPath(other, ""), c.body)
+			status, body, _ := brandCall(t, accessToken, http.MethodPut, brandPath(other, ""), validPut(c.edit))
 			assert.Equal(t, http.StatusBadRequest, status)
-			assert.Equal(t, c.code, body["error_code"])
+			wantCode := c.code
+			if c.putCode != "" {
+				wantCode = c.putCode
+			}
+			assert.Equal(t, wantCode, body["error_code"])
+			if c.putField != "" {
+				assert.Equal(t, c.putField, body["error_field"])
+			}
 		})
 	}
 
 	// The English sentences, as the catalog says them.
-	_, body, _ := brandCall(t, accessToken, http.MethodPost, brandsPath, refusals[1].body)
+	_, body, _ := brandCall(t, accessToken, http.MethodPost, brandsPath, valid(refusals[1].edit))
 	assert.Equal(t, "The name cannot exceed a maximum length of 60 characters.", body["error_description"])
-	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, refusals[3].body)
+	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, valid(refusals[3].edit))
 	assert.Equal(t, "Another brand already uses this name.", body["error_description"])
-	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, refusals[9].body)
+	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, valid(refusals[9].edit))
 	assert.Equal(t, "Choose square, rounded or pill corners.", body["error_description"])
-	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, refusals[11].body)
+	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, valid(refusals[11].edit))
 	assert.Equal(t, "Choose one of the system font families, or the uploaded font.", body["error_description"])
-	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, refusals[13].body)
+	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, valid(refusals[13].edit))
 	assert.Equal(t, "Choose cover, contain or tile for the background image.", body["error_description"])
-	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, refusals[15].body)
+	_, body, _ = brandCall(t, accessToken, http.MethodPost, brandsPath, valid(refusals[15].edit))
 	assert.Equal(t, "Upload a regular font file to use the uploaded font.", body["error_description"])
 
 	// Sixty characters are taken.
 	status, body, _ := brandCall(t, accessToken, http.MethodPut, brandPath(other, ""),
-		brandBody(map[string]any{"name": strings.Repeat("ü", 50) + fake.LetterN(10), "appearance": "dark", "theme": "tangerine"}))
+		brandPutBody(map[string]any{"name": strings.Repeat("ü", 50) + fake.LetterN(10), "appearance": "dark", "theme": "tangerine"}))
 	assert.Equal(t, http.StatusOK, status, "60 characters: %v", body)
 
 	// The default brand cannot be deleted, and stays.
@@ -381,8 +434,8 @@ func TestAPIBrands_ChangesAreAudited(t *testing.T) {
 
 	renamed := brandName("Audited")
 	_, _, requestID = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		map[string]any{"name": renamed, "appearance": "dark", "theme": "coconut",
-			"corners": "square", "font": "rounded", "backgroundFit": "contain", "hideAppName": true})
+		brandPutBody(map[string]any{"name": renamed, "appearance": "dark", "theme": "coconut",
+			"corners": "square", "font": "rounded", "backgroundFit": "contain", "hideAppName": true}))
 	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": renamed, "appearance": "dark",
 		"theme": "coconut", "corners": "square", "font": "rounded", "background_fit": "contain",
 		"hide_app_name": true, "logged_in_user": who}},

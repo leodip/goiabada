@@ -127,9 +127,9 @@ func TestAPIBrandPalette_BasicAndAdvancedStoredReadListedAndWrittenBack(t *testi
 			require.NoError(t, err)
 			assert.Equal(t, stored.Palette, rewritten.Palette, "a palette read and written back is unchanged")
 
-			// A built-in theme saved over the custom one drops the palette.
+			// A built-in theme saved over the custom one with palette: null drops the palette.
 			status, body, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-				brandBody(map[string]any{"name": name, "appearance": "auto", "theme": "tangerine"}))
+				brandPutBody(map[string]any{"name": name, "appearance": "auto", "theme": "tangerine"}))
 			require.Equal(t, http.StatusOK, status, "update: %v", body)
 			assert.Nil(t, body["brand"].(map[string]any)["palette"])
 			assert.Equal(t, "#a84d08", body["brand"].(map[string]any)["colors"].(map[string]any)["light"].(map[string]any)["focus"],
@@ -148,42 +148,64 @@ func TestAPIBrandPalette_Refusals(t *testing.T) {
 	_, created := keepDefaultBrand(t)
 	other := createBrandOverAPI(t, accessToken, created, brandName("Other"), "auto", "blueberry")
 
-	basic := func(edit func(p map[string]any)) map[string]any {
+	basic := func(base func(map[string]any) map[string]any, edit func(p map[string]any)) map[string]any {
 		p := map[string]any{"mode": "basic", "light": paletteJSON(paletteMidGrayLight, basicTokens...),
 			"dark": paletteJSON(paletteBlueberryDark, basicTokens...)}
 		edit(p)
-		return brandBody(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "custom", "palette": p})
+		return base(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "custom", "palette": p})
 	}
 	refusals := []struct {
 		name, code, field, description string
-		body                           map[string]any
+		build                          func(base func(map[string]any) map[string]any) map[string]any
 	}{
 		{"custom with no palette", "handler.brand.palette_required", "/palette", "The custom theme needs a palette.",
-			brandBody(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "custom"})},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return base(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "custom"})
+			}},
 		{"a built-in theme with a palette", "handler.brand.palette_not_custom", "/palette",
 			"A palette can be set only with the custom theme.",
-			brandBody(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "plum",
-				"palette": map[string]any{"mode": "basic"}})},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return base(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "plum",
+					"palette": map[string]any{"mode": "basic"}})
+			}},
 		{"an unknown mode", "handler.brand.palette_mode_invalid", "/palette/mode", "The palette's mode must be basic or advanced.",
-			basic(func(p map[string]any) { p["mode"] = "simple" })},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return basic(base, func(p map[string]any) { p["mode"] = "simple" })
+			}},
 		{"no dark colors", "handler.brand.palette_colors_required", "/palette/dark", "The palette needs its dark colors.",
-			basic(func(p map[string]any) { delete(p, "dark") })},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return basic(base, func(p map[string]any) { delete(p, "dark") })
+			}},
 		{"no brand color", "handler.brand.palette_color_required", "/palette/light/brand", "The palette's light colors need a brand color.",
-			basic(func(p map[string]any) { delete(p["light"].(map[string]any), "brand") })},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return basic(base, func(p map[string]any) { delete(p["light"].(map[string]any), "brand") })
+			}},
 		{"a name that is no token", "handler.brand.palette_color_unknown", "/palette/dark/accent",
 			"The palette's dark colors name accent, which is not a color token.",
-			basic(func(p map[string]any) { p["dark"].(map[string]any)["accent"] = "#123456" })},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return basic(base, func(p map[string]any) { p["dark"].(map[string]any)["accent"] = "#123456" })
+			}},
 		{"a worked-out color in basic mode", "handler.brand.palette_color_not_basic", "/palette/light/focus",
 			"A basic palette sets only canvas, surface, ink and brand, and its light colors name focus.",
-			basic(func(p map[string]any) { p["light"].(map[string]any)["focus"] = "#123456" })},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return basic(base, func(p map[string]any) { p["light"].(map[string]any)["focus"] = "#123456" })
+			}},
 		{"a three-digit color", "handler.brand.palette_color_invalid", "/palette/light/ink",
 			"The palette's light ink color must be # and six hexadecimal digits, such as #2456c4.",
-			basic(func(p map[string]any) { p["light"].(map[string]any)["ink"] = "#222" })},
+			func(base func(map[string]any) map[string]any) map[string]any {
+				return basic(base, func(p map[string]any) { p["light"].(map[string]any)["ink"] = "#222" })
+			}},
 	}
 	for _, c := range refusals {
-		for _, write := range []struct{ method, path string }{{http.MethodPost, brandsPath}, {http.MethodPut, brandPath(other, "")}} {
+		for _, write := range []struct {
+			method, path string
+			base         func(map[string]any) map[string]any
+		}{
+			{http.MethodPost, brandsPath, brandBody},
+			{http.MethodPut, brandPath(other, ""), brandPutBody},
+		} {
 			t.Run(write.method+" "+c.name, func(t *testing.T) {
-				status, body, _ := brandCall(t, accessToken, write.method, write.path, c.body)
+				status, body, _ := brandCall(t, accessToken, write.method, write.path, c.build(write.base))
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, c.code, body["error_code"])
 				assert.Equal(t, c.description, body["error_description"])
@@ -220,7 +242,7 @@ func TestAPIBrandPalette_ChangesAreAudited(t *testing.T) {
 		"palette_mode": "basic", "logged_in_user": who}}, createdRows)
 
 	_, _, requestID = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		brandBody(map[string]any{"name": name, "appearance": "dark", "theme": "custom", "palette": map[string]any{"mode": "advanced",
+		brandPutBody(map[string]any{"name": name, "appearance": "dark", "theme": "custom", "palette": map[string]any{"mode": "advanced",
 			"light": paletteJSON(paletteMidGrayLight), "dark": paletteJSON(paletteBlueberryDark)}}))
 	updatedRows := auditRows(t, accessToken, "updated_brand", requestID)
 	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": name, "appearance": "dark",

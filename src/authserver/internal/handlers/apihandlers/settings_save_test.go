@@ -85,7 +85,9 @@ func settingsSectionSaves() []settingsSectionSave {
 			path: "/api/v1/admin/settings/general",
 			body: func(*testing.T) string {
 				return `{"appName":"Mine","issuer":"https://before.example","passwordPolicy":"medium",` +
-					`"selfRegistrationEnabled":false,"pkceRequired":false,"accountDeletionEnabled":false,"accountHubEnabled":false}`
+					`"selfRegistrationEnabled":false,"selfRegistrationRequiresEmailVerification":false,` +
+					`"dynamicClientRegistrationEnabled":false,"pkceRequired":false,"implicitFlowEnabled":false,` +
+					`"resourceOwnerPasswordCredentialsEnabled":false,"accountDeletionEnabled":false,"accountHubEnabled":false}`
 			},
 			handler: func(database settingsSectionSaveDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsGeneralPut(database, auditLogger, "http://localhost:9090")

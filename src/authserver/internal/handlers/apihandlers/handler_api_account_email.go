@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
 type (
@@ -44,7 +45,9 @@ func HandleAccountEmailPut(
 		}
 
 		var req api.UpdateAccountEmailRequest
-		if !decodeAccountMutationBody(w, r, &req, false, false) {
+		if _, ok := decodeAccountPutBody(w, r, &req, false, map[string]putFieldRefusal{
+			"email": localizedRequiredField(i18n.ErrCodeEmailRequired, "email"),
+		}); !ok {
 			return
 		}
 

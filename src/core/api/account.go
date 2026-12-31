@@ -12,7 +12,7 @@ type GetAccountProfileResponse struct {
 // RFC 9470 fresh sign-in rather than a confirmation password (#1278); requests
 // carrying password or currentPassword are refused with 400 PASSWORD_FIELD_NOT_ACCEPTED.
 type UpdateAccountPasswordRequest struct {
-	NewPassword string `json:"newPassword"`
+	NewPassword string `json:"newPassword" put:"required"`
 }
 
 // UpdateAccountOTPRequest is used by the account (self-service) API to
@@ -26,8 +26,8 @@ type UpdateAccountPasswordRequest struct {
 // and one carrying password or currentPassword is refused with 400
 // PASSWORD_FIELD_NOT_ACCEPTED (#1278).
 type UpdateAccountOTPRequest struct {
-	Enabled bool   `json:"enabled"`
-	OTPCode string `json:"otpCode,omitempty"`
+	Enabled bool   `json:"enabled" put:"required"`
+	OTPCode string `json:"otpCode,omitempty" put:"conditional"`
 }
 
 // UpdateAccountOTPResponse is the account API's answer to PUT /api/v1/account/otp: the user and,
@@ -65,7 +65,7 @@ type AccountOTPEnrollmentResponse struct {
 // requests carrying password or currentPassword are refused with 400
 // PASSWORD_FIELD_NOT_ACCEPTED.
 type UpdateAccountEmailRequest struct {
-	Email string `json:"email"`
+	Email string `json:"email" put:"required"`
 }
 
 // VerifyAccountEmailRequest is used by the account (self-service) API to
@@ -89,8 +89,8 @@ type AccountEmailVerificationSendResponse struct {
 // update the currently authenticated user's phone number. The server will
 // always set PhoneNumberVerified to false upon change.
 type UpdateAccountPhoneRequest struct {
-	PhoneCountryUniqueID string `json:"phoneCountryUniqueId"`
-	PhoneNumber          string `json:"phoneNumber"`
+	PhoneCountryUniqueID string `json:"phoneCountryUniqueId" put:"required"`
+	PhoneNumber          string `json:"phoneNumber" put:"required"`
 }
 
 // AccountLogoutRequest is used by clients to request a prepared logout operation.
@@ -132,5 +132,5 @@ type AccountLogoutRedirectResponse struct {
 // Confirmation comes from RFC 9470 fresh sign-in rather than a confirmation
 // password (#1278).
 type ChangeUsernameRequest struct {
-	Username *string `json:"username"`
+	Username *string `json:"username" put:"required"`
 }

@@ -19,10 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/web"
+	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -63,6 +66,10 @@ type readCount struct {
 // places the decoded bearer token where JWTAuthorizationHeaderToContext would: signature
 // validation is not what these cases claim.
 func newPaddingTestServer(t *testing.T, database *datamocks.Database) (*httptest.Server, <-chan readCount) {
+	return newPaddingTestServerWithToken(t, database, accountAPIToken())
+}
+
+func newPaddingTestServerWithToken(t *testing.T, database *datamocks.Database, token oauth.JWTToken) (*httptest.Server, <-chan readCount) {
 	t.Helper()
 	armRoutesTestAPIClient(database)
 
@@ -75,7 +82,7 @@ func newPaddingTestServer(t *testing.T, database *datamocks.Database) (*httptest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		counter := &countingReadCloser{ReadCloser: r.Body}
 		r.Body = counter
-		r = r.WithContext(reqctx.WithBearerToken(r.Context(), accountAPIToken()))
+		r = r.WithContext(reqctx.WithBearerToken(r.Context(), token))
 		s.router.ServeHTTP(w, r)
 		counts <- readCount{read: counter.read.Load(), contentLength: r.ContentLength}
 	}))
@@ -199,26 +206,45 @@ func TestBodyLimitPadding_DynamicClientRegistration(t *testing.T) {
 	})
 }
 
-// The account phone PUT, one bearer JSON handler for the 45 that decode a body the same way.
+// The legal-document preview POST, a bearer JSON handler that decodes with json.NewDecoder
+// and stops reading once its JSON value ends.
 func TestBodyLimitPadding_ABearerJSONHandler(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	// A page reads the default brand; none leaves it automatic, in the built-in colors.
 	database.On("GetDefaultBrand", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	database.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(paddingTestSettings(), nil)
+	implicitOn := true
+	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, routesTestAPIClientID).
+		Return(&record.Client{
+			ID:                          3,
+			ClientIdentifier:            routesTestAPIClientID,
+			Enabled:                     true,
+			ClientCredentialsEnabled:    true,
+			ImplicitGrantEnabled:        &implicitOn,
+			AdministrativeScopesAllowed: true,
+			TrustedFirstParty:           true,
+		}, nil)
 	database.On("GetUserBySubject", mock.Anything, mock.Anything, routesTestSubject).
 		Return(&record.User{ID: 1, Enabled: true, Subject: routesTestSubject}, nil)
-	database.On("SetUserPhone", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	server, counts := newPaddingTestServer(t, database)
+	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).
+		Return([]string{builtin.AuthServerResourceIdentifier + ":" + builtin.ManageSettingsPermissionIdentifier}, nil)
+	token := routesTestAccessToken(jwt.MapClaims{
+		"sub":       routesTestSubject,
+		"scope":     builtin.AuthServerResourceIdentifier + ":" + builtin.ManageSettingsPermissionIdentifier,
+		"auth_time": float64(time.Now().Add(-time.Minute).Unix()),
+		"acr":       string(record.ACRLevel2Optional),
+		"amr":       []any{"pwd"},
+	})
+	server, counts := newPaddingTestServerWithToken(t, database, token)
 
 	assertReadNoFurtherThanTheValue(t, server, counts, paddedRequest{
-		method:      http.MethodPut,
-		target:      "/api/v1/account/phone",
+		method:      http.MethodPost,
+		target:      "/api/v1/admin/legal-documents/preview",
 		contentType: "application/json",
-		// No phone at all, which clears it: the update the handler makes needs no country table.
-		value:      []byte(`{"phoneCountryUniqueId":"","phoneNumber":""}`),
-		padding:    bytes.Repeat([]byte(" "), 2<<20),
-		limit:      apiBodyLimit,
-		wantStatus: http.StatusOK,
+		value:       []byte(`{"markdown":"# Hello"}`),
+		padding:     bytes.Repeat([]byte(" "), 2<<20),
+		limit:       apiBodyLimit,
+		wantStatus:  http.StatusOK,
 	})
 }
 

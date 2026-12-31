@@ -67,6 +67,7 @@ func emailSettingsBody(t *testing.T, enabled bool, port int) string {
 	if enabled {
 		body["smtpHost"] = "127.0.0.1"
 		body["smtpPort"] = port
+		body["smtpUsername"] = ""
 		body["smtpEncryption"] = "none"
 		body["smtpFromName"] = "Attacker"
 		body["smtpFromEmail"] = "reset-links@attacker.test"
