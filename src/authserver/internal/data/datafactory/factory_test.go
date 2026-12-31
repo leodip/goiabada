@@ -478,10 +478,10 @@ func TestNewDatabase_SaysWhenItMigratesAndWhenItHasMigrated(t *testing.T) {
 }
 
 // TestStartupProgress_SaysTheWaitOncePerStart: a start can queue for the migration lock twice,
-// on SQL Server, whose schema_migrations pre-create takes it before the runner does, and it says it
-// is waiting once, before the first wait. The records are the operator's, and a second one would
-// read as a second process queued (#390 decision 7). The real engine's cases are the data tier's
-// TestMigrationLock tests; this is the record's half.
+// on SQL Server and PostgreSQL, whose schema_migrations pre-creates take it before the runner does,
+// and it says it is waiting once, before the first wait. The records are the operator's, and a
+// second one would read as a second process queued (#390 decision 7). The real engine's cases are
+// the data tier's TestMigrationLock tests; this is the record's half.
 func TestStartupProgress_SaysTheWaitOncePerStart(t *testing.T) {
 	capture := logtest.CaptureSlog(t)
 	progress := &startupProgress{ctx: context.Background()}

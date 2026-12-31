@@ -6,9 +6,12 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -101,13 +104,15 @@ func TestMigrationLock_ARunnerWaitsForTheResourceAndGivesItBack(t *testing.T) {
 
 	// And the runner gave the resource back. This is the half acquisition alone does not buy: a
 	// runner that locked and never unlocked would pass everything above and then block every
-	// later migrator on this database, on two of the three engines for ever.
+	// later migrator on this database, on all three server engines, for as long as the session
+	// holding it lives.
 	requireMigrationLockIsFree(t, h, eng, "after a successful migration")
 }
 
 // TestMigrationLock_AFailedMigrationStillGivesTheResourceBack is the error path of the same
-// property, and it needs a database of its own: the failure it forces leaves migration 000001
-// half applied, which nothing afterwards could migrate either way.
+// property, and it needs a database of its own: on MySQL and SQL Server the failure it forces
+// leaves migration 000001 half applied, while on PostgreSQL the transactional step rolls back
+// whole and leaves the database clean at NilVersion (#1319).
 //
 // The failure is a `clients` table pre-created by hand. Migration 000001 creates that table on
 // all three engines, so the very first up file dies for a reason no renumbering can move, and
@@ -127,18 +132,238 @@ func TestMigrationLock_AFailedMigrationStillGivesTheResourceBack(t *testing.T) {
 	_, err := h.SQL.Exec("CREATE TABLE clients (id BIGINT NOT NULL)")
 	require.NoErrorf(t, err, "seed the collision migration 000001 will hit on %s", dbType())
 
-	require.Errorf(t, h.Migrator.Up(context.Background()),
+	upErr := h.Migrator.Up(context.Background())
+	require.Errorf(t, upErr,
 		"000001 must fail against a clients table that already exists on %s", dbType())
+	assert.Containsf(t, upErr.Error(), "000001",
+		"the failure must come from migration 000001 rather than an earlier lock error on %s: %v", dbType(), upErr)
+	require.NotErrorIs(t, upErr, migrator.ErrMigrationLockNotHeld)
 
-	// The dirty marker is the evidence the failure was the migration's and not the fixture's:
-	// the runner writes it before the file runs and clears it after, so a run that never
-	// reached the file would have left the table empty.
-	version, dirty, err := h.Migrator.Version(context.Background())
-	require.NoErrorf(t, err, "read the version the failed migration recorded on %s", dbType())
-	require.Truef(t, dirty, "the failed migration must leave the database dirty on %s", dbType())
-	require.Equalf(t, 1, version, "and dirty at the version whose file failed on %s", dbType())
+	version, dirty, verErr := h.Migrator.Version(context.Background())
+	if dbType() == data.Postgres {
+		var dirtyErr migrator.DirtyError
+		require.NotErrorAsf(t, upErr, &dirtyErr, "PostgreSQL rolls back a failed step without reporting DirtyError: %v", upErr)
+		assert.Truef(t, migrator.IsNilVersion(verErr),
+			"PostgreSQL must roll back 000001 cleanly and leave schema_migrations empty, got version=%d dirty=%t err=%v", version, dirty, verErr)
+		assert.False(t, dirty, "PostgreSQL must not mark a rolled-back migration dirty")
+	} else {
+		// On MySQL and SQL Server the dirty marker is the evidence the failure was the migration's
+		// and not the fixture's: the runner writes it before the file runs and clears it after.
+		require.NoErrorf(t, verErr, "read the version the failed migration recorded on %s", dbType())
+		require.Truef(t, dirty, "the failed migration must leave the database dirty on %s", dbType())
+		require.Equalf(t, 1, version, "and dirty at the version whose file failed on %s", dbType())
+	}
 
 	requireMigrationLockIsFree(t, h, eng, "after a migration whose file failed")
+}
+
+// TestMigrationLock_RefusesReacquiringLockAlreadyHeldBySession holds #1319's re-entrant refusal on
+// all three server engines: taking the migration lock on a session that already holds it fails in
+// the same statement with ErrMigrationLockNotHeld without incrementing the re-entrant lock count,
+// so a single Unlock still releases the resource for another session.
+//
+// Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
+func TestMigrationLock_RefusesReacquiringLockAlreadyHeldBySession(t *testing.T) {
+	t.Parallel()
+
+	if !hasSessionMigrationLock() {
+		t.Skipf("%s has no session-scoped migration lock: its exclusion is a process-wide mutex", dbType())
+	}
+
+	ctx := context.Background()
+	h := newIsolatedDB(t)
+	eng := migrationLockEngine(t, h.Name)
+
+	conn, err := h.SQL.Conn(ctx)
+	require.NoErrorf(t, err, "pin a session on %s", dbType())
+	defer func() { _ = conn.Close() }()
+
+	require.NoErrorf(t, eng.Lock(ctx, conn), "initial lock acquisition must succeed on %s", dbType())
+	unlocked := false
+	t.Cleanup(func() {
+		if !unlocked {
+			_ = eng.Unlock(context.Background(), conn)
+		}
+	})
+
+	require.ErrorIsf(t, eng.Lock(ctx, conn), migrator.ErrMigrationLockNotHeld,
+		"Lock on a session that already holds the lock must refuse on %s", dbType())
+	require.ErrorIsf(t, eng.LockReporting(ctx, conn, nil), migrator.ErrMigrationLockNotHeld,
+		"LockReporting on a session that already holds the lock must refuse on %s", dbType())
+
+	require.NoErrorf(t, eng.Unlock(ctx, conn), "one unlock must release the single held lock on %s", dbType())
+	unlocked = true
+
+	// If either refused acquisition incremented the re-entrant lock count, the session still holds
+	// the lock and a fresh pool cannot take it.
+	requireMigrationLockIsFree(t, h, eng, "after one unlock following refused re-acquisitions")
+}
+
+// TestMigrationLock_StopsCleanlyWhenLockReleasedUnderRunningMigrator holds #1319 on all three
+// server engines: if the session loses the migration lock during step 1, step 1 finishes clean and
+// the runner refuses before step 2 with ErrMigrationLockNotHeld, leaving step 2 unapplied and the
+// recorded version clean at 1.
+//
+// Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
+func TestMigrationLock_StopsCleanlyWhenLockReleasedUnderRunningMigrator(t *testing.T) {
+	t.Parallel()
+
+	if !hasSessionMigrationLock() {
+		t.Skipf("%s has no session-scoped migration lock: its exclusion is a process-wide mutex", dbType())
+	}
+
+	ctx := context.Background()
+	h := newIsolatedDB(t)
+	eng := migrationLockEngine(t, h.Name)
+
+	var releaseSQL string
+	switch dbType() {
+	case data.Postgres:
+		releaseSQL = "SELECT pg_advisory_unlock_all();"
+	case data.MySQL:
+		releaseSQL = "SELECT RELEASE_ALL_LOCKS();"
+	case data.MSSQL:
+		var schema string
+		require.NoError(t, h.SQL.QueryRowContext(ctx, "SELECT SCHEMA_NAME()").Scan(&schema))
+		// Same golang-migrate resource formula as migrator.SQLServer: CRC32("<schema>\x00<db>") * salt.
+		sum := crc32.ChecksumIEEE([]byte(schema+"\x00"+h.Name)) * 1486364155
+		releaseSQL = fmt.Sprintf("EXEC sp_releaseapplock @Resource = N'%s', @LockOwner = 'Session';",
+			strconv.FormatUint(uint64(sum), 10))
+	}
+
+	files := fstest.MapFS{
+		"migrations/000001_first.up.sql": &fstest.MapFile{
+			Data: []byte("CREATE TABLE lock_loss_t1 (id INT NOT NULL);\n" + releaseSQL + "\n"),
+		},
+		"migrations/000002_second.up.sql": &fstest.MapFile{
+			Data: []byte("CREATE TABLE lock_loss_t2 (id INT NOT NULL);\n"),
+		},
+	}
+	m, err := migrator.New(h.SQL, files, "migrations", eng)
+	require.NoError(t, err)
+
+	err = m.Up(ctx)
+	require.ErrorIsf(t, err, migrator.ErrMigrationLockNotHeld,
+		"runner must stop with ErrMigrationLockNotHeld when lock is released before step 2 on %s", dbType())
+
+	version, dirty, verErr := m.Version(ctx)
+	require.NoErrorf(t, verErr, "read version after lock loss on %s", dbType())
+	assert.Equal(t, 1, version, "version must stop at step 1 on %s", dbType())
+	assert.False(t, dirty, "version must remain clean after lock loss on %s", dbType())
+
+	assert.True(t, tableExistsOnEngine(t, h, "lock_loss_t1"), "step 1 applied on %s", dbType())
+	assert.False(t, tableExistsOnEngine(t, h, "lock_loss_t2"), "step 2 must not run after lock loss on %s", dbType())
+	requireMigrationLockIsFree(t, h, eng, "after stopping on lost migration lock")
+}
+
+// TestMigrationLock_PostgresVersionMovedBetweenStepsStopsCleanly holds #1319 on PostgreSQL: when
+// schema_migrations moves between two steps (as when another session migrates concurrently behind
+// a misconfigured pooler), step 2 detects the unexpected version inside its transaction and stops
+// with ErrMigrationLockNotHeld before executing step 2.
+//
+// Run via: ./run-tests.sh --type data --db postgres --run TestMigrationLock
+func TestMigrationLock_PostgresVersionMovedBetweenStepsStopsCleanly(t *testing.T) {
+	t.Parallel()
+
+	if dbType() != data.Postgres {
+		t.Skipf("in-transaction version continuity check is PostgreSQL-specific (skipped on %s)", dbType())
+	}
+
+	ctx := context.Background()
+	h := newIsolatedDB(t)
+	eng := migrationLockEngine(t, h.Name)
+
+	_, err := h.SQL.ExecContext(ctx, `
+		CREATE OR REPLACE FUNCTION bump_schema_migrations_version() RETURNS trigger AS $$
+		BEGIN
+			IF NEW.version = 1 AND NOT NEW.dirty THEN
+				UPDATE schema_migrations SET version = 99 WHERE version = 1;
+			END IF;
+			RETURN NEW;
+		END;
+		$$ LANGUAGE plpgsql;
+		CREATE TRIGGER bump_schema_migrations_after_step1
+			AFTER INSERT ON schema_migrations
+			FOR EACH ROW EXECUTE FUNCTION bump_schema_migrations_version();
+	`)
+	require.NoError(t, err)
+
+	files := fstest.MapFS{
+		"migrations/000001_first.up.sql":  &fstest.MapFile{Data: []byte("CREATE TABLE pg_moved_t1 (id INT NOT NULL);\n")},
+		"migrations/000002_second.up.sql": &fstest.MapFile{Data: []byte("CREATE TABLE pg_moved_t2 (id INT NOT NULL);\n")},
+	}
+	m, err := migrator.New(h.SQL, files, "migrations", eng)
+	require.NoError(t, err)
+
+	err = m.Up(ctx)
+	require.ErrorIs(t, err, migrator.ErrMigrationLockNotHeld)
+
+	version, dirty, verErr := m.Version(ctx)
+	require.NoError(t, verErr)
+	assert.Equal(t, 99, version)
+	assert.False(t, dirty)
+	assert.True(t, tableExistsOnEngine(t, h, "pg_moved_t1"))
+	assert.False(t, tableExistsOnEngine(t, h, "pg_moved_t2"), "step 2 must not apply when version moved")
+	requireMigrationLockIsFree(t, h, eng, "after stopping on moved version")
+}
+
+// TestMigrationLock_PostgresFailingDownFileRollsBackCleanly holds #1319 on PostgreSQL for down
+// steps: a failing .down.sql rolls back its statements and leaves schema_migrations clean at the
+// version before the rollback.
+//
+// Run via: ./run-tests.sh --type data --db postgres --run TestMigrationLock
+func TestMigrationLock_PostgresFailingDownFileRollsBackCleanly(t *testing.T) {
+	t.Parallel()
+
+	if dbType() != data.Postgres {
+		t.Skipf("transactional step rollback is PostgreSQL-specific (skipped on %s)", dbType())
+	}
+
+	ctx := context.Background()
+	h := newIsolatedDB(t)
+	eng := migrationLockEngine(t, h.Name)
+
+	files := fstest.MapFS{
+		"migrations/000001_first.up.sql":    &fstest.MapFile{Data: []byte("CREATE TABLE pg_down_t1 (id INT NOT NULL);\n")},
+		"migrations/000001_first.down.sql":  &fstest.MapFile{Data: []byte("DROP TABLE pg_down_t1;\n")},
+		"migrations/000002_second.up.sql":   &fstest.MapFile{Data: []byte("CREATE TABLE pg_down_t2 (id INT NOT NULL);\n")},
+		"migrations/000002_second.down.sql": &fstest.MapFile{Data: []byte("DROP TABLE pg_down_t2;\nTHIS IS NOT SQL;\n")},
+	}
+	m, err := migrator.New(h.SQL, files, "migrations", eng)
+	require.NoError(t, err)
+	require.NoError(t, m.Up(ctx))
+
+	downErr := m.Migrate(ctx, 1)
+	require.Error(t, downErr)
+	var dirtyErr migrator.DirtyError
+	require.NotErrorAs(t, downErr, &dirtyErr)
+	assert.Contains(t, downErr.Error(), "000002_second.down.sql")
+
+	version, dirty, verErr := m.Version(ctx)
+	require.NoError(t, verErr)
+	assert.Equal(t, 2, version, "failed down step must leave schema at version 2")
+	assert.False(t, dirty, "failed down step must stay clean on PostgreSQL")
+	assert.True(t, tableExistsOnEngine(t, h, "pg_down_t2"), "dropped table must roll back on PostgreSQL")
+	requireMigrationLockIsFree(t, h, eng, "after a failed PostgreSQL down migration")
+}
+
+func tableExistsOnEngine(t *testing.T, h *isolatedDB, table string) bool {
+	t.Helper()
+	var count int
+	switch dbType() {
+	case data.Postgres:
+		require.NoError(t, h.SQL.QueryRow(
+			"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&count))
+	case data.MySQL:
+		require.NoError(t, h.SQL.QueryRow(
+			"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?", table).Scan(&count))
+	case data.MSSQL:
+		require.NoError(t, h.SQL.QueryRow(
+			"SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = SCHEMA_NAME() AND TABLE_NAME = @p1", table).Scan(&count))
+	default:
+		t.Fatalf("tableExistsOnEngine unsupported on %s", dbType())
+	}
+	return count > 0
 }
 
 // TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo is #390 decisions 6
@@ -618,7 +843,7 @@ var errPrecreateUnlockFault = errors.New("injected sp_releaseapplock failure")
 // Run via: ./run-tests.sh --type data --db mssql --run TestMigrationLock
 func TestMigrationLock_ThePreCreateGivesTheResourceBackWhenTheReleaseFails(t *testing.T) {
 	if dbType() != data.MSSQL {
-		t.Skipf("%s pre-creates schema_migrations without a lock: only SQL Server has no atomic form of that check-then-create", dbType())
+		t.Skipf("the go-mssqldb fault driver tests SQL Server only (skipped on %s)", dbType())
 	}
 
 	for _, failDDL := range []bool{false, true} {
@@ -872,8 +1097,8 @@ func awaitMigrationLockWaiter(t *testing.T, waiters func() int, done <-chan erro
 
 // requireMigrationLockIsFree takes the resource from a session that is definitely not the
 // runner's, under a bounded context, which is what says the runner released it. Bounded because
-// two of the three locks wait indefinitely: without a deadline a runner that leaked the lock
-// would hang the tier rather than fail this test.
+// all three server locks wait indefinitely, for as long as the session holding the lock lives:
+// without a deadline a runner that leaked the lock would hang the tier rather than fail this test.
 //
 // FROM A POOL OF ITS OWN, and that is the whole correctness of this check rather than a
 // stylistic choice. All three locks are re-entrant within one session, and the runner gives its

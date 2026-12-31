@@ -1,9 +1,8 @@
 -- Finer administrative permissions and standard administrator roles (#1126 decisions 2, 7, 9, 12,
 -- 14, 16, 17, 18). See the sqlite migration of the same number for the full specification.
 --
--- Holds only data statements inside one explicit transaction.
-
-BEGIN;
+-- Holds only data statements; the migrator runs each PostgreSQL migration step in one
+-- transaction (#1319).
 
 WITH RECURSIVE
 colliding(id, resource_id, old_name, cand1, cand2) AS (
@@ -188,5 +187,3 @@ FROM inserted_roles ir
 INNER JOIN standard_roles sr ON sr.role_identifier = ir.role_identifier
 INNER JOIN resources res ON res.resource_identifier = 'authserver'
 INNER JOIN permissions p ON p.resource_id = res.id AND p.permission_identifier = sr.permission_identifier;
-
-COMMIT;
