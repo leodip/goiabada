@@ -128,7 +128,7 @@ The steps install Envoy Gateway and cert-manager, and create cluster-wide resour
 7. **Check it's up, and sign in.**
 
    ```bash
-   kubectl get pods -n goiabada                    # both Running, 1/1
+   kubectl get pods -n goiabada                    # every pod Running, 1/1
    kubectl get gateway,httproute -n goiabada       # the Gateway PROGRAMMED True, with an ADDRESS
    kubectl get certificates -n goiabada            # both READY True, within a few minutes
    ```

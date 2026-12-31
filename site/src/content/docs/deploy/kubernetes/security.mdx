@@ -58,7 +58,7 @@ The generated Namespace is labelled `pod-security.kubernetes.io/warn: restricted
 
 By default, the wizard writes no NetworkPolicies and adds no ingress restrictions: unless you restrict access separately, any pod in the cluster can reach the `goiabada-authserver` (port 9443) and `goiabada-adminconsole` (port 9444) Services directly. Both servers trust one proxy hop with empty `TRUSTED_PROXIES` lists, so verify the proxy's identity or restrict its source independently. HTTPS authenticates the backend to the proxy.
 
-With `TRUSTED_PROXIES` empty (or from a trusted address), untrusted callers that reach either Service directly can send any `X-Forwarded-For` header they choose. That makes audit log addresses and enabled IP-based [rate limits](/reference/environment-variables/#rate-limits) — including the combined wrong-passwords-per-email-from-one-network limit — unreliable. Limits counted solely by user or email, such as the per-email wrong-password limit, don't depend on the client address. Even when direct access is restricted, one hop reflects the address your proxy received each connection from, which can still be a node or a load balancer (see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes)).
+With `TRUSTED_PROXIES` empty (or from a trusted address), untrusted callers that reach either Service directly can send any `X-Forwarded-For` header they choose. That makes audit log addresses and enabled IP-based [rate limits](/reference/environment-variables/#rate-limits) — including the combined wrong passwords per sign-in name from one network limit — unreliable. Limits counted solely by user or sign-in name, such as the per-sign-in-name wrong-password limit, don't depend on the client address. Even when direct access is restricted, one hop reflects the address your proxy received each connection from, which can still be a node or a load balancer (see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes)).
 
 If you opt in, the wizard adds one ingress-only NetworkPolicy per Deployment. The table shows what they allow when enforced.
 
@@ -114,7 +114,7 @@ The policies state no egress rules, so they restrict nothing the servers connect
 
 A rule written for today's addresses would cut email, the logout tokens or the database when one moved.
 
-If you restrict outbound traffic, allow the admin console to reach `api.github.com` on port 443 for the [release check](/reference/environment-variables/#release-check). If it uses `HTTPS_PROXY` for that request, allow access to the proxy instead. You can also turn the check off.
+If you restrict outbound traffic, allow the admin console to reach `api.github.com` on port 443 for the [release check](/reference/environment-variables/#release-check). If it uses `HTTPS_PROXY` for that request, allow access to the proxy instead. You can also turn the check off. With the [Turnstile challenge](/guides/require-a-turnstile-challenge/) on, allow the auth server to reach `challenges.cloudflare.com` on port 443.
 
 To see what the policies admit:
 

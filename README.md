@@ -5,7 +5,7 @@
 <p align="center">
   <strong>Goiabada is a self-hosted OAuth 2.0 authorization server and OpenID Connect (OIDC) provider.</strong><br>
   Written in Go. Run it on a Raspberry Pi, a VPS or a Kubernetes cluster.<br>
-  Both <a href="https://hub.docker.com/r/leodip/goiabada/tags?name=1.14.0">Docker images</a> total <strong>under 22 MB</strong> compressed (v1.14.0).
+  Both <a href="https://hub.docker.com/r/leodip/goiabada/tags?name=1.18.0">Docker images</a> total <strong>under 25 MB</strong> compressed (v1.18.0).
 </p>
 
 <h3 align="center">
@@ -99,7 +99,7 @@ Read the [security reference](https://goiabada.dev/reference/security/) and [per
 
 Use **Docker Compose** or **native binaries** on a single host, or run [multiple replicas on Kubernetes](https://goiabada.dev/deploy/kubernetes/high-availability/). The [setup wizard](https://goiabada.dev/deploy/setup-wizard/) generates the configuration. Keep accounts in your own SQLite, PostgreSQL, MySQL or SQL Server database.
 
-Each Docker image contains a Go binary and CA certificates, with no shell or package manager. The [v1.14.0 images](https://hub.docker.com/r/leodip/goiabada/tags?name=1.14.0) have a combined compressed size of **20.3 MB on ARM64** and **21.9 MB on AMD64**.
+Each Docker image contains a Go binary and CA certificates, with no shell or package manager. The [v1.18.0 images](https://hub.docker.com/r/leodip/goiabada/tags?name=1.18.0) have a combined compressed size of **22.5 MB on ARM64** and **24.1 MB on AMD64**.
 
 [Compare deployment methods](https://goiabada.dev/deploy/choose-a-method/) · [Production checklist](https://goiabada.dev/deploy/production-checklist/) · [Prometheus monitoring](https://goiabada.dev/deploy/monitoring/)
 
