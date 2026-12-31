@@ -1,7 +1,7 @@
 # =============================================================================
 # Goiabada Version Definitions
 # =============================================================================
-# This file owns the TOOLCHAIN and CDN pins. Edit it, then run:
+# This file owns the TOOLCHAIN and vendored library pins. Edit it, then run:
 #   ./version-manager.sh update
 #
 # It does NOT own the product version. That comes from the git tag and is
@@ -11,7 +11,7 @@
 #
 # Structure:
 #   tools:    - Build and development tool versions
-#   cdn:      - Frontend CDN dependency versions
+#   vendored: - Web libraries committed into the repository
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -29,7 +29,7 @@
 #                 lint tier)
 # oapi-codegen-runtime: The library the generated client imports, required at this pin by
 #                 the same script
-# staticcheck:    Static analyzer (devcontainer, make check)
+# staticcheck:    Static analyzer (devcontainer only; CI and make check use golangci-lint's bundled copy)
 # unparam:        Unused-parameter analyzer (devcontainer, make check)
 # govulncheck:    Vulnerability scanner (devcontainer, CI's Vulnerabilities job over the
 #                 source, Build validation's scan of the release images' binaries, and
@@ -44,8 +44,8 @@
 #                 read by the Versions job, and the image the dev container's Compose file
 #                 and the e2e server run, which update writes; tagged vX.Y.Z upstream
 #
-# staticcheck, unparam, govulncheck, oapi-codegen and oapi-codegen-runtime are
-# pinned because they gate CI. An unpinned tool can turn every open PR red on
+# unparam, govulncheck, oapi-codegen and oapi-codegen-runtime are pinned because
+# they gate CI. An unpinned tool can turn every open PR red on
 # an upstream release, with no change on our side. Note that upstream version schemes differ from their
 # GitHub release tags: staticcheck's module version is 0.7.0 while its release
 # tag is 2026.1, and golang/vuln's releases page trails its module tags. The

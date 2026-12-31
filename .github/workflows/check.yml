@@ -267,7 +267,7 @@ jobs:
 
       # The remaining drift risk once the workflows read versions.yaml at run
       # time: someone edits versions.yaml and forgets to run `update`, leaving
-      # the Dockerfiles, the four go.mod files and the template CDN pins stale
+      # the Dockerfiles, the four go.mod files and the vendored library files stale
       # while CI uses the new value.
       #
       # Running `update` here and requiring a clean diff catches any stale
@@ -277,8 +277,9 @@ jobs:
       # and the devcontainer Dockerfile contains the Go archive name three
       # times, so two stale copies and one correct one would have passed.
       #
-      # Safe to mutate the checkout: `update` is pure sed and deterministic, and
-      # the CI working tree is disposable.
+      # Safe to mutate the checkout: `update` rewrites the pins and downloads
+      # the vendored files at their pinned versions, and the CI working tree is
+      # disposable.
       - name: versions.yaml is applied
         run: |
           set -euo pipefail
@@ -448,9 +449,7 @@ jobs:
   # network, as the data and integration jobs below do (#867). setup-test-runner sets Go and Node.js
   # up at their pins and installs the Tailwind CLI, which run-tests.sh's module tiers use.
   #
-  # No services: TestSendEmail left with core/communication in #346, and it was
-  # the only test here that reached one -- no mailpit helper in core/guard
-  # has a caller inside core any more.
+  # No services: nothing in core's tests reaches one.
   unit-core:
     name: Unit / core
     needs: versions
@@ -518,7 +517,7 @@ jobs:
   # core's unit tier runs the shared guards over the whole source root, and the
   # auth server's unit tier runs its own whole-tree data guards (#430).
   #
-  # Go alone, not setup-test-runner: this module has four external dependencies
+  # Go alone, not setup-test-runner: this module has few external dependencies
   # plus core, which is a local replace and fetches nothing, and no templates and
   # no CSS, so it needs neither the Tailwind CLI nor Node.js, and fetching them
   # would cost more than the run. No cache either, as before: its modules are

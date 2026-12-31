@@ -10,9 +10,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   and `FullAdministrator`): each ability maps to its disjunctive normal form of `authserver` scope
   sets (OR over outer slices, AND within each inner slice), returned as a fresh deep copy on every
   call. The auth server registers every Admin API route under an ability from this table and mounts
-  its scope gate from it (`apiBearer.RequireAbility`), and from #1127 the admin console's pages and
+  its scope gate from it (`apiBearer.RequireAbility`), and the admin console's pages and
   controls read the same table so route gates and UI checks cannot drift apart. Imports only the
-  standard library and `core/builtin` (#1131)
+  standard library and `core/builtin` (#1127, #1131)
 - `adminpassword/` - The one rule for the first administrator's password, `Check`: at least 15
   characters, at most bcrypt's 72 bytes, never `changeme`, never a password on `passwordblocklist`'s
   list, and never the admin email, its local part or the app name, or a derivative of them, the
@@ -37,7 +37,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `.golangci.yml` (list `baseurl`)
 - `boundedread/` - The one rule for a capped response body: read one byte past the cap and refuse
   the overrun rather than decode a prefix. Used by the console's API executor, public-settings
-  client, session backend, token client and JWKS parser; by `internal/pinnedfetch`, which the
+  client, session backend, token client, JWKS parser and release check; by the auth server's
+  Turnstile client; by `internal/pinnedfetch`, which the
   generators download through; and by the timezones generator for the decompressed tarball (#386,
   #432)
 - `brandkit/` - What a brand's kit draws (#813): `CornerRadii`, the two radius tokens of square and
@@ -87,6 +88,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `countries/` - Self-maintained ISO 3166-1 reference data: names, alpha-2 and alpha-3 codes, flag
   emoji and ITU-T E.164 calling codes, generated into `data_generated.go` from the datahub dataset.
   It replaced `github.com/biter777/countries` and deliberately depends on nothing (#272)
+- `displayfmt/` - Pure, locale-aware display formatting helpers shared by the auth server's account
+  screens and the admin console's pages: timestamps, CLDR country/phone/timezone/locale labels,
+  session device and remembered-browser labels, and OAuth scope descriptions (#1276)
 - `dnslabel/` - The one RFC 1123 section 2.1 host name label rule, `Check`: 1 to 63 ASCII letters,
   digits and hyphens, starting and ending with a letter or digit (#713 decision 7). Shared by the
   auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME` check, the setup wizard's host-name checks
@@ -133,13 +137,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   else: it was `core/testutil` until #442, when `SkipWithoutIPv6Loopback`, the one helper in it that
   was no guard, left for `hostport/hostporttest`
 - There is no renderer here: each application renders its own pages from its own `internal/render`,
-  because the one shared renderer bound admin page data no auth server template could reach and
-  parsed every template with a `FuncMap` of which the auth server calls four entries out of
-  twenty-two (#385)
+  so each server binds only its own page data and declares only the template functions its own
+  templates call (#385)
 - `hashutil/` - SHA-256 over a string, and nothing else. It stayed here when password hashing went
   to `authserver/internal/passwordhash`, because both processes reach it independently: the auth
   server hashes authorization, verification and reset codes to locate rows, the admin console hashes
   the nonce it sends, and again to check the ID token's (#360, #427)
+- `healthcheck/` - The `healthcheck` command both servers' binaries run: one `GET` of the server's
+  own `/health`, reading only the listener variables and defaults (#808)
 - `hostport/` - The one join of a configured host and port into an address: both servers' listeners,
   the three database connection strings and the SMTP dial go through `Join`, which brackets an IPv6
   literal and reads `[::1]` as `::1`, per RFC 4038 section 5.1. A Sprintf'd `host:port` stopped
@@ -160,11 +165,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   whose Automatic gives the request's language back; `WithRecipientLanguage` for an email to a
   user), the built-in catalogs a page language and a brand's footer link label can name
   (`CatalogTags`, `IsCatalogTag`), and the
-  shared error-code constants in `error_codes.go`. The six template helpers only the
-  admin console renders with, the locale picker's label, the country, phone-country and timezone
-  labels and the two date formatters, are that console's, unexported in its `internal/render`: they
-  read nothing here but `T` and `CatalogTag`, and here they put CLDR's display tables into the auth
-  server. Both servers' `<html lang>` and those CLDR labels read `CatalogTag`, the catalog the page
+  shared error-code constants in `error_codes.go`. Both servers' `<html lang>` and `displayfmt`'s
+  CLDR labels read `CatalogTag`, the catalog the page
   was rendered from, and `<html dir>` reads `Direction` of the same tag, and `LocaleTag`, the first preference asked for, is what an email's language
   is chosen from (#645, #818). `Raw` stays, because it reads the catalog state this package keeps private
   (#442)
@@ -268,6 +270,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   activation, reset and `/account/password` forms and the admin console's new user and Authentication
   tab pages all call it, so the two applications cannot word the same rules differently; the auth
   server maps a policy to its rules in `internal/apimapping`, from what its validator applies (#550)
+- `personname/` - Full-name ordering shared by the auth server (`name` claim, email `{{name}}`) and
+  the admin console, ordering Han/Hiragana/Katakana/Hangul family names first with no space (#662)
 - `phonecountries/` - The phone country list a user picks a phone number's country from: one entry
   per country and E.164 calling code, built once from `countries/`, sorted by country name, with
   `ByUniqueID` its lookup. An entry's id, `<alpha3>_<index>`, is stored on the user row, so the
@@ -323,7 +327,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `SealCookieValues`, `OpenCookieValues` and `ValuesCookie`: a short-lived state a browser carries
   itself, sealed under a key of its own so it never opens as a session cookie, which the admin
   console's sign-in handshake rides in from the authorize redirect to the callback, so an anonymous
-  request to `/admin` or `/account` writes no row (#620). `Options` is the six cookie attributes
+  request to `/admin` writes no row (#620). `Options` is the six cookie attributes
   this repository sets rather than an `http.Cookie`, so a MaxAge below zero is the one way to say
   "delete this" and there is no `Expires` beside it to disagree (#269). It holds the one session-key
   rule both configurations apply, `ParseKeys`, whose refusals name the variable each value was
@@ -353,6 +357,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It
   left `core/internal/refgraph` because Go's internal rule kept `schemadump` from reading it there,
   which is how the same four directories came to be declared twice (#480)
+- `stylingcontract/` - The styling contract (`CSS` variables, `data-page` values, and hook classes)
+  shared by both servers' templates, renderers, docs tests, and `core/guard.AssertStylingContract`
+  (#816)
 - `timezones/` - The IANA zone table a user's zone is picked from, one row per country and zone,
   generated from the tzdata release and SHA-256 its generator pins. Nothing loads it at startup; a
   test checks every zone loads (#49, #432)
@@ -377,14 +384,16 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `/api/v1/account/*` handlers (except the OAuth-specific `POST /api/v1/account/logout-request`)
   are thin HTTP adapters delegating domain logic to `internal/accountops`, keeping API-edge body
   validation (`decodeAccountMutationBody`) and response/error formatting here (#1274, #1278)
+- `internal/apiresponse/` - The admin and account API's JSON envelope writer and shared 500 writer,
+  sitting below both `apihandlers` and `internal/middleware` (#279)
 - `internal/authproof/` - Pure authentication freshness, ACR, and AMR evaluation predicates over
   plain values (`Proof`, `ParseAMRClaim`, `CheckAMR`, `CheckAMRClaim`,
   `SatisfiesNoRememberedBrowser`, `EvaluateRecentAuthentication`, `SatisfiesRecentAuthentication`).
   Held to the standard library, `internal/oidc` and `internal/record` by `depguard` in
   `.golangci.yml` (list `authproof`), so bearer step-up middleware (`internal/middleware`) and
-  planned browser-session account guards will share one evaluation rule (#1274)
+  the browser-session account guards share one evaluation rule (#1274)
 - `internal/accountops/` - Plain-value shared self-service account operations for
-  `/api/v1/account/*` handlers and planned browser-session account cards: profile, profile picture,
+  `/api/v1/account/*` handlers and the browser-session account cards: profile, profile picture,
   phone, address, email change/cancel/verification, identifier changes, password change, OTP
   enrollment and toggle, recovery codes, sessions, remembered browsers, connected clients, consents,
   legal document acceptances, account export, and account deletion. Held off HTTP and
@@ -408,15 +417,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `PasswordSubmission` on the POST), `/auth/otp` (`OTPPrompt` on the GET, `OTPSubmission` on the
   POST), `/auth/recovery-code` (`RecoveryCodePrompt` on the GET, `RecoveryCodeSubmission` on the
   POST), `/auth/recovery-codes` (`RecoveryCodesPrompt` on the GET, `RecoveryCodesContinuation` on
-  the POST), `/auth/completed` (`Completion`), `/auth/consent` (`ConsentPrompt` on the GET,
+  the POST), `/auth/keep-signed-in` (`KeepSignedInPrompt` on the GET, `KeepSignedInSubmission` on
+  the POST), `/auth/legal-acceptance` (`LegalAcceptance`), `/auth/completed` (`Completion`), `/auth/consent` (`ConsentPrompt` on the GET,
   `ConsentSubmission` on the POST), `/auth/issue` (`Issuance`) and a `prompt=none` request at
   `/auth/authorize` (`SilentAuthentication`, with `decideSilentAuthentication`, which
   `Authorization` hands it to). The handlers keep what reads the request and writes the response:
   `/auth/authorize`'s parameter parse, its settings read and its `ui_locales` swap of the request's
   localizer among them (#580)
--
-  `internal/{permissions,usercreation,usersession,useragent,emaildelivery,otp,imageupload}/`
-  - Application services and leaf helpers: permissions (including the shared last-administrator
+- `internal/{permissions,usercreation,usersession,useragent,emaildelivery,otp,imageupload}/` - Application services and leaf helpers: permissions (including the shared last-administrator
   guard in `permissions/last_administrator.go`), user creation, sessions (including shared
   `BuildSessionDetails` and `SessionIsLive` in `usersession/details.go`), email, OTP, image
   uploads
@@ -546,12 +554,17 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   "recovery_command"` and `command: recovery.Actor` (#642 decision 11, #738, #1110 decisions 7
   and 14). The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
-- `internal/reqctx/` - The eleven request-scoped values (settings, session identifier and that
-  session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
-  acting user the session guard found live, which the audit logger records, the validated client ID
-  the session guard bound from `liveness.AccessToken` for `/userinfo` role-visibility filtering, the
-  DPoP proof the bearer guard accepted beside a token sent with the DPoP scheme, the client a page is
-  drawn for, which the code that learns it names, and the operator's brand safe-mode switch),
+- `internal/poolmetrics/` - Database connection pool metrics read from `database/sql` statistics at
+  scrape time on the metrics listener (#400)
+- `internal/tokenmetrics/` - Token issuance and refusal counters on the metrics listener over closed
+  grant-type and error-code label sets (#400)
+- `internal/reqctx/` - The auth server's request-scoped values (settings, session identifier and
+  that session's user, bearer token, validated token, the credential reservation a failures-only
+  rate-limit tier holds, the acting user, administrator flag, OTP state and validated client
+  (including its Trusted First-Party flag) the session guard found live, the DPoP proof the bearer
+  guard accepted beside a token sent with the DPoP scheme, the client a page is drawn for, the
+  operator's brand safe-mode switch, the password-reset allowance, and the verified account-card
+  subject — see the package doc in `src/authserver/internal/reqctx/reqctx.go`),
   each written by middleware and read through a typed accessor; services take theirs as
   parameters, and `forbidigo` in `.golangci.yml` refuses raw `context.WithValue` calls and `Value`
   calls on direct `context.Context` receivers (and type aliases) everywhere else in the module's
@@ -779,7 +792,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   open it or a seeded database without one, warn when it is under the previous key, and write
   nothing (#353, #438, #542, #492)
 - `internal/bootstrap/` - The first run: which of the three bootstrap modes applies, and the seed,
-  whose 18 writes commit in one transaction with the bootstrap file published only after it (#424).
+  whose writes commit in one transaction with the bootstrap file published only after it (#424).
   A seed that loses an empty database to another instance seeding it at once (a unique key, and the
   database now reads as seeded) carries on as a later start would (#542)
 - `internal/server/routes.go` - All route definitions
@@ -795,9 +808,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   lacks fails to compile rather than panicking at test time.
   `TestAuthServerClient_TheCharacterizationCoversEveryMethod` holds every exported method to a wire
   characterization row and guards that the console calls only `/api/v1/account/profile` and
-  `/api/v1/account/logout-request` under `/api/v1/account/` after #1277 retired console My Account.
+  `/api/v1/account/logout-request` under `/api/v1/account/`.
   One file per resource the methods call, with no `_client.go` suffix, and a test beside the file of
   the method it tests (#386, #441, #1277)
+- `internal/confirmationdraft/` - Shared session-draft mechanics for console confirmation flows:
+  opaque draft ID generation, expiry pruning, count limiting, and subject-change cleanup
+- `internal/pagination/` - Computes the page bar (previous/next links, page numbers, and ellipses)
+  for the admin console's `paginator` template partial
 - `internal/noredirect/` - The redirect refusal every one of the console's five clients of the
   auth server sends through, outside its `upstreammetrics` recording: a redirect net/http would
   follow fails as `noredirect.Error`, naming the target's origin alone and
@@ -856,6 +873,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   in `.golangci.yml` refuses
   `apiclient.NewAuthServerClient`, `apiclient.AuthServerClient` and method calls on a client value
   (#440, #803, #1178)
+- `internal/renderintegration/` - Test support package that executes the admin console's pages
+  through the real `render.Renderer`, embedded templates, funcmap and layouts, verifying `<html
+  lang>`, escaping and localized output without leaking raw catalog keys
 - `web/template/` - Admin UI templates
 
 ## Configuration

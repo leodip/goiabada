@@ -29,11 +29,13 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `middleware.PageClient` puts an empty one on every page request, `middleware.SignInPageClient`
   names the client of the sign-in a step's request names on the step routes, ahead of their guards
   and limiters, and `/auth/authorize` names its client once the request reaches the client check.
-  `middleware.LinkedSignInPageClient` does the same on forgot password, registration, activation
-  and password reset, from the well-formed `ceremony` parameter of their URL on a GET and a POST
-  alike, while the browser holds that sign-in; the password page's links to the first two carry it,
-  the activation and reset links mailed from them carry it through their first hop, and a refused
-  reset link's Request a new link carries it back to forgot password.
+  `middleware.LinkedSignInPageClient` does the same on forgot password, registration, activation,
+  password reset and the legal document pages, from the well-formed `ceremony` parameter of their
+  URL on a GET and a POST alike, while the browser holds that sign-in; the password page's links to
+  the first two carry it, the activation and reset links mailed from them carry it through their
+  first hop, and a refused reset link's Request a new link carries it back to forgot password.
+  `middleware.AccountCardPageClient` names the client that launched an Account card, with its safe
+  mode, from the URL's flow id; a card opened from the Account Hub names none.
   `/auth/logout` names the client of a confirmed hint or, with no hint, `client_id`, and none for a
   rejected hint; its declining link carries that `client_id` to `/auth/logout/declined`, which
   names it for the look alone. The no-longer-active page forgets it. `render.RequestPageBrand` reads it for both layouts and the
@@ -540,7 +542,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
 - **Emails**: an email is not a page, and the rules above for styles do not apply to it; these do
   (#817). It is drawn in the brand of the page it was sent from: the renderer reads
   `render.RequestPageBrand` from the request the email is rendered with, so an email sent from a
-  sign-in's pages takes that client's brand and safe mode, one sent through the account API the
+  sign-in's pages takes that client's brand and safe mode, one sent from a client-launched Account
+  card the launching client's brand and safe mode, one sent through the account API the
   brand of the client its access token names (`middleware.TokenPageClient`) and the operator's
   safe mode alone, and one sent elsewhere the default, and binds `emailFrame` (`render.EmailFrame`), which `layouts/email_layout.html` writes inline. Many
   clients drop a style sheet, a `<style>` element and a class, and none resolves a CSS variable, so
@@ -818,7 +821,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   for retry on failure, and announces status in `#remembered-browsers-status`. A home of destinations (the console's `index.html`): a
   `link-list`. A record with tabs (`admin_clients_settings.html`): a header linking back to the list
   in the eyebrow, the record's identifier as the title, the `tab-bar`, one partial per kind of
-  record (`client_header`, `user_header`, `group_header`, `resource_header`), then each tab one
+  record (`client_header`, `user_header`, `group_header`, `resource_header`, `role_header`,
+  `legal_document_header`), then each tab one
   `panel`, its sections `panel-body`s under a `panel-title`, its yes or no settings a `check-list`
   whose rows say what each does, and Save in the `panel-footer`. A create form
   (`admin_clients_new.html`): the same back link, title and lead, one `panel`, and Cancel beside the

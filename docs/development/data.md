@@ -118,12 +118,13 @@ Preserve the row locks that make security decisions atomic:
   re-read their administrative ceilings or client-member scope guard inside their transaction for
   callers below `authserver:manage` — saving a group's details, permissions, and attribute
   creation, update and deletion, giving or taking roles, changing or deleting a role, moving user
-  or client group members (both routes), deleting a group, a user's password, OTP removal, email,
+  or client group members (both routes), deleting a group, a user's password, OTP removal,
+  recovery-code removal, email,
   enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
   creation, update and deletion, profile picture upload and removal, session termination,
   remembered-browser forgetting, consent withdrawal and connected-client removal, and a client's
   settings, token settings, brand, DPoP, back-channel logout, logo upload and removal, permissions,
-  redirect URIs, sign-out redirect URIs, web origins, introspection resources, authentication,
+  redirect URIs, sign-out redirect URIs, account return URIs, web origins, introspection resources, authentication,
   OAuth2 flows and deletion — take
   `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`), the
   settings row (`AcquireSettingsRow` ahead of `GetClientByIDForUpdate` for brand assignment), or
@@ -180,7 +181,8 @@ Preserve the row locks that make security decisions atomic:
   a client's logo upload and removal (`POST`/`DELETE /api/v1/admin/clients/{id}/logo`), permissions
   (`PUT /api/v1/admin/clients/{id}/permissions`), redirect URIs
   (`PUT /api/v1/admin/clients/{id}/redirect-uris`), sign-out redirect URIs
-  (`PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris`) and web origins
+  (`PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris`), account return URIs
+  (`PUT /api/v1/admin/clients/{id}/account-return-uris`) and web origins
   (`PUT /api/v1/admin/clients/{id}/web-origins`), every caller (including `authserver:manage`) takes
   `AcquireManagePermissionRow` first on every attempt, reloads the client via `GetClientByID`
   (returning `404 NOT_FOUND` without audit if it disappeared), and for callers below
@@ -323,7 +325,7 @@ included, so a refusal writes nothing; then writes in one `RunInTransaction` who
 it needs on the transaction, returns each failure through `errs.Wrap` and writes no response, since
 a deadlock victim's body is rerun; then answers, audit events after the commit. A save replacing a
 whole list is the common case: a client's redirect URIs, sign-out redirect
-URIs, web origins and introspection resources, user, group, client, role and resource permissions, a
+URIs, account return URIs, web origins and introspection resources, user, group, client, role and resource permissions, a
 user's and a client's groups, a user's, a group's and a client's roles, new-user default roles and
 groups (`PUT /api/v1/admin/settings/new-user-defaults`, carrying both `expectedRoleIds` and
 `expectedGroupIds` and comparing both under `AcquireManagePermissionRow` before checking target
@@ -356,7 +358,7 @@ own unique-key race on `role_identifier` against `CreateRole` stays
 `400 handler.role.identifier_in_use`, separate from any `roles_visible_clients` unique-key failure).
 List saves guarded by the administrators' lock (user, group, client and role permissions, user and
 client groups, user, group and client roles, new-user default roles and groups, role visible
-clients, and a client's redirect URIs, sign-out redirect URIs, web origins and introspection
+clients, and a client's redirect URIs, sign-out redirect URIs, account return URIs, web origins and introspection
 resources) take `AcquireManagePermissionRow` first, so concurrent saves serialize: an otherwise
 permitted save whose expected set differs on reread after an earlier save commits returns
 `409 CONCURRENT_UPDATE` with nothing written (a first save that left the stored set unchanged or
@@ -620,7 +622,8 @@ accepts `ResetSignInMethods` (`recover --reset-sign-in-methods`) alone, beside `
 or `--register-admin-console-uris`, or beside named-user actions in the same transaction. Turnstile
 and sign-in-method recovery share one `AcquireSettingsRow` lock, one fresh `GetSettingsByID` read
 and at most one `UpdateSettings` write, preserving every unrelated settings column and leaving
-users, sessions, remembered browsers and tokens untouched when no `--email` is given. When
+users, sessions, remembered browsers and tokens untouched when neither `--email` nor `--username`
+is given. When
 `RegisterAdminConsoleURIs` is set, `Run` takes `AcquireManagePermissionRow` alongside `GrantManage`
 (before `AcquireSettingsRow`), and `runWithoutUser` takes `AcquireManagePermissionRow` first before
 `applySettingsRecovery`, keeping the documented lock order (`AcquireManagePermissionRow` ->
@@ -908,7 +911,7 @@ added afterwards.
   `GetUserSessionBySessionIdentifier`), samples the clock once after all waits, verifies session
   validity, enabled user, `auth_state_generation`, `#538` `staleAuthentication` against
   `AdoptedAuthTime`, `ConfirmSkipReuseTx`, and `PurposeReuse`, and updates only `LastAccessed`,
-  `IPAddress`, and `user_sessions_clients` without modifying session proof, association, or
+  `IPAddress`, and `user_session_clients` without modifying session proof, association, or
   `remembered_browsers` (`remembered_browser_reuse_test.go`, verified across all four engines
   including SQL Server RCSI). After the binding transaction commits and the browser
   session save succeeds for a confirmed new skip, `PublishSkipLastUse` runs
@@ -951,12 +954,15 @@ added afterwards.
   first on every attempt — `AcquireManagePermissionRowForShare` for self-service Account writes
   (serializing against concurrent permission/role/group edits while allowing unrelated account
   callers to run concurrently) and `AcquireManagePermissionRow` for Admin writes (even for
-  `authserver:manage`) — followed by `rememberedbrowser.AcquireLocksTx` (involved users in ascending
-  ID order, shared `settings`, and shared `client`) before any ordinary read, so MySQL
-  `REPEATABLE READ` and SQL Server `READ_COMMITTED_SNAPSHOT` see commits made during waits; inside
-  the same transaction they re-evaluate live token authority via `liveness.AccessTokenTx`, verify
-  owner existence and match, recheck `checkUserTargetCeilingTx` for Admin callers below
-  `authserver:manage`, and only then call `rememberedbrowser.ForgetTx` without touching sessions
+  `authserver:manage`) — followed by `rememberedbrowser.AcquireLocksTx` before any ordinary read, so
+  MySQL `REPEATABLE READ` and SQL Server `READ_COMMITTED_SNAPSHOT` see commits made during waits:
+  API callers lock involved users in ascending ID order, shared `settings`, and shared `client`,
+  re-evaluate live token authority via `liveness.AccessTokenTx`, verify owner existence and match,
+  and recheck `checkUserTargetCeilingTx` for Admin callers below `authserver:manage`; browser
+  forget operations from the auth server's account pages (`accountops.ForgetRememberedBrowser` and
+  `ForgetAllRememberedBrowsers`, `tokenCheck == nil`) lock only the owner and shared `settings`
+  (`ClientID == 0`, no client-row lock), verify owner existence and match, and skip the bearer-token
+  recheck. Only then do they call `rememberedbrowser.ForgetTx` without touching sessions
   (`remembered_browser_forget_race_test.go`).
 - **User-wide revocation, authenticator removal, account deletion, and operator recovery purges (#1170 decision 4):**
   `revocation.RevokeUserAuthState` calls `DeleteRememberedBrowsersByUserID` in the same transaction
@@ -968,8 +974,8 @@ added afterwards.
   after `IncrementUserLevel2Generation` and before `LowerUserSessions`, preserving
   `users` → `remembered_browsers` → `user_sessions` (and `manage permission` → `users` →
   `remembered_browsers` → `user_sessions` for non-manage Admin removals) and returning the deleted
-  count in `RemoveResult.ForgottenRememberedBrowserCount`. `HandleAccountDeletionPost` and
-  `HandleUserDelete` likewise call `DeleteRememberedBrowsersByUserID` inside their deletion
+  count in `RemoveResult.ForgottenRememberedBrowserCount`. `accountops.DeleteAccount` (reached from
+  `POST /account/delete`) and `HandleUserDelete` likewise call `DeleteRememberedBrowsersByUserID` inside their deletion
   transaction under the held `manage permission` → `users` locks, before `revocation.UserWideDeliveries`
   reads `user_sessions` and before `DeleteUser` deletes sessions, refresh tokens, and cascades
   remaining children, preserving `DeleteUser`'s `ON DELETE CASCADE` and rolling back both the purge
@@ -1080,4 +1086,5 @@ Moving `migrator.RollbackFloor` up requires choosing a version all four engines 
 `migrator.RollbackFloor` in `src/authserver/internal/data/migrator/migrator.go`, deleting the
 `.down.sql` files that fall at or below it on all four engines, and bringing the rollback floor
 number in the upgrade guide (`site/src/content/docs/deploy/upgrade-goiabada.mdx`), this guide,
-`docs/development/testing.md`, and `TestMigrateTo_StepsDownToTheRollbackFloor` into line.
+the two example versions in `src/authserver/cmd/goiabada-authserver/migrate.go`, the migration
+headers that fall at or below the floor, and `TestMigrateTo_StepsDownToTheRollbackFloor` into line.

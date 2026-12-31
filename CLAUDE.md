@@ -102,6 +102,7 @@ the behavior changes.
 - Before writing a repository guard, look for a `golangci-lint` check that holds the rule; a new
   guard over 250 lines of its own code says why in its pull request, as the guards guide's
   Guard shape section asks.
+- Do not write counts of callers, sites or entries in code comments or developer guides.
 
 ## Regenerate committed files
 

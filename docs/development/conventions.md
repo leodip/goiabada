@@ -35,7 +35,8 @@ names)
 
 ## Permissions model
 
-Resources contain Permissions; Users/Groups/Clients can have Permissions
+Resources contain permissions, and roles collect them. Users, groups and clients can hold
+permissions directly or through roles; a user also gets those of their groups.
 
 ## Credential form fields
 
@@ -142,7 +143,8 @@ JSON too (#435)
 The admin API's error answer (`core/api.ErrorResponse`) is `error_code`, `error_description` and,
 optionally, `error_field`: a JSON Pointer (RFC 6901) to the member of the request body the refusal
 is about, such as `/pkceRequired`, `/footerLinks/1/url`, `/footerLinks/1/labels/pt-BR` (#814
-decision 10), or `/palette/mode` and `/palette/light/brand` (#815 decision 2). Set it on missing
+decision 10), or `/palette/mode` and `/palette/light/brand` (#815 decision 2). A 409
+`ROLE_HOLDERS_CHANGED` also carries `userCount`, `groupCount` and `clientCount` (#1116 decision 17). Set it on missing
 required PUT fields and on refusals about one member of a request body, list item or nested object:
 the validator returns `refusalAt(localizedErr, tokens...)`, which escapes each token as RFC 6901
 section 3 says (`~` as `~0`, then `/` as `~1`), and `writeValidationError` answers it through
