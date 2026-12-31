@@ -13,7 +13,7 @@ import (
 
 // templateFuncMap holds the template functions that src/authserver/web/template calls.
 // Every key here is used by at least one authserver template and pinned by
-// TestTemplateFuncMap_MatchesAuthServerTemplates.
+// TestTemplateFuncMap_IsWhatThisApplicationsTemplatesCall.
 var templateFuncMap = template.FuncMap{
 	// T translates key against the localizer carried on ctx. ctx is the
 	// request context, injected into bind maps by RenderTemplateToBuffer

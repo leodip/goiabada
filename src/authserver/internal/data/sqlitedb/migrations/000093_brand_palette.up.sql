@@ -13,7 +13,5 @@
 -- mode.
 --
 -- The previous release never reads brands, so a replica of it still serving during a rolling
--- upgrade keeps working. The down migration drops the column and every palette in it, and leaves
--- each brand's theme as it is: a brand whose theme is custom is then drawn as one with a theme the
--- release does not know.
+-- upgrade keeps working.
 ALTER TABLE brands ADD COLUMN palette TEXT NULL;

@@ -43,7 +43,7 @@ func resetFromTheAppUser(t *testing.T) (*record.User, string) {
 }
 
 // requestResetFromTheApp starts a sign-in at authorizeURL in browser, asks for a reset link for email
-// from the password page's Forgot password? link, and answers the sign-in's id and the link mailed.
+// from the password page's Forgot your password? link, and answers the sign-in's id and the link mailed.
 func requestResetFromTheApp(t *testing.T, browser *http.Client, authorizeURL, email string) (string, string) {
 	t.Helper()
 	forgotURL, ceremonyID := forgotPasswordLink(t, browser, authorizeURL)

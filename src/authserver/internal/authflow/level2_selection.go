@@ -103,12 +103,15 @@ type Level2SelectionResult struct {
 //
 //  1. checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
 //     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age),
-//     any ceremony whose user's authentication generation moved on, or a password-backed ceremony
-//     whose password is missing a timestamp or more than 30 minutes old, restarts from the password
-//     (/auth/level1); a missing user is a 500 (#242 decision 5); a disabled account audits
-//     user_disabled, clears the ceremony and answers access_denied (#945 decisions 1, 2 and 5);
-//  2. loads the client; a failed read or a client not found is returned as an error, and nothing is
-//     saved;
+//     any ceremony whose user's authentication generation moved on, a password-backed ceremony
+//     whose password is missing a timestamp or more than 30 minutes old, or a ceremony whose
+//     freshly proved method is no longer accepted by the active policy (method_disallowed),
+//     restarts from /auth/level1; a missing user is a 500 (#242 decision 5); a disabled account
+//     audits user_disabled, clears the ceremony and answers access_denied (#945 decisions 1, 2 and
+//     5, #1110);
+//  2. loads the client and checks that any freshly proved method remains accepted under the
+//     client-narrowed policy (restarting with method_disallowed if not); a failed read or a client
+//     not found is returned as an error, and nothing is saved;
 //  3. decides the arm from the active policy, target level and the user's enrolled level-2
 //     methods (Level2Choices), an error for a target that never reaches this step;
 //  4. returns the setup picker if a choice is needed. Otherwise captures the

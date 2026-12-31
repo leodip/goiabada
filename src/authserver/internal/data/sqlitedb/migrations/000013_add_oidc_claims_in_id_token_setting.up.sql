@@ -1,7 +1,7 @@
 -- Add setting to control inclusion of OpenID Connect scope claims in ID tokens
 -- Per OIDC Core 5.4, scope claims (email, profile, etc.) MAY be in ID tokens
 -- but SHOULD be available from /userinfo endpoint for strict conformance.
--- Default is TRUE (enabled) to match industry standard behavior (Auth0, Microsoft, Keycloak).
+-- Default is TRUE (enabled).
 
 -- Global setting to control OIDC claims in ID tokens server-wide
 ALTER TABLE settings

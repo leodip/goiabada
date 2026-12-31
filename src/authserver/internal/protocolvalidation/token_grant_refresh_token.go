@@ -79,7 +79,7 @@ func (*RefreshTokenGrant) GrantType() oidc.GrantType { return oidc.GrantTypeRefr
 // nothing about the refresh token is answered to a request refused before this method (#905, #42
 // decision 12). It serves both shapes of refresh token: one descended from an authorization code,
 // and one the password grant issued, which has no code. The token's state is judged by the refresh
-// token check, liveness.RefreshToken, which introspection is to share (#676 decision 7); what is
+// token check, liveness.RefreshToken, which introspection and revocation share (#676 decision 7); what is
 // left here belongs to the request: matching the client to the token, PKCE for a public client, and
 // the scope.
 func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settings *record.Settings,

@@ -169,7 +169,7 @@ type Authentication struct {
 // the session's row lock (#538, #1107). A transaction alone serialises two writes, but it does not
 // decide which of two concurrent sign-ins the session should describe. staleAuthentication does: a
 // ceremony refused there writes nothing -- not its level, not its methods, not its auth_time, not
-// its password_auth_time, Keep me signed in answer or OTP configuration generation -- and
+// its password_auth_time, Stay signed in answer or OTP configuration generation -- and
 // /auth/completed answers it with the "no longer active" page.
 var ErrStaleAuthentication = errors.New("a newer authentication has already reached this session")
 
@@ -771,7 +771,7 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 // BindUserSession binds a completed sign-in to the session the browser arrived with, which is
 // /auth/completed's reuse arm. It is BumpUserSession with what only a sign-in brings:
 //
-//   - replace writes the sign-in's level, methods, password instant and Keep me signed in answer
+//   - replace writes the sign-in's level, methods, password instant and Stay signed in answer
 //     over the session's, rather than raising them, for a ceremony that authenticated afresh
 //     (#537, #1107), requires authentication.Level1AuthTime, and clears any obsolete
 //     remembered_browser_management_id via rememberedbrowser.ClearSessionAssociationTx in the same
@@ -1065,7 +1065,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		switch {
 		case skipActive:
 			// A confirmed new skip writes optional level 2, canonical "pwd remembered_browser",
-			// password verification time, and the password entry's Keep me signed in answer over
+			// password verification time, and the password entry's Stay signed in answer over
 			// the reused session, associating the exact management ID atomically below (#1172
 			// decisions 5 and 7).
 			userSession.ACRLevel = record.ACRLevel2Optional
@@ -1076,7 +1076,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		case replace:
 			// A new authentication replaces the session's, as /auth/completed's decideCompletion
 			// explains: the level it was asked for, the methods it performed, when it verified
-			// level 1 and its Keep me signed in answer, never merged with what the session held
+			// level 1 and its Stay signed in answer, never merged with what the session held
 			// before (#537, #542, #1107).
 			userSession.ACRLevel = acrLevel
 			userSession.AuthMethods = authMethods
@@ -1281,7 +1281,7 @@ func sessionValidForBind(userSession *record.UserSession, settings *record.Setti
 // (a replacing bind or same-user replacement). A second factor (OTP or recovery code) advances
 // AuthTime without moving Level1AuthTime, so an older first-level proof whose second factor was
 // entered after a newer first-level proof must not overwrite or replace the newer proof's
-// session or its Keep me signed in answer (#1107 decision 7). A session whose password_auth_time
+// session or its Stay signed in answer (#1107 decision 7). A session whose password_auth_time
 // is zero has no newer first-level proof to lose to.
 //
 // The third is the instant the sign-in claims: AuthTime, the credential the ceremony last accepted.

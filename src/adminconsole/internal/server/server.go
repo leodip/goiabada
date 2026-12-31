@@ -698,10 +698,8 @@ func (s *Server) applicationChain() []func(http.Handler) http.Handler {
 // are cross-origin by protocol design, so the origin check cannot apply to them. Everything else it
 // mounts is a cookie-authenticated page, which is exactly what CSRF defends, so the list is short.
 //
-// Two entries where the auth server has seven, because this binary mounts three of the eleven
-// routes the shared table in core used to name: /auth/callback, /auth/logout and /static/. The
-// other eight were the auth server's, and exempting a route that does not exist here was never
-// deliberate (#385).
+// Two entries, this server's only cross-origin or static paths; the auth server's longer list
+// names its own endpoints (#385).
 //
 // That narrowing is this change's one observable difference, and it is a narrowing rather than a
 // break. For every route this server mounts, nothing changes. For a path it does not mount,

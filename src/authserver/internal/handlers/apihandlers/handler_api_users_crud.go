@@ -763,7 +763,7 @@ func HandleUserCreatePost(
 
 		// The user exists, so a send that fails is reported in the answer rather than as a
 		// failure of the request: the administrator is on the page and can set a password or ask
-		// the user to use "Forgot password?" (#725 decision 12). The member is present exactly when
+		// the user to use "Forgot your password?" (#725 decision 12). The member is present exactly when
 		// a setup email was attempted.
 		if setupEmail != nil {
 			sent := true

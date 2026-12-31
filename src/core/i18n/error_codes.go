@@ -19,6 +19,7 @@ package i18n
 // active.<other>.toml for every supported locale.
 const (
 	// Sign-in identifier settings and account/user identifier-policy refusals.
+
 	ErrCodeSignupNeedsEmail               = "handler.identifier.signup_needs_email"
 	ErrCodeIdentifierInvalid              = "handler.identifier.invalid"
 	ErrCodeIdentifiersMissing             = "handler.identifier.missing"
@@ -41,6 +42,7 @@ const (
 	ErrCodeIdentifierPolicyNotMet         = "handler.identifier.policy_not_met"
 
 	// Login flow — used by /auth/pwd POST.
+
 	ErrCodeIdentifierRequired    = "validator.login.identifier_required"
 	ErrCodeLoginEmailRequired    = "validator.login.email_required"
 	ErrCodeLoginPasswordRequired = "validator.login.password_required" //nolint:gosec // G101: a catalog key naming a message, not a credential
@@ -50,19 +52,19 @@ const (
 	// Email validator — used wherever an email address is validated outside
 	// the OAuth protocol path (account self-service, admin user CRUD, SMTP
 	// settings, registration). Errors that become an RFC 6749
-	// error_description stay in oauth.ErrorDetail and are not
-	// represented here; see the authorize group at the end of this block for
-	// where that line falls on the authorization endpoint.
+	// error_description stay in oauth.ErrorDetail and are not represented here.
+
 	ErrCodeEmailRequired          = "validator.email.required"
 	ErrCodeEmailInvalidFormat     = "validator.email.invalid_format"
 	ErrCodeEmailTooLong           = "validator.email.too_long" // Args: {"max": int}
 	ErrCodeEmailAlreadyRegistered = "validator.email.already_registered"
 
-	// Admin user-groups handler — assignment validation.
+	// ErrCodeUserGroupsNotFound is emitted by the admin user-groups handler during assignment validation.
 	ErrCodeUserGroupsNotFound = "handler.admin_user_groups.not_found"
 
 	// Address validator — used wherever a postal address is validated.
 	// Stored country is canonical ISO 3166-1 alpha-2.
+
 	ErrCodeAddressLine1TooLong      = "validator.address.line1_too_long"       // Args: {"max": int}
 	ErrCodeAddressLine2TooLong      = "validator.address.line2_too_long"       // Args: {"max": int}
 	ErrCodeAddressLocalityTooLong   = "validator.address.locality_too_long"    // Args: {"max": int}
@@ -76,6 +78,7 @@ const (
 	// field family, so the banner the API's error_description feeds names the
 	// field that was refused (#275). The permission description keeps its own
 	// handler.admin_resource_permissions.description_html_not_allowed.
+
 	ErrCodeDescriptionAngleBrackets          = "validator.description.angle_brackets"
 	ErrCodeDisplayNameAngleBrackets          = "validator.display_name.angle_brackets"
 	ErrCodeAttributeValueAngleBrackets       = "validator.attribute.value_angle_brackets"
@@ -85,11 +88,13 @@ const (
 
 	// Identifier validator — used for client / resource / permission /
 	// group identifiers and attribute keys.
+
 	ErrCodeIdentifierTooLong       = "validator.identifier.too_long"  // Args: {"max": int}
 	ErrCodeIdentifierTooShort      = "validator.identifier.too_short" // Args: {"min": int}
 	ErrCodeIdentifierInvalidFormat = "validator.identifier.invalid_format"
 
 	// Phone validator — used for user phone-number fields.
+
 	ErrCodePhoneCountryInvalid  = "validator.phone.country_invalid"
 	ErrCodePhoneNumberRequired  = "validator.phone.number_required"
 	ErrCodePhoneInvalidFormat   = "validator.phone.invalid_format"
@@ -101,6 +106,7 @@ const (
 	// activation, reset-password and the recover command. The last two codes
 	// are the nist policy's: a listed password, and one too close to the
 	// account's words or the app's name (#550 decision 10).
+
 	ErrCodePasswordTooShort            = "validator.password.too_short" // Args: {"min": int}
 	ErrCodePasswordTooLong             = "validator.password.too_long"  // Args: {"max": int}
 	ErrCodePasswordLowercaseRequired   = "validator.password.lowercase_required"
@@ -113,17 +119,20 @@ const (
 	// Browser-flow handler errors that mirror UI form validation but are
 	// emitted from handler-side checks rather than validators (so they
 	// don't go through the validator namespace).
+
 	ErrCodeHandlerEmailRequired                = "handler.email.required"
 	ErrCodeHandlerPasswordRequired             = "handler.password.required"
 	ErrCodeHandlerPasswordConfirmationRequired = "handler.password.confirmation_required"
 	ErrCodeHandlerPasswordConfirmationMismatch = "handler.password.confirmation_mismatch"
 
 	// OTP handler — second-factor verification step.
+
 	ErrCodeOTPCodeRequired  = "handler.otp.code_required"
 	ErrCodeOTPIncorrectCode = "handler.otp.incorrect_code"
 
 	// Admin resource permissions handler — in-page validation for the
-	// permission-creation form (browser-flow JSON, surface A).
+	// permission-creation form (the console's JSON answer).
+
 	ErrCodeAdminResourcePermissionsDescriptionHTMLNotAllowed = "handler.admin_resource_permissions.description_html_not_allowed"
 	ErrCodeAdminResourcePermissionsIdentifierRequired        = "handler.admin_resource_permissions.permission_identifier_required"
 	ErrCodeAdminResourcePermissionsDescriptionTooLong        = "handler.admin_resource_permissions.description_too_long" // Args: {"max": int}
@@ -131,11 +140,13 @@ const (
 	// Refusals the admin console and the admin API both write, the console before it calls the
 	// API and the API when a caller sends the same request without the console's check. One key
 	// for each, so the two say the same sentence in every language (#559).
+
 	ErrCodeClientIdentifierRequired         = "handler.client.identifier_required"
 	ErrCodeAttributeKeyRequired             = "handler.attribute.key_required"
 	ErrCodeSettingsEmailDestinationRequired = "handler.settings_email.destination_required"
 
 	// Resources.
+
 	ErrCodeResourceIdentifierRequired          = "handler.resource.identifier_required"
 	ErrCodeResourceDescriptionTooLong          = "handler.resource.description_too_long" // Args: {"max": int}
 	ErrCodeResourceIdentifierInUse             = "handler.resource.identifier_in_use"
@@ -144,6 +155,7 @@ const (
 	ErrCodeResourceSystemLevelDeleteNotAllowed = "handler.resource.system_level_delete_not_allowed"
 
 	// Legal documents (#622).
+
 	ErrCodeLegalDocumentKindInvalid         = "handler.legal_document.kind_invalid"
 	ErrCodeLegalDocumentShortNameRequired   = "handler.legal_document.short_name_required"
 	ErrCodeLegalDocumentShortNameInvalid    = "handler.legal_document.short_name_invalid"
@@ -165,6 +177,7 @@ const (
 	ErrCodeLegalDocumentAdminConsoleClient  = "handler.legal_document.admin_console_client"
 
 	// Brands (#810 decision 5).
+
 	ErrCodeBrandNameRequired            = "handler.brand.name_required"
 	ErrCodeBrandNameTooLong             = "handler.brand.name_too_long" // Args: {"max": int}
 	ErrCodeBrandNameAngleBrackets       = "handler.brand.name_angle_brackets"
@@ -174,12 +187,14 @@ const (
 	ErrCodeBrandDefaultDeleteNotAllowed = "handler.brand.default_delete_not_allowed"
 
 	// A brand's kit (#813 decisions 7 and 10).
+
 	ErrCodeBrandCornersInvalid              = "handler.brand.corners_invalid"
 	ErrCodeBrandFontInvalid                 = "handler.brand.font_invalid"
 	ErrCodeBrandBackgroundFitInvalid        = "handler.brand.background_fit_invalid"
 	ErrCodeBrandUploadedFontRegularRequired = "handler.brand.uploaded_font_regular_required"
 
 	// A brand's slots (#813 decisions 5, 7 and 10): each names a stored asset of its kind.
+
 	ErrCodeBrandLogoAssetInvalid        = "handler.brand.logo_asset_invalid"
 	ErrCodeBrandDarkLogoAssetInvalid    = "handler.brand.dark_logo_asset_invalid"
 	ErrCodeBrandFaviconAssetInvalid     = "handler.brand.favicon_asset_invalid"
@@ -192,6 +207,7 @@ const (
 	// A brand's footer links and support contact (#814 decisions 1, 5 and 10). A footer link's
 	// refusal names the link by its number, counted from 1, and the error answer's error_field
 	// points at the member it is about; language is the tag of the label refused.
+
 	ErrCodeBrandFooterLinksTooMany                   = "handler.brand.footer_links_too_many"                     // Args: {"max": int}
 	ErrCodeBrandFooterLinkLabelRequired              = "handler.brand.footer_link_label_required"                // Args: {"link": int}
 	ErrCodeBrandFooterLinkLabelTooLong               = "handler.brand.footer_link_label_too_long"                // Args: {"link": int, "max": int}
@@ -211,6 +227,7 @@ const (
 	// A brand's custom palette (#815 decision 2). A refusal points at the member it is about in the
 	// error answer's error_field; mode is the palette's light or dark, and token the name refused or
 	// missing, each as the request spells it.
+
 	ErrCodeBrandPaletteRequired       = "handler.brand.palette_required"
 	ErrCodeBrandPaletteNotCustom      = "handler.brand.palette_not_custom"
 	ErrCodeBrandPaletteModeInvalid    = "handler.brand.palette_mode_invalid"
@@ -222,6 +239,7 @@ const (
 
 	// A brand's custom CSS (#816 decision 4). Each refusal points at customCss in the error answer's
 	// error_field; line is the line of the CSS it is about, counted from 1 on the CSS as stored.
+
 	ErrCodeBrandCustomCSSTooLarge  = "handler.brand.custom_css_too_large" // Args: {"max": int}
 	ErrCodeBrandCustomCSSImport    = "handler.brand.custom_css_import"    // Args: {"line": int, "import": "@import"}
 	ErrCodeBrandCustomCSSURL       = "handler.brand.custom_css_url"       // Args: {"line": int}
@@ -232,6 +250,7 @@ const (
 	// at subject, buttonLabel or body in the error answer's error_field. placeholder is the one the
 	// refusal is about, written with its braces, such as {{full_name}}; offered lists what the email
 	// offers, or for the subject what the subject may use, each with its braces; link is {{link}}.
+
 	ErrCodeEmailTemplateSubjectRequired              = "handler.email_template.subject_required"
 	ErrCodeEmailTemplateSubjectTooLong               = "handler.email_template.subject_too_long" // Args: {"max": int}
 	ErrCodeEmailTemplateSubjectNotOneLine            = "handler.email_template.subject_not_one_line"
@@ -245,12 +264,13 @@ const (
 	ErrCodeEmailTemplateButtonNotAlone               = "handler.email_template.button_not_alone"                // Args: {"placeholder": string}
 	ErrCodeEmailTemplatePlaceholderInLinkDestination = "handler.email_template.placeholder_in_link_destination" // Args: {"placeholder": string, "link": string}
 	ErrCodeEmailTemplateNothingToRead                = "handler.email_template.nothing_to_read"
-	// The brand a preview or a test send of an email template names is not there (#818 decisions
-	// 11 and 12); error_field is brandId.
+	// ErrCodeEmailTemplateBrandNotFound indicates that the brand named by an email template
+	// preview or test send does not exist (#818 decisions 11 and 12); error_field is brandId.
 	ErrCodeEmailTemplateBrandNotFound = "handler.email_template.brand_not_found"
 
 	// A resource's permissions. The description bound is the console's own
 	// handler.admin_resource_permissions.description_too_long, which says the same sentence.
+
 	ErrCodePermissionDuplicateIDs            = "handler.permission.duplicate_ids"
 	ErrCodePermissionIdentifierRequired      = "handler.permission.identifier_required"
 	ErrCodePermissionDuplicated              = "handler.permission.duplicated"       // Args: {"identifier": string}
@@ -263,6 +283,7 @@ const (
 	// Groups, their members and attributes, and a user's attributes. A group's and a user's attribute
 	// key is the console's own handler.attribute.key_required above, and the value bound is one
 	// sentence for both, whose codes differ (VALIDATION_ERROR and VALUE_TOO_LONG).
+
 	ErrCodeGroupIdentifierRequired                     = "handler.group.identifier_required"
 	ErrCodeGroupDescriptionTooLong                     = "handler.group.description_too_long" // Args: {"max": int}
 	ErrCodeGroupIdentifierInUse                        = "handler.group.identifier_in_use"
@@ -276,6 +297,7 @@ const (
 	ErrCodeAttributeValueTooLong                       = "handler.attribute.value_too_long" // Args: {"max": int}
 
 	// Roles (#1116 decisions 3 and 20, #1122 decision 10).
+
 	ErrCodeRoleIdentifierRequired                     = "handler.role.identifier_required"
 	ErrCodeRoleDescriptionTooLong                     = "handler.role.description_too_long" // Args: {"max": int}
 	ErrCodeRoleIdentifierInUse                        = "handler.role.identifier_in_use"
@@ -289,6 +311,7 @@ const (
 
 	// Users, a user's groups, and the email verification code an administrator generates. The
 	// account's own send says the code's sentence too.
+
 	ErrCodeUserEmailRequired          = "handler.user.email_required"
 	ErrCodeUserSetPasswordTypeInvalid = "handler.user.set_password_type_invalid"
 	ErrCodeUserPasswordRequired       = "handler.user.password_required"
@@ -297,8 +320,8 @@ const (
 	ErrCodeUserGroupsTooMany          = "handler.user_groups.too_many"
 
 	// Clients, their administrative scopes, permissions, redirect URIs, web origins and tokens. A
-	// client's identifier refusal is handler.client.identifier_required above, and its description
-	// bound is handler.admin_resource_permissions.description_too_long, which says the same sentence.
+	// client's identifier refusal is handler.client.identifier_required above.
+
 	ErrCodeClientDescriptionTooLong             = "handler.client.description_too_long"  // Args: {"max": int}
 	ErrCodeClientDisplayNameTooLong             = "handler.client.display_name_too_long" // Args: {"max": int}
 	ErrCodeClientIdentifierInUse                = "handler.client.identifier_in_use"
@@ -347,6 +370,7 @@ const (
 
 	// The sign-out list's refusals, mirroring the redirect URI save's except for
 	// reserved_query_parameter, which applies to redirect URIs only (#147, #712).
+
 	ErrCodeClientPostLogoutRedirectURIsNoRedirectFlow = "handler.client_post_logout_redirect_uris.no_redirect_flow"
 	ErrCodeClientPostLogoutRedirectURIsTooMany        = "handler.client_post_logout_redirect_uris.too_many" // Args: {"max": int, "count": int}
 	ErrCodeClientPostLogoutRedirectURIEmpty           = "handler.client_post_logout_redirect_uris.empty"
@@ -359,6 +383,7 @@ const (
 	ErrCodeClientPostLogoutRedirectURIsDuplicate      = "handler.client_post_logout_redirect_uris.duplicate"
 
 	// The Account return URIs list's refusals, mirroring sign-out redirect URIs (#1275).
+
 	ErrCodeClientAccountReturnURIsNoRedirectFlow = "handler.client_account_return_uris.no_redirect_flow"
 	ErrCodeClientAccountReturnURIsTooMany        = "handler.client_account_return_uris.too_many" // Args: {"max": int, "count": int}
 	ErrCodeClientAccountReturnURIEmpty           = "handler.client_account_return_uris.empty"
@@ -372,6 +397,7 @@ const (
 
 	// The back-channel logout save's refusals, one per field and rule, so a refusal marks the field
 	// it is about (#784 decisions 6, 9 and 15).
+
 	ErrCodeClientBackchannelLogoutURIRequired             = "handler.client_backchannel_logout.uri_required"
 	ErrCodeClientBackchannelLogoutSessionRequiredRequired = "handler.client_backchannel_logout.session_required_required"
 	ErrCodeClientBackchannelLogoutNoSignInFlow            = "handler.client_backchannel_logout.no_sign_in_flow"
@@ -384,10 +410,12 @@ const (
 	ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered   = "handler.client_backchannel_logout.uri_http_self_registered" // Args: {"uri": string}
 
 	// The "Require DPoP for token requests" save, PUT /clients/{id}/dpop (#42 decision 12).
+
 	ErrCodeClientDPoPBoundAccessTokensRequired = "handler.client_dpop.dpop_bound_access_tokens_required"
 	ErrCodeClientDPoPAdminConsoleNotAllowed    = "handler.client_dpop.admin_console_not_allowed"
 
 	// A client's brand, PUT /clients/{id}/brand (#812 decision 2).
+
 	ErrCodeClientBrandIDRequired = "handler.client_brand.brand_id_required"
 	ErrCodeClientBrandNotFound   = "handler.client_brand.brand_not_found"
 
@@ -411,6 +439,7 @@ const (
 	// SMTP being off handler.smtp.not_enabled, and the test send's missing destination
 	// handler.settings_email.destination_required. The SMTP connection and send failures are one
 	// whole sentence per cause, never an opening and a cause joined at run time.
+
 	ErrCodeSettingsGeneralAppNameRequired                = "handler.settings_general.app_name_required"
 	ErrCodeSettingsGeneralAppNameTooLong                 = "handler.settings_general.app_name_too_long" // Args: {"max": int}
 	ErrCodeSettingsGeneralIssuerURIInvalid               = "handler.settings_general.issuer_uri_invalid"
@@ -420,6 +449,7 @@ const (
 	ErrCodeSettingsGeneralAccountHubEnabledRequired      = "handler.settings_general.account_hub_enabled_required"
 
 	// New-user defaults (#1122 decisions 8 and 9).
+
 	ErrCodeNewUserDefaultsGroupsTooMany       = "handler.new_user_defaults.groups_too_many"
 	ErrCodeNewUserDefaultsRoleNotFound        = "handler.new_user_defaults.role_not_found"
 	ErrCodeNewUserDefaultsGroupNotFound       = "handler.new_user_defaults.group_not_found"
@@ -450,6 +480,7 @@ const (
 	ErrCodeSettingsRememberBrowserLifetimeDaysOutOfRange = "handler.settings_remember_browser.lifetime_days_out_of_range" // Args: {"min": int, "max": int}
 
 	// Sign-in methods settings (#1110 decisions 3, 4, 6 and 13).
+
 	ErrCodeSettingsSignInMethodsLevelRequired                 = "handler.settings_sign_in_methods.level_required"     // Args: {"level": int}
 	ErrCodeSettingsSignInMethodsLevelInvalidList              = "handler.settings_sign_in_methods.level_invalid_list" // Args: {"level": int}
 	ErrCodeSettingsSignInMethodsItemNotString                 = "handler.settings_sign_in_methods.item_not_string"    // Args: {"level": int}
@@ -521,6 +552,7 @@ const (
 
 	// Profile validator — username, names, nickname, website, gender,
 	// date of birth, zone info, locale.
+
 	ErrCodeProfileUsernameTaken     = "validator.profile.username_taken"
 	ErrCodeProfileUsernameInvalid   = "validator.profile.username_invalid"
 	ErrCodeProfileGivenNameInvalid  = "validator.profile.given_name_invalid"
@@ -528,7 +560,7 @@ const (
 	ErrCodeProfileFamilyNameInvalid = "validator.profile.family_name_invalid"
 	ErrCodeProfileNicknameInvalid   = "validator.profile.nickname_invalid"
 	ErrCodeProfileNicknameTooLong   = "validator.profile.nickname_too_long" // Args: {"max": int}
-	// The nickname's angle-brackets refusal is emitted by ValidateNoAngleBrackets and
+	// ErrCodeProfileNicknameAngleBrackets is emitted by ValidateNoAngleBrackets and
 	// lives here with its family, as the address family's does (#275).
 	ErrCodeProfileNicknameAngleBrackets = "validator.profile.nickname_angle_brackets"
 	ErrCodeProfileWebsiteInvalid        = "validator.profile.website_invalid"
@@ -545,6 +577,7 @@ const (
 	// unsupported_type a profile picture's and a client logo's, unsupported_type_png_jpeg a brand
 	// logo's (#817 decision 5), unsupported_type_png_jpeg_webp a brand background's, and
 	// unsupported_type_png a favicon's (#813 decision 3).
+
 	ErrCodeImageTooLarge                   = "validator.image.too_large" // Args: {"max": int64}
 	ErrCodeImageEmpty                      = "validator.image.empty"
 	ErrCodeImageUnsupportedType            = "validator.image.unsupported_type"
@@ -558,6 +591,7 @@ const (
 	ErrCodeImageAnimated                   = "validator.image.animated"
 
 	// Font validator — a brand's uploaded font, from authserver/internal/brandasset.
+
 	ErrCodeFontTooLarge        = "validator.font.too_large" // Args: {"max": int64}
 	ErrCodeFontEmpty           = "validator.font.empty"
 	ErrCodeFontUnsupportedType = "validator.font.unsupported_type"

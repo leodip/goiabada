@@ -10,9 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// A user's acceptances of legal documents (#622 decision 10): My Account's Legal documents page and
-// the user's Legal documents tab, drawn by the real templates in pt-BR from the DTOs the API client
-// hands the handlers.
+// A user's acceptances of legal documents (#622 decision 10): the user's Legal documents tab,
+// drawn by the real templates in pt-BR from the DTOs the API client hands the handlers.
 
 // twoAcceptances is version 1 of "Regras da casa", whose document is retired, accepted after version
 // 2 of "Termos de uso", whose document is in effect: the latest first, as the API answers them.

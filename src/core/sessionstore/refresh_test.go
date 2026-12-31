@@ -145,8 +145,8 @@ func TestRefreshing_SendsNoCookieBuiltFromContentsAnotherRequestRewroteMeanwhile
 	assert.Empty(t, sessionCookies(store, w))
 }
 
-// A request that writes the session's cookie itself, as a save does when a password entry records
-// a new Keep me signed in answer, answers with that cookie alone: the refreshed one, held until the
+// A request that writes the session's cookie itself, as a save does when a sign-in records
+// a new Stay signed in answer, answers with that cookie alone: the refreshed one, held until the
 // headers go out, would otherwise follow it and the browser would keep the older answer's.
 func TestRefreshing_ACookieTheRequestWritesItselfStandsAlone(t *testing.T) {
 	store, _, cookie, _ := staleSignedInSession(t, func(_ context.Context, values map[string]any) (bool, error) {

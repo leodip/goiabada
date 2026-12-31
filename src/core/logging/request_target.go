@@ -74,9 +74,10 @@ var loggableQueryParams = map[string]struct{}{
 // redactedValue before the whole-target cap runs, so a management ID, cookie or
 // digest submitted there does not reach the log.
 //
-// It sits beside FieldForLog because three sites log a request target and none
-// may do it differently: the request logger and the CSRF refusal in
-// core/httpmw, and the auth server's API debug middleware (#159, #442).
+// It sits beside FieldForLog because every site that logs a request target must
+// do it the same way: the request logger and the CSRF refusal in core/httpmw,
+// the auth server's API debug middleware, and the admin console's API client in
+// the error of a call that failed (#159, #442).
 func RequestTargetForLog(u *url.URL) string {
 	// The escaped path and never u.Path: Path is decoded, so a request for
 	// /auth/%0d%0aFAKE reaches a handler carrying a real CRLF. slog's handlers

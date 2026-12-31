@@ -19,8 +19,6 @@
 -- is not what keeps administrators signing in. It is what makes the row, the API's answer and the
 -- console's switch agree with what the server does. The match is the exact identifier: the column
 -- compares case-sensitively on all four engines since 000040.
---
--- The down migration drops the column, and with it every allowance an operator switched on since.
 ALTER TABLE clients ADD COLUMN administrative_scopes_allowed numeric NOT NULL DEFAULT 0;
 
 UPDATE clients SET administrative_scopes_allowed = 1

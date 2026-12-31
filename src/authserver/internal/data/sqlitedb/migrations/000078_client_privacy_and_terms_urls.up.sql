@@ -8,7 +8,6 @@
 -- tos_uri only when it has the scheme and host of one of the client's redirect URIs.
 --
 -- Every existing client starts with neither, through the columns' default: the auth server ignored
--- both registration fields until now, so there is nothing to backfill. The down migration drops both
--- columns, and every URL set since with them.
+-- both registration fields until now, so there is nothing to backfill.
 ALTER TABLE clients ADD COLUMN privacy_policy_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE clients ADD COLUMN terms_of_service_url TEXT NOT NULL DEFAULT '';

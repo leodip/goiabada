@@ -32,8 +32,8 @@ import (
 const generalAPITimeout = 10 * time.Second
 
 // mailSendingAPITimeout bounds the calls that make the auth server send mail during the request:
-// the test email, a template's test email, creating a user with a setup email, sending an email
-// verification code, and requesting a self-service email change (#718 decision 8, #947 decision 7).
+// the test email, a template's test email, and creating a user with a setup email (#718 decision 8,
+// #947 decision 7).
 // Fifty seconds outlasts the auth server's SMTP sender, which gives a send
 // at most 40, so a slow relay's failure reaches the administrator as the message naming it rather
 // than as the console giving up; and the console giving up would cancel the send, so a setup email
@@ -57,13 +57,13 @@ const mailSendingAPITimeout = 50 * time.Second
 // answer for a peer that replied with something absurd.
 const maxAPIResponseBytes = 1 << 20
 
-// contentTypeJSON is the request content type all but three of the client's methods carry.
+// contentTypeJSON is the request content type most of the client's methods carry.
 const contentTypeJSON = "application/json"
 
 // apiRequest is what one AuthServerClient method states about itself. Everything else -- building
 // the request, carrying the caller's context and bearer token, reading the answer under the
 // ceiling, classifying the status and decoding -- is the executor's, and is written once here
-// rather than 106 times (#386).
+// rather than repeated across every client method (#386).
 type apiRequest struct {
 	// method and url are the verb and the fully built target, parameters and query already
 	// substituted by the caller.
@@ -71,17 +71,17 @@ type apiRequest struct {
 	url    string
 
 	// At most one of jsonBody and rawBody is set. jsonBody is marshalled; rawBody is sent as it
-	// stands, which is what the three multipart uploads and the two empty-object POSTs need.
+	// stands, which is what multipart uploads and the one empty-object POST need.
 	jsonBody any
 	rawBody  []byte
 
 	// contentType is the header the request carries. Empty leaves it unset, which is what
-	// DeleteAccountProfilePicture, DeleteUserProfilePicture and DeleteClientLogo do today.
+	// DeleteUserProfilePicture, DeleteClientLogo and bodyless calls do.
 	contentType string
 
 	// successStatus is the single status this method treats as success. anySuccess2xx widens
 	// that to the whole 2xx range. Each method keeps exactly the check it has: 200 for most,
-	// 201 for the creating ones, and the range for the eleven that were written that way.
+	// 201 for the creating ones, and the range for the methods written that way.
 	successStatus int
 	anySuccess2xx bool
 
@@ -100,9 +100,8 @@ type apiRequest struct {
 	readErrorIsNotAnError bool
 
 	// sendsMail gives the call mailSendingAPITimeout instead of generalAPITimeout. Set on
-	// SendTestEmail, SendTestEmailTemplate, SendAccountEmailVerification, UpdateAccountEmail, and
-	// CreateUserAdmin when the new user is sent a setup email, and on nothing else (#718 decision
-	// 8, #947 decision 7).
+	// SendTestEmail, SendTestEmailTemplate, and CreateUserAdmin when the new user is sent a setup
+	// email, and on nothing else (#718 decision 8, #947 decision 7).
 	sendsMail bool
 
 	// abilities names the core/abilities capability (or capabilities, when the endpoint requires
@@ -171,8 +170,8 @@ func (c *AuthServerClient) do(ctx context.Context, accessToken string, r apiRequ
 	return body, nil
 }
 
-// passThroughAPITimeout bounds the calls whose answer passes to the browser as it came, a user's
-// export, an administrator's download of it or the user's own (#781 decision 5, #782 decision 3):
+// passThroughAPITimeout bounds the call whose answer passes to the browser as it came, an
+// administrator's download of a user's export (#781 decision 5, #782 decision 3):
 // five minutes, the bound the auth server gives itself to write
 // that answer, so a slow connection still finishes. The body is read after the call returns, by
 // whoever copies it on, and the deadline covers that read too.
@@ -262,7 +261,7 @@ func newAPIRequest(ctx context.Context, accessToken string, r apiRequest) (*http
 	return req, nil
 }
 
-// multipartPicture builds the upload body the three picture endpoints take: one "picture" part
+// multipartPicture builds the upload body the two picture endpoints take: one "picture" part
 // holding data under filename. It returns the body and the content type the boundary belongs to,
 // which is the one place a method supplies its own rather than taking the executor's default.
 func multipartPicture(filename string, data []byte) ([]byte, string, error) {

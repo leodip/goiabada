@@ -12,8 +12,7 @@
 -- it on the Sign-out redirect URIs tab.
 --
 -- The match is exact: uri compares byte-wise here and on PostgreSQL, and the MySQL and SQL Server
--- migrations compare the bytes, since their collations pad or fold. The down migration moves the
--- rows back.
+-- migrations compare the bytes, since their collations pad or fold.
 INSERT INTO post_logout_redirect_uris (created_at, uri, client_id)
 SELECT bare.created_at, bare.uri, bare.client_id
   FROM redirect_uris AS bare

@@ -258,7 +258,9 @@ func (w *wizard) chooseDeployment() error {
 	return nil
 }
 
-// confirmOverwrite stops before any other question when a file this run would write already exists.
+// confirmOverwrite stops before any other question when the description or secrets file this run
+// would write already exists (skipped under --keep-secrets, and excluding the answers file, which
+// a run overwrites without asking).
 // The secrets file (or goiabada.env for native binaries) holds the secrets of whatever deployment
 // was set up from it, the AES key among them, and a run writes newly generated ones over it: with
 // no other copy of the old AES key, the data it encrypts can never be read again, and new secrets

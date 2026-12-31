@@ -4,8 +4,8 @@
 --
 -- The default constraints are NAMED deliberately. SQL Server refuses to drop a column
 -- while a default constraint depends on it ("ALTER TABLE DROP COLUMN failed because one
--- or more objects access this column"), so the down migration has to drop the constraint
--- by name first. Naming them here is what makes that possible.
+-- or more objects access this column"), so a later migration dropping the column needs
+-- a known constraint name to drop first.
 DELETE FROM [pre_registrations];
 
 ALTER TABLE [users] ADD [forgot_password_code_hash] NVARCHAR(64) NOT NULL

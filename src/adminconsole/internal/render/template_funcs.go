@@ -24,11 +24,9 @@ import (
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// This file is one of two. The auth server's copy declares the seven entries its templates call --
-// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the map below includes those seven. The one map
-// both binaries parsed with lived in core until #385, so every page this server renders parsed
-// eighteen functions it could not reach, five of them predicates over this console's own URL
-// paths (#385).
+// This file is one of two. The auth server's copy declares only what its own templates call; the
+// entries both need are in both. The one map both binaries parsed with lived in core until #385,
+// so every page parsed functions it could not reach (#385).
 
 // jsBootstrapKeys is the catalog-key list emitted by the JSBootstrap helper.
 // Keep in sync with the admin console's scripts, utils.js and image-upload.js,
@@ -292,12 +290,9 @@ var templateFuncMap = template.FuncMap{
 	"RefTimezone": refTimezone,
 
 	// JSBootstrap returns the strings client-side JS needs (session-expired modal,
-	// image-upload status messages, etc.), keyed by catalog key, for the
-	// window.i18n script element. The admin console's two layouts write that
-	// element themselves, once, after loading utils.js, whose t() / tFormat()
-	// helpers read window.i18n at runtime; they are the only callers, and a
-	// layout that emits the block without serving a reader ships a table nothing
-	// consumes (#360).
+	// image-upload status messages, etc.), keyed by catalog key, and renders this
+	// set into the JSON data block #js-i18n, which both console layouts write and
+	// utils.js reads on first use (#360).
 	//
 	// It returns the map as a plain value rather than the encoded element, so the
 	// template engine escapes it for the script it lands in: as JSON with every
@@ -382,7 +377,7 @@ var templateFuncMap = template.FuncMap{
 	},
 
 	// SessionDevice formats a session's stored device fields with localized categories and
-	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).
+	// unknown fallbacks for the Users and Clients sessions pages (#1048, #1170).
 	"SessionDevice": SessionDevice,
 	// RememberedBrowserName, RememberedBrowserOS and RememberedBrowserLabel format a remembered
 	// browser's approximate browser and OS labels with localized unknown fallbacks (#1170).

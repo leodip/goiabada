@@ -10,7 +10,7 @@
 -- that commits in the gap is born refused, the shape migrations 000026 and 000045 gave the
 -- authorization code.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) first_refresh_token_jti
+-- The six questions (docs/development/data.md): (1) all four engines. (2) first_refresh_token_jti
 -- is pinned case-sensitive as refresh_tokens.first_refresh_token_jti is, and is the same width,
 -- 64; reason is a short pinned string. (3) The lookup compares the jti with =, so the data layer
 -- compares the row it got back against the jti it asked for in Go. (4) The jti is the primary key:

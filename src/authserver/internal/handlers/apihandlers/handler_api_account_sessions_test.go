@@ -105,8 +105,8 @@ func TestHandleAccountSessionDelete_TerminatesAndAuditsBothEvents(t *testing.T) 
 }
 
 // TestHandleAccountSessionDelete_ForbiddenDoesNotTerminate is the row that carries this file.
-// KEEP IT. Ownership has to answer before termination, and the pre-existing integration case
-// (TestAPIAccountSessionDelete_ForbiddenOnOtherUsersSession) asserts only the 403, so a handler that
+// KEEP IT. Ownership has to answer before termination, and the integration case
+// (TestAPIAccountSessionDelete_ForbiddenDoesNotTerminate) asserts only the end result, so a handler that
 // terminated somebody else's session and THEN refused would leave it green. The strict mock is the
 // mechanism: no termination expectation is registered, so any call fails the test.
 func TestHandleAccountSessionDelete_ForbiddenDoesNotTerminate(t *testing.T) {

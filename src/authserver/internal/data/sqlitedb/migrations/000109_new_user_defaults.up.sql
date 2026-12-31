@@ -9,9 +9,8 @@
 -- exact wording from migration 000058/seed, preserving custom operator edits and lookalikes on
 -- other resources (#1122 decision 1).
 --
--- This migration is the rollback floor (migrator.RollbackFloor = 109), so no .down.sql is kept:
--- stepping back would drop new_user_default_roles and new_user_default_groups and discard the
--- registration policy.
+-- At or below migrator.RollbackFloor, so no .down.sql is kept: stepping back would drop
+-- new_user_default_roles and new_user_default_groups and discard the registration policy.
 CREATE TABLE new_user_default_roles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at DATETIME NULL,

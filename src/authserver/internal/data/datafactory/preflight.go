@@ -18,8 +18,8 @@ import (
 // than derived: a later migration renumbering this one would have to move the check with it.
 const LowercaseEmailsVersion = 47
 
-// emailCaseScanner is the one read the pre-flight makes. The `migrate` subcommand, the other
-// caller, declares its own port with the same method rather than naming this one (#438).
+// emailCaseScanner is the one read the email-case pre-flight makes. MigrationPreflight adapts
+// ScanEmailCaseOn to this port on the migration runner's connection (#438).
 type emailCaseScanner interface {
 	ScanEmailCase(ctx context.Context) ([]record.EmailCaseRow, error)
 }
@@ -35,10 +35,12 @@ type emailCaseScanner interface {
 // cannot sign in because both have compared byte-wise all along. So the machinery only ever acted
 // on rows that were already broken, and the honest answer is to stop and say which ones.
 //
-// WHY BEFORE MIGRATING RATHER THAN LETTING 000047 FAIL. The migrator writes a dirty marker before
-// each file runs and clears it after, and a dirty database refuses to start with DirtyError. The
-// migrate subcommand has no force verb, so recovery would mean hand-editing schema_migrations in
-// SQL. Checking before anything is written means that state never occurs.
+// WHY BEFORE MIGRATING RATHER THAN LETTING 000047 FAIL. On MySQL, SQL Server and SQLite the
+// migrator writes a dirty marker before each file runs and clears it after, and a dirty database
+// refuses to start with DirtyError (PostgreSQL runs each step in a transaction and rolls a failed
+// step back cleanly). The migrate subcommand has no force verb, so recovery on the
+// non-transactional engines would mean hand-editing schema_migrations in SQL. Checking before
+// anything is written means that state never occurs.
 //
 // THE VERSIONS ARE PARAMETERS, not something read off a migrator in here, so that each skip is
 // policy a test can drive rather than a state only a real database can produce. recorded is what

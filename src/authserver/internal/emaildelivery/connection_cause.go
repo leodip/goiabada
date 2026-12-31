@@ -20,7 +20,7 @@ const (
 )
 
 // ClassifyConnectionError reads the cause of a failed connection from the error's type, never from
-// its text (pattern 7), walking the whole chain. Any failure to resolve the host is a host name not
+// its text (see the error-handling convention in docs/development/conventions.md), walking the whole chain. Any failure to resolve the host is a host name not
 // found, a resolver that timed out included, since the host name is what to check either way; the
 // DNS error is read first because it is a net.Error that can report a timeout too.
 func ClassifyConnectionError(err error) ConnectionCause {

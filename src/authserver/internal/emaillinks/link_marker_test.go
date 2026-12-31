@@ -469,8 +469,8 @@ func TestClearedLinkMarkerDoesNotSurviveInACapturedCookie(t *testing.T) {
 	assert.Nil(t, marker)
 }
 
-// A value that will not unmarshal is a server fault, not a bad link: the session
-// cookie is encrypted and signed, so only this process can have written it. It keeps
+// A value that will not unmarshal is a server fault, not a bad link: the session's
+// data is an encrypted row only this server writes. It keeps
 // its stack trace and keeps alerting rather than being answered as an expired link.
 func TestGetLinkMarkerCorruptValueIsAnError(t *testing.T) {
 	store := newMarkerTestStore()

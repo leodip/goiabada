@@ -33,7 +33,8 @@ type clientLogoDeleteAPI interface {
 	DeleteClientLogo(ctx context.Context, accessToken string, clientID int64) error
 }
 
-// The error surface here answers through the console's shared JSON writers rather than the
+// HandleLogoGet returns a client's logo metadata as JSON. The error surface here answers through
+// the console's shared JSON writers rather than the
 // hand-rolled {"success": false, "error": <message>} these handlers wrote until #279, which put an
 // internal message on the wire at 500 with nothing in the log, answered 401 for the middleware
 // invariant the other 100 sites answer 500 for, and rendered the HTML 500 page into a fetch() that

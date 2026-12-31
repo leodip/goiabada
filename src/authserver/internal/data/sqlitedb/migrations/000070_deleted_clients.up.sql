@@ -7,7 +7,7 @@
 -- predecessor was deleted, and either way the check fails closed. A token of the client
 -- credentials grant or the implicit flow has no grant whose deletion would otherwise end it.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) client_identifier is
+-- The six questions (docs/development/data.md): (1) all four engines. (2) client_identifier is
 -- pinned case-sensitive and is 40 wide, as clients.client_identifier is. (3) The lookup compares
 -- the identifier with =, so the data layer compares the row it got back against the identifier it
 -- asked for in Go. (4) The identifier is the primary key: a deletion replaces the row of an earlier

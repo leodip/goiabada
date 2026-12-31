@@ -11,8 +11,8 @@ import (
 // handler, and httpmw.RealIP writes a 900000-byte X-Forwarded-For entry
 // straight into r.RemoteAddr.
 //
-// 128 is set from what legitimate values measure: chi's own generated request
-// id is 27 bytes, a proxy's correlation UUID is 36, the longest method in
+// 128 is set from what legitimate values measure: a request id core/requestid
+// mints is about 27 bytes, a proxy's correlation UUID is 36, the longest method in
 // ordinary use is 7, and the longest textual IPv6 address with a zone is under
 // 64. With it the worst case for one line is about 4.6 KB; without it one
 // header makes one log line of 900 KB (#159).
@@ -102,8 +102,8 @@ func safeLogValueLen(s string) int {
 // Like RequestTargetForLog's query-component renderer it escapes only as far as
 // the clip reaches. SafeLogValue maps each byte independently, so escaping the
 // first MaxLoggedField bytes yields at least that many output bytes and they are
-// exactly the ones kept. This matters more here than anywhere else: chi's
-// RequestID middleware, mounted ahead of the request logger in both servers,
+// exactly the ones kept. This matters more here than anywhere else: core/requestid's
+// Middleware, mounted ahead of the request logger in both servers,
 // adopts an inbound X-Request-Id header verbatim, so before this bound an
 // unauthenticated request carrying 900000 non-printable bytes in that header
 // cost 31 ms of CPU and 10 MB of allocation to render 128 bytes of log (#159).

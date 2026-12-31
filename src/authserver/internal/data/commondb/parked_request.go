@@ -127,8 +127,7 @@ func (d *Database) CreateParkedRequest(ctx context.Context, tx *sql.Tx, parkedRe
 //
 // The row that comes back is compared with both the endpoint and the hash it was asked for in Go.
 // SQL Server pads for `=` under every collation, so a value with trailing spaces would find the
-// row of the one without, and the column's collation cannot close that (reference/migrations.md,
-// case handling).
+// row of the one without, and the column's collation cannot close that (docs/development/data.md).
 //
 // nil and an error are different answers. nil means there is no such request, which is a refusal
 // the browser can act on; an error means the lookup could not be performed. Every failure below

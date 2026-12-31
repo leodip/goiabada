@@ -33,6 +33,11 @@ import (
 	"github.com/leodip/goiabada/authserver/web"
 )
 
+// implicitAllowed is the client's implicit override the tests' clients carry. /auth/issue reads it,
+// with the client's other switches, before it issues anything: a client with no flow switched on is
+// refused unauthorized_client, and one that is disabled is refused on the page (#197).
+var implicitAllowed = true
+
 // armIssueGate arms the three reads the gate at /auth/issue performs before it can dispatch: the
 // client's CURRENT registrations for the redirect URI check, the session's time validity, and the
 // live scope re-filter. Cases about something further down the handler call it so that the gate is
@@ -45,11 +50,6 @@ import (
 //
 // The filter returns its input unchanged, which is the "nothing was revoked" answer and the one
 // that leaves every existing assertion about scope reading as it did before this gate existed.
-// implicitAllowed is the client's implicit override the tests' clients carry. /auth/issue reads it,
-// with the client's other switches, before it issues anything: a client with no flow switched on is
-// refused unauthorized_client, and one that is disabled is refused on the page (#197).
-var implicitAllowed = true
-
 func armIssueGate(database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager,
 	permissionChecker *handlersmocks.PermissionChecker, redirectURI string) {
 

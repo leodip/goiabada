@@ -6,7 +6,7 @@
 -- signed under the old scope before the rename.
 --
 -- Indexed on old_permission_identifier, which the access-token liveness check looks up by.
--- Below migrator.RollbackFloor (106), so no .down.sql is kept.
+-- At or below migrator.RollbackFloor, so no .down.sql is kept.
 CREATE TABLE permission_renames (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     permission_id INTEGER NOT NULL,

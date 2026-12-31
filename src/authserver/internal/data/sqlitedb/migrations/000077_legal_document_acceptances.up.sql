@@ -3,7 +3,7 @@
 -- a version names its document, so a newer version of the same document is a new row, which is how
 -- a new version is asked again.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) No string column, so no
+-- The six questions (docs/development/data.md): (1) all four engines. (2) No string column, so no
 -- collation is pinned on a column. (3) The lookups compare ids. (4) A user accepts a version once:
 -- the pair is unique, and two submissions of one step racing to record it meet the key. (5) No
 -- existing row changes meaning, and nothing is backfilled: nobody has accepted anything before

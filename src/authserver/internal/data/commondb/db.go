@@ -211,9 +211,9 @@ func waitOrCancel(ctx context.Context, d time.Duration) error {
 // answers as a cancelled one. A cancellation landing while the driver's COMMIT is in flight does
 // carry it, whatever the driver answers, the context's own error included.
 //
-// WHY IT HOLDS. No order in which transactions take their rows is imposed anywhere in the
-// repository, so two transactions on the same account can take the same rows in opposite orders
-// and one of them is aborted. The engine
+// WHY IT HOLDS. Beyond the lock orders docs/development/data.md states, no additional global lock
+// order is imposed, so two transactions on the same account can take the same rows in opposite
+// orders and one of them is aborted. The engine
 // rolls the victim back with nothing half applied, and every body written for this helper keeps
 // its effects inside the transaction and writes its audit event after the commit, so running it
 // again is running it for the first time. Lock-wait timeouts are not deadlocks: MySQL 1205 and

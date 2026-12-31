@@ -35,8 +35,9 @@ func SettingsCache(settingsCache settingsGetter, unavailable settingsUnavailable
 				// needs and the person looking at the page cannot act on, and until now it went
 				// only to the browser and was never logged at all.
 				//
-				// The error value, not err.Error(): slog's default handler renders it with %+v,
-				// so the core/errs stack it carries reaches the record. This site logged the
+				// The error value, not err.Error(): core/logging's handler formats it with %+v
+				// (and errorWithStack in JSON), so the core/errs stack it carries reaches the
+				// record. This site logged the
 				// text instead, to keep the volume down when the auth server is down and the
 				// cache, which does not cache a failure, produces one of these per request. That
 				// traded the one thing a 500 is logged for -- where in the cache's paths it

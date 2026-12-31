@@ -39,6 +39,7 @@ const (
 	// the step, after the acceptances commit, with user_id, client_id (the app being signed in
 	// to), legal_document_id, short_name and version. declined_legal_documents records a decline,
 	// with user_id and client_id: nothing is stored, and the next sign-in asks again.
+
 	EventAcceptedLegalDocument  = "accepted_legal_document"
 	EventDeclinedLegalDocuments = "declined_legal_documents"
 	// EventTokenIssuedAuthorizationCodeResponse records an authorization code redeemed for tokens,
@@ -73,7 +74,7 @@ const (
 	// empty scope) usually mean a misconfigured client. See the call site for the full accounting,
 	// including the one branch outside it.
 	//
-	// The name is deliberately grant-agnostic and sorts immediately after the five
+	// The name is deliberately grant-agnostic and sorts after the five
 	// token_issued_* events, so a token_* filter groups token issuance with scope denials. That
 	// is NOT the whole token endpoint: it also emits user_disabled, bumped_user_session and
 	// auth_code_reuse_detected, none of which carry the prefix.
@@ -235,6 +236,7 @@ const (
 	// the draft writes updated_legal_document_draft; publishing writes no draft event.
 	// updated_legal_document_apps records a change of the apps a document applies to, with
 	// applies_to (all_apps or selected_apps), added_client_ids and removed_client_ids.
+
 	EventCreatedLegalDocument      = "created_legal_document"
 	EventUpdatedLegalDocumentApps  = "updated_legal_document_apps"
 	EventUpdatedLegalDocumentDraft = "updated_legal_document_draft"
@@ -253,6 +255,7 @@ const (
 	EventAddedGroupPermission      = "added_group_permission"
 	EventDeletedGroupPermission    = "deleted_group_permission"
 	// Roles, their permissions, and their holder assignments (#1116 decision 22).
+
 	EventCreatedRole             = "created_role"
 	EventUpdatedRole             = "updated_role"
 	EventDeletedRole             = "deleted_role"
@@ -300,7 +303,7 @@ const (
 	// digests, or raw user agents. Every entry carries reason, a positive affected_count, and
 	// actor_source, plus user_id for owner-scoped events, logged_in_user for API callers, client_id
 	// for sign-in events, and command for operator recovery.
-	//
+
 	// EventRememberedBrowserCreated records a remembered browser minted by an explicit opt-in
 	// sign-in after both the binding transaction committed and browser save and cookie publication
 	// succeeded (reason: opt_in, actor_source: sign_in, user_id, client_id, affected_count: 1).
@@ -325,13 +328,14 @@ const (
 	EventUpdatedTokensSettings            = "updated_tokens_settings"
 	EventUpdatedTurnstileSettings         = "updated_turnstile_settings"
 	// The brands (#810 decision 5), written by the admin API after each committed change, every
-	// row with brand_id, brand_name and logged_in_user. updated_brand adds the appearance and the
-	// theme it saved. updated_default_brand names the new default as brand_id and brand_name and
+	// row with brand_id, brand_name and logged_in_user. updated_brand adds the appearance, theme,
+	// assets, footer and custom CSS details it saved. updated_default_brand names the new default as brand_id and brand_name and
 	// the one it replaced as old_brand_id and old_brand_name; a make-default that changes nothing
 	// writes none. deleted_brand adds client_count, how many clients the deletion moved to the
 	// default brand (#812 decision 3); no event is written for each client it moved.
 	// uploaded_brand_asset is an asset stored by an upload (#813 decision 10), with brand_asset_id,
 	// kind and logged_in_user and no brand: the brand write that names the asset is its own event.
+
 	EventCreatedBrand        = "created_brand"
 	EventUpdatedBrand        = "updated_brand"
 	EventDeletedBrand        = "deleted_brand"
@@ -343,6 +347,7 @@ const (
 	// adds edited_fields, which of subject, button_label and body the edit now holds.
 	// reset_email_template is an edit removed, by a reset or by a save whose text is the built-in
 	// one; a reset where there was no edit writes none.
+
 	EventUpdatedEmailTemplate     = "updated_email_template"
 	EventResetEmailTemplate       = "reset_email_template"
 	EventUpdatedAuditLogsSettings = "updated_audit_logs_settings"
@@ -721,8 +726,9 @@ const (
 	// Payload: logged_in_user, the token's sub; method and route, the route pattern rather than the
 	// path; ceiling, the one that refused it (grant is granting or revoking an administrative
 	// permission); target_kind and target_id, where the request has a target, and user_id beside
-	// them when the target is a user (#780 decision 5); and, for a grant refusal, permission_ids,
-	// the administrative permissions whose change caused it.
+	// them when the target is a user (#780 decision 5); and, when applicable, permission_ids,
+	// group_ids, role_ids, resource_ids and fields naming the administrative holdings or settings
+	// whose change caused the refusal.
 	EventAdministratorChangeRefused = "administrator_change_refused"
 
 	// EventAdministrativePermissionChanged records a committed change to who is an administrator:
@@ -951,6 +957,7 @@ const (
 	RememberedBrowserReasonPolicyShortened = "policy_shortened"
 
 	// Reasons for EventRememberedBrowserForgotten:
+
 	RememberedBrowserReasonForgotten            = "forgotten"
 	RememberedBrowserReasonForgottenAll         = "forgotten_all"
 	RememberedBrowserReasonReplaced             = "replaced"

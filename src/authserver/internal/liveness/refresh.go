@@ -250,8 +250,8 @@ func RefreshToken(ctx context.Context, database RefreshDatabase, stored *StoredR
 		return RefreshCodeRevoked, nil
 	}
 
-	// A live token whose rotation family is recorded as revoked. The record is written by replay
-	// containment and by a client made public, in the same transaction as the revocation, and it
+	// A live token whose rotation family is recorded as revoked. The record is written by every
+	// revocation that ends a family (package revocation) and by replay containment, and it
 	// outlives every member of the family, which is what makes it more than the live-row sweep it
 	// accompanies: a rotation claims its parent and inserts its child in separate statements, so a
 	// sweep that ran between them found no child to revoke, the child then committed live, and this

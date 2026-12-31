@@ -11,6 +11,5 @@
 -- leaves every existing user with no pending change. (6) Each schema.golden gains the column.
 --
 -- Rolling upgrades stay supported (decision 13): a pending change's code is sealed with its
--- address, so an older release sharing the database refuses it as a wrong code, and the down
--- migration only drops the column.
+-- address, so an older release sharing the database refuses it as a wrong code.
 ALTER TABLE users ADD COLUMN pending_email TEXT NULL;

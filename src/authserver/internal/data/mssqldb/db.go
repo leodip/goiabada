@@ -249,7 +249,7 @@ func createDatabaseUnderAppLock(ctx context.Context, masterDB *sql.DB, name stri
 	// it times out with a second session attached, which is what a running application is. That
 	// is why every string column a future migration adds must spell its own COLLATE clause
 	// explicitly, naming the collation below, rather than relying on this line, and why a data
-	// test migrates the whole chain into a hostile database and asserts all 92 columns.
+	// test migrates the whole chain into a hostile database and asserts every string column.
 	//nolint:gosec // G201: the name passes through quoteLiteral and quoteIdentifier; CREATE DATABASE takes no parameter
 	createDatabaseCommand := fmt.Sprintf(`
         IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = N%s)

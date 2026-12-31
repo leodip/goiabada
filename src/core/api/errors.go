@@ -11,7 +11,8 @@ package api
 //   - error_code: specific stable identifier for the failure (UPPER_SNAKE
 //     for legacy codes, dotted lowercase for catalog-keyed localized codes).
 //   - error_description: a sentence for people to read, in the request's
-//     language when error_code is a catalog key and in English otherwise.
+//     language when the server has the sentence in that language, and in
+//     English otherwise.
 //   - error_field: when set, a JSON Pointer (RFC 6901) to the member of the
 //     request body the refusal is about, such as /footerLinks/1/url or
 //     /palette/light/brand. Left out when the refusal names no member. The

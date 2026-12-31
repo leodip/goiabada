@@ -1,8 +1,8 @@
 // Package passwordrules words the stored password policy's rules for the person choosing a
 // password. Both applications show the sentence under a new password's field, the auth server on its
-// registration, activation and reset forms and the admin console on its change-password, new user
-// and Authentication tab pages, and both build it here from the same rules, the ones the public
-// settings carry, so the two cannot word the same rules differently (#550 decision 11).
+// registration, activation and reset forms and its account Password card, and the admin console on
+// its new user page and Authentication tab, and both build it here from the same rules, the ones
+// the public settings carry, so the two cannot word the same rules differently (#550 decision 11).
 package passwordrules
 
 import (

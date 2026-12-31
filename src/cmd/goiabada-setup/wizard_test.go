@@ -1685,7 +1685,6 @@ const (
 	proxyNamespacePrompt = "Namespace your routing layer's proxies run in [envoy-gateway-system]: "
 )
 
-// kubernetesFlags is a non-interactive Kubernetes run, its answers to the two questions left out.
 // createNamespacePrompt is the question whether the files create the namespace, yes by default.
 const createNamespacePrompt = "Create the namespace? [Y/n]: "
 
@@ -1745,6 +1744,7 @@ func TestWizard_KubernetesAsksWhetherToCreateTheNamespace(t *testing.T) {
 	}
 }
 
+// kubernetesFlags is a non-interactive Kubernetes run, its answers to the two questions left out.
 func kubernetesFlags() *CLIFlags {
 	return &CLIFlags{DeploymentType: "kubernetes", DBType: "postgres", AuthServerURL: "https://auth.example.org",
 		DBHost: "pg.internal", SkipDBTest: true}

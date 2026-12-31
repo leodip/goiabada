@@ -8,14 +8,15 @@ import (
 // This file is the refusal interstitial: the page a user is shown instead of being redirected to a
 // destination this server will not send them to. ClientErrorResponder.redirToClientWithError decides
 // when it replaces an error redirect, and HandleIssueGet renders it for a redirect URI no longer
-// registered (#241); everything here is what it renders and the pure function behind the one thing on
+// registered (#241) or plain http off the loopback interface (#590); everything here is what it renders and the pure function behind the one thing on
 // it a user can act on. Internal account step-up ceremonies do not use this page: they carry no
 // OAuth redirect URI and instead receive the localized account refusal page from
 // ClientErrorResponder.renderInternalAccountError (#1287).
 //
-// There are three such destinations, and the responder's RedirectWillBeEmitted holds all three: one a client
+// There are four such destinations, and the responder's RedirectWillBeEmitted holds all four: one a client
 // registered for itself (#108), one whose stored string cannot name the host it appears to (#122),
-// and one the client no longer has registered at all (#241). The page is the same for each,
+// one the client no longer has registered at all (#241), and one that is plain http off the
+// loopback interface (#590). The page is the same for each,
 // because what it tells the person in front of it is the same: the authorization stopped here and
 // nothing was sent anywhere.
 //

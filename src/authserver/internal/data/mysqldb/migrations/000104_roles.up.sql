@@ -1,5 +1,5 @@
 -- Roles (#1116 decisions 2 and 5). See the sqlite migration of the same number for the five tables,
--- why they start empty, and why this migration is the rollback floor.
+-- why they start empty, and why no .down.sql is kept.
 --
 -- Every table is pinned to utf8mb4_0900_as_cs (#283). Each join table declares its two
 -- idx_<table>_<column> keys inline so InnoDB reuses them for the foreign keys and all four engines

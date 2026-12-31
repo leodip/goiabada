@@ -277,64 +277,9 @@ func cloneClient(src *record.Client) *record.Client {
 	return &cp
 }
 
-// updateClientNotOwningAuthenticationMode writes a client through one of the three non-authentication
-// section endpoints (general settings, OAuth2 flows, token settings). UpdateClient writes every
-// mutable column, so each attempt acquires the client row, re-reads it under that lock, clones the
-// locked row, and applies only section's validated inputs onto it before writing (#245, #1157).
-//
-// That closes two classes of lost updates at once:
-//   - Security-bearing authentication mode and secret: a save that loaded the client while public
-//     cannot restore public mode or erase a secret set meanwhile, and a save that loaded it while
-//     confidential cannot leave a newly public client with client credentials on or PKCE optional.
-//   - Independent section edits: a save of one section preserves newer committed edits in the other
-//     sections (and the admin console's lockout-protected switches, #1033 decision 1) and returns
-//     the locked row's full state, including dont-update columns such as brand_id and DPoP.
-//
-// THE ACQUISITION IS NOT DECORATION, and taking it out reopens the window rather than merely
-// slowing it down. A re-read is not atomic with the write that follows it: another transaction
-// can commit in the gap between them, and this write then carries the value read before that
-// commit. On mysql and postgres the re-read does not even wait for an in-flight writer, so the
-// window is that writer's whole transaction rather than the gap between two statements; SQL
-// Server's shared locks narrow it and do not close it. AcquireClientRow takes the row first, so
-// the re-read happens under this transaction's own lock and nothing can get between it and the
-// write. Measured on all four engines during #245's final review: a writer that re-read without
-// first acquiring the row restored public mode over a concurrent confidential flip (#245).
-//
-// Client.ApplyPublicClientInvariants runs on every attempt after section.apply and before the write
-// so a public client always stores client_credentials_enabled false and pkce_required true (#245).
-//
-// Main general-settings saves (PUT /clients/{id}) compare all 18 expectedSettings fields
-// byte-for-byte against the locked row (after the locked defaultACRLevel applicability check and
-// before identifier validation, rename revocation, or writes) and return errClientSettingsChanged
-// on mismatch (#1202 decision 6). Two concurrent saves of OAuth2 flows or token settings still
-// last-write-wins for the fields that section owns.
-//
-// settings is the settings save's own writes, nil for every other caller. A submitted nonblank
-// defaultACRLevel is rechecked against the locked row's AuthorizationCodeEnabled before any rename
-// or write, refusing with handler.client.default_acr_not_applicable if authorization code was
-// switched off meanwhile (#1157 decision 4); an omitted or whitespace-only level keeps the locked
-// row's level. Its identifier is decided against the locked row, never against the copy loaded at
-// the top of the request (#710 decision 4): one that differs from the locked row's is held to the
-// format, uniqueness and resource-name checks on this transaction, and refused with nothing written
-// when one fails; one that equals the locked row's byte for byte is not checked, keeping a
-// self-registered client's 40-character identifier editable (#108 decision 17) and a row naming a
-// resource from before #151 editable. Then SetClientIdentifier writes it only when it differs, and
-// a write that changed the identifier revokes the client's grants in the same transaction.
-//
-// The settings save's Remember consent is nil for a save without it, which leaves the locked value
-// alone. A supplied value is decided against the mode the locked row holds and the mode the request
-// originally loaded (#711 decisions 4 and 5): a confidential client is stored on whatever was sent;
-// a public one takes the value only when the request also loaded it public.
-//
-// loaded is never mutated; only its ID and original IsPublic mode are read before the transaction,
-// and each attempt clones the locked row, applies section onto it, and returns the committed
-// attempt's client on success.
-//
-// Every caller (including authserver:manage) takes AcquireManagePermissionRow ahead of
-// AcquireClientRow on every attempt, returning errClientNotFound if the row disappeared; callers
-// below authserver:manage pass recheckTargetCeiling true to re-check the client target ceiling
-// against the locked row before any defaultACRLevel check, identifier validation or writes
-// (#1135 decisions 2, 3 and 5).
+// updateClientNotOwningAuthenticationMode is a wrapper over saveClientNotOwningAuthenticationMode
+// for the token settings save, taking AcquireManagePermissionRow on every attempt and returning
+// only the committed client.
 func updateClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, loaded *record.Client,
 	section clientSectionSave, recheckTargetCeiling bool) (*record.Client, error) {
 	result, err := saveClientNotOwningAuthenticationMode(ctx, database, loaded, section, true, recheckTargetCeiling)
@@ -364,9 +309,66 @@ type clientAuthenticationResult struct {
 	revocation   revocation.ClientGrantResult
 }
 
-// saveClientNotOwningAuthenticationMode is updateClientNotOwningAuthenticationMode answering the
-// committed client and what the identifier's write came to, for the settings save, which records
-// the rename's revocation.
+// saveClientNotOwningAuthenticationMode writes a client through one of the non-authentication
+// section endpoints: general settings, OAuth2 flows, and (via updateClientNotOwningAuthenticationMode)
+// token settings. UpdateClient writes every mutable column, so each attempt acquires the client
+// row, re-reads it under that lock, clones the locked row, and applies only section's validated
+// inputs onto it before writing (#245, #1157).
+//
+// That closes two classes of lost updates at once:
+//   - Security-bearing authentication mode and secret: a save that loaded the client while public
+//     cannot restore public mode or erase a secret set meanwhile, and a save that loaded it while
+//     confidential cannot leave a newly public client with client credentials on or PKCE optional.
+//   - Independent section edits: a save of one section preserves newer committed edits in the other
+//     sections (and the admin console's lockout-protected switches, #1033 decision 1) and returns
+//     the locked row's full state, including dont-update columns such as brand_id and DPoP.
+//
+// THE ACQUISITION IS NOT DECORATION, and taking it out reopens the window rather than merely
+// slowing it down. A re-read is not atomic with the write that follows it: another transaction
+// can commit in the gap between them, and this write then carries the value read before that
+// commit. On mysql and postgres the re-read does not even wait for an in-flight writer, so the
+// window is that writer's whole transaction rather than the gap between two statements; SQL
+// Server's shared locks narrow it and do not close it. AcquireClientRow takes the row first, so
+// the re-read happens under this transaction's own lock and nothing can get between it and the
+// write. Measured on all four engines during #245's final review: a writer that re-read without
+// first acquiring the row restored public mode over a concurrent confidential flip (#245).
+//
+// Client.ApplyPublicClientInvariants runs on every attempt after section.apply and before the write
+// so a public client always stores client_credentials_enabled false and pkce_required true (#245).
+//
+// Main general-settings saves (PUT /clients/{id}) compare all expectedSettings fields byte-for-byte
+// against the locked row (after the locked defaultACRLevel applicability check and before
+// identifier validation, rename revocation, or writes) and return errClientSettingsChanged on
+// mismatch (#1202 decision 6). Two concurrent saves of OAuth2 flows or token settings still
+// last-write-wins for the fields that section owns.
+//
+// settings is the settings save's own writes, nil for every other caller. A submitted nonblank
+// defaultACRLevel is rechecked against the locked row's AuthorizationCodeEnabled before any rename
+// or write, refusing with handler.client.default_acr_not_applicable if authorization code was
+// switched off meanwhile (#1157 decision 4); an omitted or whitespace-only level keeps the locked
+// row's level. Its identifier is decided against the locked row, never against the copy loaded at
+// the top of the request (#710 decision 4): one that differs from the locked row's is held to the
+// format, uniqueness and resource-name checks on this transaction, and refused with nothing written
+// when one fails; one that equals the locked row's byte for byte is not checked, keeping a
+// self-registered client's 40-character identifier editable (#108 decision 17) and a row naming a
+// resource from before #151 editable. Then SetClientIdentifier writes it only when it differs, and
+// a write that changed the identifier revokes the client's grants in the same transaction.
+//
+// The settings save's Remember consent is nil for a save without it, which leaves the locked value
+// alone. A supplied value is decided against the mode the locked row holds and the mode the request
+// originally loaded (#711 decisions 4 and 5): a confidential client is stored on whatever was sent;
+// a public one takes the value only when the request also loaded it public.
+//
+// loaded is never mutated; only its ID and original IsPublic mode are read before the transaction,
+// and each attempt clones the locked row, applies section onto it, and returns the committed
+// attempt's client on success.
+//
+// When lockManage is true, AcquireManagePermissionRow runs ahead of AcquireClientRow on every
+// attempt (general settings and token settings always take it; OAuth2 flows takes it only below
+// authserver:manage). Returning errClientNotFound if the row disappeared; callers below
+// authserver:manage pass recheckTargetCeiling true to re-check the client target ceiling against
+// the locked row before any defaultACRLevel check, identifier validation or writes (#1135
+// decisions 2, 3 and 5).
 //
 // A change of the identifier revokes the client's grants, in the transaction that writes it, by the
 // sweep the switch to public uses, under ReasonClientIdentifierChanged (#710 decision 5). A refresh

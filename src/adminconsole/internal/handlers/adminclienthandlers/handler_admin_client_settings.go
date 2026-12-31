@@ -54,10 +54,11 @@ type BrandOption struct {
 	Name string
 }
 
-// ClientSettings is what the Settings tab is drawn from. AdministrativeScopesAllowed is a field of
-// the settings form like the others, under Consent required, saved by the same Save. The auth server
-// keeps it on a route of its own, which only authserver:manage may write (#499 decisions 4 and 5),
-// so HandleSettingsPost writes it there, and only when it changed (#542). RememberConsent sits
+// ClientSettings is what the Settings tab is drawn from. AdministrativeScopesAllowed and
+// TrustedFirstParty are fields of the settings form like the others, under Consent required, saved
+// by the same Save. The auth server keeps each on a route of its own, which only authserver:manage
+// may write (#499 decisions 4 and 5, #1278), so HandleSettingsPost writes each there, and only when
+// it changed (#542). RememberConsent sits
 // under Consent required too, drawn and sent for a public client only: a confidential client's is
 // always on, and its tab draws no checkbox (#711 decisions 4 and 8).
 //
@@ -126,9 +127,9 @@ func clientSettingsFrom(c *api.ClientResponse) ClientSettings {
 }
 
 // expectedClientSettingsFormFromResponse builds the single hidden form snapshot carried by the
-// editable Client Settings page: the 18 fields sent to PUT /api/v1/admin/clients/{id} plus the
-// page-load administrativeScopesAllowed and brandId choices used in the console only (#1202
-// decisions 5 and 7).
+// editable Client Settings page: the fields sent to PUT /api/v1/admin/clients/{id} plus the
+// page-load administrativeScopesAllowed, trustedFirstParty and brandId choices used in the console
+// only (#1202 decisions 5 and 7, #1278).
 func expectedClientSettingsFormFromResponse(c *api.ClientResponse) render.ExpectedClientSettingsForm {
 	var brandID *int64
 	if c.BrandID != nil {
@@ -365,9 +366,10 @@ func HandleSettingsGet(
 }
 
 // HandleSettingsPost saves the Settings tab: the settings through the client's update, then the
-// administrative scopes allowance through its own route when the switch differs from the stored
-// allowance. One Save stores the whole tab; until #542 the allowance had a Save of its own in the
-// middle of the form, which saved it alone and reloaded the page, dropping every other change.
+// administrative scopes allowance, the Trusted First-Party switch and the brand, each through its
+// own route and only when it changed. One Save stores the whole tab; until #542 the allowance had a
+// Save of its own in the middle of the form, which saved it alone and reloaded the page, dropping
+// every other change.
 //
 // The allowance is written only when it changed, and the auth server's record of it,
 // updated_client_administrative_scopes, with it, not for every save of the tab. It is never written
@@ -383,9 +385,10 @@ func HandleSettingsGet(
 // that changes its brand drops the console's cached public settings, whose brand is that client's,
 // so the console's pages take it at once rather than when the cache expires.
 //
-// The writes are separate requests, so a refused allowance or brand leaves the settings saved: the
-// tab is drawn again from the client as it now stands, saying the settings were saved, with the
-// refusal beside its control. A refused allowance writes no brand.
+// The writes are separate requests, so a refused allowance, Trusted First-Party switch or brand
+// leaves the earlier saves in place: the tab is drawn again from the client as it now stands,
+// saying the settings were saved, with the refusal beside its control. A refused one stops those
+// after it.
 func HandleSettingsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,

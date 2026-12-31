@@ -305,7 +305,7 @@ func TestHandleAuthRecoveryCodePost_NoPrimary(t *testing.T) {
 }
 
 // Wrong and used recovery codes charge the recovery_code tier. A correct one spends nothing.
-// Driven through a real limiter for the reason TestHandleAuthRecoveryCodePost_SpendsTheLimiterBudgetOnFailuresOnly
+// Driven through a real limiter for the reason TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly
 // gives.
 func TestHandleAuthRecoveryCodePost_RecoveryCodesSpendTheirBudgetOnFailuresOnly(t *testing.T) {
 	const budget = 5

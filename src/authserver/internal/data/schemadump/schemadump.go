@@ -94,8 +94,8 @@ type ColumnShape struct {
 	// It is separate from DefaultName because the name itself cannot be committed: SQL
 	// Server's generated names carry a per-database suffix that differs between two
 	// databases built from identical DDL, so the golden file has to mask them, and
-	// masking needs to know which ones the engine invented. 42 of the 64 SQL Server
-	// defaults are unnamed in the migrations.
+	// masking needs to know which ones the engine invented. Many SQL Server defaults
+	// are unnamed in the migrations.
 	DefaultIsSystemNamed bool
 
 	// Generated says the engine numbers this column: AUTO_INCREMENT on MySQL, IDENTITY on
@@ -122,7 +122,7 @@ const (
 	// but MySQL names for itself.
 	OriginUnique IndexOrigin = "u"
 	// OriginPrimaryKey is the index behind a primary key. SQLite produces none at all for
-	// a rowid-alias primary key, which is every table in this schema.
+	// a rowid-alias primary key, which is most tables in this schema.
 	OriginPrimaryKey IndexOrigin = "pk"
 )
 

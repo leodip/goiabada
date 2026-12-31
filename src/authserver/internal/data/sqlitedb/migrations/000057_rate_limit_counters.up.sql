@@ -16,7 +16,7 @@
 -- reads the current window and the previous one, so a row is no use two windows after it began,
 -- which is expires_at.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) key_hash is a fixed 64
+-- The six questions (docs/development/data.md): (1) all four engines. (2) key_hash is a fixed 64
 -- hex characters, pinned case-sensitive where the engine needs a pin. (3) The data layer compares
 -- the key_hash it reads back with the one it asked for in Go. (4) The primary key is
 -- (key_hash, window_start), the one row a reservation increments and a refund decrements; the

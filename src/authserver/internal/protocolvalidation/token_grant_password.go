@@ -19,8 +19,8 @@ import (
 // new login, and the token handler's refresh responder, which answers with it when the refresh
 // redemption refuses a token ROPC issued. They have to say the same thing, because an operator turning the switch off is
 // doing one act with two consequences, and a reader told two different stories about it will
-// think only new logins stopped. Exported and package-level because the second user lives in
-// the authserver module (#250). The global switch is named as reaching only a client that inherits
+// think only new logins stopped. Exported and package-level because the second user is the
+// handlers package (#250). The global switch is named as reaching only a client that inherits
 // it, for the reason ImplicitNotAuthorizedErrorMsg gives.
 const ROPCNotAuthorizedErrorMsg = "The client is not authorized to use the resource owner password credentials grant type. " +
 	"To enable it, go to the client's settings in the admin console under 'OAuth2 flows'. " +

@@ -33,7 +33,7 @@ type introspectDatabase interface {
 }
 
 // introspectRequestParameters are every form parameter the introspection endpoint reads, and so every
-// one whose copies must agree (RFC 6749 section 3.2). token_type_hint is not among them: it is never
+// one that may appear at most once (RFC 6749 section 3.2). token_type_hint is not among them: it is never
 // read (decision 13), so a repeated one is ignored with it.
 var introspectRequestParameters = []string{"token", "client_id", "client_secret"}
 

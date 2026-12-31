@@ -309,14 +309,15 @@ type emailCaseReader interface {
 // "migrate", the opened database, a migrator over the configured engine's embedded set, the
 // lowest version it may step down to, and somewhere to print. It returns the process exit code.
 //
-// The database is the one read the pre-flight makes, emailCaseReader, rather than the whole
-// data.Database: this command calls no method on it and hands it to
-// datafactory.CheckEmailCaseBeforeMigrating, whose own port names that one method (#386, #438).
+// The database is the one read the email-case pre-flight needs on the runner's connection,
+// emailCaseReader, rather than the whole data.Database: this command hands it to
+// datafactory.MigrationPreflight, which checks email case before 000047, usernames before 000116,
+// and downgrades across 000116 (#386, #438).
 //
-// The database is here for the pre-flight migrateTo runs before an upward step (#351). The
-// migrator alone cannot answer it: the check reads the users table through the engine's own SQL,
-// and this command is the only path to a migrator that does not come through datafactory.NewDatabase,
-// where the startup half of the same check lives.
+// The database is here for the pre-flight migrateTo runs before a step in either direction (#351).
+// The migrator alone cannot answer it: the checks read the users table through the engine's own
+// SQL, and this command is the only path that steps the schema without coming through
+// datafactory.NewDatabase, where the startup half of the same pre-flight lives.
 //
 // It takes the floor as a parameter rather than reading migrator.RollbackFloor so that tests
 // over synthetic migration sets can target versions below the real floor: the stop tests in
@@ -444,12 +445,12 @@ func migrateTo(ctx context.Context, database emailCaseReader, m *migrator.Migrat
 	outf(out, "target schema version: %06d\n", target)
 	outf(out, "migrations to run, in order: %s\n", formatPlan(plan))
 
-	// The same refusal `goiabada-authserver` performs at startup, run here because this command is
-	// the only path to the migrator that does not come through datafactory.NewDatabase: it opens through
-	// OpenDatabase precisely so a downward step is possible. Without it, `migrate to 47` on a
-	// database holding an email case collision would trip the UNIQUE idx_email half way up the
-	// chain and leave the schema dirty, which is the state the check exists to prevent and which
-	// this command has no verb to recover from (#351).
+	// The same pre-flight `goiabada-authserver` performs at startup (datafactory.MigrationPreflight),
+	// run here because this command is the only path that steps the schema without coming through
+	// datafactory.NewDatabase: it opens through OpenDatabase precisely so a downward step is
+	// possible. Without it, upgrading a database holding an email case collision or bad username
+	// to head would fail mid-chain — rolling back on PostgreSQL, and leaving the schema dirty on
+	// MySQL, SQL Server and SQLite, which this command has no verb to recover from (#351).
 	//
 	// A version read that failed for any other reason is refused rather than skipped. Version()
 	// answers NilVersion on every error, so passing current through would read a broken database

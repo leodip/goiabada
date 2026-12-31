@@ -4,7 +4,7 @@
 -- secret be stored hashed with an approved function, so checking one is one indexed lookup. The
 -- codes are hashed, never encrypted, so rotating the AES key does not touch them.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) code_hash is pinned
+-- The six questions (docs/development/data.md): (1) all four engines. (2) code_hash is pinned
 -- case-sensitive and is 64 wide, as codes.code_hash is. (3) The lookups compare the user's id and
 -- the hash with =. (4) A code appears once in a user's set: the pair is unique. (5) No existing row
 -- changes meaning, and nothing is backfilled: users who already have an authenticator have no codes

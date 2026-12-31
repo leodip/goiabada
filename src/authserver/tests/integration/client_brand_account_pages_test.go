@@ -27,7 +27,7 @@ import (
 // sign-in pages' tests do.
 
 // forgotPasswordLink starts a sign-in at authorizeURL in browser and answers the address the password
-// page's Forgot password? link leads to, read off the page, and the sign-in's id.
+// page's Forgot your password? link leads to, read off the page, and the sign-in's id.
 func forgotPasswordLink(t *testing.T, browser *http.Client, authorizeURL string) (string, string) {
 	t.Helper()
 	resp := loadPage(t, browser, authorizeURL)

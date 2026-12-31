@@ -10,5 +10,5 @@
 -- the previous release inserts sessions naming no keep_signed_in, which land as false.
 --
 -- BOOLEAN, as settings.account_deletion_enabled, mapping directly to parityBool with no schema
--- parity allowlist entry. The down migration drops the column and every recorded answer with it.
+-- parity allowlist entry.
 ALTER TABLE user_sessions ADD COLUMN keep_signed_in BOOLEAN NOT NULL DEFAULT 0;

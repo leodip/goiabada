@@ -11,7 +11,7 @@
 -- The index serves the deletion's move and the engine's own check of the key when a brand is
 -- deleted. The previous release never names the column, so a replica of it still serving during a
 -- rolling upgrade keeps working; a brand deletion it makes while a client uses the brand is refused
--- by the key. The down migration drops the column, and every assignment made since with it.
+-- by the key.
 ALTER TABLE clients ADD COLUMN brand_id INTEGER NULL
     CONSTRAINT fk_clients_brand REFERENCES brands (id);
 CREATE INDEX idx_clients_brand_id ON clients (brand_id);

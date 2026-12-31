@@ -91,7 +91,7 @@ func maskedIndexName(ix IndexShape) string {
 }
 
 // maskedDefaultName is the same rule for SQL Server's default constraints, the only named
-// defaults any of the four engines have. 42 of the 64 in the chain are the engine's own.
+// defaults any of the four engines have, masking those the engine named for itself.
 func maskedDefaultName(c ColumnShape) string {
 	if c.DefaultName == "" || !c.DefaultIsSystemNamed {
 		return c.DefaultName

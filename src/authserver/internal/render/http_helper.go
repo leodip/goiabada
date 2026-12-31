@@ -54,11 +54,12 @@ func (h *Renderer) WithBaseURL(baseURL string) *Renderer {
 // InternalServerError logs err once, with a stack and the request id the page shows, and renders
 // the 500 page.
 //
-// errs.WithStack is applied here rather than at the 876 call sites, which is what lets every one of
+// errs.WithStack is applied here rather than at every call site, which is what lets every one of
 // them pass err bare: it is the identity on anything this tree constructed, so the only value it
 // changes is a bare error from the standard library or a dependency, which would otherwise log with
 // no frames at all. The attributes are structured, and the stack rides inside the error attribute
-// because slog's default handler formats an error value with %+v (#279 decisions 9 and 10).
+// because core/logging's handler formats an error value with %+v (and errorWithStack in JSON) (#279
+// decisions 9 and 10).
 func (h *Renderer) InternalServerError(w http.ResponseWriter, r *http.Request, err error) {
 	requestID := requestid.FromContext(r.Context())
 	// No request_id attribute: the installed handler reads it off the context this call passes
@@ -128,8 +129,8 @@ func (h *Renderer) RenderTemplate(w http.ResponseWriter, r *http.Request, layout
 	// containing tokens, credentials, or other sensitive information, unqualified as to endpoint,
 	// and RFC 9111 section 4.2.2 says an origin server that wants to prevent caching has to say so
 	// explicitly: a 200 with no directives is heuristically cacheable and a cache may store it.
-	// Writing the pair here rather than in a middleware covers every render site in both modules by
-	// construction, and structurally cannot reach static assets, images, JWKS or discovery, which
+	// Writing the pair here rather than in a middleware covers every render site in this application
+	// by construction, and structurally cannot reach static assets, images, JWKS or discovery, which
 	// must stay cacheable.
 	//
 	// The position matters as much as the values. It is after RenderTemplateToBuffer has returned
@@ -339,8 +340,9 @@ func (h *Renderer) JSONError(w http.ResponseWriter, r *http.Request, err error) 
 		errorDescriptionStr = fmt.Sprintf("An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: %v", requestID)
 	}
 
-	// Every caller of this writer is a protocol endpoint (token, userinfo, JWKS, discovery), and RFC
-	// 6749 Appendix A.8 confines error_description to NQSCHAR there. Both branches interpolate text
+	// Every caller of this writer answers a protocol request in RFC 6749's error form (the token,
+	// introspection, revocation, userinfo, JWKS and discovery endpoints, and the bearer and
+	// rate-limit refusals ahead of them), and RFC 6749 Appendix A.8 confines error_description to NQSCHAR there. Both branches interpolate text
 	// somebody else chose: a validator's description carries request text, and the request id is
 	// requestid.Middleware adopting an inbound X-Request-Id verbatim, so a request carrying
 	// `X-Request-Id: a"b` would put 0x22 on the wire with no validator involved. One call, on the

@@ -67,7 +67,7 @@ type seedValues struct {
 //
 // WHY IT IS ORDERED THIS WAY. Every step that can fail without the database's help runs first --
 // the password check, the random keys, the encryption, both RSA keys, the hash and the bootstrap
-// file's staging -- and then all 40 writes run in one transaction, so a failure anywhere up to the
+// file's staging -- and then the seed's writes run in one transaction, so a failure anywhere up to the
 // commit leaves an empty database that the next start seeds from the beginning. The one step after
 // it, publishing the file, cannot be undone that way, and its failure keeps the staged file and
 // names it instead (below). They used to run one statement at a time with no transaction, the
@@ -497,7 +497,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		// existing installation the same (#1276).
 		AccountHubEnabled:                       true,
 		IncludeOpenIDConnectClaimsInAccessToken: false,
-		IncludeOpenIDConnectClaimsInIDToken:     true,  // Industry standard (Auth0, Microsoft, Keycloak)
+		IncludeOpenIDConnectClaimsInIDToken:     true,  // Enabled by default (OIDC Core 1.0 §5.4 permits scope claims in ID tokens)
 		PKCERequired:                            true,  // OAuth 2.1 recommendation
 		ImplicitFlowEnabled:                     false, // Disabled by default (deprecated in OAuth 2.1)
 		AuditLogsInConsoleEnabled:               true,  // Enabled by default for observability

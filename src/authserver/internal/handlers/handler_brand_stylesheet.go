@@ -27,8 +27,8 @@ const brandStylesheetCurrentCache = "public, max-age=31536000, immutable"
 // HandleBrandStylesheetGet answers a brand's full stylesheet, at brandthemes.StylesheetRoute, only
 // when the request names its id and its current fingerprint in v (#946 decision 4): the colors of
 // the brand's theme, or none for Blueberry, whose are main.css's, or a custom brand's stored
-// palette (#815), and its corners, font and background (#813 decision 9), the last two drawn from
-// the assets its slots name. The auth server's pages and the admin console's end-user pages link
+// palette (#815), and its corners, font, background (#813 decision 9) and custom CSS (#816), with
+// the font and the background drawn from the assets its slots name. The auth server's pages and the admin console's end-user pages link
 // it. A brand that does not exist, a non-matching fingerprint or a stored brand whose colors
 // brandthemes cannot draw (an unknown theme, or a custom brand whose palette is missing or not
 // whole, which is logged) gets a no-store 404; a failure to read storage stays a 500.

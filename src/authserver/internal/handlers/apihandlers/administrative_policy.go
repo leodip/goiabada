@@ -62,8 +62,9 @@ const manageScopeRequiredDescription = "This operation requires the authserver:m
 const groupClientMembersScopeRequiredDescription = "This group has client members, so this operation also requires the authserver:manage-clients scope."
 
 // The ceiling a refusal names. The grant ceiling is granting or revoking an administrative
-// permission, directly or by moving a user or client into or out of a group that holds one, deleting such a
-// group, and listing the authserver resource on a client's introspection resources; the target
+// permission, directly, through a role, or by moving a user or client into or out of a group that
+// holds one, deleting such a group or role, and listing the authserver resource on a client's
+// introspection resources; the target
 // ceiling is any other write on an administrator, switching a client's allowance to request the
 // administrative scopes, and changing the description of an administrative permission; the settings
 // ceiling is changing the email or the audit-log settings, or saving, resetting or test-sending an email template;
@@ -245,7 +246,7 @@ func checkGroupClientMembersScopeTx(ctx context.Context, database groupClientMem
 // administratorChangeRefusal is what one refusal records beside the caller and the route.
 type administratorChangeRefusal struct {
 	ceiling string
-	// targetKind and targetID name the user, group, client, resource or brand the request acts on.
+	// targetKind and targetID name the user, group, role, client, resource or brand the request acts on.
 	// A request with no target, such as a settings write or a brand create, leaves targetKind empty
 	// and the record names neither.
 	targetKind string
@@ -254,7 +255,7 @@ type administratorChangeRefusal struct {
 	// whose description a target refusal of a resource's permissions save would have changed.
 	permissionIDs []int64
 	// groupIDs is the administrative groups whose membership change caused a grant refusal, when
-	// the target is the user moved into or out of them.
+	// the target is the user or client moved into or out of them.
 	groupIDs []int64
 	// roleIDs is the administrative roles that caused a refusal, directly or through a group.
 	roleIDs []int64

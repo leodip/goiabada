@@ -31,7 +31,8 @@ func NewPasswordValidator() *PasswordValidator {
 // that refuses the account's details: the account's email address and username and the app's name,
 // the "context-specific words, such as the name of the service, the username, and derivatives
 // thereof" NIST SP 800-63B-4 section 3.1.1.2 counts among expected passwords (#550 decision 6).
-// Each path that sets a password hands in the words it has: a registration has no username yet.
+// Each path that sets a password hands in the words it has: an account may have no username, or
+// no address.
 // The email's local part is derived here rather than by each caller, so no two derive it
 // differently. An empty word refuses nothing.
 type AccountWords struct {

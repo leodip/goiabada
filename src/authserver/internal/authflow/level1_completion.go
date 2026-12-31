@@ -107,16 +107,18 @@ type Level1CompletionResult struct {
 //
 //  1. Checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
 //     ceremony (!Level1AuthCompleted) whose session is gone, foreign or invalid (with max_age),
-//     any ceremony whose user's authentication generation moved on, or a password-backed ceremony
-//     whose password is missing a timestamp or more than 30 minutes old, restarts from the password
-//     (/auth/level1); a disabled account audits user_disabled, clears the ceremony and answers
-//     access_denied (#945 decisions 1, 2 and 5). This runs before a parked error is delivered (RFC
-//     9700 section 4.11.2) and restarts an SSO ceremony with no valid session instead of sending it
-//     to level 2.
+//     any ceremony whose user's authentication generation moved on, a password-backed ceremony
+//     whose password is missing a timestamp or more than 30 minutes old, or a ceremony whose
+//     freshly proved method is no longer accepted by the active policy (method_disallowed),
+//     restarts from /auth/level1; a disabled account audits user_disabled, clears the ceremony and
+//     answers access_denied (#945 decisions 1, 2 and 5, #1110). This runs before a parked error is
+//     delivered (RFC 9700 section 4.11.2) and restarts an SSO ceremony with no valid session
+//     instead of sending it to level 2.
 //  2. A parked error: reads the client's provenance (clientProvenance), clears the ceremony and
 //     returns ClientError. Nothing past this is read.
-//  3. Loads the client; a failed read or a client not found is returned as an error, and nothing is
-//     saved.
+//  3. Loads the client and checks that any freshly proved method remains accepted under the
+//     client-narrowed policy (restarting with method_disallowed if not); a failed read or a client
+//     not found is returned as an error, and nothing is saved.
 //  4. Decides whether a step-up is owed (ceremony.StepUpOwed) against the validated session the
 //     ceremony may reuse (the session checkStepProof loaded for an SSO ceremony, or nil for a
 //     ceremony that verified the password itself).

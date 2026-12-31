@@ -15,6 +15,7 @@ const (
 	// the conversation; ClassifyConnectionError reads its coarse cause.
 	SendFailureConnection
 	// The four refusals the sender composes itself, each naming the setting to change (#274).
+
 	SendFailureSTARTTLSNotOffered
 	SendFailureUnencryptedPassword
 	SendFailureNoAuthentication

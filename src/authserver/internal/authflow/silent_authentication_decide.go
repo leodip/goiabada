@@ -34,8 +34,10 @@ const (
 	silentFactConsent
 )
 
-// silentAuthenticationFacts is what decideSilentAuthentication decides from. The first five are
-// known from the ceremony and its client; every other fact is unknown until SilentAuthentication
+// silentAuthenticationFacts is what decideSilentAuthentication decides from. The request, policy
+// and client fields (PolicyUnusable, Registry, Policy, MaxAgeRequested, HintSubject, Target,
+// ConsentRequired, ClientIdentifier, IsPublic, TrustedFirstParty, RemembersConsent) are set up
+// front from the ceremony and its client; every other fact is unknown until SilentAuthentication
 // has loaded it, a nil pointer or a false loaded flag.
 type silentAuthenticationFacts struct {
 	// PolicyUnusable says the active deployment sign-in method policy has an empty usable primary

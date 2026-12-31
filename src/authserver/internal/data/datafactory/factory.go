@@ -9,10 +9,10 @@
 // the drivers (#353, #359, #438).
 //
 // It is one of the four places that names the whole data.Database, and the one that produces
-// it: OpenDatabase and NewDatabase hand it out, and Migratable embeds it. The two functions here
-// that read through a database take ports like every other consumer, the email case pre-flight
-// one read and the startup task the signing keys and the shared identifiers (#386 decision 8, #438
-// decision 8, #492).
+// it: OpenDatabase and NewDatabase hand it out, and Migratable embeds it. The functions here
+// that read through a database take ports like every other consumer: the migration pre-flight
+// checks and the startup task for the signing keys and the shared identifiers (#386 decision 8,
+// #438 decision 8, #492).
 package datafactory
 
 import (
@@ -41,8 +41,8 @@ import (
 //
 // NewMigrator stays off data.Database deliberately. That interface is what the generated mock
 // doubles and what every handler test is written against, and nothing above the data layer steps
-// a schema; the two callers that do, NewDatabase and the `migrate` subcommand, take this (#268,
-// #438).
+// or inspects a schema; NewDatabase and the `migrate`, `recover`, `reencrypt` and
+// `rotate-admin-console-secret` subcommands take this (#268, #438).
 type Migratable interface {
 	data.Database
 	NewMigrator(ctx context.Context, progress migrator.Progress) (*migrator.Migrator, error)
@@ -54,11 +54,12 @@ type Migratable interface {
 // OpenDatabase constructs the concrete database for the configured engine and returns it having
 // migrated nothing and run no startup task. It is NewDatabase's engine switch and nothing else.
 //
-// It is exported for the `migrate` and `recover` subcommands, which need the database without the
-// schema being brought to head first, which is what NewDatabase does: `migrate` because that makes
-// NewDatabase useless for a rollback (#268), `recover` because it refuses a schema other than head
-// rather than migrate it (#498). Every other production caller wants NewDatabase; the data tier
-// opens its second handle with it too, as a pool rather than a start.
+// It is exported for the `migrate`, `recover`, `reencrypt` and `rotate-admin-console-secret`
+// subcommands, which need the database without the schema being brought to head first, which is
+// what NewDatabase does: `migrate` because that makes NewDatabase useless for a rollback (#268),
+// and the other three because they refuse a schema other than head rather than migrate it (#498).
+// Every other production caller wants NewDatabase; the data tier opens its second handle with it
+// too, as a pool rather than a start.
 //
 // ctx is the caller's and reaches every statement the engine's constructor issues, so a start
 // waiting on an unreachable server or a held creation lock ends when the caller stops waiting
@@ -228,8 +229,9 @@ func mssqlConfig(c *config.DatabaseConfig) *mssqldb.DatabaseConfig {
 	}
 }
 
-// NewDatabase opens the configured database, refuses it if the stored email addresses cannot
-// survive migration 000047, brings the schema to head and then runs the startup data tasks.
+// NewDatabase opens the configured database, runs the migration pre-flight (refusing stored
+// addresses or usernames that cannot survive the migrations ahead), brings the schema to head and
+// then runs the startup data tasks.
 //
 // The migrator runs the pre-flight under its lock, on the version it read there, and then steps to
 // head, and the startup
@@ -274,7 +276,7 @@ func NewDatabase(ctx context.Context, dbConfig *config.DatabaseConfig, aesKey []
 		return nil, errs.Wrap(err, "unable to prepare the migration runner")
 	}
 
-	// The email case pre-flight runs inside the migration, under its lock: see MigrationPreflight.
+	// The migration pre-flight runs inside the migration, under its lock: see MigrationPreflight.
 	migrated, err := m.UpToHead(ctx, buildinfo.Version, progress, MigrationPreflight(database))
 	if err != nil {
 		var stopped migrator.StoppedError
