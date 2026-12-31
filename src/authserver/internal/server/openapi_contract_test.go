@@ -368,12 +368,26 @@ func isEffectiveNullable(schemas map[string]yaml.Node, node *yaml.Node, seen map
 	typeNode := yamlMapField(node, "type")
 	nullableNode := yamlMapField(node, "nullable")
 	allOfNode := yamlMapField(node, "allOf")
+	enumNode := yamlMapField(node, "enum")
 	// OpenAPI 3.0.3 §4.7.24.2: nullable is meaningful only alongside type in the same Schema Object.
 	if nullableNode != nil && yamlBool(nullableNode) && typeNode == nil {
 		return false
 	}
 	if typeNode != nil && !yamlBool(nullableNode) {
 		return false
+	}
+	// OpenAPI 3.0.3 §4.7.24.2: nullable does not extend an enum; null must be listed in enum as well.
+	if enumNode != nil && enumNode.Kind == yaml.SequenceNode {
+		hasNull := false
+		for _, item := range enumNode.Content {
+			if item.Kind == yaml.ScalarNode && item.Tag == "!!null" {
+				hasNull = true
+				break
+			}
+		}
+		if !hasNull {
+			return false
+		}
 	}
 	if allOfNode != nil && allOfNode.Kind == yaml.SequenceNode && len(allOfNode.Content) > 0 {
 		for _, member := range allOfNode.Content {
@@ -581,6 +595,9 @@ func putRequestRequiredFindings(doc *openAPIDocument, putTags map[string]map[str
 			case "optional", "conditional":
 				if required[wire] {
 					findings = append(findings, fmt.Sprintf("the %s schema requires %q, but api.%s tags it put:%q", schema, wire, structName, tag))
+				}
+				if !nullable[wire] {
+					findings = append(findings, fmt.Sprintf("the %s schema does not mark %q nullable, but api.%s tags it put:%q", schema, wire, structName, tag))
 				}
 			default:
 				findings = append(findings, fmt.Sprintf("api.%s field %q has invalid put tag %q (want required, nullable, optional, or conditional)", structName, wire, tag))
@@ -820,50 +837,62 @@ func TestOpenAPI_PutRequestRequiredFinder(t *testing.T) {
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
 				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
-				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n", ""},
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true, enum: [a, b, null]}\n", ""},
 		{"required field omitted from required fails",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [slot]\n" +
 				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
-				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n",
 			`UpdateItemRequest schema does not require "name"`},
 		{"required field marked nullable fails",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
 				"      properties:\n        name: {type: string, nullable: true}\n        slot: {type: integer, nullable: true}\n" +
-				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n",
 			`UpdateItemRequest schema marks "name" nullable`},
 		{"nullable field missing nullable true fails",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
 				"      properties:\n        name: {type: string}\n        slot: {type: integer}\n" +
-				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n",
 			`UpdateItemRequest schema does not mark "slot" nullable`},
 		{"nullable allOf without type or with non-nullable ref fails under OAS 3.0.3",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    SlotObj:\n      type: object\n      properties: {id: {type: integer}}\n" +
 				"    UpdateItemRequest:\n      required: [name, slot]\n" +
 				"      properties:\n        name: {type: string}\n        slot: {nullable: true, allOf: [{$ref: '#/components/schemas/SlotObj'}]}\n" +
-				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n",
 			`UpdateItemRequest schema does not mark "slot" nullable`},
 		{"nullable allOf with type object and nullable ref passes",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    SlotObj:\n      type: object\n      nullable: true\n      properties: {id: {type: integer}}\n" +
 				"    UpdateItemRequest:\n      required: [name, slot]\n" +
 				"      properties:\n        name: {type: string}\n        slot: {type: object, nullable: true, allOf: [{$ref: '#/components/schemas/SlotObj'}]}\n" +
-				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n",
 			""},
+		{"optional field without nullable true fails",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string, nullable: true}\n",
+			`UpdateItemRequest schema does not mark "keepExisting" nullable`},
+		{"nullable enum omitting null fails under OAS 3.0.3",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true, enum: [a, b]}\n",
+			`UpdateItemRequest schema does not mark "condField" nullable`},
 		{"optional field listed as required fails",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot, keepExisting]\n" +
 				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
-				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n",
 			`UpdateItemRequest schema requires "keepExisting"`},
 		{"conditional field listed as required fails",
 			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
 				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot, condField]\n" +
 				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
-				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n",
 			`UpdateItemRequest schema requires "condField"`},
 	}, func(doc *openAPIDocument) ([]string, int) { return putRequestRequiredFindings(doc, putTags, nil) })
 
