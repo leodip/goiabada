@@ -1352,7 +1352,9 @@ stop_coverage_server() {
         local stop_start=$SECONDS
         local timed_out=false
         while kill -0 "$pid" 2>/dev/null; do
-            if [ $((SECONDS - stop_start)) -ge "$stop_timeout" ]; then
+            # SECONDS ticks once a second, so reaching the timeout can take almost a second
+            # less than it says. Passing it always gives the server the whole time.
+            if [ $((SECONDS - stop_start)) -gt "$stop_timeout" ]; then
                 timed_out=true
                 break
             fi
