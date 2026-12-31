@@ -26,7 +26,7 @@
     "satteri": "^0.11.7",
     "sharp": "^0.35.6",
     "starlight-links-validator": "^0.27.2",
-    "starlight-openapi": "^0.27.2",
+    "starlight-openapi": "^0.27.3",
     "vanilla-cookieconsent": "^3.3.1",
     "yaml": "^2.9.1"
   },
