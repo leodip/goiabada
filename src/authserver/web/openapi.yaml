@@ -902,11 +902,11 @@ paths:
               $ref: '#/components/schemas/UpdateUserGroupsRequest'
       responses:
         '200':
-          description: Groups updated
+          description: The user, and the groups they belong to after the save.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SuccessResponse'
+                $ref: '#/components/schemas/GetUserGroupsResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2715,8 +2715,7 @@ paths:
           description: |
             Resource permissions. Each entry carries optional `renamedFrom` and `renamedAt`
             fields when an upgrade renamed that permission on the `authserver` resource. An id
-            that matches no resource is answered here with an empty list rather than a 404: the
-            handler queries the permissions by resource id and never looks the resource up.
+            that matches no resource is answered here with an empty list rather than a 404.
           content:
             application/json:
               schema:
@@ -2982,6 +2981,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetRolesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -3080,9 +3081,10 @@ paths:
         - **Tokens** — to change a switch, pair `includeInIdToken` with
           `expectedIncludeInIdToken` and/or `includeInAccessToken` with
           `expectedIncludeInAccessToken`, copied from `GET /api/v1/admin/roles/{id}`.
-          Omit both halves of an untouched switch.
+          Omit both halves of an untouched switch (or send both as `null`).
         - **Visibility** — send `visibleToAllClients` and `clientIds` with the new selection,
           plus `expectedVisibleToAllClients` and `expectedClientIds` as last read.
+          Omit all four members (or send all four as `null`) to keep the stored visibility.
           For each pair, use `[]` for all clients or the selected IDs for restricted visibility.
           An empty selection with `false` hides the role from everyone. Choosing all clients
           clears the selection. The order of IDs doesn't matter.
@@ -3095,13 +3097,15 @@ paths:
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong non-null JSON
         types on desired fields and existing identifier, description, or visibility expectations.
         `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
-        invalid `expectedRoleIdentifier`, an invalid `expectedDescription` or a missing or `null`
-        member of the `description`/`expectedDescription` pair, a wrong-type token-switch
-        expectation or an unpaired, `null`, repeated, or differently cased token-switch or
-        token-switch expectation key (with `error_field` set to the JSON Pointer of that member),
-        or incomplete, `null`, or inconsistent visibility fields. A missing, `null`, or invalid desired `roleIdentifier`
-        returns its catalog key; when both `description` and `expectedDescription` are strings,
-        a `description` failing length or angle-bracket validation also returns its catalog key.
+        invalid `expectedRoleIdentifier`, an invalid `expectedDescription` or an incomplete
+        `description`/`expectedDescription` pair (when one half is non-null and the other is
+        omitted or `null`), a wrong-type token-switch expectation or an incomplete, repeated, or
+        differently cased token-switch or token-switch expectation key, or an incomplete or
+        inconsistent visibility group (when any member is non-null and another is omitted or `null`),
+        with `error_field` set to the JSON Pointer of the offending member. A missing, `null`, or
+        invalid desired `roleIdentifier` returns its catalog key; when both `description` and
+        `expectedDescription` are strings, a `description` failing length or angle-bracket
+        validation also returns its catalog key.
         When all checked expectations match and another role already uses the desired
         `roleIdentifier`, `error_code` is `handler.role.identifier_in_use`.
 
@@ -4625,17 +4629,16 @@ paths:
       summary: Update brand
       description: |
         Replace a brand's name, appearance, theme, kit choices, asset slots, footer links,
-        support contact, palette and custom CSS. Every field is written: a choice left out is
-        refused, hideAppName left out is false, a slot left out or null is emptied, footer links,
-        a contact value or the custom CSS left out or null are removed, and a built-in theme
-        drops the palette. A brand read and sent back is unchanged.
+        support contact, palette and custom CSS. Every field is required: omitting any field is
+        refused with `400` naming that field in `error_field`. Send `null` for an empty asset slot
+        or no custom palette (a built-in theme also drops any palette), `[]` for no footer links,
+        and `""` for no support contact or custom CSS. A brand read and sent back is unchanged.
 
         Changing or clearing the footer links, the support contact or the custom CSS needs
         `authserver:manage`: a token without `authserver:manage` is refused with 403
         `MANAGE_SCOPE_REQUIRED` when any of them would differ from what is stored. To change a
         brand's look with `authserver:manage-settings` or `authserver:manage-branding`, send
-        `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` and `customCss` back as read;
-        leaving them out is refused once the brand has any.
+        `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` and `customCss` back as read.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -5360,7 +5363,7 @@ paths:
         `rememberConsent`, `showLogo`, `showDisplayName`, `showDescription`, `showWebsiteUrl`,
         `defaultAcrLevel`, `disabledSignInMethods`, and `allowRememberedBrowser`) onto the current client record, preserving
         concurrent edits made through other client sections and returning the client settings as
-        saved. Redirect URIs, sign-out redirect URIs, and web origins are read separately and may
+        saved. Redirect URIs, sign-out redirect URIs, Account return URIs, and web origins are read separately and may
         reflect later changes. Send `expectedSettings` copied verbatim from
         `GET /api/v1/admin/clients/{id}` (all 18 general settings and controlling mode/flow flags,
         including empty strings, `false` values, and exact line endings). Exclude IDs, timestamps,
@@ -5579,7 +5582,7 @@ paths:
         Writes only the authentication mode (`isPublic`), the client secret, and the mode's own
         effects onto the current client record, preserving concurrent edits made through other
         client sections and returning the client settings as saved (without the secret). Redirect
-        URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
+        URIs, sign-out redirect URIs, Account return URIs, and web origins are read separately and may reflect later
         changes. Two overlapping authentication saves leave the last write committed.
 
         Saving as public (`isPublic: true`) clears the client secret, sets `pkceRequired` to true,
@@ -5653,7 +5656,7 @@ paths:
 
         Writes only those OAuth2 flow fields onto the current client record, preserving concurrent
         edits made through other client sections and returning the client settings as saved.
-        Redirect URIs, sign-out redirect URIs, and web origins are read separately and may reflect
+        Redirect URIs, sign-out redirect URIs, Account return URIs, and web origins are read separately and may reflect
         later changes. For a public client, `clientCredentialsEnabled` is stored as false and
         `pkceRequired` as true. Turning off `authorizationCodeEnabled` keeps the client's stored
         `defaultAcrLevel`. Two overlapping saves to the same flow field leave the last write
@@ -6008,7 +6011,7 @@ paths:
 
         Writes only these token fields onto the current client record, preserving concurrent edits
         made through other client sections and returning the client settings as saved. Redirect
-        URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
+        URIs, sign-out redirect URIs, Account return URIs, and web origins are read separately and may reflect later
         changes. Two overlapping saves to the same token field leave the last write committed.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
@@ -6218,7 +6221,7 @@ paths:
         Adding the `authserver` resource is reserved to `authserver:manage`, because a client
         listed for it can introspect the tokens of every sign-in: `authserver:manage-clients` is
         refused with `MANAGE_SCOPE_REQUIRED`. Keeping it listed, or removing it, is not reserved.
-        A write to an administrator client is reserved to `authserver:manage` too.
+        A write to an administrator or Trusted First-Party client is reserved to `authserver:manage` too.
 
         A public client can't introspect, so it lists none. Making a client public empties its list.
 
@@ -6522,7 +6525,7 @@ paths:
 
         A session's `userId` resolves against the normalized `users` array, where
         a person holding several sessions appears once. Those records carry only
-        the user ID, the name parts, the email, and `callerCan.change` (whether
+        the user ID, the name parts, the email, the sign-in username and `callerCan.change` (whether
         the administrative policy lets the caller change that user), because this
         route is reached with the clients scopes alone.
 
@@ -7020,6 +7023,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsNewUserDefaultsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -7093,7 +7098,8 @@ paths:
       description: |
         The settings the admin console reads before anyone holds a token: the app name, whether
         SMTP is configured, the issuer, the brand the admin console is drawn in, the password
-        rules, whether users can delete their own account, and the sixteen administrative scopes
+        rules, the sign-in identifier, the email collection setting, whether the Account Hub is on,
+        whether users can delete their own account, and the sixteen administrative scopes
         that open the Admin API. This is a public endpoint that does not require authentication.
       operationId: getPublicSettings
       security: []
@@ -7505,6 +7511,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsRememberBrowserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -7571,6 +7579,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsSignInIdentifierResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -7678,6 +7688,8 @@ paths:
                     kinds: []
                 warnings: []
                 diagnostics: []
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -7924,7 +7936,10 @@ paths:
       tags: [Settings]
       summary: Rotate signing keys
       description: |
-        Generate a new signing key. Old key remains for validation.
+        Make the next signing key the current one, keep the current one as the previous key, and
+        create a new next key. The old previous key is deleted, so tokens it signed, refresh
+        tokens included, no longer verify: rotating twice in a row invalidates the tokens signed
+        before the first rotation.
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -8169,6 +8184,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetLookupResourcesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -8236,6 +8253,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetLookupClientsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -8262,6 +8281,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetLookupBrandsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -8289,6 +8310,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetLookupGroupsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
@@ -9343,6 +9366,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -9383,6 +9408,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -9415,6 +9442,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -9501,6 +9530,9 @@ paths:
       description: |
         Validate the sign-out target, mint a short-lived id_token_hint and return the prepared
         sign-out operation, as either a self-submitting form's parameters or a URL to follow.
+
+        `401 INVALID_SESSION`: the token carries no session id (`sid`), its session is gone, or
+        the token's client isn't part of that session.
 
       operationId: requestAccountLogout
       requestBody:
@@ -9634,6 +9666,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConsoleVerificationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -9989,7 +10023,7 @@ components:
     PageParam:
       name: page
       in: query
-      description: Page number (default 1)
+      description: Page number (default 1). An invalid value is read as 1.
       schema:
         type: integer
         default: 1
@@ -10004,7 +10038,7 @@ components:
     SizeParam:
       name: size
       in: query
-      description: Results per page (default 10)
+      description: Results per page, from 1 to 200 (default 10). A larger or invalid value is ignored and the default is used.
       schema:
         type: integer
         default: 10
@@ -10032,8 +10066,7 @@ components:
             A Bearer challenge, then a DPoP challenge naming the accepted proof algorithms, on
             token refusals, the error in the challenge of the scheme the token was sent with:
             `Bearer realm="goiabada", error="invalid_token", error_description="...", DPoP
-            realm="goiabada", algs="ES256 ..."`. An operation may also return a handler-level
-            401 without this header.
+            realm="goiabada", algs="ES256 ..."`.
           schema:
             type: string
       content:
@@ -10121,7 +10154,7 @@ components:
             a role, or by moving a user or client into or out of a group that holds one
             (directly or through a role), or deletes such a group or role;
           - writes to an administrator user (profile, credentials, enabled,
-            sessions, consents, connected clients, attributes, memberships,
+            sessions, remembered browsers, consents, connected clients, attributes, memberships,
             permissions, roles, deletion), an administrative group (settings,
             attributes, members, client members, permissions, roles, deletion), an
             administrative role (identifier, description, token settings, visibility, permissions,
@@ -10310,8 +10343,7 @@ components:
           description: |
             A JSON Pointer (RFC 6901) to the member of the request body the refusal is about,
             such as `/footerLinks/1/url`, `/footerLinks/0/labels/pt-BR` or `/palette/light/brand`.
-            Left out when the refusal names no member. It's set by the refusals of a brand's footer
-            links, palette and custom CSS, and of an email template's text and `brandId`.
+            Left out when the refusal names no member. The operations that set it say so.
         userCount:
           type: integer
           description: Set on `409 ROLE_HOLDERS_CHANGED` to the role's current direct user holder count.
@@ -10726,22 +10758,36 @@ components:
           type: string
           description: >-
             The language of Goiabada's own pages and emails for the user. Optional: when it is
-            left out, the stored page language is kept, so a client that doesn't send it never
-            resets it. Empty sets Automatic. Any other value must be exactly the tag of one of
+            left out or null, the stored page language is kept, so a client that doesn't send it
+            never resets it. Empty sets Automatic. Any other value must be exactly the tag of one of
             Goiabada's built-in languages: `en`, `pt-BR`, `es`, `fr`, `it`, `de`, `id`, `pl`, `ru`, `sw`,
             `hi`, `ar`, `ja`, `ko` or `zh-Hans`.
+      required:
+        - username
+        - givenName
+        - middleName
+        - familyName
+        - nickname
+        - website
+        - gender
+        - dateOfBirth
+        - zoneInfoCountryName
+        - zoneInfo
+        - locale
 
     UpdateUserEmailRequest:
       type: object
       properties:
         remove:
           type: boolean
-          description: Set to true to remove an optional address. Omit email and emailVerified when removing it.
+          description: Optional (omitting it or sending null means false). Set to true to remove an optional address. Omit email and emailVerified when removing it.
         email:
           type: string
           format: email
+          description: Required unless remove is true; may be omitted when removing the address.
         emailVerified:
           type: boolean
+          description: Required unless remove is true; may be omitted when removing the address.
 
     UpdateUserPhoneRequest:
       type: object
@@ -10754,6 +10800,10 @@ components:
           description: Digits with optional single spaces or hyphens, at most 15 digits in all including the country calling code (E.164). Send empty strings for both phoneCountryUniqueId and phoneNumber to clear.
         phoneNumberVerified:
           type: boolean
+      required:
+        - phoneCountryUniqueId
+        - phoneNumber
+        - phoneNumberVerified
 
     UpdateUserAddressRequest:
       type: object
@@ -10772,6 +10822,13 @@ components:
           type: string
           pattern: '^([A-Z]{2})?$'
           description: ISO 3166-1 alpha-2 country code (e.g. US, BR), or empty string.
+      required:
+        - addressLine1
+        - addressLine2
+        - addressLocality
+        - addressRegion
+        - addressPostalCode
+        - addressCountry
 
     UpdateUserPasswordRequest:
       type: object
@@ -10791,6 +10848,8 @@ components:
       properties:
         enabled:
           type: boolean
+      required:
+        - enabled
 
     UserRecoveryCodesResponse:
       type: object
@@ -10812,10 +10871,14 @@ components:
         enabled:
           type: boolean
           description: Can only be set to false (disable OTP)
+      required:
+        - enabled
 
     UpdateUserGroupsRequest:
       type: object
-      required: [expectedGroupIds]
+      required:
+        - groupIds
+        - expectedGroupIds
       properties:
         groupIds:
           type: array
@@ -10835,7 +10898,9 @@ components:
 
     UpdateClientGroupsRequest:
       type: object
-      required: [expectedGroupIds]
+      required:
+        - groupIds
+        - expectedGroupIds
       properties:
         groupIds:
           type: array
@@ -10855,7 +10920,9 @@ components:
 
     UpdateUserPermissionsRequest:
       type: object
-      required: [expectedPermissionIds]
+      required:
+        - permissionIds
+        - expectedPermissionIds
       properties:
         permissionIds:
           type: array
@@ -10965,6 +11032,11 @@ components:
           type: boolean
         includeInAccessToken:
           type: boolean
+      required:
+        - key
+        - value
+        - includeInIdToken
+        - includeInAccessToken
 
     UpdateUserAttributeResponse:
       type: object
@@ -11943,6 +12015,9 @@ components:
           $ref: '#/components/schemas/ExpectedGroupSettings'
       required:
         - groupIdentifier
+        - description
+        - includeInIdToken
+        - includeInAccessToken
         - expectedSettings
 
     UpdateGroupResponse:
@@ -12037,7 +12112,9 @@ components:
 
     UpdateGroupPermissionsRequest:
       type: object
-      required: [expectedPermissionIds]
+      required:
+        - permissionIds
+        - expectedPermissionIds
       properties:
         permissionIds:
           type: array
@@ -12236,37 +12313,47 @@ components:
           description: The role's identifier as last read (3 to 38 characters, matching the role identifier format). Required on every update, including when the identifier is unchanged; compared case-sensitively without trimming.
         description:
           type: string
-          description: Optional replacement for the role's description (at most 100 UTF-16 code units, no angle brackets; send "" to clear it). Must be sent together with expectedDescription; omit both fields to keep the stored description untouched.
+          nullable: true
+          description: Optional replacement for the role's description (at most 100 UTF-16 code units, no angle brackets; send "" to clear it). Must be sent together with expectedDescription; omit both fields or send both as null to keep the stored description untouched.
         expectedDescription:
           type: string
-          description: The role's description as last read (at most 100 UTF-16 code units, no angle brackets; "" if previously empty). Required whenever description is sent; compared without trimming.
+          nullable: true
+          description: The role's description as last read (at most 100 UTF-16 code units, no angle brackets; "" if previously empty). Required whenever description is non-null; omit both fields or send both as null when untouched.
         includeInIdToken:
           type: boolean
-          description: Optional replacement for includeInIdToken. Must be sent together with expectedIncludeInIdToken; omit both fields to keep the stored value untouched.
+          nullable: true
+          description: Optional replacement for includeInIdToken. Must be sent together with expectedIncludeInIdToken; omit both fields or send both as null to keep the stored value untouched.
         expectedIncludeInIdToken:
           type: boolean
-          description: The role's includeInIdToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInIdToken is sent; omit both fields when untouched.
+          nullable: true
+          description: The role's includeInIdToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInIdToken is non-null; omit both fields or send both as null when untouched.
         includeInAccessToken:
           type: boolean
-          description: Optional replacement for includeInAccessToken. Must be sent together with expectedIncludeInAccessToken; omit both fields to keep the stored value untouched.
+          nullable: true
+          description: Optional replacement for includeInAccessToken. Must be sent together with expectedIncludeInAccessToken; omit both fields or send both as null to keep the stored value untouched.
         expectedIncludeInAccessToken:
           type: boolean
-          description: The role's includeInAccessToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInAccessToken is sent; omit both fields when untouched.
+          nullable: true
+          description: The role's includeInAccessToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInAccessToken is non-null; omit both fields or send both as null when untouched.
         visibleToAllClients:
           type: boolean
-          description: Optional replacement for client visibility mode. When any visibility field is provided, visibleToAllClients, clientIds, expectedVisibleToAllClients, and expectedClientIds are all required; omit all four fields to keep stored visibility untouched.
+          nullable: true
+          description: Optional replacement for client visibility mode. When any visibility field is non-null, visibleToAllClients, clientIds, expectedVisibleToAllClients, and expectedClientIds are all required; omit all four fields or send all four as null to keep stored visibility untouched.
         clientIds:
           type: array
-          description: "Required when replacing visibility: send [] when visibleToAllClients is true, or the chosen client IDs (or [] for none) when false."
+          nullable: true
+          description: "Required when replacing visibility: send [] when visibleToAllClients is true, or the chosen client IDs (or [] for none) when false. Omit all four visibility fields or send all four as null to keep stored visibility untouched."
           items:
             type: integer
             format: int64
         expectedVisibleToAllClients:
           type: boolean
-          description: The role's client visibility mode as last read. Required whenever visibility is replaced.
+          nullable: true
+          description: The role's client visibility mode as last read. Required whenever visibility is replaced; omit all four visibility fields or send all four as null when untouched.
         expectedClientIds:
           type: array
-          description: "The role's visible client IDs as last read: send [] when expectedVisibleToAllClients is true, or the stored client IDs (or [] if there were none) when false. Required whenever visibility is replaced."
+          nullable: true
+          description: "The role's visible client IDs as last read: send [] when expectedVisibleToAllClients is true, or the stored client IDs (or [] if there were none) when false. Required whenever visibility is replaced; omit all four visibility fields or send all four as null when untouched."
           items:
             type: integer
             format: int64
@@ -12295,6 +12382,7 @@ components:
     UpdateRolePermissionsRequest:
       type: object
       required:
+        - permissionIds
         - expectedPermissionIds
         - expectedUserCount
         - expectedGroupCount
@@ -12327,7 +12415,7 @@ components:
           type: string
           description: |
             Opaque fingerprint from `GET /api/v1/admin/roles/{id}/reach`. Required when adding
-            an administrative permission to the role; ignored otherwise.
+            an administrative permission to the role; may be omitted or null and is ignored otherwise.
 
     RoleReachUserResponse:
       allOf:
@@ -12417,6 +12505,7 @@ components:
     UpdateUserRolesRequest:
       type: object
       required:
+        - roleIds
         - expectedRoleIds
       properties:
         roleIds:
@@ -12447,6 +12536,7 @@ components:
     UpdateGroupRolesRequest:
       type: object
       required:
+        - roleIds
         - expectedRoleIds
       properties:
         roleIds:
@@ -12477,6 +12567,7 @@ components:
     UpdateClientRolesRequest:
       type: object
       required:
+        - roleIds
         - expectedRoleIds
       properties:
         roleIds:
@@ -12669,6 +12760,11 @@ components:
           type: boolean
         includeInAccessToken:
           type: boolean
+      required:
+        - key
+        - value
+        - includeInIdToken
+        - includeInAccessToken
 
     UpdateGroupAttributeResponse:
       type: object
@@ -12878,8 +12974,8 @@ components:
         clientIds:
           type: array
           description: >-
-            The whole new list of apps, for selected_apps. Absent or null saves an empty list,
-            which all_apps requires.
+            The whole new list of apps. Required when appliesTo is selected_apps (send [] for none);
+            may be omitted or null when appliesTo is all_apps (which requires an empty list).
           items:
             type: integer
             format: int64
@@ -12964,12 +13060,13 @@ components:
       type: object
       required:
         - title
+        - markdown
       properties:
         shortName:
           type: string
           description: >-
-            Empty keeps the document's short name. Another one is taken only until the
-            document is first published.
+            Optional: omitting it, sending null, or sending an empty string keeps the document's
+            short name. Another one is taken only until the document is first published.
         title:
           type: string
           description: At most 200 UTF-16 code units. Leading and trailing spaces are removed.
@@ -13009,8 +13106,9 @@ components:
           type: boolean
           description: |
             True for a resource this server owns and enforces as system level: rename and
-            delete are refused on it with 403. A consumer should disable those controls
-            rather than recompute the rule.
+            delete are refused on it with 400 (`handler.resource.system_level_identifier_fixed`,
+            `handler.resource.system_level_delete_not_allowed`). A consumer should disable those
+            controls rather than recompute the rule.
       required:
         - id
         - resourceIdentifier
@@ -13251,6 +13349,7 @@ components:
           $ref: '#/components/schemas/ExpectedResourceSettings'
       required:
         - resourceIdentifier
+        - description
         - expectedSettings
 
     UpdateResourceResponse:
@@ -13286,7 +13385,9 @@ components:
 
     UpdateResourcePermissionsRequest:
       type: object
-      required: [expectedPermissions]
+      required:
+        - permissions
+        - expectedPermissions
       properties:
         permissions:
           type: array
@@ -13389,14 +13490,7 @@ components:
 
     RedirectURI:
       type: object
-      description: |
-        The `redirectURIs` entries of ClientResponse.
-
-        The schema name is unchanged, but the shape below is not what releases up to and
-        including v1.6.0 put on the wire: this position carried the persistence row directly,
-        so its keys arrived capitalised and its `createdAt` arrived as a two-field
-        `{"Time":...,"Valid":...}` object. The keys below are the ones every published
-        contract has always declared.
+      description: The `redirectURIs` entries of ClientResponse.
       properties:
         id:
           type: integer
@@ -13493,9 +13587,7 @@ components:
 
     WebOrigin:
       type: object
-      description: |
-        The `webOrigins` entries of ClientResponse. Its keys moved in the same release and for
-        the same reason as RedirectURI above.
+      description: The `webOrigins` entries of ClientResponse.
       properties:
         id:
           type: integer
@@ -14048,6 +14140,17 @@ components:
       type: object
       required:
         - clientIdentifier
+        - description
+        - websiteUrl
+        - privacyPolicyUrl
+        - termsOfServiceUrl
+        - displayName
+        - enabled
+        - consentRequired
+        - showLogo
+        - showDisplayName
+        - showDescription
+        - showWebsiteUrl
         - expectedSettings
       properties:
         clientIdentifier:
@@ -14074,9 +14177,10 @@ components:
           type: boolean
           description: >-
             Optional. Whether a user's earlier approval skips the consent screen for this client.
-            Leave it out to keep the stored value. A confidential client always remembers consent, so
-            it is stored and answered as true whatever you send. Turn it on for a public client only
-            when every redirect URI is an https address that only that app receives.
+            Leave it out or send null to keep the stored value. A confidential client always
+            remembers consent, so it is stored and answered as true whatever you send. Turn it on
+            for a public client only when every redirect URI is an https address that only that app
+            receives.
         showLogo:
           type: boolean
           description: When true, the client logo is displayed on sign-in and consent screens
@@ -14094,8 +14198,8 @@ components:
           description: >-
             Optional minimum authentication level (`urn:goiabada:level1`,
             `urn:goiabada:level2_optional`, or `urn:goiabada:level2_mandatory`). Requires the
-            authorization code flow to be enabled when nonblank; omit or leave blank to keep the
-            stored level. Choose `urn:goiabada:level2_mandatory` to require two-factor
+            authorization code flow to be enabled when nonblank; omit, send null, or leave blank to
+            keep the stored level. Choose `urn:goiabada:level2_mandatory` to require two-factor
             authentication.
         disabledSignInMethods:
           type: array
@@ -14123,7 +14227,9 @@ components:
           type: boolean
         clientSecret:
           type: string
-          description: Required for confidential clients
+          description: Required when isPublic is false; may be omitted or null when isPublic is true.
+      required:
+        - isPublic
 
     UpdateClientOAuth2FlowsRequest:
       type: object
@@ -14135,19 +14241,27 @@ components:
         pkceRequired:
           type: boolean
           nullable: true
-          description: Null inherits the global setting, true requires PKCE, false makes it optional. Ignored for public clients, which always require PKCE
+          description: Required. Null inherits the global setting, true requires PKCE, false makes it optional. Ignored for public clients, which always require PKCE
         implicitGrantEnabled:
           type: boolean
           nullable: true
-          description: Null inherits the global setting, true enables the implicit flow, false disables it. Deprecated in OAuth 2.1
+          description: Required. Null inherits the global setting, true enables the implicit flow, false disables it. Deprecated in OAuth 2.1
         resourceOwnerPasswordCredentialsEnabled:
           type: boolean
           nullable: true
-          description: Null inherits the global setting, true enables grant_type=password (RFC 6749 section 4.3), false disables it. Deprecated in OAuth 2.1
+          description: Required. Null inherits the global setting, true enables grant_type=password (RFC 6749 section 4.3), false disables it. Deprecated in OAuth 2.1
+      required:
+        - authorizationCodeEnabled
+        - clientCredentialsEnabled
+        - pkceRequired
+        - implicitGrantEnabled
+        - resourceOwnerPasswordCredentialsEnabled
 
     UpdateClientRedirectURIsRequest:
       type: object
-      required: [expectedRedirectURIs]
+      required:
+        - redirectURIs
+        - expectedRedirectURIs
       properties:
         redirectURIs:
           type: array
@@ -14180,15 +14294,18 @@ components:
         keepBackchannelLogoutUri:
           type: boolean
           description: >-
-            When true, update only backchannelLogoutSessionRequired and keep the current URI.
-            Otherwise, omitting backchannelLogoutUri returns 400.
+            Optional (omitting it or sending null means false). When true, update only
+            backchannelLogoutSessionRequired and keep the current URI. Otherwise, omitting
+            backchannelLogoutUri returns 400.
         backchannelLogoutSessionRequired:
           type: boolean
           description: Whether the client requires the session identifier (sid) in every logout token.
 
     UpdateClientPostLogoutRedirectURIsRequest:
       type: object
-      required: [expectedPostLogoutRedirectURIs]
+      required:
+        - postLogoutRedirectURIs
+        - expectedPostLogoutRedirectURIs
       properties:
         postLogoutRedirectURIs:
           type: array
@@ -14208,7 +14325,9 @@ components:
 
     UpdateClientAccountReturnURIsRequest:
       type: object
-      required: [expectedAccountReturnURIs]
+      required:
+        - accountReturnURIs
+        - expectedAccountReturnURIs
       properties:
         accountReturnURIs:
           type: array
@@ -14228,7 +14347,9 @@ components:
 
     UpdateClientWebOriginsRequest:
       type: object
-      required: [expectedWebOrigins]
+      required:
+        - webOrigins
+        - expectedWebOrigins
       properties:
         webOrigins:
           type: array
@@ -14268,6 +14389,12 @@ components:
             "on" includes the OpenID Connect claims in this client's ID tokens, "off" leaves them out,
             "default" follows the global setting of the same name. Any other value is refused with
             400.
+      required:
+        - tokenExpirationInSeconds
+        - refreshTokenOfflineIdleTimeoutInSeconds
+        - refreshTokenOfflineMaxLifetimeInSeconds
+        - includeOpenIDConnectClaimsInAccessToken
+        - includeOpenIDConnectClaimsInIdToken
 
     UpdateClientDPoPRequest:
       type: object
@@ -14306,7 +14433,9 @@ components:
 
     UpdateClientPermissionsRequest:
       type: object
-      required: [expectedPermissionIds]
+      required:
+        - permissionIds
+        - expectedPermissionIds
       properties:
         permissionIds:
           type: array
@@ -14337,7 +14466,9 @@ components:
 
     UpdateClientIntrospectionResourcesRequest:
       type: object
-      required: [expectedResourceIds]
+      required:
+        - resourceIds
+        - expectedResourceIds
       properties:
         resourceIds:
           type: array
@@ -14699,25 +14830,25 @@ components:
     UpdateSettingsNewUserDefaultsRequest:
       type: object
       required:
+        - roleIds
+        - groupIds
         - expectedRoleIds
         - expectedGroupIds
       properties:
         roleIds:
           type: array
-          nullable: true
           description: >-
             The complete set of role ids to assign to every newly created user. Repeated ids are
-            treated as one; omitted or null clears the role defaults.
+            treated as one; send [] to clear the role defaults.
           items:
             type: integer
             format: int64
         groupIds:
           type: array
-          nullable: true
           maxItems: 1000
           description: >-
             The complete set of group ids to assign to every newly created user. Repeated ids are
-            treated as one; omitted or null clears the group defaults. An array naming more than
+            treated as one; send [] to clear the group defaults. An array naming more than
             1000 entries before deduplication is refused with
             handler.new_user_defaults.groups_too_many.
           items:
@@ -14797,6 +14928,15 @@ components:
             setting. Required: a request without it, or with it null, is refused with 400
             handler.settings_general.account_hub_enabled_required.
       required:
+        - appName
+        - issuer
+        - selfRegistrationEnabled
+        - selfRegistrationRequiresEmailVerification
+        - dynamicClientRegistrationEnabled
+        - passwordPolicy
+        - pkceRequired
+        - implicitFlowEnabled
+        - resourceOwnerPasswordCredentialsEnabled
         - accountDeletionEnabled
         - accountHubEnabled
 
@@ -14840,32 +14980,39 @@ components:
           type: boolean
         smtpHost:
           type: string
+          description: Required when `smtpEnabled` is `true`; may be omitted or null when `smtpEnabled` is `false`.
         smtpPort:
           type: integer
+          description: Required when `smtpEnabled` is `true`; may be omitted or null when `smtpEnabled` is `false`.
         smtpUsername:
           type: string
           description: |
-            At most 254 characters, without a null character. Surrounding space is trimmed.
+            Required when `smtpEnabled` is `true` (send `""` for none); may be omitted or null
+            when `smtpEnabled` is `false`. At most 254 characters, without a null character.
+            Surrounding space is trimmed.
         smtpPassword:
           type: string
           description: |
             A new SMTP password, at most 256 bytes, without a null character. The stored password
-            is never returned, only `hasSmtpPassword`, so an absent or empty value keeps the stored
-            password; a non-empty value replaces it. Sending one together with
+            is never returned, only `hasSmtpPassword`, so an absent, null, or empty value keeps the
+            stored password; a non-empty value replaces it. Sending one together with
             `clearSmtpPassword: true` is refused with 400
             `handler.settings_email.smtp_password_and_clear` and nothing is written.
         clearSmtpPassword:
           type: boolean
           default: false
           description: |
-            `true` removes the stored SMTP password. Removing it when none is stored is an ordinary
-            save. Refused with 400 `handler.settings_email.smtp_password_and_clear` together with a
-            non-empty `smtpPassword`.
+            Optional (omitting it or sending null means false). `true` removes the stored SMTP
+            password. Removing it when none is stored is an ordinary save. Refused with 400
+            `handler.settings_email.smtp_password_and_clear` together with a non-empty
+            `smtpPassword`.
             Ignored when `smtpEnabled` is false, which clears every SMTP field, the password included.
         smtpEncryption:
           type: string
           description: |
-            How the connection to the SMTP server is encrypted. Certificates are always verified,
+            How the connection to the SMTP server is encrypted. Required when `smtpEnabled` is
+            `true` (send `""` or `none` for opportunistic STARTTLS); may be omitted or null when
+            `smtpEnabled` is `false`, which stores `none`. Certificates are always verified,
             against `smtpHost`.
 
             - `ssltls`, SSL/TLS: TLS from the start of the connection, usually on port 465.
@@ -14876,16 +15023,19 @@ components:
               a certificate the auth server trusts, and sent unencrypted otherwise. A password is
               sent only to a server on `localhost`, `127.0.0.1` or `::1`, upgraded or not.
 
-            Empty or absent is `none`. Any other value is refused with 400
-            `handler.settings_email.smtp_encryption_invalid`. A save with `smtpEnabled: false`
-            ignores this field and stores `none`.
+            Empty string (`""`) is `none`. Any other value is refused with 400
+            `handler.settings_email.smtp_encryption_invalid`.
         smtpFromName:
           type: string
+          description: Required when `smtpEnabled` is `true` (send `""` for none); may be omitted or null when `smtpEnabled` is `false`.
         smtpFromEmail:
           type: string
           description: |
-            The sender address. It is stored with the part before the @ as sent and the domain
+            The sender address. Required when `smtpEnabled` is `true`; may be omitted or null when
+            `smtpEnabled` is `false`. It is stored with the part before the @ as sent and the domain
             lowercased.
+      required:
+        - smtpEnabled
 
     SettingsTurnstileResponse:
       type: object
@@ -14923,14 +15073,18 @@ components:
           maxLength: 128
           description: |
             A new secret key, at most 128 characters. The stored secret key is never returned, only
-            `hasTurnstileSecretKey`, so an absent or empty value keeps the stored one; a non-empty
-            value replaces it.
+            `hasTurnstileSecretKey`, so an absent, null, or empty value keeps the stored one; a
+            non-empty value replaces it.
         clearTurnstileSecretKey:
           type: boolean
           default: false
           description: |
-            `true` removes the stored secret key. Refused while the challenge is on or being turned
-            on, and together with a non-empty `turnstileSecretKey`.
+            Optional (omitting it or sending null means false). `true` removes the stored secret
+            key. Refused while the challenge is on or being turned on, and together with a
+            non-empty `turnstileSecretKey`.
+      required:
+        - turnstileEnabled
+        - turnstileSiteKey
 
     SendTestEmailRequest:
       type: object
@@ -15081,8 +15235,8 @@ components:
           description: >-
             Administrator verification policy. Trust allows eligible remembered sign-ins,
             entry requires enrolled administrators to verify at sign-in, and selective
-            requires verification within 30 minutes for protected actions. Omission on
-            update preserves the current policy.
+            requires verification within 30 minutes for protected actions. Omitting it or
+            sending null on update preserves the current policy.
         enabled:
           type: boolean
           description: >-
@@ -15420,7 +15574,7 @@ components:
         buttonLabel:
           type: string
           maxLength: 60
-          description: Plain text, not blank, for an email with a button. Leave it out or empty for one without.
+          description: Plain text, not blank; required for an email with a button. Leave it out, send null, or send empty for one without.
         body:
           type: string
           maxLength: 20000
@@ -15845,71 +15999,67 @@ components:
           type: boolean
           default: false
         logo:
-          description: A stored asset of kind logo. Left out or null for none.
+          description: A stored asset of kind logo. Required; send null for none.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         darkLogo:
-          description: A stored asset of kind logo, drawn in dark mode. Refused without a logo.
+          description: A stored asset of kind logo, drawn in dark mode. Required; send null for none. Refused without a logo.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         favicon:
-          description: A stored asset of kind favicon.
+          description: A stored asset of kind favicon. Required; send null for none.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         background:
-          description: A stored asset of kind background.
+          description: A stored asset of kind background. Required; send null for none.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         regularFont:
-          description: A stored asset of kind font. The uploaded font is drawn from it.
+          description: A stored asset of kind font. Required; send null for none. The uploaded font is drawn from it.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         boldFont:
-          description: A stored asset of kind font, for the heavier weights. Refused without a regular font file.
+          description: A stored asset of kind font, for the heavier weights. Required; send null for none. Refused without a regular font file.
           allOf:
             - $ref: '#/components/schemas/BrandAssetRef'
           nullable: true
         footerLinks:
           type: array
           maxItems: 3
-          nullable: true
           description: |
-            Up to three links drawn under the brand's card, in the order given. Left out, null or
-            empty for none; a fourth link is refused. A refusal about a link names the member it
+            Up to three links drawn under the brand's card, in the order given. Required; send `[]`
+            for none. A fourth link is refused. A refusal about a link names the member it
             is about in error_field, such as `/footerLinks/1/url`.
           items:
             $ref: '#/components/schemas/BrandFooterLink'
         supportEmail:
           type: string
           maxLength: 254
-          nullable: true
           description: |
             A support email address, of the shape an account's address takes, at most 254
-            characters. Left out, null or empty for none.
+            characters. Required; send `""` for none.
         supportUrl:
           type: string
           maxLength: 256
-          nullable: true
           description: |
             A support page: an `https:` URL with a host and no user name or password, at most
-            256 characters. Left out, null or empty for none.
+            256 characters. Required; send `""` for none.
         supportPhone:
           type: string
-          nullable: true
           description: |
             A support phone number in international format: `+` and the country code, then the
             number, at most 15 digits in all, the first not zero. Spaces, hyphens, dots and
             parentheses are accepted and removed, so `+44 20 7946 0958` is stored as
-            `+442079460958`. Left out, null or empty for none.
+            `+442079460958`. Required; send `""` for none.
         palette:
           description: |
             The brand's custom palette: required when `theme` is `custom`, and refused with a
-            built-in theme, where it is left out or null. Saving a built-in theme drops a stored
+            built-in theme, where it must be `null`. Saving a built-in theme drops a stored
             palette. A refusal about the palette names the member it is about in error_field,
             such as `/palette/light/brand`.
           allOf:
@@ -15917,11 +16067,10 @@ components:
           nullable: true
         customCss:
           type: string
-          nullable: true
           description: |
             CSS appended to the brand's full stylesheet, which the auth server's pages and the
-            admin console's end-user pages link, and never its admin pages. Left out, null or
-            blank for none. It is stored as written, with each CRLF and CR made a line feed, and
+            admin console's end-user pages link, and never its admin pages. Required; send `""` for
+            none. It is stored as written, with each CRLF and CR made a line feed, and
             is refused when, as stored, it is over 65,536 bytes of UTF-8; holds an `@import`;
             holds a URL that is not a `data:image/` URL; uses `src()`, `image()` or `image-set()`,
             under any vendor prefix, whatever they hold; or does not read cleanly as CSS, such as
@@ -15934,6 +16083,19 @@ components:
         - corners
         - font
         - backgroundFit
+        - hideAppName
+        - logo
+        - darkLogo
+        - favicon
+        - background
+        - regularFont
+        - boldFont
+        - footerLinks
+        - supportEmail
+        - supportUrl
+        - supportPhone
+        - palette
+        - customCss
 
     UpdateBrandResponse:
       type: object
@@ -16228,6 +16390,12 @@ components:
           type: boolean
         includeOpenIDConnectClaimsInIdToken:
           type: boolean
+      required:
+        - tokenExpirationInSeconds
+        - refreshTokenOfflineIdleTimeoutInSeconds
+        - refreshTokenOfflineMaxLifetimeInSeconds
+        - includeOpenIDConnectClaimsInAccessToken
+        - includeOpenIDConnectClaimsInIdToken
 
     SettingsSigningKeyResponse:
       type: object
@@ -16300,6 +16468,10 @@ components:
         auditLogRetentionDays:
           type: integer
           description: Days to keep entries for. 0 means keep them forever, and the maximum is 3650.
+      required:
+        - auditLogsInConsoleEnabled
+        - auditLogsInDatabaseEnabled
+        - auditLogRetentionDays
 
     AuditLogResponse:
       type: object
@@ -16494,6 +16666,9 @@ components:
         phoneNumber:
           type: string
           description: Digits with optional single spaces or hyphens, at most 15 digits in all including the country calling code (E.164). Send empty strings for both phoneCountryUniqueId and phoneNumber to clear.
+      required:
+        - phoneCountryUniqueId
+        - phoneNumber
 
     UpdateAccountPasswordRequest:
       type: object
@@ -16541,8 +16716,9 @@ components:
         otpCode:
           type: string
           description: >-
-            6-digit TOTP code (required when enabling), generated from the secret returned by
-            GET /api/v1/account/otp/enrollment
+            6-digit TOTP code, generated from the secret returned by
+            GET /api/v1/account/otp/enrollment. Required when enabled is true; may be omitted or
+            null when enabled is false.
 
     UpdateAccountOTPResponse:
       type: object

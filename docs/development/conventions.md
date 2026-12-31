@@ -139,19 +139,33 @@ JSON too (#435)
 
 The admin API's error answer (`core/api.ErrorResponse`) is `error_code`, `error_description` and,
 optionally, `error_field`: a JSON Pointer (RFC 6901) to the member of the request body the refusal
-is about, such as `/footerLinks/1/url` or `/footerLinks/1/labels/pt-BR` (#814 decision 10), or
-`/palette/mode` and `/palette/light/brand` (#815 decision 2). Set it for a refusal about one member
-of a list item or of a nested object, where a code per kind of refusal cannot say which one: the
-validator returns `refusalAt(localizedErr, tokens...)`, which escapes each token as RFC 6901
+is about, such as `/pkceRequired`, `/footerLinks/1/url`, `/footerLinks/1/labels/pt-BR` (#814
+decision 10), or `/palette/mode` and `/palette/light/brand` (#815 decision 2). Set it on missing
+required PUT fields and on refusals about one member of a request body, list item or nested object:
+the validator returns `refusalAt(localizedErr, tokens...)`, which escapes each token as RFC 6901
 section 3 says (`~` as `~0`, then `/` as `~1`), and `writeValidationError` answers it through
 `apiresponse.WriteErrorAt`. The index is zero-based, as the pointer's, while the sentence names the
-item by its number from 1 for a person. Today a brand's footer links and its custom palette's mode
-and colors set it; a refusal about a field of its own keeps its own code, which the console maps to
-an input through `render.ErrorField`. The console reads a pointer with `render.ErrorPointer`, which
-unescapes its tokens, and maps it to the input it draws for that member, as the brand editor's
-`footerLinkInput` and `paletteInput` do. The member is optional, so a caller ignoring it is
+item by its number from 1 for a person. The console reads a pointer with `render.ErrorPointer`,
+which unescapes its tokens, and maps it to the input it draws for that member, as the brand
+editor's `footerLinkInput` and `paletteInput` do. The member is optional, so a caller ignoring it is
 unaffected: reuse it for the next list of items with several fields rather than adding a code per
 item and field.
+
+## PUT request fields
+
+Every `PUT` endpoint in the Admin API and Account API replaces the resource representation (RFC 9110
+section 9.3.4) and never resets a field because it was left out (#1318). Mark every exported JSON
+field of a PUT request struct in `src/core/api/` with a `put` struct tag: `put:"required"` (must be
+present and non-null), `put:"nullable"` (must be present, `null` accepted for a distinct meaning),
+`put:"optional"` (absent or `null` keeps the stored value, or false for an action switch), or
+`put:"conditional"` (required only when its documented condition applies, enforced by the handler).
+Decode PUT request bodies in `authserver/internal/handlers/apihandlers` through the shared strict
+PUT decoder (`decodePutBody`, built on `parseStrictJSONObject`), answering missing or `null`
+required fields with 400 and `error_field` pointing at the member (`VALIDATION_ERROR` for newly
+required fields; existing `…_required` codes keep their code and gain `error_field`). Initialize
+empty lists in `adminconsole` handlers as non-nil slices (`[]T{}`) so they marshal as `[]` rather
+than `null`. `TestOpenAPI_PutRequestRequirednessMatchesTags` holds `openapi.yaml`'s `required` and
+`nullable` declarations to the `put` tags.
 
 A refusal, warning or log message about a submitted URI or URL leaves the address out whenever its
 raw text contains `@` anywhere, whatever the scheme, its length and whether it parses, so embedded

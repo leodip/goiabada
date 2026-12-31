@@ -32,10 +32,11 @@ import (
 // core/api json tags, and descriptions on in-place responses (§4.7.17).
 
 const (
-	openAPIRouteFloor           = 90
-	openAPISchemaFloor          = 100
-	openAPIResponseSchemaFloor  = 50
-	openAPIInPlaceResponseFloor = 100
+	openAPIRouteFloor            = 90
+	openAPISchemaFloor           = 100
+	openAPIResponseSchemaFloor   = 50
+	openAPIPutRequestSchemaFloor = 50
+	openAPIInPlaceResponseFloor  = 100
 )
 
 var (
@@ -134,6 +135,13 @@ func yamlString(n *yaml.Node) string {
 	return ""
 }
 
+func yamlBool(n *yaml.Node) bool {
+	if n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	return n != nil && n.Kind == yaml.ScalarNode && n.ShortTag() == "!!bool" && n.Value == "true"
+}
+
 func specOperations(doc *openAPIDocument) []specOperation {
 	var ops []specOperation
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
@@ -218,12 +226,17 @@ func operationIDFindings(ops []specOperation) ([]string, int) {
 	return findings, len(ops)
 }
 
-// structFields reads every package-level struct in dir and returns wire field name -> omitempty.
-func structFields(t *testing.T, dir string) map[string]map[string]bool {
+type structFieldMeta struct {
+	omitempty bool
+	putTag    string
+}
+
+// structFieldMetas reads every package-level struct in dir and returns wire field name -> metadata.
+func structFieldMetas(t *testing.T, dir string) map[string]map[string]structFieldMeta {
 	t.Helper()
 	sources, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	require.NoError(t, err)
-	own, embeds := map[string]map[string]bool{}, map[string][]string{}
+	own, embeds := map[string]map[string]structFieldMeta{}, map[string][]string{}
 	for _, path := range sources {
 		if strings.HasSuffix(path, "_test.go") {
 			continue
@@ -235,14 +248,14 @@ func structFields(t *testing.T, dir string) map[string]map[string]bool {
 				for _, spec := range gen.Specs {
 					ts := spec.(*ast.TypeSpec)
 					if st, ok := ts.Type.(*ast.StructType); ok {
-						fields := map[string]bool{}
+						fields := map[string]structFieldMeta{}
 						for _, f := range st.Fields.List {
 							if len(f.Names) == 0 {
 								if id, ok := f.Type.(*ast.Ident); ok {
 									embeds[ts.Name.Name] = append(embeds[ts.Name.Name], id.Name)
 								}
-							} else if name, omitempty, ok := jsonFieldName(f); ok {
-								fields[name] = omitempty
+							} else if name, meta, ok := parseStructFieldMeta(f); ok {
+								fields[name] = meta
 							}
 						}
 						own[ts.Name.Name] = fields
@@ -251,13 +264,13 @@ func structFields(t *testing.T, dir string) map[string]map[string]bool {
 			}
 		}
 	}
-	var flatten func(string) map[string]bool
-	out := make(map[string]map[string]bool, len(own))
-	flatten = func(name string) map[string]bool {
+	var flatten func(string) map[string]structFieldMeta
+	out := make(map[string]map[string]structFieldMeta, len(own))
+	flatten = func(name string) map[string]structFieldMeta {
 		if flat, ok := out[name]; ok {
 			return flat
 		}
-		flat := map[string]bool{}
+		flat := map[string]structFieldMeta{}
 		for _, e := range embeds[name] {
 			maps.Copy(flat, flatten(e))
 		}
@@ -271,34 +284,72 @@ func structFields(t *testing.T, dir string) map[string]map[string]bool {
 	return out
 }
 
-// jsonFieldName reports a field's encoding/json wire name and omitempty flag.
-func jsonFieldName(f *ast.Field) (name string, omitempty bool, marshalled bool) {
+// structFields reads every package-level struct in dir and returns wire field name -> omitempty.
+func structFields(t *testing.T, dir string) map[string]map[string]bool {
+	t.Helper()
+	metas := structFieldMetas(t, dir)
+	out := make(map[string]map[string]bool, len(metas))
+	for structName, fields := range metas {
+		omits := make(map[string]bool, len(fields))
+		for wire, meta := range fields {
+			omits[wire] = meta.omitempty
+		}
+		out[structName] = omits
+	}
+	return out
+}
+
+// structPutTags reads every package-level struct in dir and returns wire field name -> put tag.
+func structPutTags(t *testing.T, dir string) map[string]map[string]string {
+	t.Helper()
+	metas := structFieldMetas(t, dir)
+	out := make(map[string]map[string]string, len(metas))
+	for structName, fields := range metas {
+		tags := make(map[string]string, len(fields))
+		for wire, meta := range fields {
+			tags[wire] = meta.putTag
+		}
+		out[structName] = tags
+	}
+	return out
+}
+
+// parseStructFieldMeta reports a field's encoding/json wire name, omitempty flag, and put tag.
+func parseStructFieldMeta(f *ast.Field) (name string, meta structFieldMeta, marshalled bool) {
 	goName := f.Names[0].Name
 	if !ast.IsExported(goName) {
-		return "", false, false
+		return "", structFieldMeta{}, false
 	}
 	if f.Tag != nil {
 		if unquoted, err := strconv.Unquote(f.Tag.Value); err == nil {
-			if raw, ok := reflect.StructTag(unquoted).Lookup("json"); ok {
+			tag := reflect.StructTag(unquoted)
+			meta.putTag = tag.Get("put")
+			if raw, ok := tag.Lookup("json"); ok {
 				tagged, opts, hasOpts := strings.Cut(raw, ",")
 				if tagged == "-" && !hasOpts {
-					return "", false, false
+					return "", structFieldMeta{}, false
 				}
 				if tagged == "" {
 					tagged = goName
 				}
-				return tagged, slices.Contains(strings.Split(opts, ","), "omitempty"), true
+				meta.omitempty = slices.Contains(strings.Split(opts, ","), "omitempty")
+				return tagged, meta, true
 			}
 		}
 	}
-	return goName, false, true
+	return goName, meta, true
 }
 
 func resolveSchema(schemas map[string]yaml.Node, name string, seen map[string]bool) (props, required map[string]bool, findings []string) {
-	props, required = map[string]bool{}, map[string]bool{}
+	props, required, _, findings = resolveSchemaDetail(schemas, name, seen)
+	return props, required, findings
+}
+
+func resolveSchemaDetail(schemas map[string]yaml.Node, name string, seen map[string]bool) (props, required, nullable map[string]bool, findings []string) {
+	props, required, nullable = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	node, defined := schemas[name]
 	if seen[name] || !defined {
-		return props, required, nil
+		return props, required, nullable, nil
 	}
 	seen[name] = true
 	var walk func(*yaml.Node)
@@ -306,7 +357,12 @@ func resolveSchema(schemas map[string]yaml.Node, name string, seen map[string]bo
 		forEachMapping(n, func(key string, val *yaml.Node) {
 			switch key {
 			case "properties":
-				forEachMapping(val, func(p string, _ *yaml.Node) { props[p] = true })
+				forEachMapping(val, func(p string, pNode *yaml.Node) {
+					props[p] = true
+					if yamlBool(yamlMapField(pNode, "nullable")) {
+						nullable[p] = true
+					}
+				})
 			case "required":
 				for _, item := range val.Content {
 					if val.Kind == yaml.SequenceNode {
@@ -321,16 +377,17 @@ func resolveSchema(schemas map[string]yaml.Node, name string, seen map[string]bo
 				findings = append(findings, fmt.Sprintf("schema %s uses %s, which this check does not model", name, key))
 			case "$ref":
 				if ref, ok := strings.CutPrefix(val.Value, "#/components/schemas/"); ok {
-					p, r, sub := resolveSchema(schemas, ref, seen)
+					p, r, nul, sub := resolveSchemaDetail(schemas, ref, seen)
 					maps.Copy(props, p)
 					maps.Copy(required, r)
+					maps.Copy(nullable, nul)
 					findings = append(findings, sub...)
 				}
 			}
 		})
 	}
 	walk(&node)
-	return props, required, findings
+	return props, required, nullable, findings
 }
 
 func schemaPropertyFindings(doc *openAPIDocument, structs map[string]map[string]bool, aliases map[string]string) ([]string, int) {
@@ -445,6 +502,59 @@ func responseRequiredFindings(doc *openAPIDocument, structs map[string]map[strin
 	return findings, len(fromResponse)
 }
 
+func putRequestRequiredFindings(doc *openAPIDocument, putTags map[string]map[string]string, aliases map[string]string) ([]string, int) {
+	putSchemas := map[string]bool{}
+	for _, op := range specOperations(doc) {
+		if op.method != "put" {
+			continue
+		}
+		collectRefs(yamlMapField(&op.node, "requestBody"), func(r string) { putSchemas[r] = true }, nil)
+	}
+	var findings []string
+	for _, schema := range slices.Sorted(maps.Keys(putSchemas)) {
+		structName := aliasOrSelf(aliases, schema)
+		fields, ok := putTags[structName]
+		if !ok {
+			findings = append(findings, fmt.Sprintf("PUT request schema %s is paired to no Go type in src/core/api", schema))
+			continue
+		}
+		_, required, nullable, resolveFindings := resolveSchemaDetail(doc.Components.Schemas, schema, map[string]bool{})
+		findings = append(findings, resolveFindings...)
+		for _, wire := range slices.Sorted(maps.Keys(fields)) {
+			tag := fields[wire]
+			switch tag {
+			case "required":
+				if !required[wire] {
+					findings = append(findings, fmt.Sprintf("the %s schema does not require %q, but api.%s tags it put:\"required\"", schema, wire, structName))
+				}
+				if nullable[wire] {
+					findings = append(findings, fmt.Sprintf("the %s schema marks %q nullable, but api.%s tags it put:\"required\"", schema, wire, structName))
+				}
+			case "nullable":
+				if !required[wire] {
+					findings = append(findings, fmt.Sprintf("the %s schema does not require %q, but api.%s tags it put:\"nullable\"", schema, wire, structName))
+				}
+				if !nullable[wire] {
+					findings = append(findings, fmt.Sprintf("the %s schema does not mark %q nullable, but api.%s tags it put:\"nullable\"", schema, wire, structName))
+				}
+			case "optional", "conditional":
+				if required[wire] {
+					findings = append(findings, fmt.Sprintf("the %s schema requires %q, but api.%s tags it put:%q", schema, wire, structName, tag))
+				}
+			default:
+				findings = append(findings, fmt.Sprintf("api.%s field %q has invalid put tag %q (want required, nullable, optional, or conditional)", structName, wire, tag))
+			}
+		}
+		for _, prop := range slices.Sorted(maps.Keys(required)) {
+			if _, ok := fields[prop]; !ok {
+				findings = append(findings, fmt.Sprintf("the %s schema requires %q, which api.%s does not marshal", schema, prop, structName))
+			}
+		}
+	}
+	slices.Sort(findings)
+	return findings, len(putSchemas)
+}
+
 func inPlaceResponseDescriptionFindings(ops []specOperation) ([]string, int) {
 	var findings []string
 	checked := 0
@@ -526,6 +636,11 @@ func TestOpenAPI_SchemaPropertiesMatchTheAPIStructs(t *testing.T) {
 func TestOpenAPI_ResponseRequirednessMatchesOmitempty(t *testing.T) {
 	f, n := responseRequiredFindings(specDocument(t), structFields(t, filepath.Join(guard.SourceRoot(t), "core", "api")), schemaStructNames)
 	assertOpenAPIFindings(t, "response schemas", n, openAPIResponseSchemaFloor, f)
+}
+
+func TestOpenAPI_PutRequestRequirednessMatchesTags(t *testing.T) {
+	f, n := putRequestRequiredFindings(specDocument(t), structPutTags(t, filepath.Join(guard.SourceRoot(t), "core", "api")), schemaStructNames)
+	assertOpenAPIFindings(t, "PUT request schemas", n, openAPIPutRequestSchemaFloor, f)
 }
 
 func TestOpenAPI_InPlaceResponsesHaveDescriptions(t *testing.T) {
@@ -646,6 +761,66 @@ func TestOpenAPI_ResponseRequiredFinder(t *testing.T) {
 		{"schema reached from both request and response fails", "paths:\n  /api/v1/items: {post: {operationId: createItem, requestBody: " + itemRef + ", responses: {'200': " + itemRef + "}}}\ncomponents:\n  schemas:\n    ItemResponse: {required: [id], properties: {id: {type: integer}}}\n", "schema ItemResponse is reached from both a response and a request body"},
 		{"referenced shared response missing required field fails", "paths:\n  /api/v1/items: {get: {operationId: getItem, responses: {'400': {$ref: '#/components/responses/UsedError'}}}}\ncomponents:\n  responses:\n    UsedError: " + errRef + "\n  schemas:\n    ErrorResponse: {properties: {error: {type: string}}}\n", `ErrorResponse schema does not require "error"`},
 	}, func(doc *openAPIDocument) ([]string, int) { return responseRequiredFindings(doc, structs, nil) })
+}
+
+func TestOpenAPI_PutRequestRequiredFinder(t *testing.T) {
+	t.Parallel()
+	const reqRef = "{content: {application/json: {schema: {$ref: '#/components/schemas/UpdateItemRequest'}}}}"
+	putTags := map[string]map[string]string{
+		"UpdateItemRequest": {
+			"name":         "required",
+			"slot":         "nullable",
+			"keepExisting": "optional",
+			"condField":    "conditional",
+		},
+	}
+	runSpecFinderCases(t, []specFinderCase{
+		{"matching required, nullable, optional-nullable and conditional-nullable pass",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
+				"        keepExisting: {type: boolean, nullable: true}\n        condField: {type: string, nullable: true}\n", ""},
+		{"required field omitted from required fails",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [slot]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+			`UpdateItemRequest schema does not require "name"`},
+		{"required field marked nullable fails",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
+				"      properties:\n        name: {type: string, nullable: true}\n        slot: {type: integer, nullable: true}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+			`UpdateItemRequest schema marks "name" nullable`},
+		{"nullable field missing nullable true fails",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: integer}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+			`UpdateItemRequest schema does not mark "slot" nullable`},
+		{"optional field listed as required fails",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot, keepExisting]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+			`UpdateItemRequest schema requires "keepExisting"`},
+		{"conditional field listed as required fails",
+			"paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+				"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name, slot, condField]\n" +
+				"      properties:\n        name: {type: string}\n        slot: {type: integer, nullable: true}\n" +
+				"        keepExisting: {type: boolean}\n        condField: {type: string}\n",
+			`UpdateItemRequest schema requires "condField"`},
+	}, func(doc *openAPIDocument) ([]string, int) { return putRequestRequiredFindings(doc, putTags, nil) })
+
+	t.Run("missing or invalid put tag fails", func(t *testing.T) {
+		t.Parallel()
+		spec := "paths:\n  /api/v1/items/{id}: {put: {operationId: updateItem, requestBody: " + reqRef + "}}\n" +
+			"components:\n  schemas:\n    UpdateItemRequest:\n      required: [name]\n      properties:\n        name: {type: string}\n"
+		f, n := putRequestRequiredFindings(mustParseSpec(t, []byte(spec)), map[string]map[string]string{
+			"UpdateItemRequest": {"name": ""},
+		}, nil)
+		assertFinderCase(t, f, n, `api.UpdateItemRequest field "name" has invalid put tag ""`)
+	})
 }
 
 func TestOpenAPI_InPlaceResponseDescriptionFinder(t *testing.T) {
