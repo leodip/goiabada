@@ -2274,6 +2274,46 @@ func TestWizard_AsksBeforeOverwritingItsOutput(t *testing.T) {
 			t.Error("--overwrite did not write the secrets file")
 		}
 	})
+
+	t.Run("separate description file alone warns without claiming secrets", func(t *testing.T) {
+		dir := t.TempDir()
+		desc := filepath.Join(dir, "goiabada-k8s.yaml")
+		if err := os.WriteFile(desc, []byte("# existing manifest\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w, _, out, _ := testWizard(t, flagsFor(deploymentKubernetes, dir), nil)
+		err := w.setup()
+		if err == nil || !strings.Contains(err.Error(), "--overwrite") {
+			t.Fatalf("setup answered %v, want a refusal naming --overwrite", err)
+		}
+		output := out.String()
+		if !strings.Contains(output, "ALREADY EXIST") || !strings.Contains(output, desc) {
+			t.Errorf("missing overwrite warning for %s:\n%s", desc, output)
+		}
+		if strings.Contains(output, "AES key") || !strings.Contains(output, "holds no secrets") {
+			t.Errorf("description-only warning should not claim secrets:\n%s", output)
+		}
+	})
+
+	t.Run("both description and secrets files name only the secrets file as holding secrets", func(t *testing.T) {
+		dir, secrets := existing(t)
+		desc := filepath.Join(dir, "goiabada-k8s.yaml")
+		if err := os.WriteFile(desc, []byte("# existing manifest\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w, _, out, _ := testWizard(t, flagsFor(deploymentKubernetes, dir), nil)
+		err := w.setup()
+		if err == nil || !strings.Contains(err.Error(), "--overwrite") {
+			t.Fatalf("setup answered %v, want a refusal naming --overwrite", err)
+		}
+		output := out.String()
+		if !strings.Contains(output, desc) || !strings.Contains(output, secrets) {
+			t.Errorf("missing both paths in overwrite warning:\n%s", output)
+		}
+		if !strings.Contains(output, "goiabada-secrets.yaml holds the secrets") {
+			t.Errorf("expected warning to name only the secrets file:\n%s", output)
+		}
+	})
 }
 
 func TestWizard_UsernameWithoutEmail(t *testing.T) {

@@ -126,7 +126,11 @@ func writeEnvInternalURL(sb *strings.Builder, config *Config) {
 		return
 	}
 	sb.WriteString("# The admin console reaches the auth server at its public URL, so it waits to listen\n")
-	sb.WriteString("# until the auth server serves HTTPS there.\n")
+	if isHTTPSURL(config.AuthServerURL) {
+		sb.WriteString("# until the auth server serves HTTPS there.\n")
+	} else {
+		sb.WriteString("# until the auth server answers there.\n")
+	}
 	writeEnvVariable(sb, "GOIABADA_AUTHSERVER_INTERNALBASEURL", config.AuthServerURL)
 }
 

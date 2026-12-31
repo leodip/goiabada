@@ -206,7 +206,7 @@ func TestNativeInstructions_ListenerNoteFollowsTheURLs(t *testing.T) {
 		today := "  • Both servers listen on every interface and serve plain HTTP until you set\n" +
 			"    their CERTFILE and KEYFILE in goiabada.env, as its comments say. The admin console\n" +
 			"    reaches the auth server at its public URL, so it waits to listen until the\n" +
-			"    auth server serves HTTPS there.\n\n"
+			"    auth server answers there.\n\n"
 		if !strings.Contains(notes, today) {
 			t.Errorf("the notes for http URLs do not keep today's listener bullet:\n%s", notes)
 		}
