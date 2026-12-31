@@ -3305,7 +3305,6 @@
 "js.duration.no_unit_fit_inherit" = "No positive whole number fits in this unit (maximum: {{exactMax}}). Choose a smaller unit, or enter 0 to use the global setting."
 "js.duration.cannot_convert" = "{{value}} can't be converted to {{toUnit}}. Clear the amount, choose {{toUnit}}, and enter a new number."
 "js.duration.converted" = "Converted to {{value}}."
-"js.email_verification.wait" = "Wait {{wait}} before asking for another code."
 "js.combobox.results.one" = "{{count}} match"
 "js.combobox.results.other" = "{{count}} matches"
 "js.row_description.show_more" = "Show more"

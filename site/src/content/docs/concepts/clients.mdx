@@ -237,7 +237,7 @@ Through the Admin API, read `disabledSignInMethods` and `globalSettings.signInMe
 
 ## Remembered browsers
 
-**Allow remembering a browser** lets eligible users choose to skip the one-time code on a private browser over HTTPS when signing in to this client at `urn:goiabada:level2_optional`, while the deployment switch under **Admin**, **Settings**, **Remembered browsers** is on. See [Remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser) for the deployment policy, lifetime and sign-in rules.
+**Allow remembering a browser** lets eligible users choose to skip the one-time code on a private browser over HTTPS when signing in to this client at `urn:goiabada:level2_optional`, while the deployment switch under **Admin**, **Remembered browsers** is on. See [Remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser) for the deployment policy, lifetime and sign-in rules.
 
 - **Clients you create in the admin console** start with **Allow remembering a browser** on. You can untick it on **New client** before clicking **Create client**, or send `"allowRememberedBrowser": false` to [`POST /api/v1/admin/clients`](/reference/api/admin/operations/createclient/) (omitting it or sending `null` defaults to `true`).
 - **Self-registered clients (DCR)** start with **Allow remembering a browser** off and can't ask to turn it on during registration. An administrator can enable it on the client's **Settings** tab after reviewing the client.

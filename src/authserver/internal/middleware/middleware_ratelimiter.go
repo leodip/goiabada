@@ -222,7 +222,7 @@ func capKeys(t *requestTier, maxKeys int) *requestTier {
 // No X-RateLimit-* header is written anywhere. They used to ride every response including
 // successful ones, so any caller could read the exact budget, how much of it was left and
 // whether the limiter was switched on at all without tripping anything; and on a two-tier
-// limiter the second write overwrote the first, so /auth/pwd reported the per-email budget as
+// limiter the second write overwrote the first, so /auth/pwd reported the per-sign-in-name budget as
 // though it were the per-IP one (#219). Retry-After is written by reject and stays, because
 // RFC 6585 Section 4 names it as what a 429 MAY carry.
 func newTier(name string, counted countedBy, keyField string, limit int, window time.Duration) *requestTier {
@@ -636,8 +636,8 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// is usable at once (#219, #207 decision 3); this slows it to 240 addresses an hour per
 		// client block.
 		register: request("register", countedByIP, "ip", 20, 5*time.Minute),
-		// per-email: self-registration, at forgot-password's per-address budget, whatever the
-		// switch says, since it is counted by an email (#503 decision 1). With
+		// per-identifier (email address, or username when email isn't required): self-registration,
+		// at forgot-password's per-identifier budget, whatever the switch says (#503 decision 1). With
 		// verification a registration for an address that has a verified, enabled account mails
 		// it a notice, so without this tier one host could mail any account holder 20 notices
 		// every 5 minutes, and many hosts without bound. It used to be argued unneeded, when a
@@ -650,9 +650,9 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// costs (the link's GET, the clean GET, the clean POST). Half of what
 		// forgotPwdIP allows, which is the only other endpoint with an IP tier (#112)
 		resetPwd: request("reset_pwd", countedByIP, "ip", 30, 5*time.Minute),
-		// per-email: mail-bomb protection, whatever the switch says (#503 decision 1). Capped
-		// at 100,000 distinct addresses per window so a flood of made-up addresses cannot grow
-		// process memory without bound (#950 decisions 3 and 4).
+		// per-sign-in-name: mail-bomb protection, whatever the switch says (#503 decision 1). Capped
+		// at 100,000 distinct identifiers per window so a flood of made-up names cannot grow process
+		// memory without bound (#950 decisions 3 and 4).
 		resetSubjects: ratelimit.NewCapped(5, 5*time.Minute, perEmailMaxKeysPerWindow),
 		forgotPwd:     capKeys(request("forgot_pwd_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
 		// per-IP: resource DoS protection
@@ -1065,7 +1065,7 @@ func (m *RateLimiter) LimitEmailVerification(next http.Handler) http.Handler {
 }
 
 // LimitEmailVerificationSend rate limits the account's own verification mail, on the subject of
-// the access token presented. Every request counts, as on forgot-password's per-email tier: there
+// the access token presented. Every request counts, as on forgot-password's per-sign-in-name tier: there
 // is no credential here to fail, and the harm is the mail itself.
 //
 // The subject rather than the address the mail goes to because the account chooses that address:
@@ -1315,7 +1315,7 @@ func (m *RateLimiter) LimitForgotPwd(next http.Handler) http.Handler {
 			}
 		}
 
-		// Per-email limit: prevents mail-bombing a specific address.
+		// Per-sign-in-name limit: prevents mail-bombing a specific account.
 		emailKey, _, _ := m.bucket(r, &m.forgotPwd.tier, r.PostFormValue("email"))
 		if m.applies(&m.forgotPwd.tier) && m.tripped(w, r, m.forgotPwd, emailKey, rejectBrowser, map[string]interface{}{
 			"identifier_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))),

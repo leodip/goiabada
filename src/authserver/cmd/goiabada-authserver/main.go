@@ -3,8 +3,8 @@
 //	goiabada-authserver [flags]                                     serve
 //	goiabada-authserver [flags] migrate [--db-* flags] version      report the schema version
 //	goiabada-authserver [flags] migrate [--db-* flags] to <version> step the schema to <version>
-//	goiabada-authserver [flags] recover [--db-* flags] --email <address> [flags]
-//	                                                       restore sign-in for one user (#498)
+//	goiabada-authserver [flags] recover [--db-* flags] --email <address> | --username <name> | <a repair that names no user> [flags]
+//	                                                       restore sign-in for one user or repair settings (#498)
 //	goiabada-authserver [flags] reencrypt [--db-* flags]   move every stored secret to the current
 //	                                                       data key (#492)
 //	goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel> [flags]
@@ -118,9 +118,9 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return migrateExitUsage
 	}
-	// `migrate`, `recover` and `reencrypt` read their own arguments here, for the same reason: what they
-	// refuse, their --db-* flags and the TLS settings checked against them, is the operator's
-	// to retype, and goes to stderr with nothing before it (#502).
+	// `migrate`, `recover`, `reencrypt` and `rotate-admin-console-secret` read their own arguments
+	// here, for the same reason: what they refuse, their --db-* flags and the TLS settings checked
+	// against them, is the operator's to retype, and goes to stderr with nothing before it (#502).
 	var migration migrateInvocation
 	if command == "migrate" {
 		var ok bool
@@ -176,9 +176,9 @@ func run() int {
 	if command == "recover" {
 		return runRecoverCommand(recovery, datafactory.OpenDatabase, readRecoverDataKey(cfg), os.Stdout, os.Stderr)
 	}
-	// `reencrypt` is the one subcommand that needs the data keys, both of them, read from the two
-	// variables the server reads; it refuses a key a start would refuse before it opens anything
-	// (#492 decision 3).
+	// `reencrypt` needs both data keys, read from the two variables the server reads;
+	// `rotate-admin-console-secret` needs the current data key for `prepare` and `complete`. Each
+	// refuses an unusable key before opening anything (#492 decision 3, #1033).
 	if command == "reencrypt" {
 		return runReencryptCommand(reencryption, datafactory.OpenDatabase, readReencryptDataKeys(cfg), os.Stdout, os.Stderr)
 	}
@@ -585,8 +585,8 @@ func dispatch(args []string) (rest []string, command string, err error) {
 	return nil, "", errs.Errorf("unknown command %q: run goiabada-authserver [flags] with no "+
 		"command to start the server, goiabada-authserver [flags] migrate version, or "+
 		"goiabada-authserver [flags] migrate to <version>, to manage the schema, "+
-		"goiabada-authserver [flags] recover --email <address> [flags], to restore sign-in for "+
-		"one user, goiabada-authserver [flags] reencrypt, to move every stored secret to the "+
+		"goiabada-authserver [flags] recover --email <address> | --username <name> | <a repair that names no user> [flags], "+
+		"to restore sign-in or repair settings, goiabada-authserver [flags] reencrypt, to move every stored secret to the "+
 		"current data key, goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel>, "+
 		"to rotate the admin console client secret, or goiabada-authserver healthcheck, alone, to check the running server's "+
 		"health; the server's flags go before the command", args[0])

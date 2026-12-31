@@ -81,7 +81,7 @@ test("set up the test app's clients and API", async ({ page }) => {
 
   // Add sign-in to a SPA or mobile app, steps 1 to 4: a public client, the page as its redirect URI
   // and, since it signs out back to itself, as its sign-out redirect URI, and its origin. The SPA with
-  // DPoP is the same on its own page, and "Bind the tokens to a key with DPoP", step 1, turns on
+  // DPoP is the same on its own page, and "Bind the tokens to a key with DPoP", step 6, turns on
   // Require DPoP for token requests on its Tokens tab.
   for (const spa of [testapp.spa, testapp.spaDpop]) {
     const spaId = await createClient(page, { identifier: spa.clientId });
@@ -118,9 +118,12 @@ test("set up the test app's clients and API", async ({ page }) => {
   secrets.SERVICE_CLIENT_ID = testapp.service.clientId;
   secrets.SERVICE_CLIENT_SECRET = await readClientSecret(page, serviceId);
 
-  // Protect an API, "Ask the auth server about a token", steps 1 and 2: the API's own client, listed
-  // for the API's resource, with which it introspects.
-  const apiId = await createClient(page, { identifier: testapp.api.clientId });
+  // Protect an API, "Ask the auth server about a token", steps 1 and 2: the API's own client, with
+  // Authorization code with PKCE off and listed for the API's resource, with which it introspects.
+  const apiId = await createClient(page, {
+    identifier: testapp.api.clientId,
+    authorizationCode: false,
+  });
   await page.goto(clientUrl(apiId, "introspection"));
   await addIntrospectionResource(page, testapp.api.resource);
   await page.locator("#btnSave").click();

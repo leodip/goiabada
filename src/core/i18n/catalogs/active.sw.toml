@@ -3327,7 +3327,6 @@
 "js.duration.no_unit_fit_inherit" = "Hakuna nambari kamili chanya inayotosha katika kipimo hiki (kiwango cha juu: {{exactMax}}). Chagua kipimo kidogo zaidi, au ingiza 0 kutumia mpangilio wa jumla."
 "js.duration.cannot_convert" = "{{value}} haiwezi kubadilishwa kuwa {{toUnit}}. Futa kiasi, chagua {{toUnit}}, kisha ingiza nambari mpya."
 "js.duration.converted" = "Imebadilishwa kuwa {{value}}."
-"js.email_verification.wait" = "Subiri muda wa {{wait}} kabla ya kuomba msimbo mwingine."
 "js.combobox.results.one" = "tokeo {{count}}"
 "js.combobox.results.other" = "matokeo {{count}}"
 "js.row_description.show_more" = "Onyesha zaidi"

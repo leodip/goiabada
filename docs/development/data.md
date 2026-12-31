@@ -943,20 +943,21 @@ added afterwards.
   `DeleteRememberedBrowserByUserIDAndManagementID` rejects noncanonical management IDs before
   touching the database, compares `DATALENGTH` on SQL Server, and reports whether a row was
   deleted; `DeleteRememberedBrowsersByUserID` deletes every row for the owner and returns the
-  deleted count. `rememberedbrowser.ForgetOne`/`ForgetOneTx` and `ForgetAll`/`ForgetAllTx` lock
-  the owner (`GetUserByIDForUpdate`) and physically delete matching rows (active and stale alike)
+  deleted count. `rememberedbrowser.ForgetTx` requires `AcquiredLocks` from `AcquireLocksTx`
+  (refusing an unlocked owner) and physically deletes matching rows (active and stale alike)
   without locking or terminating `user_sessions`, returning safe committed change outcomes
-  (`remembered_browser_manage_test.go`). The Account and Admin forget handlers
-  (`handler_api_remembered_browsers.go`) take the administrators' permission lock first on every
-  attempt — `AcquireManagePermissionRowForShare` for self-service Account writes (serializing
-  against concurrent permission/role/group edits while allowing unrelated account callers to run
-  concurrently) and `AcquireManagePermissionRow` for Admin writes (even for `authserver:manage`) —
-  followed by `rememberedbrowser.AcquireLocksTx` (involved users in ascending ID order, shared
-  `settings`, and shared `client`) before any ordinary read, so MySQL `REPEATABLE READ` and SQL
-  Server `READ_COMMITTED_SNAPSHOT` see commits made during waits; inside the same transaction they
-  re-evaluate live token authority via `liveness.AccessTokenTx`, verify owner existence and match,
-  recheck `checkUserTargetCeilingTx` for Admin callers below `authserver:manage`, and only then
-  delete matching owner rows without touching sessions (`remembered_browser_forget_race_test.go`).
+  (`remembered_browser_manage_test.go`). The Account (`accountops/remembered_browsers.go`) and Admin
+  forget handlers (`handler_api_remembered_browsers.go`) take the administrators' permission lock
+  first on every attempt — `AcquireManagePermissionRowForShare` for self-service Account writes
+  (serializing against concurrent permission/role/group edits while allowing unrelated account
+  callers to run concurrently) and `AcquireManagePermissionRow` for Admin writes (even for
+  `authserver:manage`) — followed by `rememberedbrowser.AcquireLocksTx` (involved users in ascending
+  ID order, shared `settings`, and shared `client`) before any ordinary read, so MySQL
+  `REPEATABLE READ` and SQL Server `READ_COMMITTED_SNAPSHOT` see commits made during waits; inside
+  the same transaction they re-evaluate live token authority via `liveness.AccessTokenTx`, verify
+  owner existence and match, recheck `checkUserTargetCeilingTx` for Admin callers below
+  `authserver:manage`, and only then call `rememberedbrowser.ForgetTx` without touching sessions
+  (`remembered_browser_forget_race_test.go`).
 - **User-wide revocation, authenticator removal, account deletion, and operator recovery purges (#1170 decision 4):**
   `revocation.RevokeUserAuthState` calls `DeleteRememberedBrowsersByUserID` in the same transaction
   immediately after `IncrementUserAuthStateGeneration` and before reading or mutating `user_sessions`

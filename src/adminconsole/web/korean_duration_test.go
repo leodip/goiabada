@@ -13,12 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints, the token tab's hint and the verification wait read Korean for a
-// page asking for ko-KR: the browser writes each unit joined to its number with a space between two
-// units (1시간 30분), the same unit at 1, 2 and 11, and the catalog's sentences embed the duration
-// as the browser writes it, so the catalog, the emails' {{expiry}} and the durations agree (#664
-// decision 5).
-func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+// The console's duration hints and the token tab's hint read Korean for a page asking for ko-KR:
+// the browser writes each unit joined to its number with a space between two units (1시간 30분),
+// the same unit at 1, 2 and 11, and the catalog's sentences embed the duration as the browser
+// writes it, so the catalog, the emails' {{expiry}} and the durations agree (#664 decision 5).
+func TestKorean_DurationHintsAndTokenHint(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ko-KR")
 	messages, err := json.Marshal(map[string]string{
@@ -61,8 +60,4 @@ func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
-	assert.Equal(t, "1분 후에 코드를 다시 요청하세요.",
-		waitIn(t, ctx, answer.Answers[8].Value))
-	assert.Equal(t, "11분 후에 코드를 다시 요청하세요.",
-		waitIn(t, ctx, answer.Answers[9].Value))
 }

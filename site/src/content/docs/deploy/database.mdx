@@ -110,9 +110,7 @@ CREATE DATABASE goiabada COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8;
 
 Map the login into the database and add it to `db_owner`. It needs no rights in `master` beyond the access every login has there, and no server role such as `dbcreator`.
 
-<Aside type="caution">
-On SQL Server, spell out the `COLLATE` clause. A database's default can't be changed afterwards, because `ALTER DATABASE ... COLLATE` blocks while the application is connected, and every text column a future migration adds inherits it.
-</Aside>
+Goiabada sets the collation of each of its text columns itself, so a database created with another default also works.
 
 `READ_COMMITTED_SNAPSHOT` is supported, on or off, and both settings are tested. Goiabada never asks for `SNAPSHOT` isolation, so `ALLOW_SNAPSHOT_ISOLATION` makes no difference to it either way.
 

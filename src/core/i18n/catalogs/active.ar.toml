@@ -3470,7 +3470,6 @@
 "js.duration.no_unit_fit_inherit" = "لا يوجد عدد صحيح موجب يناسب هذه الوحدة (الحد الأقصى: {{exactMax}}). يرجى اختيار وحدة أصغر، أو إدخال 0 لاستخدام الإعداد العام."
 "js.duration.cannot_convert" = "لا يمكن تحويل {{value}} بدقة إلى {{toUnit}}. يرجى مسح القيمة، واختيار {{toUnit}}، ثم إدخال رقم جديد."
 "js.duration.converted" = "تم التحويل إلى {{value}}."
-"js.email_verification.wait" = "مدة الانتظار قبل طلب رمز آخر: {{wait}}."
 "js.combobox.results.zero" = "{{count}} نتيجة"
 "js.combobox.results.one" = "نتيجة واحدة"
 "js.combobox.results.two" = "نتيجتان"

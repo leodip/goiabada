@@ -21,7 +21,7 @@ import (
 // Because it matches exact argument text, it cannot resolve unlisted constant identifiers, computed
 // keys, or reads through an alias of the form map.
 //
-// The list below is this module's, not a shared one, and it is the longer of the two. It carries
+// The list below is this module's, not a shared one. It carries
 // "code", "state", "error" and "error_description" on top of the eleven credential names because this
 // module has no authorization endpoint: those four reach it only at /auth/callback, which
 // auth_helper.go arranges by asking for response_mode=form_post precisely so they arrive in a body,

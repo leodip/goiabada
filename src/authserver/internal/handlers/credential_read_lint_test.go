@@ -24,8 +24,8 @@ import (
 // The list below is this module's, not a shared one. It must not carry "state": the authorization
 // endpoint reads it from the query and a form body merged (authorizeParameters), and OIDC Core
 // 3.1.2.1 requires that endpoint to accept both GET and POST, so that name has a lawful query
-// source here. The admin console has no
-// such endpoint, which is why its list is the longer one.
+// source here. The admin console has no such endpoint, so its list carries "state" while this
+// module's list carries the token, introspection, revocation, UserInfo and ceremony fields.
 //
 // handlers and middleware are named again beneath the internal/ tree as coverage floors. They are
 // the two trees in this module whose code is handed an *http.Request: handlers holds every
@@ -37,24 +37,24 @@ import (
 // absent from the list below: an account name is not a credential, and the limiter and the handler
 // it protects must keep reading it the same way or a case variant buys a fresh bucket (#219).
 func TestHandlers_NoCredentialQueryFallback(t *testing.T) {
-	// The eleven credential-bearing names, as quoted literals. A value under any of them
-	// authenticates, authorizes or configures on its own.
+	// The twelve form credential-bearing names, as quoted literals (plus recoveryCodeField below).
+	// A value under any of them authenticates, authorizes or configures on its own.
 	forbidden := []string{
 		`"password"`,
 		`"passwordConfirmation"`,
+		`"confirmPassword"`,
 		`"currentPassword"`,
 		`"newPassword"`,
 		`"newPasswordConfirmation"`,
 		`"otp"`,
+		`"otpCode"`,
 		`"secretKey"`,
 		`"base64Image"`,
 		`"verificationCode"`,
 		`"clientSecret"`,
-		// The four token-endpoint credentials handler_token.go reads from r.PostForm.Get. None
-		// was on either list until #333, so all four could have regressed to .FormValue with
-		// every tier green; the check that found the gap moved the "code" and "client_secret"
-		// reads to .FormValue and the whole authserver internal tier stayed green, while the
-		// same move on the already-listed "password" failed it.
+		// The five token, introspection and revocation endpoint credentials read from r.PostForm.Get.
+		// The first four were added in #333, and "token" (read by /auth/introspect and /auth/revoke)
+		// was added in #1320. None has a lawful query source at any endpoint this module serves.
 		//
 		// Unlike "state", none of them has a lawful query source at any endpoint this module
 		// serves. The authorization code is an authorization *response* value, delivered to the
@@ -63,7 +63,8 @@ func TestHandlers_NoCredentialQueryFallback(t *testing.T) {
 		// request entity-body" (4.1.3) -- so the OIDC Core 3.1.2.1 GET allowance that protects
 		// "state" at /auth/authorize does not reach it. code_verifier rides in that same request
 		// (RFC 7636 4.5), refresh_token in the refresh request "in the HTTP request entity-body"
-		// (RFC 6749 section 6), and client_secret is a client credential, of which RFC 6749
+		// (RFC 6749 section 6), token in introspection (RFC 7662 2.1) and revocation (RFC 7009 2.1)
+		// request bodies, and client_secret is a client credential, of which RFC 6749
 		// 2.3.1 says outright: "The parameters can only be transmitted in the request-body and
 		// MUST NOT be included in the request URI."
 		//
@@ -75,6 +76,7 @@ func TestHandlers_NoCredentialQueryFallback(t *testing.T) {
 		`"code_verifier"`,
 		`"refresh_token"`,
 		`"client_secret"`,
+		`"token"`,
 		// The bearer token, read from a form body by JWTAuthorizationHeaderToContext in
 		// internal/middleware. That read arrived in this module with the middleware in #385;
 		// before it, core/middleware/credential_read_lint_test.go was the only caller holding

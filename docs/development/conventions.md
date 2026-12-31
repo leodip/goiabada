@@ -39,9 +39,10 @@ Resources contain Permissions; Users/Groups/Clients can have Permissions
 
 ## Credential form fields
 
-A handler reads a credential-bearing field (`password`, `passwordConfirmation`, `currentPassword`,
-`newPassword`, `newPasswordConfirmation`, `otp`, `secretKey`, `base64Image`, `verificationCode`,
-`clientSecret`) and a form-binding marker (`ceremonyId`, `continuationId`) with `r.PostFormValue`,
+A handler reads a credential-bearing field (`password`, `passwordConfirmation`, `confirmPassword`,
+`currentPassword`, `newPassword`, `newPasswordConfirmation`, `otp`, `otpCode`, `secretKey`,
+`base64Image`, `verificationCode`, `recoveryCode`, `clientSecret`) and a form-binding marker
+(`ceremonyId`, `continuationId`) with `r.PostFormValue`,
 never `r.FormValue`. `r.FormValue` merges the URL query behind the request body, so the value would
 be accepted from the request target, where it reaches the browser's history, the `Referer` of
 anything the page loads, and the access log of every proxy, gateway and CDN in front of the
@@ -50,7 +51,8 @@ is never a submission. Enforced by `core/guard.AssertNoCredentialQueryFallback`,
 walk and the four merged-form accessors it refuses, called from a `credential_read_lint_test.go` in
 each `internal/handlers` package and from `core/httpmw`; each caller owns its own name list, because
 the lists must differ. The auth server's adds the four token-endpoint credentials (`code`,
-`code_verifier`, `refresh_token`, `client_secret`) and `access_token`, which
+`code_verifier`, `refresh_token`, `client_secret`), `token` (read by `/auth/introspect` and
+`/auth/revoke`), and `access_token`, which
 `JWTAuthorizationHeaderToContext` in `authserver/internal/middleware` reads lawfully from a form
 body per OIDC Core 1.0 5.3.1; the kernel's is `access_token` alone, and since #385 moved that read
 out of core it refuses the read coming back rather than holding a site. Only `state` is exempt, at

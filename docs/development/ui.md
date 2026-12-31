@@ -470,7 +470,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   JSON data block, `<script type="application/json" id="…">{{ . }}</script>`, or in `data-`
   attributes, and text by message ID: through `T`, except the console's `js.*` strings, which carry
   client-side placeholders and go through `i18n.Raw` in `JSBootstrap`. A sentence holding a value
-  only the browser knows, such as the verification wait's duration or the global setting's in the
+  only the browser knows, such as the global setting's in the
   token tab's hint, is a `js.*` string filled by `tFormat`, which isolates the value by its own
   letters on a right-to-left page; never a `T` sentence with a token for the script to replace,
   which the server isolates left to right as a Latin value (#667 decision 17). ES2020 at most, with

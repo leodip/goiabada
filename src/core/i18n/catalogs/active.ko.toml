@@ -3304,7 +3304,6 @@
 "js.duration.no_unit_fit_inherit" = "이 단위에서는 허용 범위 내의 양의 정수를 입력할 수 없습니다(최댓값: {{exactMax}}). 더 작은 단위를 선택하거나 전역 설정을 사용하려면 0을 입력하세요."
 "js.duration.cannot_convert" = "{{value}} 값을 {{toUnit}} 단위로 정확히 변환할 수 없습니다. 입력값을 지우고 {{toUnit}} 단위를 선택한 뒤 새 숫자를 입력하세요."
 "js.duration.converted" = "{{value}} 값으로 변환되었습니다."
-"js.email_verification.wait" = "{{wait}} 후에 코드를 다시 요청하세요."
 "js.combobox.results.other" = "일치하는 항목 {{count}}개"
 "js.row_description.show_more" = "더 보기"
 "js.row_description.show_less" = "접기"

@@ -82,9 +82,10 @@ data:
   GOIABADA_AUTHSERVER_TRUSTED_PROXIES: ""
   # The auth server's rate limiter: per-IP limits on sign-in, password reset,
   # self-registration and client registration, and a limit on wrong passwords per sign-in name from
-  # one network. The server's own default is off. Its limits per user (wrong one-time codes,
-  # Account-page password checks, email verification codes and verification mails) and per
-  # sign-in name (wrong passwords, password-reset mails and registration notices) apply either way.
+  # one network. The server's own default is off. Its limits per user (such as wrong one-time codes
+  # and recovery codes, email verification codes, and changes to one's own account), per sign-in
+  # name (wrong passwords and password-reset mails), and per email address or username on
+  # registration apply either way.
   # The limits are listed at
   # https://goiabada.dev/reference/environment-variables/#rate-limits
   # The servers see the address each connection reached your routing layer from, which can
@@ -232,7 +233,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "f24445295538e883012af56b46c7f569439de52684b1d825e1393f4add90c431"
+        goiabada.dev/config-checksum: "fcdc4f712557629420052991548bc681f2a47d57ec70da312ff7e41bd1c52de0"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver

@@ -13,12 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints and the verification wait read Japanese for a page asking for
+// The console's duration hints and the token tab's hint read Japanese for a page asking for
 // ja-JP: the browser writes each unit with a half-width space after its number and between the
-// units (1 時間 30 分), the same unit at 1, 2 and 11, and the two sentences that embed a duration
-// meet it with no space, as a Japanese word or a full-width mark meets a Japanese word: the wait
-// puts it before 後に and the global setting's hint inside full-width parentheses (#662 decision 6).
-func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
+// units (1 時間 30 分), the same unit at 1, 2 and 11, and the global setting's hint embeds the
+// duration inside full-width parentheses (#662 decision 6).
+func TestJapanese_DurationHints(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ja-JP")
 	messages, err := json.Marshal(map[string]string{
@@ -60,8 +59,4 @@ func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
-	assert.Equal(t, "1 分後に、もう一度コードをリクエストできます。",
-		waitIn(t, ctx, answer.Answers[8].Value))
-	assert.Equal(t, "11 分後に、もう一度コードをリクエストできます。",
-		waitIn(t, ctx, answer.Answers[9].Value))
 }

@@ -3341,7 +3341,6 @@
 "js.duration.no_unit_fit_inherit" = "इस इकाई में कोई धनात्मक पूरी संख्या फिट नहीं होती (अधिकतम: {{exactMax}})। कोई छोटी इकाई चुनें, या ग्लोबल सेटिंग का उपयोग करने के लिए 0 दर्ज करें।"
 "js.duration.cannot_convert" = "{{value}} को {{toUnit}} में सटीक रूप से बदला नहीं जा सकता। मान मिटाएं, {{toUnit}} चुनें और नई संख्या दर्ज करें।"
 "js.duration.converted" = "{{value}} में बदला गया।"
-"js.email_verification.wait" = "दूसरा कोड मांगने से पहले {{wait}} रुकें।"
 "js.combobox.results.one" = "{{count}} मिलान"
 "js.combobox.results.other" = "{{count}} मिलान"
 "js.row_description.show_more" = "और दिखाएं"

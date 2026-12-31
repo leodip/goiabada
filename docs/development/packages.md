@@ -761,7 +761,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   ten active entries per user) and post-save failure cleanup, read-only skip selection, locked
   new-skip and marked-session reuse confirmation, narrow owned session association writes,
   monotonic post-save last-use bookkeeping, and post-commit audit emitters (`LogPolicyTransition`,
-  `LogOwnerForgotten`, `LogSignInOptInOutcome`, `LogSignInSkipOutcome`)
+  `LogOwnerForgotten`, `LogSignInRemovals`, `LogCreated`, `LogUsed`)
 - `internal/record/` - The persistence records (Client, User, Permission, Group, Role, etc.), one struct
   per table: no cryptography, no claim construction, and nothing imported in production files but
   the standard library, `core/builtin`, `core/identity` and `core/errs`, held there by `depguard` in `.golangci.yml`

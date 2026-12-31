@@ -3290,7 +3290,6 @@
 "js.duration.no_unit_fit_inherit" = "此单位下没有符合限制的正整数（最大值：{{exactMax}}）。请选择更小的单位，或输入 0 以使用全局设置。"
 "js.duration.cannot_convert" = "{{value}} 无法精确转换为{{toUnit}}。请清空数值，选择{{toUnit}}，然后输入新的数字。"
 "js.duration.converted" = "已转换为 {{value}}。"
-"js.email_verification.wait" = "请等待{{wait}}后再请求新的验证码。"
 "js.combobox.results.other" = "{{count}}个匹配项"
 "js.row_description.show_more" = "显示更多"
 "js.row_description.show_less" = "收起"

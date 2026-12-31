@@ -3281,7 +3281,6 @@
 "js.duration.no_unit_fit_inherit" = "この単位では正の整数を指定できません（最大：{{exactMax}}）。より小さい単位を選択するか、グローバル設定を使う場合は 0 を入力してください。"
 "js.duration.cannot_convert" = "{{value}} は{{toUnit}}に変換できません。数値を消去して{{toUnit}}を選択し、新しい数値を入力してください。"
 "js.duration.converted" = "{{value}} に変換しました。"
-"js.email_verification.wait" = "{{wait}}後に、もう一度コードをリクエストできます。"
 "js.combobox.results.other" = "{{count}} 件の一致"
 "js.row_description.show_more" = "もっと表示"
 "js.row_description.show_less" = "一部を表示"
