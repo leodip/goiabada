@@ -326,7 +326,7 @@ func TestAPIClientBrand_BrandsAnswerHowManyClientsTheyDraw(t *testing.T) {
 
 	// An update answers the count.
 	status, body, _ = brandCall(t, accessToken, http.MethodPut, brandPath(counted, ""),
-		brandBody(map[string]any{"name": brandName("Recounted"), "appearance": "dark", "theme": "coconut"}))
+		brandPutBody(map[string]any{"name": brandName("Recounted"), "appearance": "dark", "theme": "coconut"}))
 	require.Equal(t, http.StatusOK, status, body)
 	assert.InDelta(t, 2, body["brand"].(map[string]any)["clientCount"], 0)
 

@@ -89,7 +89,19 @@ func pageLanguageStoredUser() *record.User {
 // inherited from the struct's tags.
 func pageLanguageBody(t *testing.T, sent *string) []byte {
 	t.Helper()
-	body := map[string]any{"givenName": "Ada", "familyName": "Lovelace"}
+	body := map[string]any{
+		"username":            "",
+		"givenName":           "Ada",
+		"middleName":          "",
+		"familyName":          "Lovelace",
+		"nickname":            "",
+		"website":             "",
+		"gender":              "",
+		"dateOfBirth":         "",
+		"zoneInfoCountryName": "",
+		"zoneInfo":            "",
+		"locale":              "",
+	}
 	if sent != nil {
 		body["pageLanguage"] = *sent
 	}

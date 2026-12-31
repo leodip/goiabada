@@ -70,11 +70,34 @@ func withExpectedClientSettingsJSON(rawObj string, expected *record.Client) stri
 	if err != nil {
 		panic(err)
 	}
+	defaults := []struct {
+		key string
+		val string
+	}{
+		{"description", `""`},
+		{"websiteUrl", `""`},
+		{"privacyPolicyUrl", `""`},
+		{"termsOfServiceUrl", `""`},
+		{"displayName", `""`},
+		{"enabled", `false`},
+		{"consentRequired", `false`},
+		{"showLogo", `false`},
+		{"showDisplayName", `false`},
+		{"showDescription", `false`},
+		{"showWebsiteUrl", `false`},
+	}
+	var extras []string
+	for _, d := range defaults {
+		if !strings.Contains(rawObj, `"`+d.key+`"`) {
+			extras = append(extras, `"`+d.key+`":`+d.val)
+		}
+	}
+	extras = append(extras, `"expectedSettings":`+string(b))
 	trimmed := strings.TrimSpace(rawObj)
 	if trimmed == "{}" {
-		return `{"expectedSettings":` + string(b) + `}`
+		return `{` + strings.Join(extras, ",") + `}`
 	}
-	return trimmed[:len(trimmed)-1] + `,"expectedSettings":` + string(b) + `}`
+	return trimmed[:len(trimmed)-1] + `,` + strings.Join(extras, ",") + `}`
 }
 
 func validClientExpectedMap(c *record.Client) map[string]any {
@@ -182,6 +205,7 @@ func TestHandleClientUpdatePut_ExpectedSettingsParsingRefusals(t *testing.T) {
 		wantField string
 	}
 
+	const clientRequiredPrefix = `"clientIdentifier":"portal-app","description":"Updated","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":false,"consentRequired":false,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,`
 	cases := []testCase{
 		{
 			name:      "legacy body missing expectedSettings",
@@ -190,32 +214,32 @@ func TestHandleClientUpdatePut_ExpectedSettingsParsingRefusals(t *testing.T) {
 		},
 		{
 			name:      "expectedSettings is null",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":null}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":null}`,
 			wantField: "/expectedSettings",
 		},
 		{
 			name:      "expectedSettings is a string",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":"portal-app"}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":"portal-app"}`,
 			wantField: "/expectedSettings",
 		},
 		{
 			name:      "expectedSettings is an array",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":[]}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":[]}`,
 			wantField: "/expectedSettings",
 		},
 		{
 			name:      "expectedSettings is repeated",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":{},"expectedSettings":{}}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":{},"expectedSettings":{}}`,
 			wantField: "/expectedSettings",
 		},
 		{
 			name:      "expectedSettings is ambiguously spelled",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","ExpectedSettings":{}}`,
+			body:      `{` + clientRequiredPrefix + `"ExpectedSettings":{}}`,
 			wantField: "/expectedSettings",
 		},
 		{
 			name:      "empty expectedSettings object",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":{}}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":{}}`,
 			wantField: "/expectedSettings/clientIdentifier",
 		},
 	}
@@ -258,22 +282,22 @@ func TestHandleClientUpdatePut_ExpectedSettingsParsingRefusals(t *testing.T) {
 	cases = append(cases,
 		testCase{
 			name:      "repeated key inside expectedSettings",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"description":"Sales\r\nSupport"}}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":` + rawExp[:len(rawExp)-1] + `,"description":"Sales\r\nSupport"}}`,
 			wantField: "/expectedSettings/description",
 		},
 		testCase{
 			name:      "ambiguously spelled key inside expectedSettings",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"IsPublic":false}}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":` + rawExp[:len(rawExp)-1] + `,"IsPublic":false}}`,
 			wantField: "/expectedSettings/isPublic",
 		},
 		testCase{
 			name:      "unsupported brandId key inside expectedSettings",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"brandId":null}}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":` + rawExp[:len(rawExp)-1] + `,"brandId":null}}`,
 			wantField: "/expectedSettings/brandId",
 		},
 		testCase{
 			name:      "unsupported administrativeScopesAllowed key inside expectedSettings",
-			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"administrativeScopesAllowed":false}}`,
+			body:      `{` + clientRequiredPrefix + `"expectedSettings":` + rawExp[:len(rawExp)-1] + `,"administrativeScopesAllowed":false}}`,
 			wantField: "/expectedSettings/administrativeScopesAllowed",
 		},
 	)
@@ -602,10 +626,21 @@ func TestHandleClientUpdatePut_EmptyAndFalseExpectedValuesAccepted(t *testing.T)
 	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
 
 	reqMap := map[string]any{
-		"clientIdentifier": "minimal-app",
-		"description":      "Now described",
-		"enabled":          true,
-		"expectedSettings": validClientExpectedMap(stored),
+		"clientIdentifier":       "minimal-app",
+		"description":            "Now described",
+		"displayName":            "",
+		"websiteUrl":             "",
+		"privacyPolicyUrl":       "",
+		"termsOfServiceUrl":      "",
+		"showLogo":               false,
+		"showDisplayName":        false,
+		"showDescription":        false,
+		"showWebsiteUrl":         false,
+		"enabled":                true,
+		"consentRequired":        false,
+		"defaultAcrLevel":        "",
+		"allowRememberedBrowser": false,
+		"expectedSettings":       validClientExpectedMap(stored),
 	}
 	bodyBytes, err := json.Marshal(reqMap)
 	require.NoError(t, err)
@@ -766,7 +801,15 @@ func TestHandleClientUpdatePut_MultilineDisplayNamePreservationAndEdits(t *testi
 			"clientIdentifier":       stored.ClientIdentifier,
 			"description":            stored.Description,
 			"displayName":            hundredOneCRLF,
+			"websiteUrl":             stored.WebsiteURL,
+			"privacyPolicyUrl":       stored.PrivacyPolicyURL,
+			"termsOfServiceUrl":      stored.TermsOfServiceURL,
+			"showLogo":               stored.ShowLogo,
+			"showDisplayName":        stored.ShowDisplayName,
+			"showDescription":        stored.ShowDescription,
+			"showWebsiteUrl":         stored.ShowWebsiteURL,
 			"enabled":                stored.Enabled,
+			"consentRequired":        stored.ConsentRequired,
 			"defaultAcrLevel":        string(stored.DefaultACRLevel),
 			"allowRememberedBrowser": stored.AllowRememberedBrowser,
 			"expectedSettings":       validClientExpectedMap(stored),

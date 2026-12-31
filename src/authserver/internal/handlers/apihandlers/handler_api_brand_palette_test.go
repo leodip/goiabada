@@ -219,7 +219,11 @@ func TestBrandPalette_UpdateRefusals(t *testing.T) {
 				brandRequest(t, http.MethodPut, c.body, "id", "3"))
 
 			assert.Equal(t, http.StatusBadRequest, status)
-			assert.Equal(t, c.code, errorCode(answer))
+			wantCode := c.code
+			if _, hasPalette := c.body["palette"]; !hasPalette {
+				wantCode = "VALIDATION_ERROR"
+			}
+			assert.Equal(t, wantCode, errorCode(answer))
 			assertErrorField(t, c.field, answer)
 			database.AssertNotCalled(t, "UpdateBrand", mock.Anything, mock.Anything, mock.Anything)
 		})

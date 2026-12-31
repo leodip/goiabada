@@ -163,8 +163,10 @@ func TestLegalDocumentApps_Refusals(t *testing.T) {
 	}{
 		{"an unknown applies to", map[string]any{"appliesTo": "some_apps", "clientIds": []int64{}, "expectedClientIds": []int64{}},
 			false, http.StatusBadRequest, "handler.legal_document.applies_to_invalid"},
-		{"no applies to", map[string]any{"clientIds": []int64{1}, "expectedClientIds": []int64{}},
+		{"empty applies to", map[string]any{"appliesTo": "", "clientIds": []int64{1}, "expectedClientIds": []int64{}},
 			false, http.StatusBadRequest, "handler.legal_document.applies_to_invalid"},
+		{"no applies to", map[string]any{"clientIds": []int64{1}, "expectedClientIds": []int64{}},
+			false, http.StatusBadRequest, "VALIDATION_ERROR"},
 		{"apps with all apps", map[string]any{"appliesTo": "all_apps", "clientIds": []int64{1}, "expectedClientIds": []int64{}},
 			false, http.StatusBadRequest, "handler.legal_document.apps_with_all_apps"},
 		{"the admin console's own client", map[string]any{"appliesTo": "selected_apps", "clientIds": []int64{1, 9}, "expectedClientIds": []int64{}},

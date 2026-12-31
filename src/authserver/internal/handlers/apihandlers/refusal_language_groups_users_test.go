@@ -103,7 +103,7 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "update with no identifier",
-			serve:      update(`{"groupIdentifier":"","description":"d",`+expectedStored+`}`, nil),
+			serve:      update(`{"groupIdentifier":"","description":"d","includeInIdToken":false,"includeInAccessToken":false,`+expectedStored+`}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.group.identifier_required",
 			english:    "Group identifier is required",
@@ -111,7 +111,7 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "update with a description past the bound",
-			serve:      update(`{"groupIdentifier":"a-group","description":"`+longDescription+`",`+expectedStored+`}`, nil),
+			serve:      update(`{"groupIdentifier":"a-group","description":"`+longDescription+`","includeInIdToken":false,"includeInAccessToken":false,`+expectedStored+`}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.group.description_too_long",
 			english:    "The description cannot exceed a maximum length of 100 characters",
@@ -119,7 +119,7 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name: "update onto another group's identifier",
-			serve: update(`{"groupIdentifier":"other-group","description":"d",`+expectedStored+`}`,
+			serve: update(`{"groupIdentifier":"other-group","description":"d","includeInIdToken":false,"includeInAccessToken":false,`+expectedStored+`}`,
 				txUpdateExpect(stored(), "other-group", &record.Group{ID: 6, GroupIdentifier: "other-group"})),
 			status:     http.StatusBadRequest,
 			code:       "handler.group.identifier_in_use",
@@ -128,7 +128,7 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name: "update against changed group settings",
-			serve: update(`{"groupIdentifier":"a-group","description":"d",`+expectedStored+`}`,
+			serve: update(`{"groupIdentifier":"a-group","description":"d","includeInIdToken":false,"includeInAccessToken":false,`+expectedStored+`}`,
 				txUpdateExpect(&record.Group{ID: 5, GroupIdentifier: "a-group", Description: "Changed"}, "", nil)),
 			status:     http.StatusConflict,
 			code:       "CONCURRENT_UPDATE",
@@ -264,11 +264,11 @@ func TestAttributeRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status: http.StatusBadRequest, code: "handler.attribute.value_too_long", english: valueEnglish, portuguese: valuePortuguese,
 		},
 		{
-			name: "a group attribute updated with no key", serve: groupUpdate(`{"key":"","value":"v"}`),
+			name: "a group attribute updated with no key", serve: groupUpdate(`{"key":"","value":"v","includeInIdToken":false,"includeInAccessToken":false}`),
 			status: http.StatusBadRequest, code: "handler.attribute.key_required", english: keyEnglish, portuguese: keyPortuguese,
 		},
 		{
-			name: "a group attribute updated with a value past the bound", serve: groupUpdate(`{"key":"k","value":"` + longValue + `"}`),
+			name: "a group attribute updated with a value past the bound", serve: groupUpdate(`{"key":"k","value":"` + longValue + `","includeInIdToken":false,"includeInAccessToken":false}`),
 			status: http.StatusBadRequest, code: "handler.attribute.value_too_long", english: valueEnglish, portuguese: valuePortuguese,
 		},
 		{
@@ -280,11 +280,11 @@ func TestAttributeRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status: http.StatusBadRequest, code: "VALUE_TOO_LONG", english: valueEnglish, portuguese: valuePortuguese,
 		},
 		{
-			name: "a user attribute updated with no key", serve: userUpdate(`{"key":"","value":"v"}`),
+			name: "a user attribute updated with no key", serve: userUpdate(`{"key":"","value":"v","includeInIdToken":false,"includeInAccessToken":false}`),
 			status: http.StatusBadRequest, code: "handler.attribute.key_required", english: keyEnglish, portuguese: keyPortuguese,
 		},
 		{
-			name: "a user attribute updated with a value past the bound", serve: userUpdate(`{"key":"k","value":"` + longValue + `"}`),
+			name: "a user attribute updated with a value past the bound", serve: userUpdate(`{"key":"k","value":"` + longValue + `","includeInIdToken":false,"includeInAccessToken":false}`),
 			status: http.StatusBadRequest, code: "VALUE_TOO_LONG", english: valueEnglish, portuguese: valuePortuguese,
 		},
 	})

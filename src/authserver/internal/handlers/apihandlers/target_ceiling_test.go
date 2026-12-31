@@ -309,7 +309,9 @@ var userTargetWrites = []targetWrite{
 		name: "PUT /users/{id}/profile",
 		kind: targetKindUser,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
-			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile", `{"givenName":"Ann"}`, scope, map[string]string{"id": "52"})
+			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
+				`{"username":"","givenName":"Ann","middleName":"","familyName":"","nickname":"","website":"","gender":"","dateOfBirth":"","zoneInfoCountryName":"","zoneInfo":"","locale":""}`,
+				scope, map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
 			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 			return rr
@@ -322,7 +324,9 @@ var userTargetWrites = []targetWrite{
 		name: "PUT /users/{id}/address",
 		kind: targetKindUser,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
-			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/address", `{"addressLine1":"1 Long Road"}`, scope, map[string]string{"id": "52"})
+			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/address",
+				`{"addressLine1":"1 Long Road","addressLine2":"","addressLocality":"","addressRegion":"","addressPostalCode":"","addressCountry":""}`,
+				scope, map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
 			HandleUserAddressPut(database, accountvalidation.NewAddressValidator(), auditLogger).ServeHTTP(rr, r)
 			return rr
@@ -368,7 +372,7 @@ var userTargetWrites = []targetWrite{
 		name: "PUT /users/{id}/phone",
 		kind: targetKindUser,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
-			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/phone", `{"phoneCountryUniqueId":"","phoneNumber":""}`, scope,
+			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/phone", `{"phoneCountryUniqueId":"","phoneNumber":"","phoneNumberVerified":false}`, scope,
 				map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
 			HandleUserPhonePut(database, accountvalidation.NewPhoneValidator(), auditLogger).ServeHTTP(rr, r)
@@ -468,7 +472,7 @@ var userTargetWrites = []targetWrite{
 		name: "PUT /user-attributes/{id}",
 		kind: targetKindUser,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
-			r := targetRequest(http.MethodPut, "/api/v1/admin/user-attributes/90", `{"key":"tier","value":"platinum"}`, scope, map[string]string{"id": "90"})
+			r := targetRequest(http.MethodPut, "/api/v1/admin/user-attributes/90", `{"key":"tier","value":"platinum","includeInIdToken":false,"includeInAccessToken":false}`, scope, map[string]string{"id": "90"})
 			rr := httptest.NewRecorder()
 			HandleUserAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 			return rr
@@ -655,7 +659,7 @@ var groupTargetWrites = []targetWrite{
 		kind: targetKindGroup,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 			r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57",
-				`{"groupIdentifier":"renamed-group","description":"Renamed","expectedSettings":{"groupIdentifier":"target-group","description":"","includeInIdToken":false,"includeInAccessToken":false}}`,
+				`{"groupIdentifier":"renamed-group","description":"Renamed","includeInIdToken":false,"includeInAccessToken":false,"expectedSettings":{"groupIdentifier":"target-group","description":"","includeInIdToken":false,"includeInAccessToken":false}}`,
 				scope, map[string]string{"id": "57"})
 			rr := httptest.NewRecorder()
 			HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
@@ -684,7 +688,7 @@ var groupTargetWrites = []targetWrite{
 		name: "PUT /group-attributes/{id}",
 		kind: targetKindGroup,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
-			r := targetRequest(http.MethodPut, "/api/v1/admin/group-attributes/90", `{"key":"tier","value":"platinum"}`, scope, map[string]string{"id": "90"})
+			r := targetRequest(http.MethodPut, "/api/v1/admin/group-attributes/90", `{"key":"tier","value":"platinum","includeInIdToken":false,"includeInAccessToken":false}`, scope, map[string]string{"id": "90"})
 			rr := httptest.NewRecorder()
 			HandleGroupAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 			return rr

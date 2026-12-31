@@ -135,7 +135,7 @@ var committedClientWrites = []committedClientWrite{
 		event: audit.EventUpdatedClientOAuth2Flows,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-				`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true}`, "authserver:manage")
+				`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`, "authserver:manage")
 			rr := httptest.NewRecorder()
 			HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr
@@ -148,7 +148,7 @@ var committedClientWrites = []committedClientWrite{
 		event: audit.EventUpdatedClientTokens,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
-				`{"tokenExpirationInSeconds":300,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"}`,
+				`{"tokenExpirationInSeconds":300,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"}`,
 				"authserver:manage")
 			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 			rr := httptest.NewRecorder()
