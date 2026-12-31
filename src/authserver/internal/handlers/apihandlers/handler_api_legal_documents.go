@@ -104,7 +104,7 @@ func writeLegalDocumentRefusal(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, errLegalDocumentRetired):
 		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeLegalDocumentRetired, nil))
 	case errors.As(err, &refusal):
-		writeValidationError(w, r, refusal)
+		writeValidationError(w, r, err)
 	default:
 		writeInternalServerError(w, r, err, "legal_document_id", id)
 	}
@@ -130,7 +130,7 @@ func validateLegalDocumentShortName(shortName string) error {
 // An empty Markdown is a draft not yet written, which Publish refuses.
 func validateLegalDocumentText(title, markdown string) error {
 	if title == "" {
-		return i18n.NewLocalizedError(i18n.ErrCodeLegalDocumentTitleRequired, nil)
+		return refusalAt(i18n.NewLocalizedError(i18n.ErrCodeLegalDocumentTitleRequired, nil), "title")
 	}
 	if inputvalidation.TextLength(title) > record.LegalDocumentTitleMaxLength {
 		return i18n.NewLocalizedError(i18n.ErrCodeLegalDocumentTitleTooLong,
@@ -412,8 +412,11 @@ func HandleLegalDocumentDraftPut(database legalDocumentsDatabase, auditLogger Au
 		}
 
 		var req api.SaveLegalDocumentDraftRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"title": localizedRequiredField(i18n.ErrCodeLegalDocumentTitleRequired, "title"),
+			},
+		}); !ok {
 			return
 		}
 

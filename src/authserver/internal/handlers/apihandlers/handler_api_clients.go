@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +35,7 @@ import (
 )
 
 // clientsDatabase is what the client endpoints need: the client row, its redirect URIs, sign-out
-// redirect URIs and web origins, the resource row an identifier may not name (#151), and the
+// redirect URIs, account return URIs and web origins, the resource row an identifier may not name (#151), and the
 // transaction that changes them together.
 //
 // It embeds the revocation port because making a confidential client public revokes the grants it
@@ -751,7 +752,7 @@ func HandleClientsGet(
 			return
 		}
 
-		// Load the redirect URIs, sign-out redirect URIs and web origins of each client
+		// Load the redirect URIs, sign-out redirect URIs, account return URIs and web origins of each client
 		for i := range clients {
 			err = database.ClientLoadRedirectURIs(r.Context(), nil, &clients[i])
 			if err != nil {
@@ -827,7 +828,7 @@ func HandleClientGet(
 			return
 		}
 
-		// Load the redirect URIs, sign-out redirect URIs and web origins
+		// Load the redirect URIs, sign-out redirect URIs, account return URIs and web origins
 		err = database.ClientLoadRedirectURIs(r.Context(), nil, client)
 		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client redirect URIs"), "client_id", client.ID)
@@ -1216,9 +1217,14 @@ func handleClientUpdatePutWithRegistry(
 			api.UpdateClientSettingsRequest
 			ExpectedSettings json.RawMessage `json:"expectedSettings"`
 		}
-		rootObj, err := decodeStrictJSONBody(r, &rawReq)
-		if err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		rootObj, ok := decodePutBody(w, r, &rawReq, putDecodeOptions{
+			schemaType: reflect.TypeOf(api.UpdateClientSettingsRequest{}),
+			skipFields: map[string]bool{"expectedSettings": true},
+			missingRefusals: map[string]putFieldRefusal{
+				"clientIdentifier": localizedRequiredField(i18n.ErrCodeClientIdentifierRequired, "clientIdentifier"),
+			},
+		})
+		if !ok {
 			return
 		}
 		updateReq := rawReq.UpdateClientSettingsRequest
@@ -1231,7 +1237,7 @@ func handleClientUpdatePutWithRegistry(
 
 		// Validate client identifier
 		if strings.TrimSpace(updateReq.ClientIdentifier) == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientIdentifierRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeClientIdentifierRequired, nil), "clientIdentifier"))
 			return
 		}
 
@@ -1532,8 +1538,8 @@ func HandleClientAuthenticationPut(
 		}
 
 		var req api.UpdateClientAuthenticationRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		obj, ok := decodePutBody(w, r, &req)
+		if !ok {
 			return
 		}
 
@@ -1550,6 +1556,9 @@ func HandleClientAuthenticationPut(
 			// must use the staged rotation procedure (#1033).
 			if client.IsSystemLevelClient() {
 				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientAuthenticationAdminConsoleSecretRotationRequired, nil))
+				return
+			}
+			if !requirePutField(w, r, obj, "clientSecret", putKindString, nil) {
 				return
 			}
 			// Confidential: require strong secret
@@ -1677,14 +1686,11 @@ func HandleClientAdministrativeScopesPut(
 		}
 
 		var req api.UpdateClientAdministrativeScopesRequest
-		if err = json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		// Absent or null is refused rather than read as false: a body that says nothing must not
-		// switch the allowance off.
-		if req.Allowed == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientAdministrativeScopesAllowedRequired, nil))
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"allowed": localizedRequiredField(i18n.ErrCodeClientAdministrativeScopesAllowedRequired, "allowed"),
+			},
+		}); !ok {
 			return
 		}
 		allowed := *req.Allowed
@@ -1783,8 +1789,7 @@ func HandleClientOAuth2FlowsPut(
 		}
 
 		var req api.UpdateClientOAuth2FlowsRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req); !ok {
 			return
 		}
 
@@ -1915,16 +1920,11 @@ func HandleClientRedirectURIsPut(
 		}
 
 		var req api.UpdateClientRedirectURIsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		// The list as the caller loaded it, required so that no save can silently undo another's
-		// change: absent or null decodes to nil and is refused, [] decodes to an empty non-nil
-		// slice and means the caller read an empty list (#428).
-		if req.ExpectedRedirectURIs == nil {
-			writeJSONError(w, "expectedRedirectURIs is required: send the redirect URIs as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedRedirectURIs": validationRequiredField("expectedRedirectURIs", "expectedRedirectURIs is required: send the redirect URIs as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 		expected := expectedURIList(req.ExpectedRedirectURIs)
@@ -2081,15 +2081,11 @@ func HandleClientWebOriginsPut(
 		// page next door reintroduces this bug (#250).
 
 		var req api.UpdateClientWebOriginsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		// The list as the caller loaded it, required as it is for redirect URIs: absent or null
-		// decodes to nil and is refused, [] means the caller read an empty list (#428).
-		if req.ExpectedWebOrigins == nil {
-			writeJSONError(w, "expectedWebOrigins is required: send the web origins as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedWebOrigins": validationRequiredField("expectedWebOrigins", "expectedWebOrigins is required: send the web origins as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 
@@ -2310,8 +2306,7 @@ func HandleClientTokensPut(
 		}
 
 		var req api.UpdateClientTokensRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req); !ok {
 			return
 		}
 

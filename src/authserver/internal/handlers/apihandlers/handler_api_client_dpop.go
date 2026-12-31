@@ -2,7 +2,6 @@ package apihandlers
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -55,12 +54,11 @@ func HandleClientDPoPPut(
 		}
 
 		var req api.UpdateClientDPoPRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		if req.DPoPBoundAccessTokens == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientDPoPBoundAccessTokensRequired, nil))
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"dpopBoundAccessTokens": localizedRequiredField(i18n.ErrCodeClientDPoPBoundAccessTokensRequired, "dpopBoundAccessTokens"),
+			},
+		}); !ok {
 			return
 		}
 		required := *req.DPoPBoundAccessTokens

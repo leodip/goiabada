@@ -188,28 +188,28 @@ type GetBrandResponse struct {
 }
 
 // UpdateBrandRequest replaces a brand's fields, validated as CreateBrandRequest's are: every field
-// is written, so a field left out is refused, or, for HideAppName, false, or, for a slot, empty
-// (#813 decision 10), or, for the footer links and the support contact, none (#814 decision 9).
+// is required on the wire. Asset slots and Palette accept null to clear them; FooterLinks takes []
+// and text fields take "" for none (#1318).
 type UpdateBrandRequest struct {
-	Name          string            `json:"name"`
-	Appearance    string            `json:"appearance"`
-	Theme         string            `json:"theme"`
-	Corners       string            `json:"corners"`
-	Font          string            `json:"font"`
-	BackgroundFit string            `json:"backgroundFit"`
-	HideAppName   bool              `json:"hideAppName"`
-	Logo          *BrandAssetRef    `json:"logo"`
-	DarkLogo      *BrandAssetRef    `json:"darkLogo"`
-	Favicon       *BrandAssetRef    `json:"favicon"`
-	Background    *BrandAssetRef    `json:"background"`
-	RegularFont   *BrandAssetRef    `json:"regularFont"`
-	BoldFont      *BrandAssetRef    `json:"boldFont"`
-	FooterLinks   []BrandFooterLink `json:"footerLinks"`
-	SupportEmail  string            `json:"supportEmail"`
-	SupportURL    string            `json:"supportUrl"`
-	SupportPhone  string            `json:"supportPhone"`
-	Palette       *BrandPalette     `json:"palette"`
-	CustomCSS     string            `json:"customCss"`
+	Name          string            `json:"name" put:"required"`
+	Appearance    string            `json:"appearance" put:"required"`
+	Theme         string            `json:"theme" put:"required"`
+	Corners       string            `json:"corners" put:"required"`
+	Font          string            `json:"font" put:"required"`
+	BackgroundFit string            `json:"backgroundFit" put:"required"`
+	HideAppName   bool              `json:"hideAppName" put:"required"`
+	Logo          *BrandAssetRef    `json:"logo" put:"nullable"`
+	DarkLogo      *BrandAssetRef    `json:"darkLogo" put:"nullable"`
+	Favicon       *BrandAssetRef    `json:"favicon" put:"nullable"`
+	Background    *BrandAssetRef    `json:"background" put:"nullable"`
+	RegularFont   *BrandAssetRef    `json:"regularFont" put:"nullable"`
+	BoldFont      *BrandAssetRef    `json:"boldFont" put:"nullable"`
+	FooterLinks   []BrandFooterLink `json:"footerLinks" put:"required"`
+	SupportEmail  string            `json:"supportEmail" put:"required"`
+	SupportURL    string            `json:"supportUrl" put:"required"`
+	SupportPhone  string            `json:"supportPhone" put:"required"`
+	Palette       *BrandPalette     `json:"palette" put:"nullable"`
+	CustomCSS     string            `json:"customCss" put:"required"`
 }
 
 type UpdateBrandResponse struct {

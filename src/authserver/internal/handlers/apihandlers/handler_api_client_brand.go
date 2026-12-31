@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -79,20 +78,12 @@ func HandleClientBrandPut(
 			return
 		}
 
-		// The body is read as a raw object first, to tell a brandId sent as null from one not sent.
-		var fields map[string]json.RawMessage
-		if decodeErr := json.NewDecoder(r.Body).Decode(&fields); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		rawBrandID, sent := fields["brandId"]
-		if !sent {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBrandIDRequired, nil))
-			return
-		}
 		var req api.UpdateClientBrandRequest
-		if decodeErr := json.Unmarshal(rawBrandID, &req.BrandID); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"brandId": localizedRequiredField(i18n.ErrCodeClientBrandIDRequired, "brandId"),
+			},
+		}); !ok {
 			return
 		}
 		var brandID sql.NullInt64

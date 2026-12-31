@@ -190,9 +190,7 @@ func (e *codedRefusal) Error() string { return e.message.Error() }
 
 // fieldRefusal is a validator's refusal about one member of the request body, which
 // writeValidationError answers with that member as error_field: a JSON Pointer into the body, as a
-// script applies it to the body it sent (#814 decision 10). A brand's footer links, its palette
-// (#815 decision 2) and its custom CSS, and an email template's text and brandId, are refused
-// this way.
+// script applies it to the body it sent (#814 decision 10).
 type fieldRefusal struct {
 	refusal *i18n.LocalizedError
 	pointer string

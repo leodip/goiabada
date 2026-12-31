@@ -72,8 +72,8 @@ func HandleSettingsEmailPut(
 		}
 
 		var req api.UpdateSettingsEmailRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		rootObj, ok := decodePutBody(w, r, &req)
+		if !ok {
 			return
 		}
 
@@ -107,6 +107,26 @@ func HandleSettingsEmailPut(
 			return
 		}
 
+		// When SMTP is enabled, every non-secret SMTP field is required on the wire (#1318).
+		if !requirePutField(w, r, rootObj, "smtpHost", putKindString, localizedRequiredField(i18n.ErrCodeSettingsEmailSMTPHostRequired, "smtpHost")) {
+			return
+		}
+		if !requirePutField(w, r, rootObj, "smtpPort", putKindInt, localizedRequiredField(i18n.ErrCodeSettingsEmailSMTPPortRequired, "smtpPort")) {
+			return
+		}
+		if !requirePutField(w, r, rootObj, "smtpFromEmail", putKindString, localizedRequiredField(i18n.ErrCodeSettingsEmailSMTPFromEmailRequired, "smtpFromEmail")) {
+			return
+		}
+		if !requirePutField(w, r, rootObj, "smtpUsername", putKindString, nil) {
+			return
+		}
+		if !requirePutField(w, r, rootObj, "smtpEncryption", putKindString, nil) {
+			return
+		}
+		if !requirePutField(w, r, rootObj, "smtpFromName", putKindString, nil) {
+			return
+		}
+
 		// The host is normalised once, and the required check, the bound, the dial and the stored
 		// value all take the result: surrounding space trimmed, and `[::1]` read as `::1`, which
 		// RFC 4038 section 5.1 asks of anything parsing a literal address. The sender uses the
@@ -124,15 +144,15 @@ func HandleSettingsEmailPut(
 			smtpPasswordMaxBytes  = 256
 		)
 		if smtpHost == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsEmailSMTPHostRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsEmailSMTPHostRequired, nil), "smtpHost"))
 			return
 		}
 		if req.SMTPPort == 0 {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsEmailSMTPPortRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsEmailSMTPPortRequired, nil), "smtpPort"))
 			return
 		}
 		if strings.TrimSpace(req.SMTPFromEmail) == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsEmailSMTPFromEmailRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsEmailSMTPFromEmailRequired, nil), "smtpFromEmail"))
 			return
 		}
 

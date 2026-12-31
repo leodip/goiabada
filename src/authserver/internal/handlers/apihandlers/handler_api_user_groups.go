@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -123,9 +122,11 @@ func HandleUserGroupsPut(
 		}
 
 		var request api.UpdateUserGroupsRequest
-		err = json.NewDecoder(r.Body).Decode(&request)
-		if err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedGroupIds": validationRequiredField("expectedGroupIds", "expectedGroupIds is required: send the group ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 
@@ -133,13 +134,6 @@ func HandleUserGroupsPut(
 		// cost of an oversized array is paid by the validation below rather than by the caller.
 		if len(request.GroupIDs) > maxGroupIDsPerRequest {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeUserGroupsTooMany, nil))
-			return
-		}
-
-		// The set as the caller loaded it, required as it is on every list save: absent or null
-		// decodes to nil and is refused, [] means the caller read no memberships (#428).
-		if request.ExpectedGroupIDs == nil {
-			writeJSONError(w, "expectedGroupIds is required: send the group ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
 			return
 		}
 

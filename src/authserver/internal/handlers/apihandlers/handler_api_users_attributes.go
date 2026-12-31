@@ -262,8 +262,11 @@ func HandleUserAttributeUpdatePut(
 
 		// Decode the request body
 		var req api.UpdateUserAttributeRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"key": localizedRequiredField(i18n.ErrCodeAttributeKeyRequired, "key"),
+			},
+		}); !ok {
 			return
 		}
 
@@ -280,7 +283,7 @@ func HandleUserAttributeUpdatePut(
 
 		// Validate required fields
 		if req.Key == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeAttributeKeyRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeAttributeKeyRequired, nil), "key"))
 			return
 		}
 

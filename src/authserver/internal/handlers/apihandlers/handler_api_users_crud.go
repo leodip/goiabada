@@ -178,14 +178,17 @@ func HandleUserPasswordPut(
 
 		// Decode the request body
 		var req api.UpdateUserPasswordRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"newPassword": localizedRequiredField(i18n.ErrCodeUserNewPasswordRequired, "newPassword"),
+			},
+		}); !ok {
 			return
 		}
 
 		// Validate required fields
 		if req.NewPassword == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeUserNewPasswordRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeUserNewPasswordRequired, nil), "newPassword"))
 			return
 		}
 
@@ -371,8 +374,7 @@ func HandleUserOTPPut(
 
 		// Decode the request body
 		var req api.UpdateUserOTPRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req); !ok {
 			return
 		}
 
@@ -844,8 +846,7 @@ func HandleUserEnabledPut(
 
 		// Decode the request body
 		var req api.UpdateUserEnabledRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req); !ok {
 			return
 		}
 

@@ -67,11 +67,11 @@ type ExpectedGroupSettings struct {
 }
 
 type UpdateGroupRequest struct {
-	GroupIdentifier      string                 `json:"groupIdentifier"`
-	Description          string                 `json:"description"`
-	IncludeInIDToken     bool                   `json:"includeInIdToken"`
-	IncludeInAccessToken bool                   `json:"includeInAccessToken"`
-	ExpectedSettings     *ExpectedGroupSettings `json:"expectedSettings,omitempty"`
+	GroupIdentifier      string                 `json:"groupIdentifier" put:"required"`
+	Description          string                 `json:"description" put:"required"`
+	IncludeInIDToken     bool                   `json:"includeInIdToken" put:"required"`
+	IncludeInAccessToken bool                   `json:"includeInAccessToken" put:"required"`
+	ExpectedSettings     *ExpectedGroupSettings `json:"expectedSettings,omitempty" put:"required"`
 }
 
 type UpdateGroupResponse struct {
@@ -155,10 +155,10 @@ type CreateGroupAttributeResponse struct {
 }
 
 type UpdateGroupAttributeRequest struct {
-	Key                  string `json:"key"`
-	Value                string `json:"value"`
-	IncludeInIDToken     bool   `json:"includeInIdToken"`
-	IncludeInAccessToken bool   `json:"includeInAccessToken"`
+	Key                  string `json:"key" put:"required"`
+	Value                string `json:"value" put:"required"`
+	IncludeInIDToken     bool   `json:"includeInIdToken" put:"required"`
+	IncludeInAccessToken bool   `json:"includeInAccessToken" put:"required"`
 }
 
 type UpdateGroupAttributeResponse struct {
@@ -168,8 +168,8 @@ type UpdateGroupAttributeResponse struct {
 // UpdateGroupPermissionsRequest replaces the whole set of permissions granted to a group.
 // ExpectedPermissionIDs is as on UpdateUserPermissionsRequest (#428).
 type UpdateGroupPermissionsRequest struct {
-	PermissionIDs         []int64 `json:"permissionIds"`
-	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds"`
+	PermissionIDs         []int64 `json:"permissionIds" put:"required"`
+	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds" put:"required"`
 }
 
 type GetGroupPermissionsResponse struct {

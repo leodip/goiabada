@@ -2,7 +2,6 @@ package apihandlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -72,8 +71,7 @@ func HandleSettingsTurnstilePut(
 		}
 
 		var req api.UpdateSettingsTurnstileRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req); !ok {
 			return
 		}
 
@@ -101,7 +99,7 @@ func HandleSettingsTurnstilePut(
 		storedSecretKey := len(currentSettings.TurnstileSecretKeyEncrypted) > 0
 		if req.TurnstileEnabled {
 			if siteKey == "" {
-				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTurnstileSiteKeyRequired, nil))
+				writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsTurnstileSiteKeyRequired, nil), "turnstileSiteKey"))
 				return
 			}
 			// With the challenge on, every form submission is verified with the secret key, so it
@@ -111,7 +109,7 @@ func HandleSettingsTurnstilePut(
 				return
 			}
 			if secretKey == "" && !storedSecretKey {
-				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTurnstileSecretKeyRequired, nil))
+				writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsTurnstileSecretKeyRequired, nil), "turnstileSecretKey"))
 				return
 			}
 		}

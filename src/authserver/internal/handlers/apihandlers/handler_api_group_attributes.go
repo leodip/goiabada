@@ -275,15 +275,17 @@ func HandleGroupAttributeUpdatePut(
 		}
 
 		var updateReq api.UpdateGroupAttributeRequest
-		err = json.NewDecoder(r.Body).Decode(&updateReq)
-		if err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &updateReq, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"key": localizedRequiredField(i18n.ErrCodeAttributeKeyRequired, "key"),
+			},
+		}); !ok {
 			return
 		}
 
 		// Validate required fields
 		if updateReq.Key == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeAttributeKeyRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeAttributeKeyRequired, nil), "key"))
 			return
 		}
 

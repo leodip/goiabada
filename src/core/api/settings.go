@@ -148,27 +148,27 @@ type SettingsGeneralResponse struct {
 // UpdateSettingsGeneralRequest contains the general settings fields
 // that can be updated via the admin API.
 type UpdateSettingsGeneralRequest struct {
-	AppName                                   string `json:"appName"`
-	Issuer                                    string `json:"issuer"`
-	SelfRegistrationEnabled                   bool   `json:"selfRegistrationEnabled"`
-	SelfRegistrationRequiresEmailVerification bool   `json:"selfRegistrationRequiresEmailVerification"`
-	DynamicClientRegistrationEnabled          bool   `json:"dynamicClientRegistrationEnabled"`
-	PasswordPolicy                            string `json:"passwordPolicy"`
-	PKCERequired                              bool   `json:"pkceRequired"`
+	AppName                                   string `json:"appName" put:"required"`
+	Issuer                                    string `json:"issuer" put:"required"`
+	SelfRegistrationEnabled                   bool   `json:"selfRegistrationEnabled" put:"required"`
+	SelfRegistrationRequiresEmailVerification bool   `json:"selfRegistrationRequiresEmailVerification" put:"required"`
+	DynamicClientRegistrationEnabled          bool   `json:"dynamicClientRegistrationEnabled" put:"required"`
+	PasswordPolicy                            string `json:"passwordPolicy" put:"required"`
+	PKCERequired                              bool   `json:"pkceRequired" put:"required"`
 	// ImplicitFlowEnabled: when true, allows implicit flow (response_type=token, id_token, id_token token)
 	// SECURITY NOTE: Implicit flow is deprecated in OAuth 2.1
-	ImplicitFlowEnabled bool `json:"implicitFlowEnabled"`
+	ImplicitFlowEnabled bool `json:"implicitFlowEnabled" put:"required"`
 	// ResourceOwnerPasswordCredentialsEnabled: when true, allows grant_type=password at token endpoint
 	// RFC 6749 Section 4.3
 	// SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks
-	ResourceOwnerPasswordCredentialsEnabled bool `json:"resourceOwnerPasswordCredentialsEnabled"`
+	ResourceOwnerPasswordCredentialsEnabled bool `json:"resourceOwnerPasswordCredentialsEnabled" put:"required"`
 	// AccountDeletionEnabled is required on the wire. It is a pointer so an absent or null field
 	// is told from false and refused, rather than turning deletion off for a caller that does not
 	// know the field (#783 decision 5).
-	AccountDeletionEnabled *bool `json:"accountDeletionEnabled"`
+	AccountDeletionEnabled *bool `json:"accountDeletionEnabled" put:"required"`
 	// AccountHubEnabled is required on the wire for the same reason as AccountDeletionEnabled:
 	// an absent or null field must not silently disable the Account Hub (#1276).
-	AccountHubEnabled *bool `json:"accountHubEnabled"`
+	AccountHubEnabled *bool `json:"accountHubEnabled" put:"required"`
 }
 
 // NewUserDefaultRoleResponse names one role selected for every newly created user, returned on
@@ -195,14 +195,13 @@ type SettingsNewUserDefaultsResponse struct {
 }
 
 // UpdateSettingsNewUserDefaultsRequest replaces both new-user default sets atomically (#1122
-// decision 8). ExpectedRoleIDs and ExpectedGroupIDs are both required on the wire ([] for an
-// empty original set; absent or null is refused 400), while omitted or null RoleIDs or GroupIDs
-// represent no desired entries of that kind.
+// decision 8). All four lists are required on the wire ([] for an empty set; absent or null is
+// refused 400) (#1318).
 type UpdateSettingsNewUserDefaultsRequest struct {
-	RoleIDs          []int64 `json:"roleIds"`
-	GroupIDs         []int64 `json:"groupIds"`
-	ExpectedRoleIDs  []int64 `json:"expectedRoleIds"`
-	ExpectedGroupIDs []int64 `json:"expectedGroupIds"`
+	RoleIDs          []int64 `json:"roleIds" put:"required"`
+	GroupIDs         []int64 `json:"groupIds" put:"required"`
+	ExpectedRoleIDs  []int64 `json:"expectedRoleIds" put:"required"`
+	ExpectedGroupIDs []int64 `json:"expectedGroupIds" put:"required"`
 }
 
 // SettingsEmailResponse represents the email/SMTP settings returned by the API
@@ -222,15 +221,15 @@ type SettingsEmailResponse struct {
 // it; the two together are refused, and so is a host change while a password is stored that carries
 // neither (#410).
 type UpdateSettingsEmailRequest struct {
-	SMTPEnabled       bool   `json:"smtpEnabled"`
-	SMTPHost          string `json:"smtpHost"`
-	SMTPPort          int    `json:"smtpPort"`
-	SMTPUsername      string `json:"smtpUsername"`
-	SMTPPassword      string `json:"smtpPassword"`
-	ClearSMTPPassword bool   `json:"clearSmtpPassword"`
-	SMTPEncryption    string `json:"smtpEncryption"`
-	SMTPFromName      string `json:"smtpFromName"`
-	SMTPFromEmail     string `json:"smtpFromEmail"`
+	SMTPEnabled       bool   `json:"smtpEnabled" put:"required"`
+	SMTPHost          string `json:"smtpHost" put:"conditional"`
+	SMTPPort          int    `json:"smtpPort" put:"conditional"`
+	SMTPUsername      string `json:"smtpUsername" put:"conditional"`
+	SMTPPassword      string `json:"smtpPassword" put:"optional"`
+	ClearSMTPPassword bool   `json:"clearSmtpPassword" put:"optional"`
+	SMTPEncryption    string `json:"smtpEncryption" put:"conditional"`
+	SMTPFromName      string `json:"smtpFromName" put:"conditional"`
+	SMTPFromEmail     string `json:"smtpFromEmail" put:"conditional"`
 }
 
 // SettingsTurnstileResponse is the Cloudflare Turnstile challenge's settings as the admin API
@@ -247,10 +246,10 @@ type SettingsTurnstileResponse struct {
 // ClearTurnstileSecretKey removes it; the two together are refused, and so is a site key change
 // while a secret is stored that carries neither (#642 decision 11).
 type UpdateSettingsTurnstileRequest struct {
-	TurnstileEnabled        bool   `json:"turnstileEnabled"`
-	TurnstileSiteKey        string `json:"turnstileSiteKey"`
-	TurnstileSecretKey      string `json:"turnstileSecretKey"`
-	ClearTurnstileSecretKey bool   `json:"clearTurnstileSecretKey"`
+	TurnstileEnabled        bool   `json:"turnstileEnabled" put:"required"`
+	TurnstileSiteKey        string `json:"turnstileSiteKey" put:"required"`
+	TurnstileSecretKey      string `json:"turnstileSecretKey" put:"optional"`
+	ClearTurnstileSecretKey bool   `json:"clearTurnstileSecretKey" put:"optional"`
 }
 
 // SendTestEmailRequest is used by the admin API to trigger a test email
@@ -278,20 +277,20 @@ type SettingsSessionsResponse struct {
 
 // UpdateSettingsSessionsRequest contains session-related settings fields for update
 type UpdateSettingsSessionsRequest struct {
-	UserSessionIdleTimeoutInSeconds int `json:"userSessionIdleTimeoutInSeconds"`
-	UserSessionMaxLifetimeInSeconds int `json:"userSessionMaxLifetimeInSeconds"`
+	UserSessionIdleTimeoutInSeconds int `json:"userSessionIdleTimeoutInSeconds" put:"required"`
+	UserSessionMaxLifetimeInSeconds int `json:"userSessionMaxLifetimeInSeconds" put:"required"`
 	// MaxUserSessionsPerUser is required on the wire. It is a pointer because 0 is a valid cap, no
 	// limit, so an absent or null field must be told from 0 to be refused rather than turn the cap
 	// off for a caller that does not know the field (#564 decision 6).
-	MaxUserSessionsPerUser *int `json:"maxUserSessionsPerUser"`
+	MaxUserSessionsPerUser *int `json:"maxUserSessionsPerUser" put:"required"`
 	// KeepSignedIn is required on the wire, one of "always", "ask" and "never": a caller that does
 	// not know the field must not choose for the deployment by omission (#743 decision 4).
-	KeepSignedIn string `json:"keepSignedIn"`
+	KeepSignedIn string `json:"keepSignedIn" put:"required"`
 	// KeepSignedInIdleTimeoutInSeconds and KeepSignedInMaxLifetimeInSeconds are required on the
 	// wire: pointers so an absent or null field is refused as missing rather than read as 0 (#1107
 	// decision 4).
-	KeepSignedInIdleTimeoutInSeconds *int `json:"keepSignedInIdleTimeoutInSeconds"`
-	KeepSignedInMaxLifetimeInSeconds *int `json:"keepSignedInMaxLifetimeInSeconds"`
+	KeepSignedInIdleTimeoutInSeconds *int `json:"keepSignedInIdleTimeoutInSeconds" put:"required"`
+	KeepSignedInMaxLifetimeInSeconds *int `json:"keepSignedInMaxLifetimeInSeconds" put:"required"`
 }
 
 // SettingsRememberBrowserResponse represents the remembered-browser policy settings returned by
@@ -306,9 +305,9 @@ type SettingsRememberBrowserResponse struct {
 // Enabled and LifetimeDays are required. Pointers distinguish omitted fields from false or zero.
 type UpdateSettingsRememberBrowserRequest struct {
 	// Older callers omit this field and preserve the existing policy.
-	AdminVerification *string `json:"adminVerification,omitempty"`
-	Enabled           *bool   `json:"enabled"`
-	LifetimeDays      *int    `json:"lifetimeDays"`
+	AdminVerification *string `json:"adminVerification,omitempty" put:"optional"`
+	Enabled           *bool   `json:"enabled" put:"required"`
+	LifetimeDays      *int    `json:"lifetimeDays" put:"required"`
 }
 
 // SignInMethodResponse describes one registered sign-in method and its current deployment
@@ -355,8 +354,8 @@ type SettingsSignInMethodsResponse struct {
 // UpdateSettingsSignInMethodsRequest replaces both ordered deployment sign-in method lists on
 // PUT /api/v1/admin/settings/sign-in-methods (#1110 decision 6).
 type UpdateSettingsSignInMethodsRequest struct {
-	Level1 []string `json:"level1"`
-	Level2 []string `json:"level2"`
+	Level1 []string `json:"level1" put:"required"`
+	Level2 []string `json:"level2" put:"required"`
 }
 
 // SettingsTokensResponse represents the token settings returned by the API
@@ -370,11 +369,11 @@ type SettingsTokensResponse struct {
 
 // UpdateSettingsTokensRequest contains token-related global settings fields for update
 type UpdateSettingsTokensRequest struct {
-	TokenExpirationInSeconds                int  `json:"tokenExpirationInSeconds"`
-	RefreshTokenOfflineIdleTimeoutInSeconds int  `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
-	RefreshTokenOfflineMaxLifetimeInSeconds int  `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
-	IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
-	IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
+	TokenExpirationInSeconds                int  `json:"tokenExpirationInSeconds" put:"required"`
+	RefreshTokenOfflineIdleTimeoutInSeconds int  `json:"refreshTokenOfflineIdleTimeoutInSeconds" put:"required"`
+	RefreshTokenOfflineMaxLifetimeInSeconds int  `json:"refreshTokenOfflineMaxLifetimeInSeconds" put:"required"`
+	IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken" put:"required"`
+	IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken" put:"required"`
 }
 
 // SettingsAuditLogsResponse represents the audit log settings returned by the API
@@ -386,9 +385,9 @@ type SettingsAuditLogsResponse struct {
 
 // UpdateSettingsAuditLogsRequest contains audit log settings fields for update
 type UpdateSettingsAuditLogsRequest struct {
-	AuditLogsInConsoleEnabled  bool `json:"auditLogsInConsoleEnabled"`
-	AuditLogsInDatabaseEnabled bool `json:"auditLogsInDatabaseEnabled"`
-	AuditLogRetentionDays      int  `json:"auditLogRetentionDays"`
+	AuditLogsInConsoleEnabled  bool `json:"auditLogsInConsoleEnabled" put:"required"`
+	AuditLogsInDatabaseEnabled bool `json:"auditLogsInDatabaseEnabled" put:"required"`
+	AuditLogRetentionDays      int  `json:"auditLogRetentionDays" put:"required"`
 }
 
 // SettingsSigningKeyResponse represents a public view of a signing key
@@ -413,8 +412,8 @@ type GetSettingsKeysResponse struct {
 
 // SettingsSignInIdentifier is the complete GET and PUT contract.
 type UpdateSettingsSignInIdentifierRequest struct {
-	SignInIdentifier string `json:"signInIdentifier"`
-	EmailCollection  string `json:"emailCollection"`
+	SignInIdentifier string `json:"signInIdentifier" put:"required"`
+	EmailCollection  string `json:"emailCollection" put:"required"`
 }
 
 type SettingsSignInIdentifierResponse struct {

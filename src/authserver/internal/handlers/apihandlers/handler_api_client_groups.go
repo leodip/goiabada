@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -126,21 +125,17 @@ func HandleClientGroupsPut(database clientGroupsDatabase, auditLogger AuditLogge
 		}
 
 		var request api.UpdateClientGroupsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&request); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedGroupIds": validationRequiredField("expectedGroupIds", "expectedGroupIds is required: send the group ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 
 		// Refused on the body alone, before deduplication or any query, matching PUT /users/{id}/groups.
 		if len(request.GroupIDs) > maxGroupIDsPerRequest {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientGroupsTooMany, nil))
-			return
-		}
-
-		// The set as the caller loaded it, required as on every list save: absent or null decodes
-		// to nil and is refused, [] means the caller read no memberships (#428).
-		if request.ExpectedGroupIDs == nil {
-			writeJSONError(w, "expectedGroupIds is required: send the group ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
 			return
 		}
 

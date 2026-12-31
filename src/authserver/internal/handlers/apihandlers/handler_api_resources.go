@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -238,9 +239,14 @@ func HandleResourceUpdatePut(
 			api.UpdateResourceRequest
 			ExpectedSettings json.RawMessage `json:"expectedSettings"`
 		}
-		rootObj, decodeErr := decodeStrictJSONBody(r, &rawReq)
-		if decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		rootObj, ok := decodePutBody(w, r, &rawReq, putDecodeOptions{
+			schemaType: reflect.TypeOf(api.UpdateResourceRequest{}),
+			skipFields: map[string]bool{"expectedSettings": true},
+			missingRefusals: map[string]putFieldRefusal{
+				"resourceIdentifier": localizedRequiredField(i18n.ErrCodeResourceIdentifierRequired, "resourceIdentifier"),
+			},
+		})
+		if !ok {
 			return
 		}
 		updateReq := rawReq.UpdateResourceRequest
@@ -253,7 +259,7 @@ func HandleResourceUpdatePut(
 
 		// Validate identifier present
 		if strings.TrimSpace(updateReq.ResourceIdentifier) == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeResourceIdentifierRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeResourceIdentifierRequired, nil), "resourceIdentifier"))
 			return
 		}
 

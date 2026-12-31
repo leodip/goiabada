@@ -26,7 +26,8 @@ type publicSettingsDatabase interface {
 // HandlePublicSettingsGet answers GET /api/public/settings, which needs no authentication: the
 // settings the admin console needs before anyone holds a token, the application name, whether SMTP
 // is configured, the issuer, the brand the console draws its pages in, the stored password policy's
-// rules, whether users may delete their own account and the sixteen administrative scopes that open
+// rules, the sign-in identifier, the email collection setting, whether the Account Hub is on,
+// whether users may delete their own account and the sixteen administrative scopes that open
 // the Admin API, as JSON, or the API's JSON 500 when the settings row cannot be read (#279 decision
 // 17, #1131 decision 10). openapi.yaml describes it as getPublicSettings (#783). Every answer is
 // no-store, which the branch it is registered on writes ahead of its chain (#825 decision 3).
