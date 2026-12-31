@@ -104,43 +104,32 @@ func (r ListRequest) validate() error {
 	return nil
 }
 
-// forgetDatabase is the narrow port required by ForgetOneTx and ForgetAllTx inside a caller-owned
-// transaction.
+// forgetDatabase is the narrow port required by ForgetTx inside a caller-owned transaction.
 type forgetDatabase interface {
-	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error)
 	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
 }
 
-// forgetTxDatabase adds RunInTransaction for ForgetOne and ForgetAll when the operation owns its
-// transaction.
-type forgetTxDatabase interface {
-	forgetDatabase
-	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
-}
-
-// ForgetOneResult is the safe outcome of forgetting one remembered browser by owner and
-// management ID (#1169 decision 7).
-//
-// Malformed, missing, foreign, and already-forgotten IDs all return the identical zero value
-// (Changed == false, Reason == ChangeReasonNone, ManagementID == "") so callers and audit logs
-// never distinguish a foreign entry from a nonexistent or malformed one.
-type ForgetOneResult struct {
-	Changed      bool
-	Reason       ChangeReason
+// ForgetRequest names the locked owner and whether to forget all of their remembered browsers
+// (All == true) or one entry by canonical management ID (All == false) (#1169 decision 7, #1320).
+type ForgetRequest struct {
+	UserID       int64
+	All          bool
 	ManagementID string
 }
 
-// ForgetAllResult is the safe outcome of forgetting all remembered browsers for an owner
-// (#1169 decision 7).
+// ForgetResult is the safe outcome of forgetting one or all remembered browsers for a locked owner
+// (#1169 decision 7, #1320).
 //
-// When no rows belonged to the owner, Changed is false, Reason is ChangeReasonNone, and
-// ForgottenCount is 0. When one or more rows (active or stale) were physically deleted, Changed
-// is true, Reason is ChangeReasonForgottenAll, and ForgottenCount is the committed row count.
-type ForgetAllResult struct {
-	Changed        bool
-	Reason         ChangeReason
-	ForgottenCount int64
+// For single-entry forgets, malformed, missing, foreign, and already-forgotten IDs all return the
+// identical zero value (Changed == false, Reason == ChangeReasonNone, AffectedCount == 0) so
+// callers and audit logs never distinguish a foreign entry from a nonexistent or malformed one.
+// When one or more rows (active or stale) were physically deleted, Changed is true, Reason is
+// ChangeReasonForgotten or ChangeReasonForgottenAll, and AffectedCount is the deleted row count.
+type ForgetResult struct {
+	Changed       bool
+	Reason        ChangeReason
+	AffectedCount int64
 }
 
 // ListActiveEntriesTx returns the owner's currently active remembered-browser entries inside tx,
@@ -257,118 +246,50 @@ func ListActiveEntries(ctx context.Context, db listTxDatabase, req ListRequest) 
 	return committed, nil
 }
 
-// ForgetOneTx physically deletes one remembered-browser entry owned by userID (active or stale)
-// inside tx under the owner's lock without terminating any user session (#1169 decision 7).
-func ForgetOneTx(ctx context.Context, db forgetDatabase, tx *sql.Tx, userID int64, managementID string) (ForgetOneResult, error) {
+// ForgetTx physically deletes one remembered-browser entry (req.All == false) or every entry
+// (req.All == true) owned by req.UserID (active and stale alike) inside tx without terminating any
+// user session (#1169 decision 7, #1320). Callers must lock req.UserID via AcquireLocksTx before
+// calling ForgetTx; an unlocked owner is refused with ErrMissingEligibilityFacts.
+func ForgetTx(ctx context.Context, db forgetDatabase, tx *sql.Tx, locks AcquiredLocks, req ForgetRequest) (ForgetResult, error) {
 	if tx == nil {
-		return ForgetOneResult{}, errs.Wrap(ErrMissingEligibilityFacts, "forgetting a remembered browser requires a transaction")
+		return ForgetResult{}, errs.Wrap(ErrMissingEligibilityFacts, "forgetting remembered browsers requires a transaction")
 	}
-	if userID <= 0 {
-		return ForgetOneResult{}, errs.Wrap(ErrMissingEligibilityFacts, "user id must be greater than 0")
+	if req.UserID <= 0 {
+		return ForgetResult{}, errs.Wrap(ErrMissingEligibilityFacts, "user id must be greater than 0")
 	}
-	if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
-		return ForgetOneResult{}, nil
+	if !slices.Contains(locks.UserOrder, req.UserID) {
+		return ForgetResult{}, errs.Wrap(ErrMissingEligibilityFacts, "owner must be locked via AcquireLocksTx before forgetting remembered browsers")
 	}
-
-	user, err := db.GetUserByIDForUpdate(ctx, tx, userID)
+	if locks.User(req.UserID) == nil {
+		return ForgetResult{}, nil
+	}
+	if req.All {
+		deletedCount, err := db.DeleteRememberedBrowsersByUserID(ctx, tx, req.UserID)
+		if err != nil {
+			return ForgetResult{}, err
+		}
+		if deletedCount == 0 {
+			return ForgetResult{}, nil
+		}
+		return ForgetResult{
+			Changed:       true,
+			Reason:        ChangeReasonForgottenAll,
+			AffectedCount: deletedCount,
+		}, nil
+	}
+	if !record.IsCanonicalRememberedBrowserManagementID(req.ManagementID) {
+		return ForgetResult{}, nil
+	}
+	deleted, err := db.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, req.UserID, req.ManagementID)
 	if err != nil {
-		return ForgetOneResult{}, err
-	}
-	if user == nil {
-		return ForgetOneResult{}, nil
-	}
-
-	deleted, err := db.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, userID, managementID)
-	if err != nil {
-		return ForgetOneResult{}, err
+		return ForgetResult{}, err
 	}
 	if !deleted {
-		return ForgetOneResult{}, nil
+		return ForgetResult{}, nil
 	}
-	return ForgetOneResult{
-		Changed:      true,
-		Reason:       ChangeReasonForgotten,
-		ManagementID: managementID,
+	return ForgetResult{
+		Changed:       true,
+		Reason:        ChangeReasonForgotten,
+		AffectedCount: 1,
 	}, nil
-}
-
-// ForgetOne physically deletes one remembered-browser entry owned by userID in a dedicated
-// transaction, returning only the committing attempt's safe outcome (#1169 decision 7).
-func ForgetOne(ctx context.Context, db forgetTxDatabase, userID int64, managementID string) (ForgetOneResult, error) {
-	if userID <= 0 {
-		return ForgetOneResult{}, errs.Wrap(ErrMissingEligibilityFacts, "user id must be greater than 0")
-	}
-	if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
-		return ForgetOneResult{}, nil
-	}
-
-	var committed ForgetOneResult
-	err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		committed = ForgetOneResult{}
-		attempt, forgetErr := ForgetOneTx(ctx, db, tx, userID, managementID)
-		if forgetErr != nil {
-			return forgetErr
-		}
-		committed = attempt
-		return nil
-	})
-	if err != nil {
-		return ForgetOneResult{}, err
-	}
-	return committed, nil
-}
-
-// ForgetAllTx physically deletes every remembered-browser entry owned by userID (active and stale
-// alike) inside tx under the owner's lock without terminating any user session (#1169 decision 7).
-func ForgetAllTx(ctx context.Context, db forgetDatabase, tx *sql.Tx, userID int64) (ForgetAllResult, error) {
-	if tx == nil {
-		return ForgetAllResult{}, errs.Wrap(ErrMissingEligibilityFacts, "forgetting remembered browsers requires a transaction")
-	}
-	if userID <= 0 {
-		return ForgetAllResult{}, errs.Wrap(ErrMissingEligibilityFacts, "user id must be greater than 0")
-	}
-
-	user, err := db.GetUserByIDForUpdate(ctx, tx, userID)
-	if err != nil {
-		return ForgetAllResult{}, err
-	}
-	if user == nil {
-		return ForgetAllResult{}, nil
-	}
-
-	deletedCount, err := db.DeleteRememberedBrowsersByUserID(ctx, tx, userID)
-	if err != nil {
-		return ForgetAllResult{}, err
-	}
-	if deletedCount == 0 {
-		return ForgetAllResult{}, nil
-	}
-	return ForgetAllResult{
-		Changed:        true,
-		Reason:         ChangeReasonForgottenAll,
-		ForgottenCount: deletedCount,
-	}, nil
-}
-
-// ForgetAll physically deletes every remembered-browser entry owned by userID in a dedicated
-// transaction, returning only the committing attempt's safe outcome (#1169 decision 7).
-func ForgetAll(ctx context.Context, db forgetTxDatabase, userID int64) (ForgetAllResult, error) {
-	if userID <= 0 {
-		return ForgetAllResult{}, errs.Wrap(ErrMissingEligibilityFacts, "user id must be greater than 0")
-	}
-
-	var committed ForgetAllResult
-	err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		committed = ForgetAllResult{}
-		attempt, forgetErr := ForgetAllTx(ctx, db, tx, userID)
-		if forgetErr != nil {
-			return forgetErr
-		}
-		committed = attempt
-		return nil
-	})
-	if err != nil {
-		return ForgetAllResult{}, err
-	}
-	return committed, nil
 }

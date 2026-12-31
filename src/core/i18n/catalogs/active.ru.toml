@@ -3373,7 +3373,6 @@
 "js.duration.no_unit_fit_inherit" = "Ни одно положительное целое число не подходит для этой единицы (максимум: {{exactMax}}). Выберите меньшую единицу или введите 0 для глобальной настройки."
 "js.duration.cannot_convert" = "Значение {{value}} нельзя точно перевести в единицу {{toUnit}}. Очистите поле, выберите {{toUnit}} и введите новое число."
 "js.duration.converted" = "Переведено в {{value}}."
-"js.email_verification.wait" = "До следующего запроса кода: {{wait}}."
 "js.combobox.results.one" = "{{count}} совпадение"
 "js.combobox.results.few" = "{{count}} совпадения"
 "js.combobox.results.many" = "{{count}} совпадений"

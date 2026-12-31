@@ -315,7 +315,7 @@ const (
 	// (policy_disabled, with no user_id), on sign-in replacement or cap eviction (replaced or
 	// evicted, standing even when browser save fails), or on user-wide security changes
 	// (password_change, password_reset, admin_password_set, account_disabled, recovery_command,
-	// authenticator_removed, account_deleted, or user_revoked). Only a cross-account replacement
+	// authenticator_removed, or account_deleted). Only a cross-account replacement
 	// may carry initiating_user_id in details, which both personal-data downloads strip.
 	EventRememberedBrowserForgotten = "remembered_browser_forgotten"
 	// EventRememberedBrowserExpiryShortened records a committed global remembered-browser lifetime
@@ -897,13 +897,13 @@ const (
 	AuthFailedOTPClockAhead = "clock_ahead"
 )
 
-// The reason field of EventRateLimitExceeded, written when a capped per-email limiter refuses an
-// uncounted address because its current window is full. Stored data like the event names: a
+// The reason field of EventRateLimitExceeded, written when a capped per-identifier limiter refuses
+// an uncounted identifier because its current window is full. Stored data like the event names: a
 // consumer filters on these strings, so a value here cannot change.
 const (
-	// RateLimitExceededLimiterFull records that a capped per-email limiter (forgot_pwd_email or
-	// register_email) already holds its per-window entry cap (100,000 distinct addresses) and
-	// refused a request for an address not yet counted in the current window (#950 decision 5).
+	// RateLimitExceededLimiterFull records that a capped per-identifier limiter (forgot_pwd_email or
+	// register_email) already holds its per-window entry cap (100,000 distinct identifiers) and
+	// refused a request for an identifier not yet counted in the current window (#950 decision 5).
 	RateLimitExceededLimiterFull = "limiter_full"
 )
 
@@ -963,7 +963,6 @@ const (
 	RememberedBrowserReasonRecoveryCommand      = "recovery_command"
 	RememberedBrowserReasonAuthenticatorRemoved = "authenticator_removed"
 	RememberedBrowserReasonAccountDeleted       = "account_deleted"
-	RememberedBrowserReasonUserRevoked          = "user_revoked"
 )
 
 // EventTypes returns the canonical list of audit event names, which the admin console's

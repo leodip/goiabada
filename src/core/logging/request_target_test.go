@@ -663,8 +663,8 @@ func TestQueryEscapedLen_MatchesTheStandardLibrary(t *testing.T) {
 func TestPathEscapedLen_MatchesTheStandardLibrary(t *testing.T) {
 	// "a"+c rather than c alone, because EscapedPath answers "*" for a path of
 	// exactly "*" without escaping it, which would make one byte look safe when
-	// the escaper renders it as %2A. escapedPathForLog carries that special case
-	// separately and TestEscapedPathForLog_MatchesEscapedPath covers it.
+	// the escaper renders it as %2A. pathForLog carries that special case
+	// separately and TestPathForLog_MatchesEscapedPath covers it.
 	for b := 0; b < 256; b++ {
 		s := "a" + string([]byte{byte(b)})
 		escaped := (&url.URL{Path: s}).EscapedPath()
@@ -739,7 +739,7 @@ func assertRendersLikeEscapedPath(t *testing.T, u *url.URL, label string, limits
 
 	want := u.EscapedPath()
 	for _, limit := range limits {
-		head, total := escapedPathForLog(u, limit)
+		head, total := pathForLog(u, limit)
 
 		assert.Equal(t, len(want), total,
 			"%s at limit %d: Path=%q RawPath=%q", label, limit, u.Path, u.RawPath)
@@ -748,7 +748,7 @@ func assertRendersLikeEscapedPath(t *testing.T, u *url.URL, label string, limits
 	}
 }
 
-func TestEscapedPathForLog_MatchesEscapedPath(t *testing.T) {
+func TestPathForLog_MatchesEscapedPath(t *testing.T) {
 	for i, u := range pathCorpus() {
 		assertRendersLikeEscapedPath(t, u, fmt.Sprintf("corpus row %d", i))
 	}
@@ -758,7 +758,7 @@ func TestEscapedPathForLog_MatchesEscapedPath(t *testing.T) {
 // ones nobody thought of, which is what the RawPath branch needs: whether a
 // given RawPath is a valid encoding of a given Path is a property of two strings
 // at once, and the accepting and rejecting cases are one byte apart.
-func TestEscapedPathForLog_MatchesEscapedPathOnRandomInput(t *testing.T) {
+func TestPathForLog_MatchesEscapedPathOnRandomInput(t *testing.T) {
 	// A fixed seed, so a failure is reproducible and the suite cannot go flaky.
 	random := rand.New(rand.NewSource(159))
 	// Bytes chosen to land on every decision in the two escapers: escaped and

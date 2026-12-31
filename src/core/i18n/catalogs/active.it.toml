@@ -3295,7 +3295,6 @@
 "js.duration.no_unit_fit_inherit" = "Nessun numero intero positivo rientra in questa unità (massimo: {{exactMax}}). Scegli un'unità più piccola o inserisci 0 per usare l'impostazione globale."
 "js.duration.cannot_convert" = "{{value}} non può essere convertito in {{toUnit}}. Cancella il valore, scegli {{toUnit}} e inserisci un nuovo numero."
 "js.duration.converted" = "Convertito in {{value}}."
-"js.email_verification.wait" = "Attendi {{wait}} prima di richiedere un altro codice."
 "js.combobox.results.one" = "{{count}} risultato"
 "js.combobox.results.other" = "{{count}} risultati"
 "js.row_description.show_more" = "Mostra di più"

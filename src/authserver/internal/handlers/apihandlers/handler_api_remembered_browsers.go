@@ -415,13 +415,17 @@ func handleUserRememberedBrowserForget(
 			}
 		}
 
-		affected, delErr := executeRememberedBrowserForgetTx(r.Context(), database, tx, lockedOwner.ID, forgetAll, managementID)
+		forgetRes, delErr := rememberedbrowser.ForgetTx(r.Context(), database, tx, acquired, rememberedbrowser.ForgetRequest{
+			UserID:       lockedOwner.ID,
+			All:          forgetAll,
+			ManagementID: managementID,
+		})
 		if delErr != nil {
 			return delErr
 		}
 		committed = rememberedBrowserForgetOutcome{
 			ownerID:       lockedOwner.ID,
-			affectedCount: affected,
+			affectedCount: forgetRes.AffectedCount,
 		}
 		return nil
 	})
@@ -444,30 +448,6 @@ func handleUserRememberedBrowserForget(
 	}
 
 	writeJSON(w, r, http.StatusOK, api.SuccessResponse{Success: true})
-}
-
-func executeRememberedBrowserForgetTx(
-	ctx context.Context,
-	database rememberedBrowsersWriteDatabase,
-	tx *sql.Tx,
-	ownerID int64,
-	forgetAll bool,
-	managementID string,
-) (int64, error) {
-	if forgetAll {
-		return database.DeleteRememberedBrowsersByUserID(ctx, tx, ownerID)
-	}
-	if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
-		return 0, nil
-	}
-	deleted, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, ownerID, managementID)
-	if err != nil {
-		return 0, err
-	}
-	if !deleted {
-		return 0, nil
-	}
-	return 1, nil
 }
 
 func resolveForgetLockClientID(ctx context.Context, database liveness.Database, r *http.Request, jwtToken oauth.JWTToken) (int64, error) {

@@ -700,7 +700,7 @@ Legacy flow returning tokens directly in redirect URI fragment. **Deprecated in 
 - Disabled by default. Enable via `Settings.ImplicitFlowEnabled` or `Client.ImplicitGrantEnabled`;
   existing implicit-flow access tokens are also refused by `liveness.AccessToken` while the
   client's resolved implicit setting is off (#968)
-- Security risk: Tokens exposed in browser history/Referer headers
+- Security risk: Tokens exposed in browser history and to every script on the page
 - Implementation: `handler_auth_issue.go`, `authflow/issuance.go`, `issuance/grant_implicit.go`,
   `protocolvalidation/authorize_validator.go`
 
@@ -1835,15 +1835,15 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   never used, and effective `ExpiresAt`) (#1169 decision 7). When `SettingsID > 0`, both entry
   points derive and validate the enabled flag and lifetime cap from the locked settings row rather
   than short-circuiting on a stale `ListRequest.Policy`.
-- **Idempotent owner revocation and safe outcomes**: `ForgetOne`/`ForgetOneTx` and
-  `ForgetAll`/`ForgetAllTx` acquire the owner lock (`GetUserByIDForUpdate`) and physically delete
-  matching rows — active and stale alike — without terminating or modifying any user session.
-  Malformed management IDs are rejected before database queries and return the identical zero
-  no-change `ForgetOneResult{}` as missing, foreign, and repeated IDs so cross-account facts stay
-  isolated. Only effective committed changes populate `ChangeReason` (`forgotten` or
-  `forgotten_all`) alongside `ManagementID` or `ForgottenCount`; owned-transaction wrappers rebuild
-  attempt-local state inside `RunInTransaction` and return results only after commit so callers in
-  #1170 can emit trusted audit events (#1169 decision 7).
+- **Idempotent owner revocation and safe outcomes**: `ForgetTx` takes `AcquiredLocks` from
+  `AcquireLocksTx`, refuses an owner who was not locked, and physically deletes either one entry
+  (`All: false`) or every entry (`All: true`) for that owner — active and stale alike — without
+  terminating or modifying any user session. Malformed management IDs are rejected before database
+  queries and return the identical zero no-change `ForgetResult{}` as missing, foreign, and
+  repeated IDs so cross-account facts stay isolated. Only effective committed changes populate
+  `ChangeReason` (`forgotten` or `forgotten_all`) alongside a positive `AffectedCount`; callers
+  rebuild attempt-local state inside `RunInTransaction` and emit audit events only after commit
+  (#1169 decision 7, #1170, #1320).
 
 ### Opt-in confirmation, predecessor rotation, and #1172 composition
 - **Pre-transaction predecessor hint**: Before opening the binding transaction, callers pass any
@@ -2162,8 +2162,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   - `remembered_browser_used` (`reason`: `code_skipped`)
   - `remembered_browser_forgotten` (`reason`: `forgotten`, `forgotten_all`, `replaced`, `evicted`,
     `policy_disabled`, `password_change`, `password_reset`, `admin_password_set`,
-    `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted`, or
-    `user_revoked`)
+    `account_disabled`, `recovery_command`, `authenticator_removed`, or `account_deleted`)
   - `remembered_browser_expiry_shortened` (`reason`: `policy_shortened`)
   - `actor_source` values: `self` (user-bound Account API), `administrator` (user-bound Admin API,
     even on oneself), `client` (machine grants), `recovery_command` (operator recovery),
@@ -2181,14 +2180,14 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     nothing on rollback, uncertain commit, or zero rows).
   - `LogOwnerForgotten`: emits one owner-scoped `remembered_browser_forgotten` summary for a
     positive committed removal count.
-  - `LogSignInOptInOutcome` and `LogSignInSkipOutcome` (shared `#1172` decision 9 handoff):
-    creation requires a committed `OptInResult.Created`, successful browser save, and cookie
-    publication, and stays free of cross-account links; committed replacements and cap evictions
-    stand and are summarized per `(owner, cause)` even when browser save or cookie publication
-    fails; cross-owner replacement is attributed to the displaced owner (`user_id`) with
+  - `LogSignInRemovals`, `LogCreated`, and `LogUsed` (shared `#1172` decision 9 handoff):
+    `LogCreated` requires a committed `OptInResult.Created`, successful browser save, and cookie
+    publication, and stays free of cross-account links; `LogSignInRemovals` summarizes committed
+    replacements and cap evictions per `(owner, cause)` even when browser save or cookie publication
+    fails, attributing cross-owner replacement to the displaced owner (`user_id`) with
     `actor_source: "sign_in"` and a separate internal `initiating_user_id` in details, which
     `userexport.Build` strips in both Admin and Account personal-data downloads (failing closed on
-    unparseable `remembered_browser_forgotten` details); a confirmed new skip is audited after
+    unparseable `remembered_browser_forgotten` details); `LogUsed` audits a confirmed new skip after
     browser save succeeds even if `PublishSkipLastUse` fails; SSO reuse (`ConfirmSkipReuseTx` /
     `SkipReuseResult`) emits no `remembered_browser_used` event.
 

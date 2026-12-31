@@ -3271,7 +3271,6 @@
 "js.duration.no_unit_fit_inherit" = "Tidak ada bilangan bulat positif yang sesuai dalam satuan ini (maksimum: {{exactMax}}). Pilih satuan yang lebih kecil, atau masukkan 0 untuk menggunakan pengaturan global."
 "js.duration.cannot_convert" = "{{value}} tidak dapat dikonversi ke {{toUnit}}. Hapus jumlahnya, pilih {{toUnit}}, lalu masukkan angka baru."
 "js.duration.converted" = "Dikonversi ke {{value}}."
-"js.email_verification.wait" = "Tunggu {{wait}} sebelum meminta kode lain."
 "js.combobox.results.other" = "{{count}} hasil"
 "js.row_description.show_more" = "Tampilkan lebih banyak"
 "js.row_description.show_less" = "Tampilkan lebih sedikit"

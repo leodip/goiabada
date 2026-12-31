@@ -241,7 +241,7 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 
 		// Forget entry, then attempt a later bookkeeping report: must never resurrect the forgotten row.
 		resAfterForget := confirmAt(tSkip2.Add(time.Minute))
-		fRes, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, entry.ManagementID)
+		fRes, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 		require.NoError(t, err)
 		require.True(t, fRes.Changed)
 
@@ -344,7 +344,7 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 		require.NoError(t, database.UpdateSettings(ctx, nil, settings))
 
 		// Retained cookie after forget grants nothing.
-		_, err = rememberedbrowser.ForgetOne(ctx, database, userA.ID, entryA1.ManagementID)
+		_, err = forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: userA.ID, ManagementID: entryA1.ManagementID})
 		require.NoError(t, err)
 		assert.False(t, runConfirm(userA, refA1, secretA1, true).Confirmed, "retained cookie after forget")
 
@@ -618,7 +618,7 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 		assert.True(t, checkReuse(sessA2.SessionIdentifier, secret1, true).Confirmed)
 
 		// Forgetting entry1 leaves sessA2 alive with a dangling reference that grants nothing.
-		_, err = rememberedbrowser.ForgetOne(ctx, database, userA.ID, entry1.ManagementID)
+		_, err = forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: userA.ID, ManagementID: entry1.ManagementID})
 		require.NoError(t, err)
 		danglingSess, err := database.GetUserSessionByID(ctx, nil, sessA2.ID)
 		require.NoError(t, err)
@@ -659,7 +659,7 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), forgetTx) })
 
-		fRes, err := rememberedbrowser.ForgetOneTx(ctx, db, forgetTx, owner.ID, entry.ManagementID)
+		fRes, err := forgetRememberedBrowserTxOn(ctx, db, forgetTx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 		require.NoError(t, err)
 		require.True(t, fRes.Changed)
 
@@ -750,7 +750,7 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 		require.True(t, bound)
 
 		type forgetOut struct {
-			res rememberedbrowser.ForgetOneResult
+			res rememberedbrowser.ForgetResult
 			err error
 		}
 		forgetWaiter := goBlocked(t, "forget waiting behind skip confirmation", useTx, func(reached func()) forgetOut {
@@ -761,7 +761,7 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 			}
 			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 			reached()
-			fRes, fErr := rememberedbrowser.ForgetOneTx(ctx, other, tx, owner.ID, entry.ManagementID)
+			fRes, fErr := forgetRememberedBrowserTxOn(ctx, other, tx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 			if fErr != nil {
 				return forgetOut{err: fErr}
 			}
@@ -1054,7 +1054,7 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), forgetTx) })
 
-			fRes, err := rememberedbrowser.ForgetOneTx(ctx, db, forgetTx, owner.ID, entry.ManagementID)
+			fRes, err := forgetRememberedBrowserTxOn(ctx, db, forgetTx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 			require.NoError(t, err)
 			require.True(t, fRes.Changed)
 
@@ -1096,7 +1096,7 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 			require.True(t, bRes.Updated)
 
 			type forgetOut struct {
-				res rememberedbrowser.ForgetOneResult
+				res rememberedbrowser.ForgetResult
 				err error
 			}
 			forgetWaiter := goBlocked(t, "forget delete waiting behind bookkeeping update", bookTx, func(reached func()) forgetOut {
@@ -1107,7 +1107,7 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 				}
 				defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 				reached()
-				fRes, fErr := rememberedbrowser.ForgetOneTx(ctx, other, tx, owner.ID, entry.ManagementID)
+				fRes, fErr := forgetRememberedBrowserTxOn(ctx, other, tx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 				if fErr != nil {
 					return forgetOut{err: fErr}
 				}

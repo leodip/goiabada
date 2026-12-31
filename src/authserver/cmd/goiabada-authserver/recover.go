@@ -254,7 +254,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	}
 	if len(positionals) > 0 {
 		return recoverInvocation{}, errs.Errorf("%q is not a flag recover takes as a positional "+
-			"argument: the user to recover is named with --email, and every other value comes from "+
+			"argument: the user to recover is named with --email or --username, and every other value comes from "+
 			"a flag", positionals[0])
 	}
 
@@ -602,8 +602,9 @@ type schemaWords struct {
 	newerRelease  string
 }
 
-// checkCommandSchema answers why a subcommand that writes, `recover` or `reencrypt`, must not write
-// to this database, or "" when the database records this binary's head, clean.
+// checkCommandSchema answers why a subcommand that writes, `recover`, `reencrypt`, or
+// `rotate-admin-console-secret`, must not write to this database, or "" when the database records
+// this binary's head, clean.
 func checkCommandSchema(ctx context.Context, m schemaVersionReader, words schemaWords) string {
 	version, dirty, err := m.Version(ctx)
 	switch {

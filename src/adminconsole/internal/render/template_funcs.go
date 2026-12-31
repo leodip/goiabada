@@ -31,12 +31,11 @@ import (
 // paths (#385).
 
 // jsBootstrapKeys is the catalog-key list emitted by the JSBootstrap helper.
-// Keep in sync with the admin console's scripts, utils.js, image-upload.js and
-// pages/account-email-verification.js, which are the only consumers: every key
-// consumed by t() or tFormat() in those files
-// must appear here, and every key listed here must have a corresponding entry
-// in active.en.toml. The auth server serves neither file and no longer calls
-// JSBootstrap from its layouts, its one client-side helper being
+// Keep in sync with the admin console's scripts, utils.js and image-upload.js,
+// which are the only consumers: every key consumed by t() or tFormat() in those
+// files must appear here, and every key listed here must have a corresponding
+// entry in active.en.toml. The auth server serves neither file and no longer
+// calls JSBootstrap from its layouts, its one client-side helper being
 // showModalDialog, which takes strings the server has already localized (#360).
 var jsBootstrapKeys = []string{
 	"js.error.session_expired_title",
@@ -63,7 +62,6 @@ var jsBootstrapKeys = []string{
 	"js.duration.no_unit_fit_inherit",
 	"js.duration.cannot_convert",
 	"js.duration.converted",
-	"js.email_verification.wait",
 	"js.row_description.show_more",
 	"js.row_description.show_less",
 }

@@ -244,7 +244,6 @@ func TestRememberedBrowserAuditVocabulary_StoredValues(t *testing.T) {
 		{"RecoveryCommand", RememberedBrowserReasonRecoveryCommand, "recovery_command"},
 		{"AuthenticatorRemoved", RememberedBrowserReasonAuthenticatorRemoved, "authenticator_removed"},
 		{"AccountDeleted", RememberedBrowserReasonAccountDeleted, "account_deleted"},
-		{"UserRevoked", RememberedBrowserReasonUserRevoked, "user_revoked"},
 	}
 	seenReasons := make(map[string]bool, len(reasons))
 	for _, tc := range reasons {

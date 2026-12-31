@@ -633,3 +633,32 @@ func TestLoad_RefusesAServerNameTheModeCannotCheck(t *testing.T) {
 		loadMatrix(t, map[string]string{"GOIABADA_DB_TYPE": "sqlite", "GOIABADA_DB_TLS_SERVER_NAME": "db-1.internal.example"}, nil)
 	})
 }
+
+// TestLoad_DefersDatabaseTLSChecksForDatabaseSubcommands verifies that Load leaves database TLS
+// checks to migrate, recover, reencrypt, and rotate-admin-console-secret so a --db-* flag after the
+// subcommand can settle what the environment left incompatible (#1320).
+func TestLoad_DefersDatabaseTLSChecksForDatabaseSubcommands(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent.pem")
+	env := map[string]string{
+		"GOIABADA_DB_TYPE":        "postgres",
+		"GOIABADA_DB_TLS_CA_FILE": missing,
+		"PGSSLMODE":               "verify-full",
+	}
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"migrate", []string{"migrate", "version"}},
+		{"recover", []string{"recover", "--email", "admin@example.com"}},
+		{"reencrypt", []string{"reencrypt", "--db-tls-mode=verify-full"}},
+		{"rotate-admin-console-secret", []string{"rotate-admin-console-secret", "status", "--db-tls-mode=verify-full"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, c, err := loadMatrixRefusing(t, env, tc.args)
+			require.NoError(t, err)
+			require.NotNil(t, c)
+			assert.Equal(t, tc.args, c.Args)
+		})
+	}
+}

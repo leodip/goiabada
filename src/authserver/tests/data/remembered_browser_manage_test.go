@@ -325,6 +325,31 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 	})
 }
 
+func forgetRememberedBrowserTxOn(ctx context.Context, db data.Database, tx *sql.Tx, req rememberedbrowser.ForgetRequest) (rememberedbrowser.ForgetResult, error) {
+	locks, err := rememberedbrowser.AcquireLocksTx(ctx, db, tx, rememberedbrowser.LockRequest{UserIDs: []int64{req.UserID}})
+	if err != nil {
+		return rememberedbrowser.ForgetResult{}, err
+	}
+	return rememberedbrowser.ForgetTx(ctx, db, tx, locks, req)
+}
+
+func forgetRememberedBrowserOn(ctx context.Context, db data.Database, req rememberedbrowser.ForgetRequest) (rememberedbrowser.ForgetResult, error) {
+	var committed rememberedbrowser.ForgetResult
+	err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		committed = rememberedbrowser.ForgetResult{}
+		res, forgetErr := forgetRememberedBrowserTxOn(ctx, db, tx, req)
+		if forgetErr != nil {
+			return forgetErr
+		}
+		committed = res
+		return nil
+	})
+	if err != nil {
+		return rememberedbrowser.ForgetResult{}, err
+	}
+	return committed, nil
+}
+
 func TestRememberedBrowser_ForgetOneAndForgetAll_PrivacyIdempotencySessionsAndRollback(t *testing.T) {
 	ctx := context.Background()
 	owner := createEligibleOTPUserOn(t, database)
@@ -354,86 +379,86 @@ func TestRememberedBrowser_ForgetOneAndForgetAll_PrivacyIdempotencySessionsAndRo
 	}))
 
 	// 1. Foreign, unknown, and malformed IDs produce the exact same no-change outcome and leave rows intact.
-	resForeign, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, otherEntry.ManagementID)
+	resForeign, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: otherEntry.ManagementID})
 	require.NoError(t, err)
-	assert.Equal(t, rememberedbrowser.ForgetOneResult{}, resForeign)
+	assert.Equal(t, rememberedbrowser.ForgetResult{}, resForeign)
 	assert.True(t, rememberedBrowserExists(t, otherEntry.ID), "foreign entry must remain intact")
 
-	resUnknown, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, newTestManagementID())
+	resUnknown, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: newTestManagementID()})
 	require.NoError(t, err)
 	assert.Equal(t, resForeign, resUnknown)
 
-	resMalformed, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, strings.ToUpper(active1.ManagementID))
+	resMalformed, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: strings.ToUpper(active1.ManagementID)})
 	require.NoError(t, err)
 	assert.Equal(t, resForeign, resMalformed)
 
 	// 2. Forget active1 -> effective change, physically deleted, session preserved.
-	resActive, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, active1.ManagementID)
+	resActive, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: active1.ManagementID})
 	require.NoError(t, err)
-	assert.Equal(t, rememberedbrowser.ForgetOneResult{
-		Changed:      true,
-		Reason:       rememberedbrowser.ChangeReasonForgotten,
-		ManagementID: active1.ManagementID,
+	assert.Equal(t, rememberedbrowser.ForgetResult{
+		Changed:       true,
+		Reason:        rememberedbrowser.ChangeReasonForgotten,
+		AffectedCount: 1,
 	}, resActive)
 	assert.False(t, rememberedBrowserExists(t, active1.ID))
 
 	// Repeated forget returns identical no-change outcome.
-	resRepeat, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, active1.ManagementID)
+	resRepeat, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: active1.ManagementID})
 	require.NoError(t, err)
 	assert.Equal(t, resForeign, resRepeat)
 
-	// Session was NOT terminated by ForgetOne.
+	// Session was NOT terminated by ForgetTx.
 	sessAfterOne, err := database.GetUserSessionByID(ctx, nil, session.ID)
 	require.NoError(t, err)
-	require.NotNil(t, sessAfterOne, "ForgetOne must not terminate existing sessions")
+	require.NotNil(t, sessAfterOne, "ForgetTx must not terminate existing sessions")
 
 	// 3. Forget stale1 -> physically deleted even though expired/stale!
-	resStale, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, stale1.ManagementID)
+	resStale, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: stale1.ManagementID})
 	require.NoError(t, err)
-	assert.Equal(t, rememberedbrowser.ForgetOneResult{
-		Changed:      true,
-		Reason:       rememberedbrowser.ChangeReasonForgotten,
-		ManagementID: stale1.ManagementID,
+	assert.Equal(t, rememberedbrowser.ForgetResult{
+		Changed:       true,
+		Reason:        rememberedbrowser.ChangeReasonForgotten,
+		AffectedCount: 1,
 	}, resStale)
 	assert.False(t, rememberedBrowserExists(t, stale1.ID))
 
-	// 4. Caller transaction rollback preserves rows for both ForgetOneTx and ForgetAllTx.
+	// 4. Caller transaction rollback preserves rows for both single and bulk forgets.
 	rbTx := beginTx(t)
-	resRbOne, err := rememberedbrowser.ForgetOneTx(ctx, database, rbTx, owner.ID, active2.ManagementID)
+	resRbOne, err := forgetRememberedBrowserTxOn(ctx, database, rbTx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: active2.ManagementID})
 	require.NoError(t, err)
 	require.True(t, resRbOne.Changed)
 	require.NoError(t, database.RollbackTransaction(ctx, rbTx))
-	assert.True(t, rememberedBrowserExists(t, active2.ID), "rolled-back ForgetOneTx must leave row intact")
+	assert.True(t, rememberedBrowserExists(t, active2.ID), "rolled-back single ForgetTx must leave row intact")
 
 	rbTx2 := beginTx(t)
-	resRbAll, err := rememberedbrowser.ForgetAllTx(ctx, database, rbTx2, owner.ID)
+	resRbAll, err := forgetRememberedBrowserTxOn(ctx, database, rbTx2, rememberedbrowser.ForgetRequest{UserID: owner.ID, All: true})
 	require.NoError(t, err)
-	require.Equal(t, int64(2), resRbAll.ForgottenCount)
+	require.Equal(t, int64(2), resRbAll.AffectedCount)
 	require.NoError(t, database.RollbackTransaction(ctx, rbTx2))
-	assert.True(t, rememberedBrowserExists(t, active2.ID), "rolled-back ForgetAllTx must leave active row intact")
-	assert.True(t, rememberedBrowserExists(t, stale2.ID), "rolled-back ForgetAllTx must leave stale row intact")
+	assert.True(t, rememberedBrowserExists(t, active2.ID), "rolled-back bulk ForgetTx must leave active row intact")
+	assert.True(t, rememberedBrowserExists(t, stale2.ID), "rolled-back bulk ForgetTx must leave stale row intact")
 
-	// 5. Committed ForgetAll physically deletes remaining active2 and stale2, leaves other user's row and owner's session intact.
-	resAll, err := rememberedbrowser.ForgetAll(ctx, database, owner.ID)
+	// 5. Committed bulk ForgetTx physically deletes remaining active2 and stale2, leaves other user's row and owner's session intact.
+	resAll, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, All: true})
 	require.NoError(t, err)
-	assert.Equal(t, rememberedbrowser.ForgetAllResult{
-		Changed:        true,
-		Reason:         rememberedbrowser.ChangeReasonForgottenAll,
-		ForgottenCount: 2,
+	assert.Equal(t, rememberedbrowser.ForgetResult{
+		Changed:       true,
+		Reason:        rememberedbrowser.ChangeReasonForgottenAll,
+		AffectedCount: 2,
 	}, resAll)
 	assert.False(t, rememberedBrowserExists(t, active2.ID))
 	assert.False(t, rememberedBrowserExists(t, stale2.ID))
-	assert.True(t, rememberedBrowserExists(t, otherEntry.ID), "ForgetAll must not affect another user's entries")
+	assert.True(t, rememberedBrowserExists(t, otherEntry.ID), "bulk ForgetTx must not affect another user's entries")
 
-	// Repeated ForgetAll returns zero no-change outcome.
-	resAllRepeat, err := rememberedbrowser.ForgetAll(ctx, database, owner.ID)
+	// Repeated bulk ForgetTx returns zero no-change outcome.
+	resAllRepeat, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, All: true})
 	require.NoError(t, err)
-	assert.Equal(t, rememberedbrowser.ForgetAllResult{}, resAllRepeat)
+	assert.Equal(t, rememberedbrowser.ForgetResult{}, resAllRepeat)
 
-	// Session STILL survives ForgetAll.
+	// Session STILL survives bulk ForgetTx.
 	sessAfterAll, err := database.GetUserSessionByID(ctx, nil, session.ID)
 	require.NoError(t, err)
-	require.NotNil(t, sessAfterAll, "ForgetAll must not terminate existing sessions")
+	require.NotNil(t, sessAfterAll, "bulk ForgetTx must not terminate existing sessions")
 }
 
 func TestRememberedBrowser_ForgetAndList_ConcurrentSerialization(t *testing.T) {
@@ -447,7 +472,7 @@ func TestRememberedBrowser_ForgetAndList_ConcurrentSerialization_RCSI(t *testing
 }
 
 func runForgetAndListConcurrencyChecks(t *testing.T, db data.Database, other data.Database) {
-	t.Run("two overlapping ForgetOne calls serialize and report exactly one effective change", func(t *testing.T) {
+	t.Run("two overlapping ForgetTx calls serialize and report exactly one effective change", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
 		now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
@@ -458,17 +483,17 @@ func runForgetAndListConcurrencyChecks(t *testing.T, db data.Database, other dat
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
 
-		firstRes, err := rememberedbrowser.ForgetOneTx(ctx, db, holder, owner.ID, entry.ManagementID)
+		firstRes, err := forgetRememberedBrowserTxOn(ctx, db, holder, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 		require.NoError(t, err)
 		require.True(t, firstRes.Changed)
 
 		type forgetOut struct {
-			res rememberedbrowser.ForgetOneResult
+			res rememberedbrowser.ForgetResult
 			err error
 		}
-		second := goBlocked(t, "second ForgetOne waiting behind first", holder, func(reached func()) forgetOut {
+		second := goBlocked(t, "second ForgetTx waiting behind first", holder, func(reached func()) forgetOut {
 			reached()
-			res, fErr := rememberedbrowser.ForgetOne(ctx, other, owner.ID, entry.ManagementID)
+			res, fErr := forgetRememberedBrowserOn(ctx, other, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 			return forgetOut{res: res, err: fErr}
 		})
 		second.requireBlocked(t)
@@ -477,10 +502,10 @@ func runForgetAndListConcurrencyChecks(t *testing.T, db data.Database, other dat
 		require.NoError(t, db.CommitTransaction(ctx, holder))
 		out := second.await(t)
 		require.NoError(t, out.err)
-		assert.Equal(t, rememberedbrowser.ForgetOneResult{}, out.res, "second concurrent ForgetOne must report no change")
+		assert.Equal(t, rememberedbrowser.ForgetResult{}, out.res, "second concurrent ForgetTx must report no change")
 	})
 
-	t.Run("ListActiveEntries waiting behind ForgetOne sees committed removal", func(t *testing.T) {
+	t.Run("ListActiveEntries waiting behind ForgetTx sees committed removal", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
 		now := time.Date(2026, 10, 4, 13, 0, 0, 0, time.UTC)
@@ -492,7 +517,7 @@ func runForgetAndListConcurrencyChecks(t *testing.T, db data.Database, other dat
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
 
-		res, err := rememberedbrowser.ForgetOneTx(ctx, db, holder, owner.ID, entry.ManagementID)
+		res, err := forgetRememberedBrowserTxOn(ctx, db, holder, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 		require.NoError(t, err)
 		require.True(t, res.Changed)
 

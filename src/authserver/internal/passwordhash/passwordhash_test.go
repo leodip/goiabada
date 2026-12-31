@@ -152,6 +152,9 @@ func TestDummyHash(t *testing.T) {
 	// by bcrypt and work with Verify without errors or panics.
 
 	t.Run("DummyHash is a valid bcrypt hash", func(t *testing.T) {
+		if !Verify(DummyHash(), "dummy_password_for_timing_safe_comparison") {
+			t.Error("DummyHash should match the documented dummy password")
+		}
 		// This should not panic and should return false (since we're not using the original password)
 		result := Verify(DummyHash(), "any_password_here")
 		if result {

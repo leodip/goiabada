@@ -211,68 +211,9 @@ func isOwnerForgottenReason(reason string) bool {
 		audit.RememberedBrowserReasonAccountDisabled,
 		audit.RememberedBrowserReasonRecoveryCommand,
 		audit.RememberedBrowserReasonAuthenticatorRemoved,
-		audit.RememberedBrowserReasonAccountDeleted,
-		audit.RememberedBrowserReasonUserRevoked:
+		audit.RememberedBrowserReasonAccountDeleted:
 		return true
 	default:
 		return false
 	}
-}
-
-// SignInOptInAudit carries the post-commit outcome of a remembered-browser opt-in sign-in for
-// auditing (#1170 decisions 5 and 12, #1172 decision 9).
-//
-// Callers invoke LogSignInOptInOutcome only after the binding transaction commits (never on
-// rollback, retry, or uncertain commit):
-//   - Committed replacements and cap evictions in Result.AuditRemovals stand and are audited even
-//     when BrowserSaved or CookiePublished is false, summarized per (owner, cause) with positive
-//     affected_count.
-//   - Cross-owner replacements are attributed to the displaced owner (user_id) with
-//     initiating_user_id set to UserID; both personal-data downloads strip initiating_user_id.
-//   - Creation (remembered_browser_created, reason: opt_in) is audited only when Result.Created,
-//     BrowserSaved, and CookiePublished are all true, and stays free of cross-account links.
-type SignInOptInAudit struct {
-	UserID          int64
-	ClientID        int64
-	Result          OptInResult
-	BrowserSaved    bool
-	CookiePublished bool
-}
-
-// LogSignInOptInOutcome emits the committed sign-in opt-in remembered-browser audit events for the
-// shared #1172 sign-in contract (#1170 decisions 5 and 12, #1172 decision 9).
-func LogSignInOptInOutcome(ctx context.Context, auditLogger AuditLogger, outcome SignInOptInAudit) {
-	if auditLogger == nil || outcome.ClientID <= 0 {
-		return
-	}
-
-	LogSignInRemovals(ctx, auditLogger, outcome.UserID, outcome.ClientID, outcome.Result.AuditRemovals)
-
-	if outcome.Result.Created && outcome.BrowserSaved && outcome.CookiePublished {
-		LogCreated(ctx, auditLogger, outcome.UserID, outcome.ClientID)
-	}
-}
-
-// SignInSkipAudit carries the post-commit outcome of a confirmed new remembered-browser TOTP skip
-// for auditing (#1170 decisions 5 and 12, #1172 decision 9).
-//
-// Callers invoke LogSignInSkipOutcome only after the binding transaction commits (never on
-// rollback, retry, uncertain commit, refusal, abandonment, or SSO reuse). BrowserSaved must be
-// true; post-save last-use bookkeeping failure does not suppress auditing a completed new skip.
-// SSO reuse (ConfirmSkipReuseTx / SkipReuseResult) emits no remembered_browser_used event.
-type SignInSkipAudit struct {
-	UserID       int64
-	ClientID     int64
-	Result       NewSkipResult
-	BrowserSaved bool
-}
-
-// LogSignInSkipOutcome emits remembered_browser_used (reason: code_skipped) for a confirmed new
-// skip whose browser session save succeeded (#1170 decisions 5 and 12, #1172 decision 9).
-func LogSignInSkipOutcome(ctx context.Context, auditLogger AuditLogger, outcome SignInSkipAudit) {
-	if !outcome.Result.Confirmed || !outcome.BrowserSaved {
-		return
-	}
-
-	LogUsed(ctx, auditLogger, outcome.UserID, outcome.ClientID)
 }
