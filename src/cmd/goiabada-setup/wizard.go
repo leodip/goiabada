@@ -263,9 +263,10 @@ func (w *wizard) chooseDeployment() error {
 // was set up from it, the AES key among them, and a run writes newly generated ones over it: with
 // no other copy of the old AES key, the data it encrypts can never be read again, and new secrets
 // applied to a running deployment break it at its next restart, which on Kubernetes passes its
-// health checks first (#542). A separate description file holds no secrets, so the warning names
-// the secrets file when it exists and omits the secrets warning when only the description file
-// exists (#1320). An interactive run asks, defaulting to no; a run without prompts needs --overwrite.
+// health checks first (#542). A description file written beside a separate secrets file holds none,
+// though an existing description file alone may still come from an older single-file release that
+// embedded secrets, so the warning never promises an existing file holds no secrets (#1320). An
+// interactive run asks, defaulting to no; a run without prompts needs --overwrite.
 func (w *wizard) confirmOverwrite() error {
 	if w.config.KeepSecrets {
 		// The secrets file is never written, and the description and the answers file hold no secret:
@@ -306,8 +307,11 @@ func (w *wizard) confirmOverwrite() error {
 		w.out.printf("%s   the data it encrypts can never be read again. Back it up first, or write%s\n", w.out.bold, w.out.reset)
 		w.out.printf("%s   elsewhere with --output, and never apply the new secrets to a running deployment.%s\n", w.out.bold, w.out.reset)
 	default:
-		w.out.printf("%s   It holds no secrets, and this run writes a fresh file in its place.%s\n", w.out.bold, w.out.reset)
-		w.out.printf("%s   Back it up first, or write elsewhere with --output.%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   This run writes a fresh description file and newly generated secrets in %s.%s\n", w.out.bold, filepath.Base(w.paths.secrets), w.out.reset)
+		w.out.printf("%s   If the existing file came from an older single-file setup, it may hold your%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   deployment's secrets, its AES key among them: without another copy of the old%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   AES key, the data it encrypts can never be read again. Back it up first, or write%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   elsewhere with --output, and never apply the new secrets to a running deployment.%s\n", w.out.bold, w.out.reset)
 	}
 	w.out.println()
 	if !w.interactive {

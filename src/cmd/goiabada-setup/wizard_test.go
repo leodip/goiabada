@@ -2275,7 +2275,7 @@ func TestWizard_AsksBeforeOverwritingItsOutput(t *testing.T) {
 		}
 	})
 
-	t.Run("separate description file alone warns without claiming secrets", func(t *testing.T) {
+	t.Run("separate description file alone warns about possible older single-file secrets without promising none", func(t *testing.T) {
 		dir := t.TempDir()
 		desc := filepath.Join(dir, "goiabada-k8s.yaml")
 		if err := os.WriteFile(desc, []byte("# existing manifest\n"), 0o600); err != nil {
@@ -2290,8 +2290,11 @@ func TestWizard_AsksBeforeOverwritingItsOutput(t *testing.T) {
 		if !strings.Contains(output, "ALREADY EXIST") || !strings.Contains(output, desc) {
 			t.Errorf("missing overwrite warning for %s:\n%s", desc, output)
 		}
-		if strings.Contains(output, "AES key") || !strings.Contains(output, "holds no secrets") {
-			t.Errorf("description-only warning should not claim secrets:\n%s", output)
+		if strings.Contains(output, "holds no secrets") || strings.Contains(output, "They hold the secrets") {
+			t.Errorf("description-only warning must neither claim all files hold secrets nor promise none:\n%s", output)
+		}
+		if !strings.Contains(output, "goiabada-secrets.yaml") || !strings.Contains(output, "older single-file setup") || !strings.Contains(output, "AES key") {
+			t.Errorf("description-only warning should warn about older single-file AES keys and name new secrets file:\n%s", output)
 		}
 	})
 
