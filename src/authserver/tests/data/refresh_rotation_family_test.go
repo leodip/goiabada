@@ -22,10 +22,10 @@ import (
 // A refresh rotation claims the presented token and inserts its child in ONE transaction, and a
 // family's revocation record is what a revocation leaves behind for that rotation to find (#132,
 // #259, #437). The unit tests pin the order of the statements and the transaction each is handed;
-// this file is where an engine shows what a mock cannot: a containment or a client made public that
-// arrives between the claim and the insert, on a real catalog, with the two transactions genuinely
-// overlapping. The rotation is the real IssueRefreshTokenGrant, paused at its child's insert, so the
-// statements measured are the ones that ship.
+// this file is where an engine shows what a mock cannot: a revocation (from package revocation or
+// replay containment) that arrives between the claim and the insert, on a real catalog, with the
+// two transactions genuinely overlapping. The rotation is the real IssueRefreshTokenGrant, paused
+// at its child's insert, so the statements measured are the ones that ship.
 //
 // The gap cannot be shut by the sweep alone: a rotation's parent is claimed and uncommitted, so the
 // sweep's predicate either waits on it or skips it, and the child does not exist yet for the sweep
@@ -245,7 +245,8 @@ func (f *family) requireUnredeemable(t *testing.T, db data.Database, child *reco
 // revocation's sweep read the family before the child existed; or the engine chose the rotation as
 // the victim of a deadlock with the revocation (MySQL's foreign key takes a shared lock on the code
 // row the client's revocation has marked), RunInTransaction reran it, and the rerun found its
-// parent already revoked or the family recorded, so nothing was inserted (pattern 6, #301).
+// parent already revoked or the family recorded, so nothing was inserted (see the deadlock-retry
+// convention in docs/development/data.md, #301).
 func requireNoRedeemableChild(t *testing.T, f *family, result rotationResult) {
 	t.Helper()
 

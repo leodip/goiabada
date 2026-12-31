@@ -63,7 +63,7 @@ const (
 	// attacker-controlled credential arrives at all, and so the only place a burst of bad
 	// codes is visible.
 	auditReasonUnknownCode = "unknown_code"
-	// auditReasonCodeExpired is the code's own 5-minute lifetime having passed. The one
+	// auditReasonCodeExpired is the code's own lifetime (codeLifetime) having passed. The one
 	// name carried over from the old vocabulary, with exactly its old meaning, so no
 	// existing log reader is misled by it.
 	auditReasonCodeExpired = "code_expired"
@@ -413,8 +413,8 @@ func handleResetPasswordLinkFollowed(pageRenderer PageRenderer, httpSession link
 
 	// A second, different reset link followed while one is still live. The first
 	// continuation keeps the session and this one is refused, because one session holds one
-	// marker and the form does not name the marker that rendered it: replacing here would
-	// let a form already on screen write its password into this account instead. The userID
+	// marker: refusing here keeps the first continuation usable, and the form's continuation id
+	// is the second guard against a rendered form writing into another account. The userID
 	// is this link's, which resolved; the account holding the live marker is not named.
 	//
 	// Audited rather than silently rendered, because a burst of these is what someone
@@ -444,7 +444,7 @@ func handleResetPasswordLinkFollowed(pageRenderer PageRenderer, httpSession link
 // operation the password page, registration and activation use, and the browser goes on into the app.
 // The reset itself is the same either way. Everywhere else it ends on its page as it always has, and
 // when the link named a sign-in, the page tells the person to go back to the application they were
-// signing in to and sign in with the new password, with My Account as a secondary link.
+// signing in to and sign in with the new password, with the Account Hub as a secondary link.
 func HandleResetPasswordPost(
 	pageRenderer PageRenderer,
 	httpSession linkMarkerSessionStore,

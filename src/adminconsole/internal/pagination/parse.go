@@ -6,16 +6,16 @@ import (
 )
 
 // maxAPIPageSize is the largest page size the auth server API accepts, from the
-// "s > 0 && s <= 200" its list endpoints validate with. The admin console never
-// asks for more than 20, but the bound below is only honest if it holds for the
+// "s > 0 && s <= 200" its list endpoints validate with. The bound below holds for the
 // largest page size that could reach the database.
 const maxAPIPageSize = 200
 
 // maxPage is the largest page number ParsePage will return.
 //
 // A page number does not stay in the admin console: it reaches the database as
-// an offset of (page-1)*pageSize, in the auth server's SQL and once, on the
-// groups-with-permission page, in a slice expression here. A page large enough
+// an offset of (page-1)*pageSize, in the auth server's SQL and, on pages that
+// slice their list in memory (such as groups-with-permission and roles), in a
+// slice expression here. A page large enough
 // to overflow that product is not a page at all -- it is the value that
 // panicked the slice, and that turns a SQL OFFSET negative, where it went two
 // ways: the query builder the auth server used then dropped a negative OFFSET
@@ -50,9 +50,9 @@ var maxPage = math.MaxInt/maxAPIPageSize + 1
 // after the list behind it has shrunk, and the first page is always a truthful
 // answer to a request for a page that is not there.
 //
-// Every handler that reads "?page=" uses this, so the five paginated admin
-// lists no longer disagree: three of them used to answer 500 to "page=abc" and
-// to "page=0" while two clamped to 1 (#305).
+// Every handler that reads "?page=" uses this, so the paginated admin lists no
+// longer disagree: some used to answer 500 to "page=abc" and to "page=0" while
+// others clamped to 1 (#305).
 //
 // A page above maxPage becomes maxPage rather than 1, so it stays a page past
 // the end and ClampPage brings it back to the last page like any other, instead

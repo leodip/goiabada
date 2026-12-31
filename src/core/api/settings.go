@@ -53,10 +53,10 @@ type PublicSettingsResponse struct {
 	PasswordRules PasswordRulesResponse `json:"passwordRules"`
 
 	// AdminConsoleScopes is the sixteen full authserver scope strings that open the Admin API, in
-	// core/abilities' order (#1131 decision 10, assumption 8). From #1127, the admin console
-	// requests these alongside openid, email, profile and authserver:manage-account; an older auth
-	// server that does not send this field leaves the console asking for what it asks today. These
-	// are built-in scope names only, not data about any user or secret.
+	// core/abilities' order (#1131 decision 10, assumption 8). The admin console requests these
+	// alongside openid, email, profile and authserver:manage-account (#1127); an older auth server
+	// that omits this field leaves the console falling back to its built-in default scope list.
+	// These are built-in scope names only, not data about any user or secret.
 	AdminConsoleScopes []string `json:"adminConsoleScopes"`
 }
 
@@ -410,7 +410,8 @@ type GetSettingsKeysResponse struct {
 	Keys []SettingsSigningKeyResponse `json:"keys"`
 }
 
-// SettingsSignInIdentifier is the complete GET and PUT contract.
+// UpdateSettingsSignInIdentifierRequest is the PUT request body for sign-in identifier settings;
+// SettingsSignInIdentifierResponse is the matching GET and PUT response body.
 type UpdateSettingsSignInIdentifierRequest struct {
 	SignInIdentifier string `json:"signInIdentifier" put:"required"`
 	EmailCollection  string `json:"emailCollection" put:"required"`

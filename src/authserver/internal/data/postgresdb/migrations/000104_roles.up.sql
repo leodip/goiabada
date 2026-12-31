@@ -1,5 +1,5 @@
 -- Roles (#1116 decisions 2 and 5). See the sqlite migration of the same number for the five tables,
--- why they start empty, and why this migration is the rollback floor.
+-- why they start empty, and why no .down.sql is kept.
 CREATE TABLE roles (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMP(6) NULL,

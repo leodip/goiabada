@@ -19,7 +19,7 @@ import (
 // case, prompt the user for credentials when needed, before redirecting the user", and before #213
 // this server did the opposite: a logged-out browser loading one link with a bad scope was answered
 // with a 302 to a host the client had chosen, with nothing rendered and nobody authenticated. That
-// is attack 1 of that section verbatim, and probe/repro.md recorded it happening.
+// is attack 1 of that section verbatim.
 //
 // The tests here drive the real ceremony rather than a recorder, which is what this tier is for:
 // the routing decision belongs to the handler's own unit table, and what only integration can show
@@ -56,9 +56,8 @@ const invalidScopeDescription = "Invalid scope format: 'not_a_valid_scope'. Scop
 // same condition, so the client hears one answer wherever it asks (#197, #573).
 const codeFlowDisabledDescription = "The client associated with the provided client_id does not support authorization code flow."
 
-// TestAuthorize_Deferred_CookielessRequestIsSentToLogin is probe/repro.md inverted: the exact
-// request that used to be answered with a redirect to the client is now answered with the login
-// page.
+// TestAuthorize_Deferred_CookielessRequestIsSentToLogin checks the exact request that used to be
+// answered with a redirect to the client is now answered with the login page.
 //
 // Both halves are asserted, because they are two properties and only one of them is the issue. That
 // the browser reaches /auth/level1 is the ceremony working; that the client's URI was NOT emitted is

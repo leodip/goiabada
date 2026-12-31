@@ -1,9 +1,9 @@
 /* Goiabada's design tokens and components, shared by the auth server and the admin console.
 
    This file is identical in both applications' web/tailwindcss folders, so a copy of either folder
-   builds on its own; a test in each web package holds the two copies to each other, and another
-   holds every text and background pair below to WCAG AA contrast in both themes. Edit one copy,
-   copy it over the other, and regenerate both main.css files.
+   builds on its own; the admin console's web tests hold the two copies to each other, and the auth
+   server's hold every text and background pair below to WCAG AA contrast in both themes. Edit one
+   copy, copy it over the other, and regenerate both main.css files.
 
    Themes. The palettes below are Blueberry's, the built-in theme: a brand on Blueberry declares no
    colors of its own, and a brand on another theme links a stylesheet that sets the 23 color tokens
@@ -1500,7 +1500,7 @@
   }
 
   /* A card whose form form-post.js submits as the page loads: the auth server's form_post response
-     and the console's sign-out on its way to the auth server. The page is on screen only until the
+     and the console's sign-out and account-card launch pages on their way to the auth server. The page is on screen only until the
      next one arrives, often a fraction of a second, so its card flashed by too fast to read. The
      card is held back for 2 seconds, and the page shows only its background meanwhile, as while
      any page loads. A form still there after that, as without JavaScript, shows with its Continue

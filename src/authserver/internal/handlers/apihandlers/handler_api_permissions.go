@@ -415,5 +415,3 @@ func HandleResourcePermissionsPut(
 func permissionEntryOf(p record.Permission) api.ResourcePermissionUpsert {
 	return api.ResourcePermissionUpsert{ID: p.ID, PermissionIdentifier: p.PermissionIdentifier, Description: p.Description}
 }
-
-// Note: The previous validation endpoint [/resources/validate-permission] was removed.

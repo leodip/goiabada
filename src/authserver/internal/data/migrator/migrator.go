@@ -504,8 +504,8 @@ type step struct {
 
 // stepsFrom builds the ordered steps between two versions, or errNoChange when there are none. It
 // walks the versions this engine actually carries rather than counting, because the four sets
-// have different gaps: PostgreSQL has no 000002, three engines have no 000015, and 000036 to
-// 000043 are each on one or two engines.
+// have different gaps: PostgreSQL and SQL Server have no 000002, only SQL Server has 000015, and
+// most of 000036 to 000043 are on one or two engines.
 //
 // Going down, every version being rolled back must carry a .down.sql file; if any version along
 // the path lacks one, stepsFrom returns MissingDownError so Plan and Migrate both refuse the
@@ -685,8 +685,8 @@ func (m *Migrator) readFile(s step) ([]byte, string, bool, error) {
 }
 
 // runFile hands the whole file to one Exec, with no arguments and no statement splitting, which
-// is what golang-migrate did on every engine. MySQL needs multiStatements=true in its DSN for
-// that to work and already has it.
+// is what golang-migrate did on every engine. MySQL needs the driver's MultiStatements, which
+// mysqldb sets.
 //
 // PostgreSQL steps do not reach runFile: applyStepInTx runs each PostgreSQL file and its clean
 // version write together in one transaction so a failed step rolls back cleanly (#1319).

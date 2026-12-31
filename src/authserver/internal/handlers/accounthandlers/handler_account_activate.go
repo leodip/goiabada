@@ -342,8 +342,8 @@ func resolveActivationMarker(pageRenderer PageRenderer, httpSession linkMarkerSe
 	}
 
 	// The resolved row is the authority for which registration this is, not marker.ID: the
-	// marker travels in a cookie, so the id it carries is a label rather than something this
-	// request established.
+	// marker is read from the browser's session, so the id it carries is a label rather than
+	// something this request established.
 	preRegistration, err := database.GetPreRegistrationByVerificationCodeHash(r.Context(), nil, marker.CodeHash)
 	if err != nil {
 		pageRenderer.InternalServerError(w, r, err)
@@ -410,7 +410,7 @@ func refuseActivationAddressTaken(pageRenderer PageRenderer, database accountAct
 // When the browser holds it at the password step, the account just created is signed into it with
 // the password just chosen (carryOnSignIn), and the browser goes on into the app. When it does not,
 // the account is activated all the same, and the page tells the person to go back to the application
-// they were signing in to and sign in with their new password, with My Account as a secondary link.
+// they were signing in to and sign in with their new password, with the Account Hub as a secondary link.
 // An activation from a registration reached from anywhere else answers the page as it always has.
 func HandleActivatePost(
 	pageRenderer PageRenderer,

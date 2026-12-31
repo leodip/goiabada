@@ -370,8 +370,8 @@ func TestSendEmail_MechanismChoice(t *testing.T) {
 }
 
 // TestSendEmail_LoginOverProtectedConnection is the shape decision 3 keeps LOGIN for:
-// smtp.office365.com advertises `AUTH LOGIN XOAUTH2` and nothing else after STARTTLS
-// (probe/ehlo-public.out), reached by a name that is not loopback. Every row in the mechanism table
+// smtp.office365.com advertises `AUTH LOGIN XOAUTH2` and nothing else after STARTTLS,
+// reached by a name that is not loopback. Every row in the mechanism table
 // runs over `none` to 127.0.0.1, so without this the suite's only LOGIN exchange is the one
 // decision 1's loopback exception allows, and a regression refusing LOGIN on the protected modes
 // would leave the whole table green.

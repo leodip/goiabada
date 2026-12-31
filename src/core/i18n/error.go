@@ -32,7 +32,7 @@ func (e *LocalizedError) Error() string { return e.EnglishFallback() }
 // e.Args substituted. "Fallback" means it does not require a request-bound
 // localizer (English is always available as the source-of-truth catalog) —
 // it does NOT mean args are dropped. Used at protocol response boundaries
-// that must stay English regardless of caller locale (see design §6.2).
+// that must stay English regardless of caller locale.
 //
 // If the code is missing from the English catalog, returns e.Code so the gap
 // is visible.

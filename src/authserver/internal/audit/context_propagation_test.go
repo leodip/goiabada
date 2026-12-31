@@ -61,7 +61,7 @@ func TestLogger_Log_ReadsAndWritesUnderTheCallersContext(t *testing.T) {
 // A live context is what both reads get even when the caller's is already cancelled, which is the
 // one place Log does NOT simply pass its argument on (#386, final review round 1 finding 9).
 //
-// Every one of the 126 call sites logs its event AFTER the outcome it records is durable: the
+// Every call site logs its event AFTER the outcome it records is durable: the
 // token was issued, the password was changed, the user was deleted. Before this change the audit
 // write took no context at all and therefore always ran. Handing it the request's context made it
 // inherit a cancellation that says nothing about the audit write and everything about a browser

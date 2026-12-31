@@ -4,7 +4,7 @@
 -- NVARCHAR and the collation spelled out, as every string column on this table is (#283).
 --
 -- The default constraints are NAMED for the reason 000031 gives: SQL Server refuses to drop a column
--- while a default constraint depends on it, so the down migration drops each constraint by name first.
+-- while a default constraint depends on it, so a later migration needs known names to drop first.
 ALTER TABLE [settings] ADD [turnstile_enabled] BIT NOT NULL
     CONSTRAINT [df_settings_turnstile_enabled] DEFAULT 0;
 

@@ -27,7 +27,7 @@ import (
 
 // ForgotPasswordRequiresEmail fronts both forgot-password routes, answering every request as a page
 // that isn't there while email is off, which the sign-in page already implies by showing no Forgot
-// password? link. Without email no link can reach anyone, so the form issued a code nobody received,
+// your password? link. Without email no link can reach anyone, so the form issued a code nobody received,
 // answered that a link was sent, and wrote an Error record for every anonymous visitor who posted
 // it, the mail failing to dial an SMTP host that turning email off had emptied (#542).
 //

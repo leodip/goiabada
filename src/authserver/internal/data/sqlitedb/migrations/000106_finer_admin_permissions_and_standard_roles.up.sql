@@ -17,7 +17,7 @@
 --   4. Insert the five standard administrator roles whose identifiers are free (both token
 --      switches off), and link only the newly inserted standard roles in roles_permissions.
 --
--- This migration is the rollback floor (migrator.RollbackFloor = 106), so no .down.sql is kept.
+-- At or below migrator.RollbackFloor, so no .down.sql is kept.
 
 WITH RECURSIVE
 colliding(id, resource_id, old_name, cand1, cand2) AS (

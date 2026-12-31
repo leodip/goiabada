@@ -103,9 +103,8 @@ func HandleGroupsWithPermissionGet(
 			}
 			total = len(allGroups)
 
-			// This is the one page in the admin console that slices the list itself
-			// rather than asking the API for a page of it, so the clamp is
-			// arithmetic here and not a second call.
+			// This page slices the list itself rather than asking the API for a page of it, so the
+			// clamp is arithmetic here and not a second call.
 			//
 			// It is also what keeps the slice below in range. pageInt comes from
 			// "?page=" and used to be checked only for being at least 1, so

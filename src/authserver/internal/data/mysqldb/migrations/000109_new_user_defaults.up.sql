@@ -1,6 +1,6 @@
 -- New-user default roles and groups (#1122 decisions 1 and 3). See the sqlite migration of the
 -- same number for the tables' purpose, why both start empty, why the stock manage-settings
--- description is updated only on exact match, and why this migration is the rollback floor.
+-- description is updated only on exact match, and why no .down.sql is kept.
 --
 -- Both tables hold no string columns and are pinned to utf8mb4_0900_as_cs (#283) so any string
 -- column added later starts there. The idx_<table>_<column> keys are declared inline so InnoDB

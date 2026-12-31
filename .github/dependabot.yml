@@ -2,9 +2,9 @@
 # than moving tags: they look deliberate.
 #
 # Deliberately NOT covered here: the Go toolchain version, the Tailwind CLI,
-# mockery, staticcheck, unparam, govulncheck, Trivy, Grype and the CDN script tags.
-# Dependabot cannot see any of them -- they are shell downloads, `go install`s,
-# Dockerfile pins and script tags in HTML rather than package manifests. Those stay
+# mockery, staticcheck, unparam, govulncheck, Trivy, Grype and the vendored web libraries.
+# Dependabot cannot see any of them -- they are shell downloads, `go install`s and
+# Dockerfile pins rather than package manifests. Those stay
 # `./version-manager.sh check` territory. The two tools are complementary: what
 # they share is the Go and npm upgrades below, which `./version-manager.sh deps`
 # makes all at once on a maintainer's machine, where Dependabot opens a pull

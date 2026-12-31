@@ -1,7 +1,6 @@
 // Package abilities holds the single table of administrative abilities and the authserver scope
-// sets that grant each one. Both the auth server's Admin API route gates and (from #1127) the
-// admin console's pages and controls read this table so route gates and UI checks cannot drift
-// apart (#1131).
+// sets that grant each one. Both the auth server's Admin API route gates and the admin console's
+// pages and controls read this table so route gates and UI checks cannot drift apart (#1127, #1131).
 package abilities
 
 import (

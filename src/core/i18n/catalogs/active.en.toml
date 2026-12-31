@@ -34,7 +34,7 @@
 "common.password_toggle.hide_password_confirmation" = "Hide password confirmation"
 
 # The password rules a form that sets a password shows under its field, on the auth server's registration,
-# activation and reset forms and the admin console's change-password, new user and Authentication tab pages.
+# activation, reset and Password card forms and the admin console's new user and Authentication tab pages.
 # passwordrules.Describe builds the sentence from the rules the password validator applies, as the public
 # settings carry them, so these pieces change with them.
 "password_rules.length" = "At least {{.min}} characters."
@@ -108,7 +108,7 @@
 # --- Session device categories -----------------------------------------------
 #
 # Synthesized device categories and the unknown-name fallback produced by
-# useragent.Labels, shown in the console's Account, Users and Clients sessions
+# useragent.Labels, shown in the auth server's Sessions card and the console's Users and Clients sessions
 # lists, confirmations and accessible button names (#1048, #1170 decision 8).
 "common.device.desktop" = "Desktop"
 "common.device.mobile" = "Mobile"
@@ -456,9 +456,6 @@
 "adminconsole.account_launch_form_post.message" = "If nothing happens, select Continue."
 "adminconsole.account_launch_form_post.button" = "Continue"
 
-# --- Adminconsole account-side drawer ---------------------------------------
-
-
 # --- Adminconsole admin-side drawer -----------------------------------------
 
 "adminconsole.admin_menu.clients" = "Clients"
@@ -800,37 +797,16 @@
 "adminconsole.welcome.api_card_title" = "REST API"
 "adminconsole.welcome.api_card_body" = "The OpenAPI specification, to explore the endpoints or generate a client library."
 
-# === Adminconsole — account self-service =====================================
-
-# --- Account profile --------------------------------------------------------
-
-
-# --- Account address --------------------------------------------------------
-
+# === Adminconsole — shared account labels ====================================
 
 # --- Account email ----------------------------------------------------------
 
 "adminconsole.account.email.field.email" = "Email"
 
-# --- Account email verification ---------------------------------------------
-
-
-# --- Account phone ----------------------------------------------------------
-
-
-# --- Account phone verification ---------------------------------------------
-
-
-# --- Account change password ------------------------------------------------
-
-
 # --- Account OTP ------------------------------------------------------------
 
 "adminconsole.account.otp.enabled_status" = "Two-factor authentication is on."
 "adminconsole.account.otp.disabled_status" = "Two-factor authentication is off."
-
-# --- Account applications ---------------------------------------------------
-
 
 # --- Account profile picture ------------------------------------------------
 
@@ -843,12 +819,6 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.col_actions" = "Actions"
-
-# --- Account deletion (#783) ------------------------------------------------
-
-
-# --- Your data (#782) -------------------------------------------------------
-
 
 # === Adminconsole — admin clients =============================================
 
@@ -3272,8 +3242,8 @@
 # --- JS bootstrap ------------------------------------------------------------
 #
 # Strings consumed by client-side JS. The JSBootstrap template helper renders
-# this set into a window.i18n object on every page that loads utils.js;
-# utils.js's t() / tFormat() helpers read from there. Substitution
+# this set into the JSON data block #js-i18n, which both console layouts write
+# and utils.js reads on first use. Substitution
 # placeholders use the {{name}} form (tFormat does plain string-replace —
 # values are NOT HTML-escaped, so don't put untrusted data in them).
 

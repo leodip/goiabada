@@ -37,7 +37,7 @@ const userDisabledDescription = "The user account is disabled."
 // hintMismatchDescription is the error_description of the login_required a ceremony is answered
 // with when its user is not the id_token_hint's. /auth/completed answers with it before anything
 // is bound, so the mismatched sign-in leaves no session behind (#535), and /auth/issue answers
-// with it as the last line. DecideSilentAuthentication answers the same condition with its own
+// with it as the last line. decideSilentAuthentication answers the same condition with its own
 // description, which the silent checks table on the docs' prompt page holds.
 const hintMismatchDescription = "The authenticated user does not match the id_token_hint"
 
@@ -125,7 +125,7 @@ type completionBrowser interface {
 	// It records keepSignedIn in the same write, as RecordKeepSignedIn does.
 	RegenerateSessionAndBind(ceremonyID string, userID int64, userSessionIdentifier string,
 		keepSignedIn ceremony.KeepSignedIn) error
-	// RecordKeepSignedIn records in the browser session the password entry's Keep me signed in
+	// RecordKeepSignedIn records in the browser session the password entry's Stay signed in
 	// answer and never-outlives mark, which the session's cookie follows from then on (#743
 	// decisions 2 and 5, #778, #1107 decision 7).
 	RecordKeepSignedIn(ceremonyID string, keepSignedIn ceremony.KeepSignedIn) error
@@ -259,8 +259,9 @@ type CompletionResult struct {
 //  3. Unless it restarts, loads the ceremony's user and decides on it before anything is bound
 //     (decideBeforeBinding): a missing user is an error, a user who is not the id_token_hint's is
 //     answered login_required, a disabled one is audited and answered access_denied, each refusal
-//     after the ceremony is cleared, and a moved generation, a removed authenticator or a password
-//     past the 30-minute cap (#945 decision 6) restarts. A
+//     after the ceremony is cleared, and a moved generation, a disallowed fresh proof
+//     (beforeBindingFreshProofDisallowed), a removed authenticator or a password past the
+//     30-minute cap (#945 decision 6, #1110) restarts. A
 //     user who is not the hint's, on a create arm arriving with another user's session, first ends
 //     that session as the create arm would (ConfirmCeremony, terminateForeignSession), and starts
 //     none (#133).
@@ -749,12 +750,12 @@ func restartCompletion(browser stepTransitionBrowser, authContext *ceremony.Auth
 //     browser session's identifier (RegenerateSession).
 //  2. Binds (BindUserSession), in one transaction under the session's row, which raises the
 //     session's level and methods to this ceremony's or, with replaceAuthentication, writes them
-//     and the password entry's effective Keep me signed in choice over it, promotes the OTP
+//     and the password entry's effective Stay signed in choice over it, promotes the OTP
 //     configuration generation when the plan says so (#1172 decision 7), and asks again whether
 //     the bind is stale and whether the ceremony's code still stands.
 //  3. Audits the bump.
 //  4. When the plan replaces the session's authentication, the ceremony entered the password, so it
-//     records the password entry's resolved Keep me signed in policy (RecordKeepSignedIn), which
+//     records the password entry's resolved Stay signed in policy (RecordKeepSignedIn), which
 //     replaces the session's: the session's cookie follows the latest password entry. A single
 //     sign-on entered none and leaves the session's answer as it is (#743 decision 2, #1167).
 //
@@ -894,7 +895,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 //  3. Reads the browser's device and starts the new session (StartNewUserSession), replacing the
 //     arrived-with one when it is this user's. The start commits before it returns.
 //  4. Rotates the browser session's identifier, writing the new session into it with the password
-//     entry's resolved Keep me signed in policy (#743 decision 2, #1167), on condition it still
+//     entry's resolved Stay signed in policy (#743 decision 2, #1167), on condition it still
 //     holds this ceremony (RegenerateSessionAndBind). A failure abandons the new session
 //     (AbandonUserSession): a ceremony the browser replaced meanwhile is Replaced, any other failure
 //     an error.
@@ -1251,7 +1252,7 @@ func (o *Completion) holdsAdministrativePermission(ctx context.Context, userID i
 	return false, nil
 }
 
-// resolveKeepSignedIn resolves the effective Keep me signed in policy for a password entry
+// resolveKeepSignedIn resolves the effective Stay signed in policy for a password entry
 // against the user's current administrative permissions and the deployment's current Keep users
 // signed in mode (#778, #1107 decision 7, #1167).
 func (o *Completion) resolveKeepSignedIn(ctx context.Context, settings *record.Settings,
@@ -1268,7 +1269,7 @@ func (o *Completion) resolveKeepSignedIn(ctx context.Context, settings *record.S
 	return keepSignedInForLevel1Auth(mode, authContext.KeepSignedIn, holdsAdmin), nil
 }
 
-// keepSignedInForLevel1Auth turns a fresh level-1 authentication's Keep me signed in answer into
+// keepSignedInForLevel1Auth turns a fresh level-1 authentication's Stay signed in answer into
 // what the user session and browser session record under mode (#778, #1107 decision 7, #1167):
 //
 //   - an administrator's session is always recorded as false and marked NeverOutlives so the

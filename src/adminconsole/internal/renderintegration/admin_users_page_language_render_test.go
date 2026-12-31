@@ -42,7 +42,7 @@ func (a *storedUserAPI) UpdateUserProfile(context.Context, string, int64, *api.U
 
 // The select is labelled, offers Automatic first and then every built-in catalog, each named in
 // itself and in English as Language and region names it, selects the user's stored choice, and is
-// described by the administrator's hint, which says "client" where My Account says "application",
+// described by the administrator's hint, which says "client" where the Account Hub says "application",
 // all in the page's language.
 func TestRender_AdminUserProfile_ThePageLanguageSelect(t *testing.T) {
 	out := servePage(t, adminuserhandlers.HandleProfileGet(render.New(web.TemplateFS(), web.StaticFS()),

@@ -32,8 +32,8 @@ type resourcePermissions struct {
 	jwtInfo     oauthclient.JWTInfo
 }
 
-// loadResourcePermissions is the preamble the nine handlers in the users-with-permission,
-// groups-with-permission and roles-with-permission files share (#440). It writes no response: it
+// loadResourcePermissions is the preamble shared by the handlers in the users-with-permission,
+// groups-with-permission, roles-with-permission and everyone-with-permission files (#440). It writes no response: it
 // hands back errNoSuchResource, reqctx.ErrNoJWTInfo or the API's error, and each caller answers it
 // through its own writers, so a JSON handler's every branch is still visibly JSON.
 func loadResourcePermissions(r *http.Request, apiClient resourceAndPermissionsReader) (resourcePermissions, error) {

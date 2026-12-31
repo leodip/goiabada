@@ -220,11 +220,12 @@ when a binary is missing, and refuses `--race`. It is where `sloglint` holds the
 convention in [Logging](conventions.md#logging), which is why it is a tier of the script and not
 CI-only (#320), where `forbidigo`, `depguard` and `err113` hold error construction, slog handler
 ownership, request-path contexts, request-scoped values, import boundaries (handler child packages,
-`authserver/internal/record`, `authserver/internal/authproof`, the nine setup-wizard `core` leaves, `authserver/internal/authflow`, and `authserver/internal/accountops`)
+`authserver/internal/record`, `authserver/internal/authproof`, the `core` leaf packages listed in `.golangci.yml`, `authserver/internal/authflow`, and `authserver/internal/accountops`)
 and admin console renderers not reaching the API client (and `forbidigo` also holds direct
 `database/sql` and `BeginTransaction` transactions, whole-row `UpdateUser` saves and
 integration-test password hashing), where `gosec` holds shipping code to every rule, each false positive suppressed
-inline with its reason, which `nolintlint` requires (#426), and where the rest of `.golangci.yml`'s
+inline with its reason, which `nolintlint` requires (#426), where `godoclint` holds exported doc
+comments to starting with the symbol they document, and where the rest of `.golangci.yml`'s
 set holds the tree, each measured before it was enabled and listed with why in that file: among them
 `testifylint`, under which an error assertion is `require`, never `assert`, and `errorlint`,
 `rowserrcheck`, `sqlclosecheck` and `noctx`. The CSS and mock regeneration checks are here because

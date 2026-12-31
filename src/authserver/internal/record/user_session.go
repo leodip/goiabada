@@ -107,8 +107,7 @@ type UserSession struct {
 // user had signed in to minutes ago once the session itself was older than max_age. A zero
 // AuthTime is a row written before the column was filled, and falls back to Started (#243).
 //
-// now is a parameter so the three callers and the session manager read the clock once each and a
-// test can fix it.
+// now is a parameter so each caller reads the clock once and a test can fix it.
 func (us *UserSession) IsValid(now time.Time, idleTimeoutInSeconds int, maxLifetimeInSeconds int,
 	requestedMaxAgeInSeconds *int64) bool {
 

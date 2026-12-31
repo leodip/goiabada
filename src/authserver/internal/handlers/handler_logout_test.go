@@ -823,13 +823,6 @@ func TestDecryptIDTokenHint(t *testing.T) {
 	})
 }
 
-// TestHandleExistingSessionOnLogout covers the per-client teardown a confirmed id_token_hint earns.
-//
-// The sid guard this function used to open with is gone, and so is the subtest that pinned it:
-// whether the hint names the browser's session is part of whether the hint can be confirmed at all,
-// and classifyIDTokenHint owns that with an exhaustive table. Deciding it here meant returning an
-// error the caller turned into a 500, which is what a user whose session had merely been reaped or
-// replaced saw (#109 decision 11).
 // logoutTestSettings is the settings a teardown judges a session's liveness by and takes the logout
 // tokens' iss from.
 var logoutTestSettings = &record.Settings{
@@ -867,6 +860,13 @@ func expectSignOutSweep(database *datamocks.Database, sessionIdentifier string, 
 	}
 }
 
+// TestHandleExistingSessionOnLogout covers the per-client teardown a confirmed id_token_hint earns.
+//
+// The sid guard this function used to open with is gone, and so is the subtest that pinned it:
+// whether the hint names the browser's session is part of whether the hint can be confirmed at all,
+// and classifyIDTokenHintParams owns that with an exhaustive table. Deciding it here meant returning an
+// error the caller turned into a 500, which is what a user whose session had merely been reaped or
+// replaced saw (#109 decision 11).
 func TestHandleExistingSessionOnLogout(t *testing.T) {
 
 	// Item 4. A database error and a session that is simply not there used to be one branch returning
@@ -1168,7 +1168,7 @@ func TestHandleExistingSessionOnLogout(t *testing.T) {
 	}
 }
 
-// The fixtures the hinted pipeline's cases share. A confirmed hint is one classifyIDTokenHint
+// The fixtures the hinted pipeline's cases share. A confirmed hint is one classifyIDTokenHintParams
 // accepts, and seam 2 owns the exhaustive table of what makes it accept or refuse one, so the cases
 // here need exactly one confirmed hint and one rejected one and say which they are using.
 const (
@@ -1230,7 +1230,7 @@ func hintedRequest(t *testing.T, method string, form url.Values, sessionIdentifi
 	return req.WithContext(ctx)
 }
 
-// stubConfirmedHint wires everything classifyIDTokenHint reads for a hint that validates, given a
+// stubConfirmedHint wires everything classifyIDTokenHintParams reads for a hint that validates, given a
 // request carrying id_token_hint=hintedToken and no client_id, and returns the client its aud names. That client pointer is the one the teardown then compares against the
 // session's clients, so the cases must not build a second one.
 //
@@ -1278,13 +1278,8 @@ func stubRedirectURIs(database *datamocks.Database, client *record.Client, uris 
 	}).Return(nil)
 }
 
-// stubPerClientTeardown wires the reads and writes the per-client teardown performs on a session whose
-// only client is the one logging out, which is the shape that also deletes the session row.
-//
-// Per-client is what the assertions in the cases are really about: the hint's SIGNED aud scopes the
-// teardown, and an unauthenticated client_id never does.
 // loggedInUserIsPresentAndEmpty holds the shape of a logout audit payload's actor key: present,
-// and empty. /auth/logout carries no bearer token -- authHeaderToContext is mounted on /userinfo
+// and empty. /auth/logout carries no bearer token -- JWTAuthorizationHeaderToContext is mounted on /userinfo
 // and the /api/ groups and nowhere else -- so there is no caller identity for these four rows to
 // record, and "" is what they carried before #385 deleted the session accessor that produced it.
 //
@@ -1297,6 +1292,11 @@ func loggedInUserIsPresentAndEmpty(details map[string]interface{}) bool {
 	return ok && v == ""
 }
 
+// stubPerClientTeardown wires the reads and writes the per-client teardown performs on a session whose
+// only client is the one logging out, which is the shape that also deletes the session row.
+//
+// Per-client is what the assertions in the cases are really about: the hint's SIGNED aud scopes the
+// teardown, and an unauthenticated client_id never does.
 func stubPerClientTeardown(
 	database *datamocks.Database,
 	auditLogger *handlersmocks.AuditLogger,
@@ -2731,31 +2731,24 @@ func TestBuildPostLogoutRedirect(t *testing.T) {
 	}
 }
 
-// TestClassifyIDTokenHint is the exhaustive table for the hint classifier. Every negative row
-// differs from the confirmed row in exactly one field and names the gate that refuses it, which is
-// why the confirmed claims come from a constructor the rows mutate rather than from copy-paste: a
-// row that varied two fields could pass because of the field it was not testing.
-//
-// Nothing calls the classifier yet, so this is the only thing standing behind it until stage 4 wires
-// it into the pipeline (#109).
-// assertRejectionRecord holds the one record every rejected row above writes, at the level and in
-// the shape #320 gave it, against the gate the row already declares.
-//
-// Warn rather than Error: a rejected hint is a request refused and handled, since the caller falls
-// back to a hintless logout and the End-User is still signed out. Left at Error, these twenty gates
-// are the largest single source of expected entries in this server's error log, and an error log
-// carrying expected events has stopped being one (#320 decision 5).
-//
-// The gate rides as an attribute rather than inside the message, so all twenty group under one
-// greppable message and a collector can count them by gate. Asserting it against tc.gate is what
-// makes the table pay for it: a gate renamed in the classifier and not in the row fails here
-// rather than silently logging the wrong name.
 // idTokenHeader is the JOSE header of an ID Token this server issues, which a parsed hint carries:
 // a fixture standing for a real hint needs it, since the hint checks require it (#784 decision 12).
 func idTokenHeader() map[string]interface{} {
 	return map[string]interface{}{"alg": "RS256", "kid": "test-key", "typ": "JWT"}
 }
 
+// assertRejectionRecord holds the one record every rejected row in TestClassifyIDTokenHint writes,
+// at the level and in the shape #320 gave it, against the gate the row already declares.
+//
+// Warn rather than Error: a rejected hint is a request refused and handled, since the caller falls
+// back to a hintless logout and the End-User is still signed out. Left at Error, these gates
+// are the largest single source of expected entries in this server's error log, and an error log
+// carrying expected events has stopped being one (#320 decision 5).
+//
+// The gate rides as an attribute rather than inside the message, so all rejections group under one
+// greppable message and a collector can count them by gate. Asserting it against tc.gate is what
+// makes the table pay for it: a gate renamed in the classifier and not in the row fails here
+// rather than silently logging the wrong name.
 func assertRejectionRecord(t *testing.T, logs *logtest.SlogCapture, want hintState, wantErr bool, gate string) {
 	t.Helper()
 
@@ -2781,6 +2774,10 @@ func assertRejectionRecord(t *testing.T, logs *logtest.SlogCapture, want hintSta
 		"the gate is an attribute, so the message stays one greppable literal")
 }
 
+// TestClassifyIDTokenHint is the exhaustive table for the hint classifier. Every negative row
+// differs from the confirmed row in exactly one field and names the gate that refuses it, which is
+// why the confirmed claims come from a constructor the rows mutate rather than from copy-paste: a
+// row that varied two fields could pass because of the field it was not testing.
 func TestClassifyIDTokenHint(t *testing.T) {
 	const (
 		theIssuer    = "https://issuer.example"

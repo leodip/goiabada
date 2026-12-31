@@ -438,7 +438,6 @@ func (t *TokenIssuer) calculateAtHash(accessToken string) string {
 	return base64.RawURLEncoding.EncodeToString(leftHalf)
 }
 
-// generateROPCAccessToken creates an access token for ROPC flow.
 // generateROPCAccessToken builds an access token for the ROPC flow.
 //
 // parentRefreshToken is nil on the initial password grant, where the generation comes from

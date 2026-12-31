@@ -919,9 +919,9 @@ func writeFoldedHeader(b *bytes.Buffer, name string, tokens []string) error {
 		// A token has no legal fold point inside it, so one too long for a line of its own cannot
 		// be written at all. 76 and 78 are what folding serves; 998 is a MUST that nothing here can
 		// serve, so this refuses rather than writing a line a conforming server may reject mid-DATA
-		// with a message the admin cannot act on. Every subject the callers pass is a catalog
-		// string with at most a 30-character app name in it, and the settings bound the sender, so
-		// this is a bound on the package's API rather than a path a deployment can reach (#274).
+		// with a message the admin cannot act on. Subjects come from the email templates, at most
+		// 200 characters before their placeholders are filled in, and the settings bound the sender
+		// (#274).
 		if lineLen > maxHeaderLineHardBytes {
 			return errs.New("the " + name + " header contains a word of " +
 				strconv.Itoa(len(token)) + " bytes, which cannot be folded under RFC 5322 section 2.1.1's 998-byte line limit")

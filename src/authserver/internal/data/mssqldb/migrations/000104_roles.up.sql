@@ -1,5 +1,5 @@
 -- Roles (#1116 decisions 2 and 5). See the sqlite migration of the same number for the five tables,
--- why they start empty, and why this migration is the rollback floor.
+-- why they start empty, and why no .down.sql is kept.
 --
 -- Every string column is pinned to the case-sensitive collation per column (#283), and both
 -- defaults carry named constraints. roles itself cascades from nothing, and permissions, users,

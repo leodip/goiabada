@@ -53,7 +53,7 @@ func Settings(database settingsDatabase, faults ServerFaults) func(next http.Han
 // AuditSwitches answers audit.Log's two switches. It sits beside Settings because it
 // reads what that middleware wrote: on every route of the application branch the settings are
 // already on the context, and taking them from there is what spares each audited request a second
-// settings read (#212 item 2, #328 decision 5). The root registrations, the rate limiter's tiers
+// settings read (#212 item 2, #328 decision 5). The root registrations
 // and the background workers audit with no settings on their context, and those read the row.
 type AuditSwitches struct {
 	database settingsDatabase

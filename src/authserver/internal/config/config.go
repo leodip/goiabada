@@ -183,7 +183,8 @@ const (
 	defaultConnMaxIdleTime = 5 * time.Minute
 )
 
-// The HTTP and HTTPS listeners' defaults, for a variable unset or empty. The healthcheck command
+// The listeners' defaults: a host's for a variable that is unset (an empty one turns the listener
+// off), a port's for one unset or empty. The healthcheck command
 // reads the same variables without loading the configuration, from these same defaults, so the
 // listener it asks is the one the server listens on (#808).
 const (
@@ -480,7 +481,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs
 
 	// Admin console: the two values this process reads, and nothing else. A flag the binary
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
-	// something -- so -adminconsole-log-level and the twelve others beside it are not
+	// something -- so the admin console's other flags, -adminconsole-log-level among them, are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
 	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
 	fs.Var(secretStringFlag{&c.AdminConsole.OAuthClientSecret}, "adminconsole-oauth-client-secret", "OAuth client_secret used by admin console (confidential client)")

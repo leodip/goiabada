@@ -23,7 +23,7 @@ import (
 )
 
 // Two password entries of one user can both be held by the browser and both bind the session it
-// arrived with, and the reuse arm's bind and its record of the Keep me signed in answer are separate
+// arrived with, and the reuse arm's bind and its record of the Stay signed in answer are separate
 // writes. The newer password entry's answer replaces the older one's (#743 decision 2, #1167)
 // whatever order the two completions' writes land in, so an older Yes answer on the
 // post-authentication question cannot make the cookie outlive the browser after a newer No answer.

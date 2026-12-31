@@ -9,7 +9,6 @@
 --
 -- The URI is validated before it is stored, at most 2048 bytes, the width of a redirect URI.
 -- Every existing client starts with neither, through the columns' defaults, so no existing client
--- is sent anything until a URI is set: there is nothing to backfill. The down migration drops both
--- columns, and every setting made since with them.
+-- is sent anything until a URI is set: there is nothing to backfill.
 ALTER TABLE clients ADD COLUMN backchannel_logout_uri TEXT NOT NULL DEFAULT '';
 ALTER TABLE clients ADD COLUMN backchannel_logout_session_required numeric NOT NULL DEFAULT 0;

@@ -18,7 +18,7 @@ import (
 )
 
 // The readers of legal documents — Owed (sign-in completion, silent sign-in, password grant,
-// acceptance step), ForClient (registration form), and AcceptedBy (My Account, a user's page in the
+// acceptance step), ForClient (registration form), and AcceptedBy (the Account Hub, a user's page in the
 // admin console, the user data export) — must make a fixed number of database statements regardless
 // of how many versions exist and up to 1,000 distinct IDs (candidate document IDs for Owed and
 // ForClient, accepted version IDs for AcceptedBy; one more statement per further 1,000), and must

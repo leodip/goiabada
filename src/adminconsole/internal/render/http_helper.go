@@ -31,8 +31,8 @@ import (
 //
 // The duplication is deliberate and is what owning a renderer costs. The single copy this
 // replaced lived in core and hid two things only one binary ever reached: the loggedInUser and
-// admin-menu page data, which the auth server never binds, and a template FuncMap of which this
-// application calls all twenty-one entries where the auth server calls four. Passing either in as
+// admin-menu page data, which the auth server never binds, and template FuncMap entries specific to
+// the admin console. Passing either in as
 // a parameter would have left one shared package behaving differently for its two callers, which
 // is the shape #385
 // exists to remove. Drift between the two copies is the accepted price; a change worth making in
@@ -93,11 +93,12 @@ func (h *Renderer) WithPageAccess(access *PageAccess) *Renderer {
 // InternalServerError logs err once, with a stack and the request id the page shows, and renders
 // the 500 page.
 //
-// errs.WithStack is applied here rather than at the 876 call sites, which is what lets every one of
+// errs.WithStack is applied here rather than at every call site, which is what lets every one of
 // them pass err bare: it is the identity on anything this tree constructed, so the only value it
 // changes is a bare error from the standard library or a dependency, which would otherwise log with
 // no frames at all. The attributes are structured, and the stack rides inside the error attribute
-// because slog's default handler formats an error value with %+v (#279 decisions 9 and 10).
+// because core/logging's handler formats an error value with %+v (and errorWithStack in JSON) (#279
+// decisions 9 and 10).
 func (h *Renderer) InternalServerError(w http.ResponseWriter, r *http.Request, err error) {
 	requestID := requestid.FromContext(r.Context())
 	// No request_id attribute: the installed handler reads it off the context this call passes
@@ -186,14 +187,14 @@ func (h *Renderer) RenderTemplate(w http.ResponseWriter, r *http.Request, layout
 
 	w.Header().Set("Content-Type", "text/html; charset=UTF-8")
 
-	// Every page built from a template is dynamic, per-user UI, and several of them carry a
-	// credential: the password form, the OTP prompt, the enrolment page that shows the TOTP seed,
-	// and the consent screen. RFC 6749 section 5.1 makes both header fields a MUST for any response
+	// Every page built from a template is dynamic, per-user UI, and some pages carry sensitive
+	// values (such as the client authentication page after a refused save). RFC 6749 section 5.1
+	// makes both header fields a MUST for any response
 	// containing tokens, credentials, or other sensitive information, unqualified as to endpoint,
 	// and RFC 9111 section 4.2.2 says an origin server that wants to prevent caching has to say so
 	// explicitly: a 200 with no directives is heuristically cacheable and a cache may store it.
-	// Writing the pair here rather than in a middleware covers every render site in both modules by
-	// construction, and structurally cannot reach static assets, images, JWKS or discovery, which
+	// Writing the pair here rather than in a middleware covers every render site in this application
+	// by construction, and structurally cannot reach static assets, images, JWKS or discovery, which
 	// must stay cacheable.
 	//
 	// The position matters as much as the values. It is after renderToBuffer has returned

@@ -49,8 +49,8 @@ const (
 	// ClassAccountNotice is the self-service email change's notice to the previous address: behind a
 	// bearer token, and the one job whose loss benefits whoever holds a stolen session.
 	ClassAccountNotice Class = "account_notice"
-	// ClassSecurityNotice is the notices that tell a user their password or two-factor
-	// authentication changed (#724). They have a budget apart from ClassAccountNotice, so a flood of
+	// ClassSecurityNotice is every account notice but the email change's: password, two-factor and
+	// recovery-code changes, lockouts and account deletion (#724). They have a budget apart from ClassAccountNotice, so a flood of
 	// them, such as password resets on accounts an attacker owns, never takes the slot of the
 	// notice to an address an attacker has just changed away from, which once the address is theirs
 	// is the victim's only warning (#724 decision 4).

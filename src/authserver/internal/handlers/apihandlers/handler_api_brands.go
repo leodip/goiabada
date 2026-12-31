@@ -28,7 +28,7 @@ import (
 // points at is the default, which a client with no brand of its own is drawn in (decisions 1 and 5;
 // #812 decision 1). Every brand answer says how many clients are drawn in it (#812 decision 3).
 // Only authserver:manage sets, changes or clears a brand's footer links, support contact or custom
-// CSS (#946 decision 1); otherwise the last write of a brand wins, as for resources and groups.
+// CSS (#946 decision 1); otherwise the last write of a brand wins.
 
 // brandsDatabase is what the brand endpoints need: the brands (including the locking read an
 // update takes before writing), the default pointer, the count of clients drawn in each, the

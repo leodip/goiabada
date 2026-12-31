@@ -8,9 +8,8 @@
 -- BOOLEAN on include_in_id_token and include_in_access_token maps directly to parityBool with no
 -- schema parity allowlist entry, defaulting on (1).
 --
--- This migration is the rollback floor (migrator.RollbackFloor = 104): no .down.sql is kept at or
--- below it because stepping back would drop roles and lock out administrators who hold
--- authserver:manage through a role.
+-- At or below migrator.RollbackFloor, so no .down.sql is kept: stepping back would drop roles and
+-- lock out administrators who hold authserver:manage through a role.
 CREATE TABLE roles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at DATETIME NULL,

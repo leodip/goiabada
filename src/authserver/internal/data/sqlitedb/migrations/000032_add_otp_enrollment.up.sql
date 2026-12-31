@@ -18,8 +18,7 @@
 -- live seed on the row forever with nothing to sweep it. The lifetime itself lives in Go, so this
 -- migration has no opinion about it.
 --
--- Nullable with no default, so unlike 000031 there is no default constraint for SQL Server to name
--- or for the down migration to drop, and each down is a bare pair of DROP COLUMNs. Nothing indexes
--- or constrains either column on any engine, which is SQLite's requirement before DROP COLUMN.
+-- Nullable with no default, so unlike 000031 there is no default constraint for SQL Server to
+-- name. Nothing indexes or constrains either column on any engine.
 ALTER TABLE users ADD COLUMN otp_enrollment_secret_encrypted BLOB;
 ALTER TABLE users ADD COLUMN otp_enrollment_issued_at DATETIME;

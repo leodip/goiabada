@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// codeAlphabet restates the alphabet GenerateSecurityRandomString draws from. It is
+// codeAlphabet restates the alphabet securerandom.String draws from. It is
 // unexported there, so this copy is checked against real output in
 // TestLinkCodeAlphabetIsUnreserved rather than trusted.
 const codeAlphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_."
@@ -55,7 +55,7 @@ func TestAccountActivateLinkAndContinuation(t *testing.T) {
 //
 // Section 1 measured the old shape corrupting 1 of 14 email local-part characters,
 // and it was '+'. This is that measurement pointed at the only value the link still
-// carries. The adversarial codes are not values GenerateSecurityRandomString can
+// carries. The adversarial codes are not values securerandom.String can
 // produce; they are here because the helper is exported and a future caller could
 // pass anything.
 func TestLinkCodeSurvivesTheRoundTrip(t *testing.T) {

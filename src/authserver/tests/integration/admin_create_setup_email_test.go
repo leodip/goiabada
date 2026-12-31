@@ -109,7 +109,7 @@ func refusingSMTPPort(t *testing.T) int {
 // #725: a relay that refuses the setup email no longer turns a create into a 500 for a user that
 // exists. The answer is 201 with the user and setupEmailSent false, and the user is stored with
 // the code its setup link would have carried, so an administrator can set a password or have the
-// user use "Forgot password?" once email works.
+// user use "Forgot your password?" once email works.
 func TestAPIUserCreatePost_ASetupEmailThatCannotBeSentAnswersTheUser(t *testing.T) {
 	useMailpitSMTP(t)
 	port := refusingSMTPPort(t)

@@ -1366,10 +1366,6 @@ func TestStrayVowelMark(t *testing.T) {
 	}
 }
 
-// signature is how a body in lang signs off: a closing phrase with the app name on the next line, or
-// in Japanese and Simplified Chinese, which close with no phrase (#662 decision 3, #663 decision 5),
-// the app name alone in its paragraph. In Arabic, read right to left, the app name is set apart in a
-// span of its own direction (#936 decision 5).
 // writtenLink is the link to the reset page as an email in lang writes it out, to copy: drawn as a
 // link to itself, and in Arabic, read right to left, set apart left to right around its <a>.
 func writtenLink(lang string) string {
@@ -1379,6 +1375,10 @@ func writtenLink(lang string) string {
 	return linkTo(escapedLink, escapedLink)
 }
 
+// signature is how a body in lang signs off: a closing phrase with the app name on the next line, or
+// in Japanese and Simplified Chinese, which close with no phrase (#662 decision 3, #663 decision 5),
+// the app name alone in its paragraph. In Arabic, read right to left, the app name is set apart in a
+// span of its own direction (#936 decision 5).
 func signature(lang string) string {
 	switch lang {
 	case "ja", "zh-Hans":

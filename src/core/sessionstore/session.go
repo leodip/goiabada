@@ -6,8 +6,8 @@ import (
 )
 
 // Options are the cookie attributes a session is written with. Six fields, which is
-// what this repository actually sets: the store's defaults fill them in and two logout
-// handlers override MaxAge.
+// what this repository actually sets: the store's defaults fill them in and the handlers
+// that end a session set MaxAge.
 //
 // MaxAge below zero is the deletion signal, and that is why this is a struct of its own
 // rather than an http.Cookie. An http.Cookie would put Name, Value and Expires in front
@@ -159,12 +159,9 @@ type registry struct {
 // load bearing rather than a convenience. A request is handed to Get by value-ish
 // pointer and there is no way to hand a replacement back to the caller, so a cache
 // installed on a derived request only would be invisible to every later Get on the same
-// request. The JWT middleware depends on exactly that visibility: it obtains the
-// session, calls refreshToken, which obtains the session *again* through a second Get,
-// writes the refreshed tokens into that object and saves it, and then the outer
-// function reads the refreshed tokens back out of *its* object. Without the in-place
-// write the second Get loads a second object, the refreshed tokens are written to it,
-// and the outer function serves the pre-refresh tokens it still holds (#269).
+// request. Later middlewares and handlers on the same request rely on that visibility so they read
+// the refreshed tokens that refreshToken wrote into the same session object rather than reloading
+// stale pre-refresh tokens (#269).
 func registryFor(r *http.Request) *registry {
 	if reg, ok := r.Context().Value(registryKey{}).(*registry); ok {
 		return reg

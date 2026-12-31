@@ -47,7 +47,8 @@ func (p outputPaths) separate() bool {
 	return p.description != p.secrets
 }
 
-// files are the files a run writes, each once.
+// files are the description and secrets files a run writes, each once (excluding the answers file,
+// which a run overwrites without asking).
 func (p outputPaths) files() []string {
 	if p.separate() {
 		return []string{p.description, p.secrets}

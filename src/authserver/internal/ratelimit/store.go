@@ -23,8 +23,8 @@ var errStoreFull = errors.New("ratelimit: store entry cap reached")
 // its own.
 //
 // Unexported, with memStore its one production implementation and a failing store in this
-// package's tests the only other: a store shared between processes is #394's question, and
-// re-exporting this is the small change that would follow from it (#439).
+// package's tests the only other: the counts shared between processes go through shared.go's own
+// port, not this one (#394, #439).
 type store interface {
 	// Get reports the hits recorded for key in the current and the previous window.
 	// It never evicts.

@@ -18,8 +18,7 @@ type sqliteColumnFacts struct {
 	Generated bool
 }
 
-// sqliteTableDDL returns the CREATE TABLE text SQLite keeps in its own catalog, which is
-// not the schema documentation snapshot beside the migrations.
+// sqliteTableDDL returns the CREATE TABLE text SQLite keeps in its own catalog.
 func sqliteTableDDL(ctx context.Context, db *sql.DB, table string) (string, error) {
 	var ddl string
 	err := db.QueryRowContext(ctx, `SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?`, table).Scan(&ddl)

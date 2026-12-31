@@ -17,7 +17,7 @@ func TestAll_CountAndUniqueness(t *testing.T) {
 	// One entry per (country, calling code). The datahub dataset gives every
 	// country a single code except the Dominican Republic (3), so the total is
 	// 250 - 1 + 3 = 252. (biter777 had many multi-code territories; datahub
-	// collapses them — see the migration plan.)
+	// collapses them.)
 	total := 0
 	for _, c := range countries.All() {
 		total += len(c.CallingCodes)

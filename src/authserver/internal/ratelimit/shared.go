@@ -46,7 +46,8 @@ import (
 // table only has to count an email address or an IP block, not hold one. A window starts at a
 // multiple of its length since the Unix epoch, so every pod places a request in the same window;
 // pods' wall clocks decide it, and NTP skew moves a boundary by a fraction of a second against
-// windows of minutes. The warning line and the audit event keep the readable key; the audit gate
+// windows of minutes. The warning line and the audit event never carry it for an account tier: the
+// audit records a digest of the address (#522). The audit gate
 // stays in each process, so a trip is audited at most once per key, per window, per replica. Raw
 // keys were rejected: the table would hold addresses and IP blocks only to count them. Every
 // instance sweeps rows whose two windows have passed at every poll, outside the cleanup claim,

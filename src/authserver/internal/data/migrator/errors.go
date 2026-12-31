@@ -77,8 +77,8 @@ type DirtyError struct {
 	Applied int
 	// Below is the highest version the SOURCE carries beneath Version, or NilVersion when there
 	// is none. It is carried rather than derived because Version minus one is not a version: the
-	// four migration sets have gaps (PostgreSQL has no 000002, three engines have no 000015,
-	// 000036 to 000043 are each on one or two engines), so an up to 000005 interrupted on a
+	// four migration sets have gaps (PostgreSQL and SQL Server have no 000002, only SQL Server
+	// has 000015, and most of 000036 to 000043 are on one or two engines), so an up to 000005 interrupted on a
 	// database last at 000002 would name 000004, which this binary carries no file for and
 	// refuses on the next start. Beneath the first migration there is nothing, which is the
 	// unmigrated database rather than version 000000.
@@ -197,9 +197,9 @@ func (e StoppedError) Unwrap() error { return e.Cause }
 type UnknownVersionError struct {
 	// Version is the version that is not in the source.
 	Version int
-	// Engine names the engine whose migration set was searched, since the four sets differ: three
-	// engines have no 000015, PostgreSQL has no 000002, and 000036 to 000043 are each on one or
-	// two engines.
+	// Engine names the engine whose migration set was searched, since the four sets differ:
+	// PostgreSQL and SQL Server have no 000002, only SQL Server has 000015, and most of 000036 to
+	// 000043 are on one or two engines.
 	Engine string
 	// Head is the highest version this binary carries for that engine.
 	Head int

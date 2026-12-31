@@ -375,7 +375,7 @@ var errSeedFault = errors.New("injected seed failure")
 
 // seedFaultDB fails the seed on a real engine at the two points that matter to #424 decision 14:
 // after the settings insert has executed, which draws the settings row's id from the engine's
-// counter, and at the commit, after all forty writes have run. The commit is failed by
+// counter, and at the commit, after all seed writes have run. The commit is failed by
 // cancelling the transaction's context once the body has returned, which database/sql answers by
 // rolling back.
 type seedFaultDB struct {

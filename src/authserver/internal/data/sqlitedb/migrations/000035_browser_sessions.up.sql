@@ -8,9 +8,7 @@
 -- state it names.
 --
 -- The table is browser_sessions and NOT http_sessions, which is what the earlier
--- server-side store removed in migration 000023 called its table. That migration's DOWN
--- recreates http_sessions with different columns, so a deployment that had ever rolled
--- back to it would meet a table of that name with the wrong shape.
+-- server-side store removed in migration 000023 called its table.
 --
 -- session_id_hash holds an unsalted SHA-256 hex digest of the identifier and never the
 -- identifier itself, the shape migration 000028 established for reset and activation
@@ -106,8 +104,7 @@ AND permission_id <> (
 -- leave the widest version of this open.
 --
 -- Destructive in the same way as the strip above and recorded the same way: a grant an
--- administrator meant is gone with no record of it, and the down migration cannot put it
--- back. The release notes carry the line.
+-- administrator meant is gone with no record of it. The release notes carry the line.
 --
 -- The client statement is the mirror of the one above, keyed on the PERMISSION and
 -- excluding the client where that one is keyed on the client and excludes the permission.

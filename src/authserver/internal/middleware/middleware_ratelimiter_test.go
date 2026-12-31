@@ -2352,9 +2352,9 @@ func TestLimitAccountExport_PerSubject(t *testing.T) {
 	})
 }
 
-// accountPasswordRequest builds a request at one of the two routes LimitAccountPassword
+// accountPasswordRequest builds a request at one of the routes LimitAccountCredentialChange
 // covers, carrying the validated token the account API's authentication middleware leaves on
-// the context. target is what tells the two routes apart, and the cases below use it to show
+// the context. target is what tells the routes apart, and the cases below use it to show
 // the bucket does not. A blank subject omits the token entirely.
 func accountPasswordRequest(target, subject string) *http.Request {
 	req := limiterRequest(http.MethodPut, target, nil)

@@ -50,8 +50,9 @@ type adminConsoleClientReader interface {
 }
 
 // logUnregisteredAdminConsoleURIs writes one Warn record at start when admin-console-client lacks
-// either of the configured console URL's addresses (its callback on the redirect URIs list or its
-// bare URL on the sign-out redirect URIs list), naming the missing list(s) and pointing at
+// any of the configured console URL's addresses (its callback on the redirect URIs list, its bare
+// URL on the sign-out redirect URIs list, or its address on the account return URIs list), naming
+// the missing list(s) and pointing at
 // `goiabada-authserver recover --register-admin-console-uris` run with this server's configuration
 // (#738 decision 9). It shares the action's own notion of missing (exact byte-for-byte membership)
 // so a successful recovery run with that configuration silences the warning.

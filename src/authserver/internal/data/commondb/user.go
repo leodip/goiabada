@@ -289,13 +289,12 @@ var selectUserByForgotPasswordCodeHash = statement{
 // the count of a search both splice this one text, so the two cannot drift apart and start
 // disagreeing about how many rows a page is a slice of.
 //
-// LOWER() on both sides rather than leaving the fold to the column's collation, because the
-// collation means four different things: PostgreSQL and SQLite compare case-sensitively, so a
-// search for "alice" misses "Alice" there, while MySQL and SQL Server fold. Deciding it in the
-// query is the only spelling that is the same on all four (#283). The ESCAPE clause names
-// likeEscapeChar, which escapeLikePattern writes before each of the term's own wildcards (#95).
-// Removing the LOWER() calls puts PostgreSQL's case-sensitive search back and takes the other three
-// with it; removing the ESCAPE clause makes the escaping inert.
+// LOWER() on both sides rather than leaving the fold to the column's collation, because
+// PostgreSQL, MySQL and SQL Server compare case-sensitively, and SQLite's LIKE folds ASCII only.
+// Deciding it in the query is the only spelling that is the same on all four (#283). The ESCAPE
+// clause names likeEscapeChar, which escapeLikePattern writes before each of the term's own
+// wildcards (#95). Removing the LOWER() calls makes the search case-sensitive on PostgreSQL, MySQL
+// and SQL Server (and non-ASCII on SQLite); removing the ESCAPE clause makes the escaping inert.
 var searchUsersFilter = statement{
 	sqlite: "(LOWER(subject) LIKE LOWER(?) ESCAPE '!' OR " +
 		"LOWER(username) LIKE LOWER(?) ESCAPE '!' OR LOWER(given_name) LIKE LOWER(?) ESCAPE '!' OR " +
@@ -825,10 +824,9 @@ func (d *Database) SearchUsersPaginated(ctx context.Context, tx *sql.Tx, query s
 // Measured clean against a ceremony holding the session row, in both orderings, on all four
 // engines.
 //
-// No users row is acquired ahead of the loop. The final DELETE takes that row itself, and a
-// credential change for the same user, which writes the users row first, is the one pair this
-// shape can still deadlock with; that pair is answered by RunInTransaction rerunning the
-// victim rather than by an ordering here.
+// This function acquires no users row; its callers hold it ahead of the call. The final DELETE
+// deletes that row itself, and any remaining deadlock with an unrelated path is answered by
+// RunInTransaction rerunning the victim.
 func (d *Database) DeleteUser(ctx context.Context, tx *sql.Tx, userID int64) error {
 
 	return d.inTransaction(ctx, tx, func(tx *sql.Tx) error {
@@ -1184,10 +1182,10 @@ var setUserPhone = statement{
 		"phone_number_verified = @p4, updated_at = @p5 WHERE id = @p6",
 }
 
-// SetUserProfile writes the user's eleven profile columns from user, the page language too when
-// withPageLanguage is set, and updated_at, and no other column. SetUserAddress and SetUserPhone
-// below are its twins for the address and the phone. Each serves the self-service and the
-// administrator's save of its group alike.
+// SetUserProfile writes the user's profile columns from user, the username_key derived from the
+// username, the page language too when withPageLanguage is set, and updated_at, and no other
+// column. SetUserAddress and SetUserPhone below are its twins for the address and the phone. Each
+// serves the self-service and the administrator's save of its group alike.
 //
 // Narrow rather than going through UpdateUser, for SetUserPasswordHash's reason: the saves
 // load the user at the start of the request, and writing that read back would re-enable an
@@ -2002,8 +2000,8 @@ var tryConsumeForgotPasswordCode = statement{
 // row may be gone. The caller
 // responds identically in all of them.
 //
-// Separate from SetUserPasswordHash rather than a fourth parameter on it: its other two
-// callers, the admin user-create path and the account password-change API, hold no
+// Separate from SetUserPasswordHash rather than a fourth parameter on it: its callers (the
+// administrator's password change, the account password change, `recover`) hold no
 // outstanding code and would have to pass a meaningless predicate.
 func (d *Database) TryConsumeForgotPasswordCode(ctx context.Context, tx *sql.Tx, userID int64, codeHash string,
 	passwordHash string) (bool, error) {
@@ -2301,8 +2299,9 @@ var resetUserOTPStep = statement{
 // loaded the old state claims an already-consumed step through it, which is precisely
 // the hole TryConsumeEnrolledUserOTPStep's otp_enabled term closes.
 //
-// Not a bypass: self-service disable verifies the password first, admin disable
-// requires authserver:manage, and re-enrolling requires possession of a fresh secret.
+// Not a bypass: self-service disable requires a recent sign-in, admin disable requires a
+// user-support permission and passes the target ceiling, and re-enrolling requires possession of a
+// fresh secret.
 //
 // Resetting an already-reset user is not a failure, so this reports only an error
 // rather than whether anything changed. Nothing gates on the transition, unlike

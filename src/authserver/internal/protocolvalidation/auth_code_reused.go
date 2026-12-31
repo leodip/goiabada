@@ -11,7 +11,7 @@ import (
 // confidential, and matching code_verifier if PKCE was used).
 //
 // The validator does NOT itself revoke anything; the handler is responsible
-// for reading Code and revoking the linked refresh tokens and user session.
+// for reading Code and revoking the refresh tokens descended from that code.
 //
 // It lives beside the validator that constructs it rather than in core/oauth beside ErrorDetail,
 // because Code is a persistence model and core/oauth is compiled by the admin console, which has
