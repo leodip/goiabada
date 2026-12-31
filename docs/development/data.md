@@ -35,7 +35,15 @@ method on their own receiver.
 - Schema in `src/authserver/internal/data/sqlitedb/schema.golden` (generated; see [Schema golden
   files](#schema-golden-files))
 - Migrations are applied by Goiabada's own runner in `src/authserver/internal/data/migrator/`, built
-  per engine by each `NewMigrator()`
+  per engine by each `NewMigrator()`. On PostgreSQL (`stepTx`), each migration step runs in one
+  transaction covering the lock-ownership check, version recheck, migration file, and clean
+  `schema_migrations` update, so a failed PostgreSQL migration rolls back whole and leaves the
+  database clean at the prior version rather than marked dirty; PostgreSQL migration files must
+  not open their own `BEGIN`/`COMMIT` transactions (#1319). SQLite wraps each file in a
+  transaction around separate dirty/clean markers, while MySQL and SQL Server run files bare and
+  check lock ownership before marking dirty. All three server engines refuse re-entrant migration
+  lock acquisition in the same statement that takes the lock, so transaction-mode poolers fail
+  cleanly with `migrator.ErrMigrationLockNotHeld` instead of corrupting the schema.
 
 **Supported**: SQLite, MySQL, PostgreSQL, SQL Server
 
