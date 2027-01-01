@@ -11,9 +11,9 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/markdown-satteri": "^0.5.0",
-    "@astrojs/starlight": "^0.43.3",
-    "astro": "^7.5.2",
+    "@astrojs/markdown-satteri": "^0.5.1",
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.4",
     "hast-util-from-html": "^2.1.0",
     "hast-util-select": "^7.0.0",
     "hast-util-to-mdast": "^10.1.4",
@@ -23,10 +23,10 @@
     "mdast-util-gfm-task-list-item": "^2.0.1",
     "mdast-util-to-markdown": "^2.2.6",
     "mdast-util-to-string": "^4.0.0",
-    "satteri": "^0.11.7",
+    "satteri": "^0.12.0",
     "sharp": "^0.35.6",
     "starlight-links-validator": "^0.27.2",
-    "starlight-openapi": "^0.27.2",
+    "starlight-openapi": "^0.27.4",
     "vanilla-cookieconsent": "^3.3.1",
     "yaml": "^2.9.1"
   },
