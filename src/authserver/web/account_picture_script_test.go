@@ -18,7 +18,8 @@ import (
 // modeled on the real browser APIs it uses: the Cropper.js 2.x UMD namespace global
 // (`Cropper = { Cropper: class }`), `<dialog>` (`showModal`, `close`, Escape firing `cancel`
 // before `close`), `<input type="file">` (clearing `value` clears `files`), `FileReader`,
-// `img.decode`, `<canvas>` (`getContext`/`toBlob`), `DataTransfer`, `File`, and `form.submit`.
+// `img.decode`, `<canvas>` (`getContext`/`toBlob`), `DataTransfer`, `File`, `ResizeObserver`, and
+// `form.submit`.
 const accountPictureHarness = `"use strict";
 const vm = require("vm");
 
@@ -59,8 +60,21 @@ function makeEnv(scriptSource, opts) {
   let destroyCount = 0;
   let pendingBlobCb = null;
   let lastSelection = null;
+  let lastCanvas = null;
+  let lastCImage = null;
+  const resizeObservers = [];
   const imgWidth = options.naturalWidth || 800;
   const imgHeight = options.naturalHeight || 600;
+  let canvasWidth = 200;
+  let canvasHeight = 200;
+  let imageRect = null;
+
+  function fittedImageRect() {
+    const scale = Math.min(canvasWidth / imgWidth, canvasHeight / imgHeight);
+    const width = imgWidth * scale;
+    const height = imgHeight * scale;
+    return { left: (canvasWidth - width) / 2, top: (canvasHeight - height) / 2, width: width, height: height };
+  }
 
   const doc = {
     activeElement: null,
@@ -218,16 +232,23 @@ function makeEnv(scriptSource, opts) {
     Cropper: function (_img, cropperOpts) {
       cropperConstructed++;
       lastCropperOptions = cropperOpts || null;
-      const fitScale = Math.min(200 / imgWidth, 200 / imgHeight);
-      const drawnW = imgWidth * fitScale;
-      const drawnH = imgHeight * fitScale;
-      const drawnX = (200 - drawnW) / 2;
-      const drawnY = (200 - drawnH) / 2;
+      imageRect = fittedImageRect();
       const canvas = {
-        getBoundingClientRect: function () { return { left: 0, top: 0, width: 200, height: 200 }; }
+        getBoundingClientRect: function () { return { left: 0, top: 0, width: canvasWidth, height: canvasHeight }; }
       };
       const cImage = {
-        getBoundingClientRect: function () { return { left: drawnX, top: drawnY, width: drawnW, height: drawnH }; },
+        translatable: false,
+        scalable: false,
+        getBoundingClientRect: function () { return imageRect; },
+        $center: function (mode) {
+          const size = this.scalable && mode === "contain" ? fittedImageRect() : imageRect;
+          const cx = this.translatable ? canvasWidth / 2 : imageRect.left + imageRect.width / 2;
+          const cy = this.translatable ? canvasHeight / 2 : imageRect.top + imageRect.height / 2;
+          imageRect = {
+            left: cx - size.width / 2, top: cy - size.height / 2,
+            width: size.width, height: size.height
+          };
+        },
         $ready: function (cb) {
           const p = Promise.resolve(this);
           if (typeof cb === "function") {
@@ -259,6 +280,8 @@ function makeEnv(scriptSource, opts) {
         return ev;
       };
       lastSelection = sel;
+      lastCanvas = canvas;
+      lastCImage = cImage;
       this.getCropperCanvas = function () { return canvas; };
       this.getCropperImage = function () { return cImage; };
       this.getCropperSelection = function () { return sel; };
@@ -289,6 +312,14 @@ function makeEnv(scriptSource, opts) {
     };
   }
 
+  function FakeResizeObserver(callback) {
+    this.callback = callback;
+    this.targets = new Set();
+    resizeObservers.push(this);
+  }
+  FakeResizeObserver.prototype.observe = function (target) { this.targets.add(target); };
+  FakeResizeObserver.prototype.disconnect = function () { this.targets.clear(); };
+
   const win = {
     setTimeout: function (fn) { fn(); return 1; },
     clearTimeout: function () {}
@@ -298,6 +329,7 @@ function makeEnv(scriptSource, opts) {
     document: doc,
     window: win,
     Cropper: cropperNamespace,
+    ResizeObserver: FakeResizeObserver,
     FileReader: FakeFileReader,
     DataTransfer: FakeDataTransfer,
     File: FakeFile,
@@ -328,6 +360,15 @@ function makeEnv(scriptSource, opts) {
     setXSlider: function (v) { xSlider.value = String(v); xSlider.dispatch("input"); },
     setZoomSlider: function (v) { zoomSlider.value = String(v); zoomSlider.dispatch("input"); },
     dragSelection: function (x, y, w, h) { return lastSelection ? lastSelection.$change(x, y, w, h) : null; },
+    resizeCanvas: function (w, h) {
+      canvasWidth = w;
+      canvasHeight = h;
+      resizeObservers.forEach(function (observer) {
+        if (observer.targets.has(lastCanvas)) {
+          observer.callback([{ target: lastCanvas }], observer);
+        }
+      });
+    },
     resolveBlob: function (blob) {
       const cb = pendingBlobCb;
       pendingBlobCb = null;
@@ -353,7 +394,10 @@ function makeEnv(scriptSource, opts) {
         errorText: errorEl.textContent,
         errorHidden: errorEl.hidden,
         ariaInvalid: fileInput.getAttribute("aria-invalid"),
-        activeElementId: doc.activeElement ? doc.activeElement.id : null
+        activeElementId: doc.activeElement ? doc.activeElement.id : null,
+        observingCanvas: resizeObservers.some(function (observer) { return observer.targets.has(lastCanvas); }),
+        imageTranslatable: lastCImage ? lastCImage.translatable : false,
+        imageScalable: lastCImage ? lastCImage.scalable : false
       };
     }
   };
@@ -453,6 +497,21 @@ process.stdin.on("end", async function () {
     out.oob_after_zero = env.snapshot();
   }
 
+  // 8. Resizing the canvas redraws an edited crop and exports the same natural-image region.
+  {
+    const env = makeEnv(req.script, { naturalWidth: 1600, naturalHeight: 1200 });
+    env.pickFile("landscape.png");
+    await flushMicrotasks();
+    env.setZoomSlider(100);
+    env.setXSlider(20);
+    out.resize_before = env.snapshot();
+    env.resizeCanvas(200, 100);
+    await flushMicrotasks();
+    out.resize_after = env.snapshot();
+    env.clickConfirm();
+    out.resize_confirm = env.snapshot();
+  }
+
   process.stdout.write(JSON.stringify(out));
 });
 `
@@ -462,6 +521,7 @@ process.stdin.on("end", async function () {
 // pressing Escape or clicking Cancel closes the dialog, destroys the cropper and clears
 // #pictureInput, Escape is prevented while exporting/submitting without clearing the cropped JPEG
 // on confirmed close, and export failure clears the input and surfaces the inline error (#1307).
+// Resizing the canvas refits the image and preserves the edited crop through export (#1309).
 func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 	t.Parallel()
 	node, err := exec.LookPath("node")
@@ -522,6 +582,9 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		ErrorHidden        bool              `json:"errorHidden"`
 		AriaInvalid        *string           `json:"ariaInvalid"`
 		ActiveElementID    *string           `json:"activeElementId"`
+		ObservingCanvas    bool              `json:"observingCanvas"`
+		ImageTranslatable  bool              `json:"imageTranslatable"`
+		ImageScalable      bool              `json:"imageScalable"`
 	}
 	var got struct {
 		EscapeOpened          snap `json:"escape_opened"`
@@ -543,6 +606,9 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		OOBAfterResize        snap `json:"oob_after_resize"`
 		OOBZeroPrevented      bool `json:"oob_zero_prevented"`
 		OOBAfterZero          snap `json:"oob_after_zero"`
+		ResizeBefore          snap `json:"resize_before"`
+		ResizeAfter           snap `json:"resize_after"`
+		ResizeConfirm         snap `json:"resize_confirm"`
 	}
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got), "raw: %s", stdout.String())
 
@@ -556,6 +622,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Empty(t, got.EscapeClosed.FileValue)
 		assert.Zero(t, got.EscapeClosed.FileCount)
 		assert.Equal(t, 1, got.EscapeClosed.DestroyCount)
+		assert.False(t, got.EscapeClosed.ObservingCanvas)
 		assert.Zero(t, got.EscapeClosed.CropAreaChildren)
 		assert.True(t, got.EscapeClosed.ConfirmDisabled)
 	})
@@ -565,6 +632,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Empty(t, got.CancelClosed.FileValue)
 		assert.Zero(t, got.CancelClosed.FileCount)
 		assert.Equal(t, 1, got.CancelClosed.DestroyCount)
+		assert.False(t, got.CancelClosed.ObservingCanvas)
 		assert.Zero(t, got.CancelClosed.CropAreaChildren)
 	})
 
@@ -581,6 +649,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Equal(t, 1, got.SubmitAfterResolve.FileCount)
 		require.Len(t, got.SubmitAfterResolve.Submits, 1)
 		assert.Equal(t, []submittedFile{{Name: "picture.jpg", Type: "image/jpeg", Size: 1234}}, got.SubmitAfterResolve.Submits[0])
+		assert.False(t, got.SubmitAfterResolve.ObservingCanvas)
 	})
 
 	t.Run("export failure clears file input, re-enables cancel, and shows error", func(t *testing.T) {
@@ -644,5 +713,37 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.True(t, got.OOBZeroPrevented)
 		require.NotNil(t, got.OOBAfterZero.Selection)
 		assert.InDelta(t, 200.0/3.0, got.OOBAfterZero.Selection.Width, 0.5)
+	})
+
+	t.Run("canvas resize refits the image and preserves the edited crop through export", func(t *testing.T) {
+		assert.Equal(t, "100", got.ResizeBefore.ZoomValue)
+		assert.Equal(t, "20", got.ResizeBefore.XValue)
+		require.NotNil(t, got.ResizeBefore.Selection)
+		assert.InDelta(t, 37, got.ResizeBefore.Selection.X, 0.5)
+		assert.InDelta(t, 92.5, got.ResizeBefore.Selection.Y, 0.5)
+		assert.InDelta(t, 15, got.ResizeBefore.Selection.Width, 0.5)
+		assert.InDelta(t, 15, got.ResizeBefore.Selection.Height, 0.5)
+
+		assert.True(t, got.ResizeAfter.ObservingCanvas)
+		assert.False(t, got.ResizeAfter.ImageTranslatable)
+		assert.False(t, got.ResizeAfter.ImageScalable)
+		assert.Equal(t, "100", got.ResizeAfter.ZoomValue)
+		assert.Equal(t, "20", got.ResizeAfter.XValue)
+		assert.Equal(t, "50", got.ResizeAfter.YValue)
+		require.NotNil(t, got.ResizeAfter.Selection)
+		assert.InDelta(t, 58, got.ResizeAfter.Selection.X, 0.5)
+		assert.InDelta(t, 45, got.ResizeAfter.Selection.Y, 0.5)
+		assert.InDelta(t, 10, got.ResizeAfter.Selection.Width, 0.5)
+		assert.InDelta(t, 10, got.ResizeAfter.Selection.Height, 0.5)
+
+		require.Len(t, got.ResizeConfirm.Submits, 1)
+		require.Len(t, got.ResizeConfirm.DrawCalls, 1)
+		dc := got.ResizeConfirm.DrawCalls[0]
+		assert.InDelta(t, 296, dc.SX, 1)
+		assert.InDelta(t, 540, dc.SY, 1)
+		assert.InDelta(t, 120, dc.SW, 1)
+		assert.InDelta(t, 120, dc.SH, 1)
+		assert.InDelta(t, 120, dc.DW, 1)
+		assert.InDelta(t, 120, dc.DH, 1)
 	})
 }
