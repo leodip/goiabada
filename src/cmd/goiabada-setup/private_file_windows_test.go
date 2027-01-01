@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func assertOwnerOnlyDACL(t *testing.T, path string) {
+func assertOwnerOnly(t *testing.T, path string) {
 	t.Helper()
 	queryPath, err := extendedWindowsPath(path)
 	if err != nil {
@@ -40,7 +41,7 @@ func assertOwnerOnlyDACL(t *testing.T, path string) {
 		t.Fatalf("DACL has %d ACEs, want exactly one owner entry", dacl.AceCount)
 	}
 	var ace *windows.ACCESS_ALLOWED_ACE
-	if err := windows.GetAce(dacl, 0, &ace); err != nil {
+	if err = windows.GetAce(dacl, 0, &ace); err != nil {
 		t.Fatalf("GetAce: %v", err)
 	}
 	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
@@ -60,21 +61,45 @@ func assertOwnerOnlyDACL(t *testing.T, path string) {
 	}
 }
 
-func TestWritePrivateFileRestrictsWindowsDACLToOwner(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "goiabada.env")
-	if err := writePrivateFile(path, "secrets"); err != nil {
-		t.Fatalf("writePrivateFile: %v", err)
+func TestCreatePrivateFileRefusesUnverifiedAccessControl(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags uint32
+		err   error
+	}{
+		{"no persistent ACLs", windows.FILE_CASE_PRESERVED_NAMES, nil},
+		{"volume query failed", windows.FILE_PERSISTENT_ACLS, windows.ERROR_ACCESS_DENIED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file, err := createPrivateFileWithVolumeFlags(dir, ".goiabada.env.*", func(windows.Handle) (uint32, error) {
+				return tc.flags, tc.err
+			})
+			if file != nil {
+				_ = file.Close()
+				t.Fatal("returned a file for writing without confirmed ACL support")
+			}
+			if err == nil || (tc.err != nil && !errors.Is(err, tc.err)) {
+				t.Fatalf("expected refusal preserving any volume error, got %v", err)
+			}
+			entries, readErr := os.ReadDir(dir)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("left staged files behind: %v", entryNames(entries))
+			}
+		})
 	}
-	assertOwnerOnlyDACL(t, path)
 }
 
-func TestCreatePrivateFileAppliesRestrictedDACLAtCreation(t *testing.T) {
+func TestCreatePrivateFileRestrictsTheOpenStagedFile(t *testing.T) {
 	file, err := createPrivateFile(t.TempDir(), ".goiabada.env.*")
 	if err != nil {
 		t.Fatalf("createPrivateFile: %v", err)
 	}
 	defer func() { _ = file.Close() }()
-	assertOwnerOnlyDACL(t, file.Name())
+	assertOwnerOnly(t, file.Name())
 }
 
 func TestCreatePrivateFileHoldsStagingNameWhileOpen(t *testing.T) {
@@ -114,7 +139,7 @@ func TestWritePrivateFileSupportsLongPaths(t *testing.T) {
 	if string(data) != "secrets" {
 		t.Fatalf("file content = %q, want %q", data, "secrets")
 	}
-	assertOwnerOnlyDACL(t, path)
+	assertOwnerOnly(t, path)
 }
 
 func TestExtendedWindowsPathUNC(t *testing.T) {

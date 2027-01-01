@@ -40,13 +40,7 @@ func TestWritePrivateFile_LeavesTheFileReadableByItsOwnerAlone(t *testing.T) {
 				t.Fatalf("writePrivateFile: %v", err)
 			}
 
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := info.Mode().Perm(); got != 0600 {
-				t.Errorf("mode is %v, want -rw-------", got)
-			}
+			assertOwnerOnly(t, path)
 			contents, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

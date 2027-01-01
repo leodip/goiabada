@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/leodip/goiabada/core/errs"
 	"golang.org/x/sys/windows"
 )
 
@@ -23,6 +24,16 @@ import (
 // folder). Passing the security descriptor to CreateFile applies the DACL at
 // creation, closing the window before a post-create ACL update.
 func createPrivateFile(dir, pattern string) (*os.File, error) {
+	return createPrivateFileWithVolumeFlags(dir, pattern, volumeFlags)
+}
+
+func volumeFlags(handle windows.Handle) (uint32, error) {
+	var flags uint32
+	err := windows.GetVolumeInformationByHandle(handle, nil, 0, nil, nil, &flags, nil, 0)
+	return flags, err
+}
+
+func createPrivateFileWithVolumeFlags(dir, pattern string, query func(windows.Handle) (uint32, error)) (*os.File, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
@@ -68,14 +79,20 @@ func createPrivateFile(dir, pattern string) (*os.File, error) {
 			}
 			return nil, &os.PathError{Op: "open", Path: path, Err: err}
 		}
-		file := os.NewFile(uintptr(handle), path)
-		if file == nil {
+		// CreateFile can succeed even when the filesystem ignores the DACL.
+		// Check the actual volume through the handle while the file is still empty.
+		flags, queryErr := query(handle)
+		if queryErr != nil || flags&windows.FILE_PERSISTENT_ACLS == 0 {
 			_ = windows.CloseHandle(handle)
-			return nil, &os.PathError{Op: "open", Path: path, Err: errors.New("invalid file handle")}
+			_ = os.Remove(path)
+			if queryErr != nil {
+				return nil, errs.Wrap(queryErr, "cannot verify access control support on the output volume")
+			}
+			return nil, errs.New("choose an output volume that enforces file access control lists, such as NTFS")
 		}
-		return file, nil
+		return os.NewFile(uintptr(handle), path), nil
 	}
-	return nil, &os.PathError{Op: "open", Path: filepath.Join(dir, pattern), Err: errors.New("could not create a unique temporary file")}
+	return nil, &os.PathError{Op: "open", Path: filepath.Join(dir, pattern), Err: os.ErrExist}
 }
 
 // extendedWindowsPath returns an absolute extended-length path (\\?\ or

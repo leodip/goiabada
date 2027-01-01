@@ -153,7 +153,7 @@ For Docker Compose and Kubernetes, you can commit the main configuration file. K
 **Never** commit the secrets file. It holds the AES encryption key, which encrypts the client secrets, SMTP credentials, two-factor seeds and signing keys in the database. [Back the key up](/deploy/secrets/#back-up-the-aes-key) somewhere other than the database's backups: without it, that data can't be recovered.
 </Aside>
 
-Every file the wizard writes can be read by its owner only. When it writes into a Git working tree, it warns you and prints the line to add to `.gitignore`. It never edits `.gitignore` itself.
+The wizard [restricts access to the files](/deploy/secrets/#where-your-setup-keeps-them) to the account that runs it. When it writes into a Git working tree, it warns you and prints the line to add to `.gitignore`. It never edits `.gitignore` itself.
 
 Running the wizard again where its files already are writes new secrets over them. **Never** apply the new secrets file to a deployment that already runs: to write its files again, keep its secrets with `--keep-secrets`, as [Run it again on a deployment](#run-it-again-on-a-deployment) shows. To reuse a database with new secrets, copy the old values over them first, as [Secrets](/deploy/secrets/#when-a-secret-changes) describes.
 
