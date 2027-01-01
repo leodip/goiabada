@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034
 # SC2034: sourced, so the variables it sets are used by the scripts that source it.
-# Shared by prepare.sh, verify.sh and teardown.sh: the environment's settings and a few helpers.
+# Shared by the e2e scripts: the environment's settings and a few helpers.
 # Sourced, never run.
 
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -138,8 +138,8 @@ latest_release_tag() {
 }
 
 # The Playwright suite's packages, installed the first time and when package-lock.json changes, and its
-# browsers: Chromium, and Firefox and WebKit for the spec that keeps the focus clear of the console's
-# header. Playwright skips a browser already installed, so a machine that had only Chromium gets the
+# browsers: Chromium, and Firefox and WebKit for the specs playwright.config.ts lists in
+# inEveryEngine. Playwright skips a browser already installed, so a machine that had only Chromium gets the
 # other two on its next run. WebKit also needs system libraries, installed once by hand (README.md).
 # Run from anywhere; leaves the working directory as it was.
 ensure_suite_packages() {

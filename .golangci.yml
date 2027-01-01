@@ -7,17 +7,18 @@
 # commit instead.
 #
 # The first five below are exactly golangci-lint 2.12.2's `standard` set, pinned
-# as of the CI/CD v2 stage 0 cleanup. Five deliberate widenings follow. sloglint
-# was added by #320: it holds the logging convention CLAUDE.md pattern 8
-# states, type-checked, and its settings below are that convention spelled in
-# its vocabulary. govet's shadow analyzer was added by #425, under govet's
-# settings below. gosec was added by #426 with every rule on: a server with no
-# timeouts and a setup wizard writing its secrets world-readable were both
-# gosec findings nobody had run gosec to see. nolintlint was added beside it,
-# because gosec's false positives are suppressed inline, and it holds every
-# suppression to naming its linter and its reason and to still being needed.
-# staticcheck's ST1000 was turned on by #443, under staticcheck's settings
-# below.
+# as of the CI/CD v2 stage 0 cleanup. Six deliberate widenings follow. sloglint
+# was added by #320: it holds the logging convention in
+# docs/development/conventions.md, type-checked, and its settings below are that
+# convention spelled in its vocabulary. govet's shadow analyzer was added by #425,
+# under govet's settings below. gosec was added by #426 with every rule on: a
+# server with no timeouts and a setup wizard writing its secrets world-readable
+# were both gosec findings nobody had run gosec to see. nolintlint was added
+# beside it, because gosec's false positives are suppressed inline, and it holds
+# every suppression to naming its linter and its reason and to still being
+# needed. staticcheck's ST1000 was turned on by #443, under staticcheck's
+# settings below. godoclint's start-with-name rule was turned on by #1321 so
+# exported doc comments stay attached to the declaration they name.
 #
 # The rest were measured as a set, each at its defaults, over the four modules
 # on golangci-lint 2.14.0, and every finding was fixed rather than suppressed
@@ -32,7 +33,7 @@
 #     sqlclosecheck (a read error in commondb reported as "user vanished"),
 #     errchkjson, noctx (outbound requests and database/sql Query, QueryRow,
 #     Exec, Prepare and Begin calls without a context), errorlint
-#     (pattern 7's errors.Is and errors.As, mechanically), wastedassign,
+#     (docs/development/conventions.md's errors.Is and errors.As rule, mechanically), wastedassign,
 #     unconvert, recvcheck and gocritic (os.Exit past a deferred call in both
 #     mains);
 #   - testifylint, all in tests: an error assertion made with assert, which
@@ -57,7 +58,7 @@
 # github.com/pkg/errors in every hand-written file, stopping child handler
 # packages in both applications from importing their parent internal/handlers
 # package, holding authserver/internal/record, authserver/internal/authproof
-# and the nine setup-wizard core leaf packages to their strict allowlists, and
+# and the `core` leaf packages listed there to their strict allowlists, and
 # keeping authserver/internal/authflow and authserver/internal/accountops off
 # HTTP packages.
 #
@@ -111,7 +112,12 @@ linters:
     - forbidigo
     - depguard
     - err113
+    - godoclint
   settings:
+    godoclint:
+      default: none
+      enable:
+        - start-with-name
     forbidigo:
       # Every transaction opens through RunInTransaction, whose deadlock retry
       # and commit outcome a transaction from database/sql's own Begin or

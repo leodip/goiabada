@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -227,19 +228,29 @@ func parseRoleDescriptionUpdate(
 	w http.ResponseWriter,
 	r *http.Request,
 	req *api.UpdateRoleRequest,
-	keys map[string]json.RawMessage,
+	rootObj *strictJSONObject,
 ) (replaceDescription bool, desiredDescription, expectedDescription string, ok bool) {
-	hasDescription := hasJSONKey(keys, "description")
-	hasExpected := hasJSONKey(keys, "expectedDescription")
-	if !hasDescription && !hasExpected {
-		return false, "", "", true
-	}
-	if !hasDescription || req.Description == nil {
-		writeJSONError(w, "description is required when expectedDescription is provided and must be a string.", "VALIDATION_ERROR", http.StatusBadRequest)
+	rawDesc, hasDesc, descErr := rootObj.lookupKey("description", "description", jsonPointer("description"))
+	if descErr != nil {
+		writeExpectedFieldError(w, descErr)
 		return false, "", "", false
 	}
-	if !hasExpected || req.ExpectedDescription == nil {
-		writeJSONError(w, "expectedDescription is required when updating description and must be a string.", "VALIDATION_ERROR", http.StatusBadRequest)
+	rawExp, hasExp, expErr := rootObj.lookupKey("expectedDescription", "expectedDescription", jsonPointer("expectedDescription"))
+	if expErr != nil {
+		writeExpectedFieldError(w, expErr)
+		return false, "", "", false
+	}
+	descProvided := hasDesc && !isJSONNull(rawDesc)
+	expProvided := hasExp && !isJSONNull(rawExp)
+	if !descProvided && !expProvided {
+		return false, "", "", true
+	}
+	if !descProvided || req.Description == nil {
+		apiresponse.WriteErrorAt(w, "description is required when expectedDescription is provided and must be a string.", "VALIDATION_ERROR", jsonPointer("description"), http.StatusBadRequest)
+		return false, "", "", false
+	}
+	if !expProvided || req.ExpectedDescription == nil {
+		apiresponse.WriteErrorAt(w, "expectedDescription is required when updating description and must be a string.", "VALIDATION_ERROR", jsonPointer("expectedDescription"), http.StatusBadRequest)
 		return false, "", "", false
 	}
 	if !validateRoleDescriptionField(w, r, *req.Description) {
@@ -256,27 +267,48 @@ func parseRoleDescriptionUpdate(
 	return true, *req.Description, *req.ExpectedDescription, true
 }
 
-func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest, keys map[string]json.RawMessage) (
+func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest, rootObj *strictJSONObject) (
 	replaceVisibility, visibleToAll, expectedVisibleToAll bool, wantedClientIDs, expectedClientIDs []int64, ok bool,
 ) {
-	hasVisible := hasJSONKey(keys, "visibleToAllClients")
-	rawClientIDs, hasClientIDs := getJSONKey(keys, "clientIds")
-	hasExpectedVisible := hasJSONKey(keys, "expectedVisibleToAllClients")
-	rawExpected, hasExpected := getJSONKey(keys, "expectedClientIds")
-	if !hasVisible && !hasClientIDs && !hasExpectedVisible && !hasExpected {
+	rawVisible, hasVisible, visErr := rootObj.lookupKey("visibleToAllClients", "visibleToAllClients", jsonPointer("visibleToAllClients"))
+	if visErr != nil {
+		writeExpectedFieldError(w, visErr)
+		return false, false, false, nil, nil, false
+	}
+	rawClientIDs, hasClientIDs, clientErr := rootObj.lookupKey("clientIds", "clientIds", jsonPointer("clientIds"))
+	if clientErr != nil {
+		writeExpectedFieldError(w, clientErr)
+		return false, false, false, nil, nil, false
+	}
+	rawExpVisible, hasExpVisible, expVisErr := rootObj.lookupKey("expectedVisibleToAllClients", "expectedVisibleToAllClients", jsonPointer("expectedVisibleToAllClients"))
+	if expVisErr != nil {
+		writeExpectedFieldError(w, expVisErr)
+		return false, false, false, nil, nil, false
+	}
+	rawExpected, hasExpected, expClientErr := rootObj.lookupKey("expectedClientIds", "expectedClientIds", jsonPointer("expectedClientIds"))
+	if expClientErr != nil {
+		writeExpectedFieldError(w, expClientErr)
+		return false, false, false, nil, nil, false
+	}
+
+	visProvided := hasVisible && !isJSONNull(rawVisible)
+	clientIDsProvided := hasClientIDs && !isJSONNull(rawClientIDs)
+	expVisProvided := hasExpVisible && !isJSONNull(rawExpVisible)
+	expClientIDsProvided := hasExpected && !isJSONNull(rawExpected)
+	if !visProvided && !clientIDsProvided && !expVisProvided && !expClientIDsProvided {
 		return false, false, false, nil, nil, true
 	}
 
-	if !hasVisible || req.VisibleToAllClients == nil {
-		writeJSONError(w, "visibleToAllClients is required when updating client visibility and must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
+	if !visProvided || req.VisibleToAllClients == nil {
+		apiresponse.WriteErrorAt(w, "visibleToAllClients is required when updating client visibility and must be a boolean.", "VALIDATION_ERROR", jsonPointer("visibleToAllClients"), http.StatusBadRequest)
 		return false, false, false, nil, nil, false
 	}
-	if !hasExpectedVisible || req.ExpectedVisibleToAllClients == nil {
-		writeJSONError(w, "expectedVisibleToAllClients is required when updating client visibility and must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
+	if !expVisProvided || req.ExpectedVisibleToAllClients == nil {
+		apiresponse.WriteErrorAt(w, "expectedVisibleToAllClients is required when updating client visibility and must be a boolean.", "VALIDATION_ERROR", jsonPointer("expectedVisibleToAllClients"), http.StatusBadRequest)
 		return false, false, false, nil, nil, false
 	}
-	if !hasExpected || req.ExpectedClientIDs == nil || *req.ExpectedClientIDs == nil {
-		writeJSONError(w, "expectedClientIds is required when updating client visibility: send [] when expectedVisibleToAllClients is true, or the client ids as you last read them (or [] for none) when false.", "VALIDATION_ERROR", http.StatusBadRequest)
+	if !expClientIDsProvided || req.ExpectedClientIDs == nil || *req.ExpectedClientIDs == nil {
+		apiresponse.WriteErrorAt(w, "expectedClientIds is required when updating client visibility: send [] when expectedVisibleToAllClients is true, or the client ids as you last read them (or [] for none) when false.", "VALIDATION_ERROR", jsonPointer("expectedClientIds"), http.StatusBadRequest)
 		return false, false, false, nil, nil, false
 	}
 	if hasNullJSONArrayElement(rawExpected) {
@@ -287,8 +319,8 @@ func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest
 		writeJSONError(w, "expectedClientIds must be empty when expectedVisibleToAllClients is true.", "VALIDATION_ERROR", http.StatusBadRequest)
 		return false, false, false, nil, nil, false
 	}
-	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
-		writeJSONError(w, "clientIds is required when updating client visibility: send [] when visibleToAllClients is true, or the chosen client ids (or [] for none) when false.", "VALIDATION_ERROR", http.StatusBadRequest)
+	if !clientIDsProvided || req.ClientIDs == nil || *req.ClientIDs == nil {
+		apiresponse.WriteErrorAt(w, "clientIds is required when updating client visibility: send [] when visibleToAllClients is true, or the chosen client ids (or [] for none) when false.", "VALIDATION_ERROR", jsonPointer("clientIds"), http.StatusBadRequest)
 		return false, false, false, nil, nil, false
 	}
 	if hasNullJSONArrayElement(rawClientIDs) {
@@ -379,7 +411,7 @@ func validateRoleDescriptionField(w http.ResponseWriter, r *http.Request, descri
 
 func validateRoleIdentifierField(w http.ResponseWriter, r *http.Request, identifierValidator *inputvalidation.IdentifierValidator, roleIdentifier string) bool {
 	if strings.TrimSpace(roleIdentifier) == "" {
-		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierRequired, nil))
+		writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierRequired, nil), "roleIdentifier"))
 		return false
 	}
 
@@ -715,9 +747,14 @@ func HandleRoleUpdatePut(
 			ExpectedIncludeInIDToken     json.RawMessage `json:"expectedIncludeInIdToken"`
 			ExpectedIncludeInAccessToken json.RawMessage `json:"expectedIncludeInAccessToken"`
 		}
-		rootObj, decodeErr := decodeStrictJSONBody(r, &rawReq)
-		if decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		rootObj, ok := decodePutBody(w, r, &rawReq, putDecodeOptions{
+			schemaType: reflect.TypeOf(api.UpdateRoleRequest{}),
+			missingRefusals: map[string]putFieldRefusal{
+				"roleIdentifier":         localizedRequiredField(i18n.ErrCodeRoleIdentifierRequired, "roleIdentifier"),
+				"expectedRoleIdentifier": validationRequiredField("expectedRoleIdentifier", "expectedRoleIdentifier is required."),
+			},
+		})
+		if !ok {
 			return
 		}
 		updateReq := rawReq.UpdateRoleRequest
@@ -731,7 +768,7 @@ func HandleRoleUpdatePut(
 			return
 		}
 
-		replaceDescription, desiredDescription, expectedDescription, ok := parseRoleDescriptionUpdate(w, r, &updateReq, keys)
+		replaceDescription, desiredDescription, expectedDescription, ok := parseRoleDescriptionUpdate(w, r, &updateReq, rootObj)
 		if !ok {
 			return
 		}
@@ -742,7 +779,7 @@ func HandleRoleUpdatePut(
 			return
 		}
 
-		replaceVisibility, visibleToAll, expectedVisibleToAll, wantedClientIDs, expectedClientIDs, ok := parseRoleDisclosureUpdate(w, &updateReq, keys)
+		replaceVisibility, visibleToAll, expectedVisibleToAll, wantedClientIDs, expectedClientIDs, ok := parseRoleDisclosureUpdate(w, &updateReq, rootObj)
 		if !ok {
 			return
 		}

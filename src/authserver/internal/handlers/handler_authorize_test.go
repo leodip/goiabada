@@ -36,16 +36,6 @@ import (
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 )
 
-// stubAuthenticatedBrowser gives HandleAuthorizeGet a browser that has already authenticated.
-//
-// Since #213 the authorization endpoint parks a validation error and sends a logged-out visitor to
-// /auth/level1 instead of redirecting them to the client, because RFC 9700 4.11.2 requires that the
-// server authenticate the user before it redirects them. Every subtest that asserts the SHAPE of an
-// error redirect (its code, description, response mode, state echo, and the clear-then-answer
-// ordering around it) is asserting what a client receives, which is orthogonal to who is at the
-// browser. Each of those keeps its assertions exactly as written and is handed a session here,
-// rather than being retargeted at the login page and losing the coverage it exists for
-// (#213 decision 6).
 // stubRegisteredRedirectURI gives a ceremony's client the registrations the error emitter now reads
 // before it will emit anything.
 //
@@ -67,6 +57,16 @@ func stubRegisteredRedirectURI(database *datamocks.Database, registered ...strin
 	database.On("GetRedirectURIsByClientID", mock.Anything, mock.Anything, mock.Anything).Return(uris, nil)
 }
 
+// stubAuthenticatedBrowser gives HandleAuthorizeGet a browser that has already authenticated.
+//
+// Since #213 the authorization endpoint parks a validation error and sends a logged-out visitor to
+// /auth/level1 instead of redirecting them to the client, because RFC 9700 4.11.2 requires that the
+// server authenticate the user before it redirects them. Every subtest that asserts the SHAPE of an
+// error redirect (its code, description, response mode, state echo, and the clear-then-answer
+// ordering around it) is asserting what a client receives, which is orthogonal to who is at the
+// browser. Each of those keeps its assertions exactly as written and is handed a session here,
+// rather than being retargeted at the login page and losing the coverage it exists for
+// (#213 decision 6).
 func stubAuthenticatedBrowser(database *datamocks.Database, userSessionManager *handlersmocks.UserSessionManager) {
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything).
 		Return(&record.UserSession{ID: 1, UserID: 1}, nil)
@@ -1998,8 +1998,7 @@ func TestRedirToClientWithError_WithholdsAnErrorFromAPlainHTTPRedirectURI(t *tes
 // callback re-added.
 //
 // Asserted at the emitter rather than end to end because that is where the floor is enforced and
-// where a later edit would drop it. The end-to-end shape is the sequential-read case in
-// TestHandleAuthorizeGet_RegistrationReadFailsThenSucceeds (#241).
+// where a later edit would drop it (#241).
 func TestRedirToClientWithError_HonoursAnEarlierRefusal(t *testing.T) {
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	w := httptest.NewRecorder()
@@ -2104,9 +2103,8 @@ func TestRedirToClientWithError_PassesTheResponseTypeIntoTheGate(t *testing.T) {
 // carry an ordinary registered callback, no earlier refusal and a code response type, so erasing
 // any of those three fields changes nothing they assert.
 //
-// These are the three fields whose erasure survived a mutation of the copy. The other three,
-// client, response mode and redirect URI, are already caught by the prompt=none clear-failure
-// cases in TestHandleAuthorizeGet_PromptNone (#241).
+// These are the three fields whose erasure survived a mutation of the copy; client, response mode
+// and redirect URI are already exercised by the clear-failure redirect cases (#241).
 func TestAnswerClientAfterStepClear_TheFallbackPreservesWhatItDoesNotSwap(t *testing.T) {
 	// newRequest is per-subtest because the mocks key their expectations on the exact w and r.
 	setup := func(t *testing.T) (*handlersmocks.PageRenderer, *handlersmocks.CeremonyStore,

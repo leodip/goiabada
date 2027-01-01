@@ -1,6 +1,6 @@
 // Package render renders the auth server's pages and writes its protocol endpoints' JSON answers.
 // A Renderer, built by New over the template file system, parses a page with its layout and the
-// four template functions this application calls, binds the data every page reads, renders the 404
+// template functions this application calls, binds the data every page reads, renders the 404
 // and 500 pages, and writes the RFC 6749 section 5.2 JSON error and any other JSON body.
 //
 // Two helpers here render nothing: QueryOrFormValue and LookupQueryOrFormValue, which read a

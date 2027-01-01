@@ -959,7 +959,7 @@ func TestRememberedBrowser_OptIn_SerialRaces(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, hint1.IsRecognized())
 
-		forgetRes1, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, pred1.ManagementID)
+		forgetRes1, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: pred1.ManagementID})
 		require.NoError(t, err)
 		require.True(t, forgetRes1.Changed)
 
@@ -982,7 +982,7 @@ func TestRememberedBrowser_OptIn_SerialRaces(t *testing.T) {
 		require.True(t, optInRes2.Created)
 		defer optInRes2.Discard()
 
-		forgetRes2, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, pred2.ManagementID)
+		forgetRes2, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: pred2.ManagementID})
 		require.NoError(t, err)
 		assert.False(t, forgetRes2.Changed)
 
@@ -1054,7 +1054,7 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), forgetTx) })
 
-		forgetRes, err := rememberedbrowser.ForgetOneTx(ctx, db, forgetTx, owner.ID, pred.ManagementID)
+		forgetRes, err := forgetRememberedBrowserTxOn(ctx, db, forgetTx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: pred.ManagementID})
 		require.NoError(t, err)
 		require.True(t, forgetRes.Changed)
 
@@ -1170,10 +1170,10 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		defer optRes.Discard()
 
 		type forgetOutcome struct {
-			res rememberedbrowser.ForgetOneResult
+			res rememberedbrowser.ForgetResult
 			err error
 		}
-		forgetter := goBlocked(t, "ForgetOne waiting behind ConfirmOptInTx", optTx, func(reached func()) forgetOutcome {
+		forgetter := goBlocked(t, "ForgetTx waiting behind ConfirmOptInTx", optTx, func(reached func()) forgetOutcome {
 			tx, txErr := other.BeginTransaction(ctx)
 			if txErr != nil {
 				reached()
@@ -1181,7 +1181,7 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			}
 			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 			reached()
-			res, fErr := rememberedbrowser.ForgetOneTx(ctx, other, tx, owner.ID, pred.ManagementID)
+			res, fErr := forgetRememberedBrowserTxOn(ctx, other, tx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: pred.ManagementID})
 			if fErr != nil {
 				return forgetOutcome{err: fErr}
 			}

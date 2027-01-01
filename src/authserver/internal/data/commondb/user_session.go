@@ -512,8 +512,8 @@ func (d *Database) DeleteUserSession(ctx context.Context, tx *sql.Tx, userSessio
 // WHAT IT BUYS. An authorization ceremony inserting a code and an explicit termination sweeping
 // that session's grants touch no common row, so nothing makes one wait for the other and a code
 // can be inserted after the sweep ran and before it committed. That code escapes the sweep and
-// yields a refresh token outliving the session. With both sides writing this row before anything
-// else, one of them waits, and the one that waited reads its answer after the wait: either the
+// yields a refresh token outliving the session. With both sides writing this row before the
+// session's grants, one of them waits, and the one that waited reads its answer after the wait: either the
 // termination sweeps after the insert committed and marks the new code, or the acquisition here
 // matches no rows and the ceremony refuses without writing a code at all (#139).
 //

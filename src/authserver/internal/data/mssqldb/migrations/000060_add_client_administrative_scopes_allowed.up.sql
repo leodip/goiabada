@@ -2,7 +2,7 @@
 -- See the sqlite migration of the same number for what the column means and why the backfill
 -- allows the admin console's client and no other.
 --
--- The default constraint is NAMED so the down migration can drop it by name before the column,
+-- The default constraint is NAMED so a later migration can drop it by name before the column,
 -- for the reason 000029 gives.
 ALTER TABLE [clients] ADD [administrative_scopes_allowed] BIT NOT NULL
     CONSTRAINT [df_clients_administrative_scopes_allowed] DEFAULT 0;

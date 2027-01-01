@@ -298,6 +298,104 @@ func TestMain_RecoverHoldsTheConnectionsTLSRulesToItsOwnFlags(t *testing.T) {
 	})
 }
 
+// TestMain_ReencryptAndRotateAdminConsoleSecretHoldTheConnectionsTLSRulesToTheirOwnFlags covers
+// `reencrypt` and `rotate-admin-console-secret` beside `migrate` and `recover`: the CA file and
+// libpq's variables are checked against the configuration the subcommand runs with, after its own
+// --db-* flags override the environment, and a plain http console URL does not refuse either (#1320).
+func TestMain_ReencryptAndRotateAdminConsoleSecretHoldTheConnectionsTLSRulesToTheirOwnFlags(t *testing.T) {
+	t.Parallel()
+	ca := writeTestAuthority(t)
+	missing := filepath.Join(t.TempDir(), "absent.pem")
+	postgres := []string{
+		"GOIABADA_DB_TYPE=postgres",
+		"GOIABADA_DB_HOST=127.0.0.1",
+		"GOIABADA_DB_PORT=1",
+		"GOIABADA_DB_CREATE=false",
+		"GOIABADA_AES_ENCRYPTION_KEY=" + strings.Repeat("ab", 32),
+		"GOIABADA_ADMINCONSOLE_BASEURL=http://admin.example.com",
+	}
+
+	subcommands := []struct {
+		name              string
+		baseArgs          []string
+		wantNoSchemaError string
+	}{
+		{
+			name:              "reencrypt",
+			baseArgs:          []string{"reencrypt"},
+			wantNoSchemaError: "refusing to re-encrypt: the database records no schema version",
+		},
+		{
+			name:              "rotate-admin-console-secret",
+			baseArgs:          []string{"rotate-admin-console-secret", "status"},
+			wantNoSchemaError: "refusing to rotate admin console client secret: the database records no schema version",
+		},
+	}
+
+	for _, sc := range subcommands {
+		t.Run(sc.name, func(t *testing.T) {
+			t.Parallel()
+			cases := []struct {
+				name       string
+				env        []string
+				args       []string
+				wantStderr string
+			}{
+				{
+					name:       "a CA file from the environment, the verifying mode after the command",
+					env:        []string{"GOIABADA_DB_TLS_CA_FILE=" + ca},
+					args:       []string{"--db-tls-mode=verify-full"},
+					wantStderr: "unable to open the database",
+				},
+				{
+					name:       "an unreadable CA file from the environment, replaced after the command",
+					env:        []string{"GOIABADA_DB_TLS_MODE=verify-full", "GOIABADA_DB_TLS_CA_FILE=" + missing},
+					args:       []string{"--db-tls-ca-file=" + ca},
+					wantStderr: "unable to open the database",
+				},
+				{
+					name:       "an unreadable CA file beside postgres, sqlite after the command",
+					env:        []string{"GOIABADA_DB_TLS_MODE=verify-ca", "GOIABADA_DB_TLS_CA_FILE=" + missing},
+					args:       []string{"--db-type=sqlite"},
+					wantStderr: sc.wantNoSchemaError,
+				},
+				{
+					name:       "libpq's variable beside postgres, sqlite after the command",
+					env:        []string{"PGSSLMODE=verify-full"},
+					args:       []string{"--db-type=sqlite"},
+					wantStderr: sc.wantNoSchemaError,
+				},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					decoy := filepath.Join(t.TempDir(), "d.db")
+
+					code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...), tc.env...),
+						append(append([]string{}, sc.baseArgs...), tc.args...)...)
+
+					require.Equal(t, migrateExitError, code, "stderr: %s", stderr)
+					assert.NotContains(t, stderr, "malformed configuration")
+					assert.Contains(t, stderr, tc.wantStderr)
+				})
+			}
+
+			t.Run("the merged configuration is still held to the rules", func(t *testing.T) {
+				t.Parallel()
+				decoy := filepath.Join(t.TempDir(), "d.db")
+
+				code, stderr := runMainProcessWith(t, decoy, append(append([]string{}, postgres...),
+					"GOIABADA_DB_TLS_MODE=verify-full", "GOIABADA_DB_TLS_CA_FILE="+ca),
+					append(append([]string{}, sc.baseArgs...), "--db-tls-mode=require")...)
+
+				require.Equal(t, migrateExitUsage, code, "stderr: %s", stderr)
+				assert.Equal(t, `malformed configuration: GOIABADA_DB_TLS_CA_FILE (--db-tls-ca-file) is "`+ca+
+					`" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is require, which checks no certificate: only verify-ca and verify-full read a CA file`+"\n", stderr)
+			})
+		})
+	}
+}
+
 // writeTestAuthority writes a self-signed authority's certificate to a PEM file of the test's and
 // answers its path.
 func writeTestAuthority(t *testing.T) string {

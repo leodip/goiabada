@@ -86,26 +86,6 @@ func parseStrictJSONObject(raw []byte) (*strictJSONObject, error) {
 	return &strictJSONObject{fields: fields}, nil
 }
 
-// decodeStrictJSONBody reads r.Body once, validates it as a single JSON object preserving every
-// key occurrence, and unmarshals desired fields into dst. Callers that strictly validate
-// expectedSettings shadow that field with json.RawMessage on dst so wrong types inside
-// expectedSettings surface as 400 VALIDATION_ERROR rather than INVALID_REQUEST_BODY (#1202
-// decision 6).
-func decodeStrictJSONBody(r *http.Request, dst any) (*strictJSONObject, error) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, errs.Wrap(err, "unable to read request body")
-	}
-	obj, err := parseStrictJSONObject(body)
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(body, dst); err != nil {
-		return nil, errs.Wrap(err, "invalid request body")
-	}
-	return obj, nil
-}
-
 func (o *strictJSONObject) rawKeyMap() map[string]json.RawMessage {
 	keys := make(map[string]json.RawMessage, len(o.fields))
 	for _, f := range o.fields {
@@ -475,10 +455,12 @@ func parseRoleTokenSwitchPair(
 	if fieldErr != nil {
 		return false, false, false, fieldErr
 	}
-	if !hasDesired && !hasExpected {
+	hasDesiredValue := hasDesired && !isJSONNull(desiredRaw)
+	hasExpectedValue := hasExpected && !isJSONNull(expectedRaw)
+	if !hasDesiredValue && !hasExpectedValue {
 		return false, false, false, nil
 	}
-	if hasDesired {
+	if hasDesiredValue {
 		var ok bool
 		desired, ok = parseStrictJSONBool(desiredRaw)
 		if !ok {
@@ -488,7 +470,7 @@ func parseRoleTokenSwitchPair(
 			}
 		}
 	}
-	if hasExpected {
+	if hasExpectedValue {
 		var ok bool
 		expected, ok = parseStrictJSONBool(expectedRaw)
 		if !ok {
@@ -498,13 +480,13 @@ func parseRoleTokenSwitchPair(
 			}
 		}
 	}
-	if !hasDesired {
+	if !hasDesiredValue {
 		return false, false, false, &expectedFieldError{
 			fieldPointer: desiredPointer,
 			message:      fmt.Sprintf("%s is required when %s is provided and must be a boolean.", desiredName, expectedName),
 		}
 	}
-	if !hasExpected {
+	if !hasExpectedValue {
 		return false, false, false, &expectedFieldError{
 			fieldPointer: expectedPointer,
 			message:      fmt.Sprintf("%s is required when updating %s and must be a boolean.", expectedName, desiredName),

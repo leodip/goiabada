@@ -527,8 +527,8 @@ func TestToUserSessionDetailResponse_AnEmptySessionIdentifierIsNeverCurrent(t *t
 }
 
 // Decision 8 (#1107): keptSignedIn is true while the session has the kept lifetimes — the
-// deployment's mode is Let each user choose (ask) and the session's last password entry ticked
-// Keep me signed in (decision 3). Switching to Always or Never returns ticked sessions to the
+// deployment's mode is Let each user choose (ask) and the session's Stay signed in answer is yes
+// (decision 3). Switching to Always or Never returns those sessions to the
 // regular lifetimes, so keptSignedIn flips to false at once.
 func TestToUserSessionDetailResponse_KeptSignedInFollowsModeAndSession(t *testing.T) {
 	for _, tc := range []struct {

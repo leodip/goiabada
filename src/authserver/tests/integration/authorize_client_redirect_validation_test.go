@@ -500,7 +500,7 @@ func TestAuthorize_ValidateClientAndRedirectURI_RedirectURIIsNotAbsolute(t *test
 // and those seven prove the sentences survived the move byte for byte.
 //
 // This is the other half, and it is deliberately one condition rather than seven. Catalog parity
-// across locales is proved once by TestCatalog_ParityEnPtBR, and falling back to English on an
+// across locales is proved once by the catalog parity tests, and falling back to English on an
 // unknown locale is proved once by TestT_UnknownLocaleFallsBackToEnglish, both in src/core/i18n.
 // What neither can prove is that the request's ui_locales reaches THIS page, which is the whole
 // defect: the page was wired to render whatever it was handed and was handed an English literal.

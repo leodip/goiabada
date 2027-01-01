@@ -38,7 +38,7 @@ func Tables(ctx context.Context, db *sql.DB, d data.Dialect) ([]string, error) {
 			WHERE s.name = 'dbo'`
 	default: // SQLite
 		// NOT LIKE 'sqlite_%' is what keeps sqlite_sequence out, and it exists here:
-		// every table in this schema declares AUTOINCREMENT, which is what creates it.
+		// the tables that declare AUTOINCREMENT are what create it.
 		q = `SELECT name FROM sqlite_schema
 			WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`
 	}

@@ -156,7 +156,7 @@ func (r *runner) run(ctx context.Context) (Outcome, error) {
 //
 // Only a lost unique key counts, and only when the database now reads as seeded: IsEmpty reads the
 // settings row, which the winner's transaction writes last, so a database that reads as seeded holds
-// all 40 rows. A unique violation on a database that still reads as empty is a fault, not a race,
+// every row the seed writes. A unique violation on a database that still reads as empty is a fault, not a race,
 // and so is a re-check that fails; both are refused with the seed's own error.
 //
 // A two-step start that lost carries on rather than exiting: it wrote no bootstrap file, its staged

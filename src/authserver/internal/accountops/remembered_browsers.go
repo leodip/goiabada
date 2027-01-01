@@ -300,13 +300,17 @@ func forgetRememberedBrowsers(
 			}
 		}
 
-		affected, delErr := executeRememberedBrowserForgetTx(ctx, database, tx, ownerID, forgetAll, managementID)
+		forgetRes, delErr := rememberedbrowser.ForgetTx(ctx, database, tx, acquired, rememberedbrowser.ForgetRequest{
+			UserID:       ownerID,
+			All:          forgetAll,
+			ManagementID: managementID,
+		})
 		if delErr != nil {
 			return delErr
 		}
 		committed = rememberedBrowserForgetOutcome{
 			ownerID:       ownerID,
-			affectedCount: affected,
+			affectedCount: forgetRes.AffectedCount,
 		}
 		return nil
 	})
@@ -328,28 +332,4 @@ func forgetRememberedBrowsers(
 		})
 	}
 	return nil
-}
-
-func executeRememberedBrowserForgetTx(
-	ctx context.Context,
-	database RememberedBrowsersWriteDatabase,
-	tx *sql.Tx,
-	ownerID int64,
-	forgetAll bool,
-	managementID string,
-) (int64, error) {
-	if forgetAll {
-		return database.DeleteRememberedBrowsersByUserID(ctx, tx, ownerID)
-	}
-	if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
-		return 0, nil
-	}
-	deleted, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, ownerID, managementID)
-	if err != nil {
-		return 0, err
-	}
-	if !deleted {
-		return 0, nil
-	}
-	return 1, nil
 }

@@ -54,6 +54,12 @@ const migrationsTable = "schema_migrations"
 // mutex by resolved file path is the next shape (#268).
 var sqliteMigrationMu sync.Mutex
 
+// queryRower is the narrow database handle shared by *sql.Conn and *sql.Tx so lock checks can
+// run on either a pinned connection or an open transaction.
+type queryRower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Engine is the per-engine half of the runner: the handful of places where four engines that
 // otherwise run the same SQL genuinely differ.
 type Engine struct {
@@ -61,12 +67,20 @@ type Engine struct {
 	// the data layer.
 	name string
 
-	// txWrap says whether a migration file runs inside a transaction the runner opens. SQLite
-	// yes, the other three no, exactly as golang-migrate's drivers did. Migrations depend on it:
-	// SQLite's 000039 and 000043 are written around the wrapper (PRAGMA foreign_keys is a no-op
-	// inside a transaction), and SQL Server's 000040 opens its own BEGIN TRANSACTION with
-	// SET XACT_ABORT ON, which an outer transaction would break.
+	// txWrap says whether a migration file runs inside a transaction the runner opens around the
+	// file alone, keeping separate dirty/clean schema_migrations writes. SQLite uses this: its
+	// 000039 and 000043 are written around the wrapper (PRAGMA foreign_keys is a no-op inside a
+	// transaction). MySQL and SQL Server run files bare (SQL Server's 000040 opens its own
+	// BEGIN TRANSACTION with SET XACT_ABORT ON, which an outer transaction would break).
 	txWrap bool
+
+	// stepTx says whether each migration step runs as one transaction the runner opens: confirm
+	// this session holds the migration lock, re-read schema_migrations and confirm the expected
+	// version, execute the file, and write the new clean version row. PostgreSQL uses this: a
+	// transaction-mode connection pooler pins one transaction to one backend session, and a
+	// failing PostgreSQL migration rolls back whole so the database stays clean at the prior
+	// version instead of being marked dirty (#1319).
+	stepTx bool
 
 	// placeholder renders the i-th (1-based) bind marker for this engine's driver. Only the
 	// bookkeeping INSERT is parameterised; migration files run with no arguments at all.
@@ -76,7 +90,9 @@ type Engine struct {
 	// are nil on SQLite, which takes sqliteMigrationMu instead. lock waits for as long as another
 	// session holds the lock, on every engine: the holder's lock is released when its session
 	// ends, so a dead holder strands nobody, and how long a start may take is the platform's
-	// startup probe's to decide, not a number in here (#390 decision 6).
+	// startup probe's to decide, not a number in here (#390 decision 6). Both lock and tryLock
+	// refuse with ErrMigrationLockNotHeld in the same statement when the session already holds
+	// the lock (#1319).
 	lock   func(ctx context.Context, conn *sql.Conn) error
 	unlock func(ctx context.Context, conn *sql.Conn) error
 
@@ -87,6 +103,10 @@ type Engine struct {
 	// re-entrant acquisitions, so the one release would leave the lock held for the life of the
 	// session. Nil where lock is.
 	tryLock func(ctx context.Context, conn *sql.Conn) (bool, error)
+
+	// holdsLock reports whether q's session currently holds this engine's migration lock. Nil
+	// where lock is (SQLite).
+	holdsLock func(ctx context.Context, q queryRower) (bool, error)
 }
 
 // Name is the engine's name, as it appears in a refusal.
@@ -116,9 +136,9 @@ func (e Engine) Lock(ctx context.Context, conn *sql.Conn) error {
 // LockReporting is Lock, trying the lock without waiting first, and only when another session
 // holds it telling progress, once, and then waiting for it. A wait is what makes a starting process
 // look hung, so it is said before it begins, and a lock taken at once is no wait to say (#390
-// decision 7). The runner takes its lock through this, and so does SQL Server's schema_migrations
-// pre-create, which can queue behind another process's migration as the runner can. An engine with
-// no try statement waits without telling, and progress may be nil.
+// decision 7). The runner takes its lock through this, and so do SQL Server's and PostgreSQL's
+// schema_migrations pre-creates, which can queue behind another process's migration as the runner
+// can. An engine with no try statement waits without telling, and progress may be nil.
 func (e Engine) LockReporting(ctx context.Context, conn *sql.Conn, progress Progress) error {
 	if e.lock == nil {
 		return nil
@@ -147,6 +167,32 @@ func (e Engine) Unlock(ctx context.Context, conn *sql.Conn) error {
 	return e.unlock(ctx, conn)
 }
 
+// CheckLock confirms that conn's session currently holds this engine's migration lock, answering
+// ErrMigrationLockNotHeld when it does not. No-op on SQLite.
+func (e Engine) CheckLock(ctx context.Context, conn *sql.Conn) error {
+	return e.checkLock(ctx, conn)
+}
+
+// CheckLockTx confirms that tx's session currently holds this engine's migration lock, answering
+// ErrMigrationLockNotHeld when it does not. No-op on SQLite.
+func (e Engine) CheckLockTx(ctx context.Context, tx *sql.Tx) error {
+	return e.checkLock(ctx, tx)
+}
+
+func (e Engine) checkLock(ctx context.Context, q queryRower) error {
+	if e.holdsLock == nil {
+		return nil
+	}
+	held, err := e.holdsLock(ctx, q)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return ErrMigrationLockNotHeld
+	}
+	return nil
+}
+
 func questionMark(int) string { return "?" }
 
 // SQLite has no lock statement and no transaction to sit inside, since the runner opens one
@@ -169,37 +215,58 @@ func SQLite() Engine {
 // always have (#390 decision 6). A timeout of zero is the try.
 func MySQL(dbName string) Engine {
 	resource := advisoryLockID(fmt.Sprintf("%s:%s", dbName, migrationsTable))
-	getLock := func(ctx context.Context, conn *sql.Conn, timeout int) (sql.NullBool, error) {
-		// GET_LOCK answers 1 when the lock was taken, 0 when the timeout ran out first and NULL
-		// on an error, such as the waiting session being killed.
-		var acquired sql.NullBool
-		if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, ?)", resource, timeout).Scan(&acquired); err != nil {
-			return acquired, errs.Errorf("unable to take the migration lock: %w", err)
+	getLock := func(ctx context.Context, conn *sql.Conn, timeout int) (sql.NullInt64, error) {
+		// Check in the same statement whether this session already holds the lock, refusing
+		// without calling GET_LOCK (which is re-entrant and would increment the session's lock
+		// count). Answers -1 when already held, 1 when taken, 0 when the timeout ran out first,
+		// and NULL on an error such as the waiting session being killed (#1319).
+		var result sql.NullInt64
+		const query = "SELECT CASE WHEN COALESCE(IS_USED_LOCK(?) = CONNECTION_ID(), 0) = 1 THEN -1 ELSE GET_LOCK(?, ?) END"
+		if err := conn.QueryRowContext(ctx, query, resource, resource, timeout).Scan(&result); err != nil {
+			return result, errs.Errorf("unable to take the migration lock: %w", err)
 		}
-		return acquired, nil
+		return result, nil
 	}
 	return Engine{
 		name:        "mysql",
 		txWrap:      false,
 		placeholder: questionMark,
+		holdsLock: func(ctx context.Context, q queryRower) (bool, error) {
+			// IS_USED_LOCK(?) = CONNECTION_ID() is NULL, not 0, when nobody holds the lock.
+			var held bool
+			if err := q.QueryRowContext(ctx,
+				"SELECT COALESCE(IS_USED_LOCK(?) = CONNECTION_ID(), 0)", resource).Scan(&held); err != nil {
+				return false, errs.Errorf("unable to check the migration lock: %w", err)
+			}
+			return held, nil
+		},
 		tryLock: func(ctx context.Context, conn *sql.Conn) (bool, error) {
-			acquired, err := getLock(ctx, conn, 0)
+			result, err := getLock(ctx, conn, 0)
 			if err != nil {
 				return false, err
 			}
-			if !acquired.Valid {
+			if !result.Valid {
 				return false, errs.New("unable to take the migration lock: GET_LOCK answered NULL")
 			}
-			return acquired.Bool, nil
+			if result.Int64 == -1 {
+				return false, ErrMigrationLockNotHeld
+			}
+			return result.Int64 == 1, nil
 		},
 		lock: func(ctx context.Context, conn *sql.Conn) error {
-			acquired, err := getLock(ctx, conn, -1)
+			result, err := getLock(ctx, conn, -1)
 			if err != nil {
 				return err
 			}
+			if !result.Valid {
+				return errs.New("unable to take the migration lock: GET_LOCK answered NULL")
+			}
+			if result.Int64 == -1 {
+				return ErrMigrationLockNotHeld
+			}
 			// With no timeout, anything but 1 is a failure rather than a wait that ran out.
-			if !acquired.Valid || !acquired.Bool {
-				return errs.Errorf("unable to take the migration lock: GET_LOCK answered %v", nullBoolString(acquired))
+			if result.Int64 != 1 {
+				return errs.Errorf("unable to take the migration lock: GET_LOCK answered %d", result.Int64)
 			}
 			return nil
 		},
@@ -212,21 +279,37 @@ func MySQL(dbName string) Engine {
 				return errs.Errorf("unable to release the migration lock: %w", err)
 			}
 			if !released.Valid || !released.Bool {
-				return errs.Errorf("the migration lock was not released: RELEASE_LOCK answered %v", nullBoolString(released))
+				return errs.Errorf("the migration lock was not released: RELEASE_LOCK answered %v: %w",
+					nullBoolString(released), ErrMigrationLockNotHeld)
 			}
 			return nil
 		},
 	}
 }
 
+// pgHoldsLockExpr checks pg_locks for this backend holding the session advisory lock keyed by $1.
+// The key is an unsigned 32-bit integer, so it is cast through bigint to oid rather than a signed
+// 32-bit integer (#1319).
+const pgHoldsLockExpr = `EXISTS (
+	SELECT 1 FROM pg_locks
+	WHERE locktype = 'advisory'
+	  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+	  AND classid = 0
+	  AND objid = ($1::bigint)::oid
+	  AND objsubid = 1
+	  AND pid = pg_backend_pid()
+	  AND granted
+)`
+
 // Postgres locks with pg_advisory_lock, which waits indefinitely, and tries with
 // pg_try_advisory_lock on the same key. The resource name mixes in the schema the migrations
 // table lives in, resolved on the connection, because that is what golang-migrate's PostgreSQL
-// driver did.
+// driver did. Each migration step runs inside one transaction (stepTx: true) that confirms lock
+// ownership and version continuity before executing the file and recording the new version (#1319).
 func Postgres(dbName string) Engine {
-	resource := func(ctx context.Context, conn *sql.Conn) (string, error) {
+	resource := func(ctx context.Context, q queryRower) (string, error) {
 		var schema string
-		if err := conn.QueryRowContext(ctx, "SELECT CURRENT_SCHEMA()").Scan(&schema); err != nil {
+		if err := q.QueryRowContext(ctx, "SELECT CURRENT_SCHEMA()").Scan(&schema); err != nil {
 			return "", errs.Errorf("unable to read the current schema: %w", err)
 		}
 		return advisoryLockID(dbName, schema, migrationsTable), nil
@@ -234,15 +317,34 @@ func Postgres(dbName string) Engine {
 	return Engine{
 		name:        "postgres",
 		txWrap:      false,
+		stepTx:      true,
 		placeholder: func(i int) string { return "$" + strconv.Itoa(i) },
+		holdsLock: func(ctx context.Context, q queryRower) (bool, error) {
+			id, err := resource(ctx, q)
+			if err != nil {
+				return false, err
+			}
+			var held bool
+			if err := q.QueryRowContext(ctx, "SELECT "+pgHoldsLockExpr, id).Scan(&held); err != nil {
+				return false, errs.Errorf("unable to check the migration lock: %w", err)
+			}
+			return held, nil
+		},
 		tryLock: func(ctx context.Context, conn *sql.Conn) (bool, error) {
 			id, err := resource(ctx, conn)
 			if err != nil {
 				return false, err
 			}
+			const query = `SELECT already_held,
+				CASE WHEN already_held THEN false ELSE pg_try_advisory_lock($1) END
+				FROM (SELECT ` + pgHoldsLockExpr + ` AS already_held) AS lock_state`
+			var alreadyHeld bool
 			var acquired sql.NullBool
-			if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", id).Scan(&acquired); err != nil {
+			if err := conn.QueryRowContext(ctx, query, id).Scan(&alreadyHeld, &acquired); err != nil {
 				return false, errs.Errorf("unable to take the migration lock: %w", err)
+			}
+			if alreadyHeld {
+				return false, ErrMigrationLockNotHeld
 			}
 			if !acquired.Valid {
 				return false, errs.New("unable to take the migration lock: pg_try_advisory_lock answered NULL")
@@ -254,8 +356,16 @@ func Postgres(dbName string) Engine {
 			if err != nil {
 				return err
 			}
-			if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", id); err != nil {
+			const query = `SELECT already_held,
+				CASE WHEN already_held THEN true ELSE (SELECT true FROM pg_advisory_lock($1)) END
+				FROM (SELECT ` + pgHoldsLockExpr + ` AS already_held) AS lock_state`
+			var alreadyHeld bool
+			var done bool
+			if err := conn.QueryRowContext(ctx, query, id).Scan(&alreadyHeld, &done); err != nil {
 				return errs.Errorf("unable to take the migration lock: %w", err)
+			}
+			if alreadyHeld {
+				return ErrMigrationLockNotHeld
 			}
 			return nil
 		},
@@ -273,7 +383,8 @@ func Postgres(dbName string) Engine {
 				return errs.Errorf("unable to release the migration lock: %w", err)
 			}
 			if !released.Valid || !released.Bool {
-				return errs.Errorf("the migration lock was not released: pg_advisory_unlock answered %v", nullBoolString(released))
+				return errs.Errorf("the migration lock was not released: pg_advisory_unlock answered %v: %w",
+					nullBoolString(released), ErrMigrationLockNotHeld)
 			}
 			return nil
 		},
@@ -284,27 +395,38 @@ func Postgres(dbName string) Engine {
 // (LockTimeout = -1), and tries with LockTimeout = 0. The resource name mixes in the schema,
 // resolved on the connection.
 func SQLServer(dbName string) Engine {
-	resource := func(ctx context.Context, conn *sql.Conn) (string, error) {
+	resource := func(ctx context.Context, q queryRower) (string, error) {
 		var schema string
-		if err := conn.QueryRowContext(ctx, "SELECT SCHEMA_NAME()").Scan(&schema); err != nil {
+		if err := q.QueryRowContext(ctx, "SELECT SCHEMA_NAME()").Scan(&schema); err != nil {
 			return "", errs.Errorf("unable to read the current schema: %w", err)
 		}
 		return advisoryLockID(dbName, schema), nil
 	}
 	// getAppLock answers sp_getapplock's status: 0 when the lock was granted and 1 when it was
 	// granted after waiting, -1 when the timeout ran out first, and any lower value a failure.
+	// When the session already holds the lock, it refuses in the same batch without calling
+	// sp_getapplock (#1319).
 	getAppLock := func(ctx context.Context, conn *sql.Conn, timeout int) (int, error) {
 		id, err := resource(ctx, conn)
 		if err != nil {
 			return 0, err
 		}
 		const query = `
-		DECLARE @lockResult int;
-		EXEC @lockResult = sp_getapplock @Resource = @p1, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = @p2;
-		SELECT @lockResult;`
+		IF APPLOCK_MODE(N'public', @p1, N'Session') = N'Exclusive'
+			SELECT CAST(1 AS bit), CAST(0 AS int);
+		ELSE
+		BEGIN
+			DECLARE @lockResult int;
+			EXEC @lockResult = sp_getapplock @Resource = @p1, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = @p2;
+			SELECT CAST(0 AS bit), @lockResult;
+		END`
+		var alreadyHeld bool
 		var status int
-		if err := conn.QueryRowContext(ctx, query, id, timeout).Scan(&status); err != nil {
+		if err := conn.QueryRowContext(ctx, query, id, timeout).Scan(&alreadyHeld, &status); err != nil {
 			return 0, errs.Errorf("unable to take the migration lock: %w", err)
+		}
+		if alreadyHeld {
+			return 0, ErrMigrationLockNotHeld
 		}
 		return status, nil
 	}
@@ -312,6 +434,18 @@ func SQLServer(dbName string) Engine {
 		name:        "sqlserver",
 		txWrap:      false,
 		placeholder: func(i int) string { return "@p" + strconv.Itoa(i) },
+		holdsLock: func(ctx context.Context, q queryRower) (bool, error) {
+			id, err := resource(ctx, q)
+			if err != nil {
+				return false, err
+			}
+			const query = `SELECT CASE WHEN APPLOCK_MODE(N'public', @p1, N'Session') = N'Exclusive' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END`
+			var held bool
+			if err := q.QueryRowContext(ctx, query, id).Scan(&held); err != nil {
+				return false, errs.Errorf("unable to check the migration lock: %w", err)
+			}
+			return held, nil
+		},
 		tryLock: func(ctx context.Context, conn *sql.Conn) (bool, error) {
 			status, err := getAppLock(ctx, conn, 0)
 			if err != nil {

@@ -1,5 +1,5 @@
 -- Client memberships in groups (#1120 decision 2). See the sqlite migration of the same number for
--- the table's purpose, why it starts empty, and why this migration is the rollback floor.
+-- the table's purpose, why it starts empty, and why no .down.sql is kept.
 --
 -- clients and groups do not reach one another, so SQL Server sees no cycle and no second cascade
 -- path to clients_groups.

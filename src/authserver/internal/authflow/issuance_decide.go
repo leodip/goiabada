@@ -111,9 +111,11 @@ type clientFlows struct {
 	requiresDPoP bool
 }
 
-// issuanceFacts is what decideIssuance decides from. The first six are known from the ceremony and
-// the request; every other fact is unknown until Issuance.Run has loaded it, a nil pointer or a false
-// loaded flag.
+// issuanceFacts is what decideIssuance decides from. The ceremony, request and policy fields
+// (redirectURI, responseType, hintSubject, authStateGeneration, acrLevel, authMethods, registry,
+// policySet, level1AuthCompleted, freshLevel1Method, freshLevel2Method) are set up front; every
+// other fact (including level2Evidence) is unknown until Issuance.Run has loaded it, a nil pointer
+// or a false loaded flag.
 type issuanceFacts struct {
 	redirectURI  string
 	responseType string
@@ -206,12 +208,17 @@ type issuanceFacts struct {
 //     this read and the write (#139).
 //  5. The user still exists (a 500 if not), is still enabled (access_denied), and the credential the
 //     ceremony authenticated with is still current: the user's authentication generation is the
-//     ceremony's, the comparison the token endpoint makes at redemption (#197, #106). A ceremony
-//     whose methods name a one-time code needs the authenticator it came from to still be the user's
-//     (#542 decision 1). And the ceremony's level claims no second factor its methods do not name
+//     ceremony's, the comparison the token endpoint makes at redemption (#197, #106). Any freshly
+//     proved method must still be accepted by the active policy (sessionFreshProofDisallowed), a
+//     required second proof on a session-backed ceremony must remain allowed
+//     (issuanceRefuseSecondProof), a ceremony whose methods name a one-time code needs the
+//     authenticator it came from to still be the user's (#542 decision 1), and the ceremony's level
+//     claims no second factor its methods do not name
 //     (signinmethods.Registry.LevelClaimsUnnamedFactor): such a level was never earned, whatever wrote it, and the
 //     sign-in that starts over owes every factor its level needs (#199 decisions 6 and 7). A moved
-//     generation, a removed authenticator or an unearned level is an unusable session.
+//     generation, a disallowed fresh proof, a removed authenticator or an unearned level is an
+//     unusable session. For a marked optional ceremony, remembered-browser permission must also
+//     still stand (issuanceRefuseRememberedBrowserDenied).
 //  6. The user holds at least one of the scopes to be issued other than offline_access, filtered
 //     against the live permissions just before anything is minted (#241, #903). The
 //     authorization_code grant never consults the permission checker, so this is the last live
@@ -363,10 +370,9 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	return decided(issuanceIssueCode)
 }
 
-// sessionRefusalShape names which of the six conditions refuseUnusableSession answers: three on the
-// session backing a ceremony and three on what it authenticated with. The three session conditions
-// are mutually exclusive by construction; the other three are reached only after the session has
-// passed all three.
+// sessionRefusalShape names which condition refuseUnusableSession answers: conditions on the
+// session backing a ceremony (mutually exclusive by construction) and conditions on what it
+// authenticated with (reached only after the session checks pass).
 type sessionRefusalShape int
 
 const (

@@ -65,8 +65,8 @@ type BeforeMigrating func(ctx context.Context, conn *sql.Conn, recorded, target 
 // Nothing to do is the bare errNoChange and nothing else, tested by identity. run joins a failed
 // unlock onto what the operation returned, so at head with a lock that did not come back Up
 // answers errors.Join(errNoChange, unlockErr); errors.Is would read that as a clean start and
-// leave the lock held against every other migrator on the database, on PostgreSQL and SQL Server
-// for as long as the process lives (#268). It is an error here instead.
+// leave the lock held against every other migrator on the database, on all three server engines,
+// for as long as the session holding it lives (#268). It is an error here instead.
 //
 // The wrap is the text each engine's own Migrate used before this replaced the four of them, so
 // what an operator reads when a start is refused did not move (#438).

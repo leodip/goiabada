@@ -78,7 +78,7 @@ func TestAPIUserEmailPut_Success(t *testing.T) {
 // The later reset mail shows only that mail was on; it is no barrier for a notice, because each job
 // after a response runs on its own goroutine and a later one finishing says nothing about an
 // earlier one. The two absence checks below therefore catch a notice that has already arrived and
-// nothing slower. The proof ordered on completion is TestInitRoutes_EmailChangeNoticeIsSelfServiceOnly
+// nothing slower. The proof ordered on completion is TestInitRoutes_EmailChangeMailRouting
 // in internal/server, which waits on the server's own job runner before it reads its capture.
 func TestAPIUserEmailPut_SendsNoNoticeWithMailOn(t *testing.T) {
 	useMailpitSMTP(t)

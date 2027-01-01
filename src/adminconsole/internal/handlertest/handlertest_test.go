@@ -81,7 +81,7 @@ func TestRequest_WithJWTInfoCarriesTheWholeTokenSet(t *testing.T) {
 }
 
 // PostFormValue rather than FormValue, because that is the accessor the handlers are held to and
-// the one a form body has to satisfy (pattern 5).
+// the one a form body has to satisfy (docs/development/conventions.md).
 func TestRequest_WithFormIsReadableThroughPostFormValue(t *testing.T) {
 	req := Request(http.MethodPost, "/account/change-password",
 		WithForm(url.Values{"newPassword": {"N3w!word"}}))

@@ -576,7 +576,7 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 			name: "PUT /users/{id}/profile",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
-					`{"givenName":"Ann","familyName":"Lovelace"}`, granularScopeOfTarget, map[string]string{"id": "52"})
+					`{"username":"","givenName":"Ann","middleName":"","familyName":"Lovelace","nickname":"","website":"","gender":"","dateOfBirth":"","zoneInfoCountryName":"","zoneInfo":"","locale":""}`, granularScopeOfTarget, map[string]string{"id": "52"})
 				rr := httptest.NewRecorder()
 				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 				return rr
@@ -589,7 +589,7 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 			name: "PUT /users/{id}/address",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/address",
-					`{"addressLine1":"1 Long Road"}`, granularScopeOfTarget, map[string]string{"id": "52"})
+					`{"addressLine1":"1 Long Road","addressLine2":"","addressLocality":"","addressRegion":"","addressPostalCode":"","addressCountry":""}`, granularScopeOfTarget, map[string]string{"id": "52"})
 				rr := httptest.NewRecorder()
 				HandleUserAddressPut(database, accountvalidation.NewAddressValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -747,7 +747,7 @@ func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnder
 			name: "PUT /clients/{id}/tokens",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
-					`{"tokenExpirationInSeconds":300,"includeOpenIDConnectClaimsInAccessToken":"on","includeOpenIDConnectClaimsInIdToken":"default"}`, granularScopeOfClients)
+					`{"tokenExpirationInSeconds":300,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"on","includeOpenIDConnectClaimsInIdToken":"default"}`, granularScopeOfClients)
 				r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 				rr := httptest.NewRecorder()
 				HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
@@ -804,7 +804,7 @@ func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnder
 			name: "PUT /clients/{id}/oauth2-flows",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-					`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true}`, granularScopeOfClients)
+					`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`, granularScopeOfClients)
 				rr := httptest.NewRecorder()
 				HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -1380,7 +1380,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			},
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
-					`{"givenName":"Ann","familyName":"Lovelace"}`, scope, map[string]string{"id": "52"})
+					`{"username":"","givenName":"Ann","middleName":"","familyName":"Lovelace","nickname":"","website":"","gender":"","dateOfBirth":"","zoneInfoCountryName":"","zoneInfo":"","locale":""}`, scope, map[string]string{"id": "52"})
 				rr := httptest.NewRecorder()
 				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 				return rr
@@ -1397,7 +1397,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			},
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/address",
-					`{"addressLine1":"1 Long Road"}`, scope, map[string]string{"id": "52"})
+					`{"addressLine1":"1 Long Road","addressLine2":"","addressLocality":"","addressRegion":"","addressPostalCode":"","addressCountry":""}`, scope, map[string]string{"id": "52"})
 				rr := httptest.NewRecorder()
 				HandleUserAddressPut(database, accountvalidation.NewAddressValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -1620,7 +1620,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			records := recordLoggedEvents(auditLogger)
 
 			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
-				`{"givenName":"Ann","familyName":"Lovelace"}`, granularScopeOfTarget, map[string]string{"id": "52"})
+				`{"username":"","givenName":"Ann","middleName":"","familyName":"Lovelace","nickname":"","website":"","gender":"","dateOfBirth":"","zoneInfoCountryName":"","zoneInfo":"","locale":""}`, granularScopeOfTarget, map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
 			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 
@@ -1663,7 +1663,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
 
 			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
-				`{"givenName":"Ann","familyName":"Lovelace"}`, "authserver:manage", map[string]string{"id": "52"})
+				`{"username":"","givenName":"Ann","middleName":"","familyName":"Lovelace","nickname":"","website":"","gender":"","dateOfBirth":"","zoneInfoCountryName":"","zoneInfo":"","locale":""}`, "authserver:manage", map[string]string{"id": "52"})
 			rr := httptest.NewRecorder()
 			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger, &recordingAccountNotifier{}).ServeHTTP(rr, r)
 
@@ -1813,7 +1813,7 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 			wantGranularTail:  []string{"UpdateUserAttribute"},
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/user-attributes/90",
-					`{"key":"tier","value":"platinum"}`, scope, map[string]string{"id": "90"})
+					`{"key":"tier","value":"platinum","includeInIdToken":false,"includeInAccessToken":false}`, scope, map[string]string{"id": "90"})
 				rr := httptest.NewRecorder()
 				HandleUserAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -2165,7 +2165,7 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 			records := recordLoggedEvents(auditLogger)
 
 			r := targetRequest(http.MethodPut, "/api/v1/admin/user-attributes/90",
-				`{"key":"tier","value":"platinum"}`, granularScopeOfTarget, map[string]string{"id": "90"})
+				`{"key":"tier","value":"platinum","includeInIdToken":false,"includeInAccessToken":false}`, granularScopeOfTarget, map[string]string{"id": "90"})
 			rr := httptest.NewRecorder()
 			HandleUserAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -2415,7 +2415,7 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			wantGranularTail:  []string{"GetGroupByID", "UpdateGroupAttribute"},
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/group-attributes/90",
-					`{"key":"tier","value":"platinum","includeInIdToken":true}`, scope, map[string]string{"id": "90"})
+					`{"key":"tier","value":"platinum","includeInIdToken":true,"includeInAccessToken":false}`, scope, map[string]string{"id": "90"})
 				rr := httptest.NewRecorder()
 				HandleGroupAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -2772,7 +2772,7 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			records := recordLoggedEvents(auditLogger)
 
 			r := targetRequest(http.MethodPut, "/api/v1/admin/group-attributes/90",
-				`{"key":"tier","value":"platinum"}`, granularScopeOfTarget, map[string]string{"id": "90"})
+				`{"key":"tier","value":"platinum","includeInIdToken":false,"includeInAccessToken":false}`, granularScopeOfTarget, map[string]string{"id": "90"})
 			rr := httptest.NewRecorder()
 			HandleGroupAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -3699,7 +3699,7 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			name: "PUT /clients/{id}/tokens",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
-					`{"tokenExpirationInSeconds":900,"includeOpenIDConnectClaimsInAccessToken":"on","includeOpenIDConnectClaimsInIdToken":"default"}`, scope)
+					`{"tokenExpirationInSeconds":900,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"on","includeOpenIDConnectClaimsInIdToken":"default"}`, scope)
 				r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 				rr := httptest.NewRecorder()
 				HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
@@ -4101,7 +4101,7 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientTokens, mock.Anything).Return().Once()
 
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
-				`{"tokenExpirationInSeconds":900,"includeOpenIDConnectClaimsInAccessToken":"on","includeOpenIDConnectClaimsInIdToken":"default"}`,
+				`{"tokenExpirationInSeconds":900,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"on","includeOpenIDConnectClaimsInIdToken":"default"}`,
 				"authserver:manage")
 			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 			rr := httptest.NewRecorder()

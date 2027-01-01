@@ -24,8 +24,8 @@ import (
 // for a fixed interval and then asserting on the outcome does not establish that: a goroutine the
 // scheduler has not run yet satisfies a sleep exactly as well as a goroutine stuck on a row lock,
 // so the whole file passes with the ordering under test reverted. That was this package's state
-// until #139's final review said so, and it is the failure section 4 of the project's testing
-// reference describes, a test that transfers confidence it has not earned.
+// until #139's final review said so, and it is the failure docs/development/testing.md
+// describes, a test that transfers confidence it has not earned.
 //
 // This harness replaces the sleep with three checks, in order:
 //

@@ -62,11 +62,11 @@ func TestAPIBrandCustomCSS_StoredReadListedAndWrittenBack(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, "update: %v", written)
 	assert.Equal(t, read["brand"].(map[string]any)["customCss"], written["brand"].(map[string]any)["customCss"])
 
-	// Blank CSS is none, and an update leaving customCss out stores none.
+	// Blank or empty customCss clears it; omitting customCss is refused (#1318).
 	for _, body := range []map[string]any{
-		brandBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum", "customCss": " \r\n\t "}),
-		brandBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum", "customCss": storedCustomCSS}),
-		brandBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum"}),
+		brandPutBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum", "customCss": " \r\n\t "}),
+		brandPutBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum", "customCss": storedCustomCSS}),
+		brandPutBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum", "customCss": ""}),
 	} {
 		status, answer, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""), body)
 		require.Equal(t, http.StatusOK, status, "update: %v", answer)
@@ -105,10 +105,16 @@ func TestAPIBrandCustomCSS_Refusals(t *testing.T) {
 			"The custom CSS cannot exceed 65536 bytes."},
 	}
 	for _, c := range refusals {
-		for _, write := range []struct{ method, path string }{{http.MethodPost, brandsPath}, {http.MethodPut, brandPath(other, "")}} {
+		for _, write := range []struct {
+			method, path string
+			base         func(map[string]any) map[string]any
+		}{
+			{http.MethodPost, brandsPath, brandBody},
+			{http.MethodPut, brandPath(other, ""), brandPutBody},
+		} {
 			t.Run(write.method+" "+c.name, func(t *testing.T) {
 				status, body, _ := brandCall(t, accessToken, write.method, write.path,
-					brandBody(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "plum", "customCss": c.css}))
+					write.base(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "plum", "customCss": c.css}))
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, c.code, body["error_code"])
 				assert.Equal(t, c.description, body["error_description"])
@@ -153,7 +159,7 @@ func TestAPIBrandCustomCSS_ChangesAreAudited(t *testing.T) {
 		"logged_in_user": who}}, createdRows)
 
 	_, _, requestID = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		brandBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum", "customCss": ".x{}"}))
+		brandPutBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum", "customCss": ".x{}"}))
 	updatedRows := auditRows(t, accessToken, "updated_brand", requestID)
 	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": name, "appearance": "dark",
 		"theme": "plum", "corners": "rounded", "font": "system-ui", "background_fit": "cover",
@@ -162,7 +168,7 @@ func TestAPIBrandCustomCSS_ChangesAreAudited(t *testing.T) {
 
 	// Clearing custom CSS leaves both custom_css_bytes and custom_css_sha256 out.
 	_, _, requestID = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		brandBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum"}))
+		brandPutBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum", "customCss": ""}))
 	clearedRows := auditRows(t, accessToken, "updated_brand", requestID)
 	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": name, "appearance": "dark",
 		"theme": "plum", "corners": "rounded", "font": "system-ui", "background_fit": "cover",
@@ -208,7 +214,7 @@ func TestAPIBrandCustomCSS_TheFullStylesheetEndsWithIt(t *testing.T) {
 	assert.NotContains(t, colorsCSS, "radius")
 
 	status, answer, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		brandBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum", "corners": "pill",
+		brandPutBody(map[string]any{"name": name, "appearance": "auto", "theme": "plum", "corners": "pill",
 			"customCss": ".auth-title { letter-spacing: 0.05em; }"}))
 	require.Equal(t, http.StatusOK, status, "update: %v", answer)
 	changedFull, changedColors := publishedStylesheets(t, browser)

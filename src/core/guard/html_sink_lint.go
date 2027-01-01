@@ -31,8 +31,7 @@ type HTMLSinkAllowance struct {
 //   - setAttribute naming an on... attribute, or naming its attribute through anything but a
 //     literal, which could be one.
 //
-// A catalog literal stays allowed: about fifty labels are written that way, from a catalog that
-// carries no data, and converting them is churn with no gain. allow names the sites a caller has
+// A catalog literal stays allowed, since the catalog carries no data. allow names the sites a caller has
 // not converted yet. An allowance that matches nothing is itself a failure, so a site that is fixed
 // has to leave the list, the way ARCHITECTURE.md's exceptions do.
 //

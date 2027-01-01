@@ -39,8 +39,9 @@ const (
 // timeout bounds the one request, connection and answer together.
 const timeout = 3 * time.Second
 
-// Listeners names the variables one server's two listeners are configured by, and the defaults its
-// configuration gives them when a variable is unset or empty.
+// Listeners names the variables one server's two listeners are configured by, and their defaults:
+// a host's for a variable that is unset (an empty one turns the listener off), a port's for one
+// unset or empty.
 type Listeners struct {
 	// Command is the binary's name, for the refusal of an argument.
 	Command string

@@ -536,8 +536,8 @@ var publicSettingsAllowedFields = map[string]string{
 	// switch, not data about anyone: an anonymous caller probing /account already learns it.
 	"AccountHubEnabled": "accountHubEnabled",
 	// The sixteen built-in authserver scope strings that open the Admin API, which the console
-	// will request from #1127 alongside openid, email, profile and authserver:manage-account
-	// (#1131 decision 10, assumption 8). Built-in scope names only: discloses no secret or data
+	// requests alongside openid, email, profile and authserver:manage-account
+	// (#1127, #1131 decision 10, assumption 8). Built-in scope names only: discloses no secret or data
 	// about any user or deployment.
 	"AdminConsoleScopes": "adminConsoleScopes",
 }

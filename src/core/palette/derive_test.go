@@ -189,11 +189,11 @@ func TestDerive_RefusesAnythingButFourColors(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// The property of #815 decision 4, over the 4,000 sets of four colors the probe's wide.mjs draws
-// from all of sRGB with its seeded generator, kept when their own four pairs pass: no pair between
-// a worked-out color and an entered or another worked-out color fails. Pairs with a status color
-// in them are outside it. The counts are the probe's: 921 sets fail some pair, 7 of them a pair with
-// a worked-out color in it, muted text on a status background each time.
+// The property of #815 decision 4, over 4,000 sets of four colors drawn from all of sRGB with
+// this seeded generator, kept when their own four pairs pass: no pair between a worked-out color
+// and an entered or another worked-out color fails. Pairs with a status color in them are outside
+// it (921 sets fail some pair, 7 of them a pair with a worked-out color in it, muted text on a
+// status background each time).
 func TestDerive_NoPairOfWorkedOutAndEnteredColorsFailsOverAllOfSRGB(t *testing.T) {
 	const hexDigits = "0123456789abcdef"
 	seed := uint32(2815)

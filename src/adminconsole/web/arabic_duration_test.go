@@ -14,14 +14,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints, the token tab's hint and the verification wait read Arabic on a page
-// asking for ar-EG, drawn right to left. The browser writes a duration with Western digits, since the
-// formatter asks for them by name, and in the form that stands as a subject ("ساعتان ودقيقتان", "0
-// ثانية"), so the catalog's sentences place it where that form is right: in brackets in the token
-// hint, and after a colon in the verification wait. The script's formatter isolates the Arabic
-// duration in U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, never in a
-// left-to-right isolate, so its words keep their order (#667 decisions 6, 8 and 17).
-func TestArabic_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+// The console's duration hints and the token tab's hint read Arabic on a page asking for ar-EG,
+// drawn right to left. The browser writes a duration with Western digits, since the formatter asks
+// for them by name, and in the form that stands as a subject ("ساعتان ودقيقتان", "0 ثانية"), so
+// the catalog's sentences place it where that form is right: in brackets in the token hint. The
+// script's formatter isolates the Arabic duration in U+2068 FIRST STRONG ISOLATE and U+2069 POP
+// DIRECTIONAL ISOLATE, never in a left-to-right isolate, so its words keep their order (#667
+// decisions 6, 8 and 17).
+func TestArabic_DurationHintsAndTokenHint(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ar-EG")
 	require.Equal(t, "ar", i18n.CatalogTag(ctx))
@@ -32,10 +32,6 @@ func TestArabic_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		"durationMax":    "160000000",
 	})
 	require.NoError(t, err)
-	wait := func(seconds string, want string) durationCase {
-		return durationCase{Lang: "ar", CatalogLang: tag("ar"), Dir: "rtl",
-			Call: `tFormat("js.email_verification.wait", { wait: formatDuration(` + seconds + `, ` + waitUnits + `) })`, want: want}
-	}
 	cases := []durationCase{
 		formatIn("ar", "0", settingsUnits, "0 ثانية").rightToLeft(),
 		formatIn("ar", "60", settingsUnits, "دقيقة").rightToLeft(),
@@ -51,9 +47,6 @@ func TestArabic_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		describeIn("ar", `"x"`, string(messages), "يرجى إدخال عدد صحيح باستخدام الأرقام من 0 إلى 9.").rightToLeft(),
 		describeIn("ar", `"160000001"`, string(messages), "يرجى إدخال ما لا يزيد على "+jsFSI+"160,000,000 ثانية"+jsPDI+".").rightToLeft(),
 		describeIn("ar", `"3600"`, string(messages), "ساعة").rightToLeft(),
-		wait("60", "مدة الانتظار قبل طلب رمز آخر: "+jsFSI+"دقيقة"+jsPDI+"."),
-		wait("260", "مدة الانتظار قبل طلب رمز آخر: "+jsFSI+"4 دقائق و20 ثانية"+jsPDI+"."),
-		wait("7320", "مدة الانتظار قبل طلب رمز آخر: "+jsFSI+"ساعتان ودقيقتان"+jsPDI+"."),
 	}
 	cases = withStrings(cases, scriptStringsIn(ctx))
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})

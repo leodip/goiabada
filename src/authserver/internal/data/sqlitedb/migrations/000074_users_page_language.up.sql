@@ -3,7 +3,7 @@
 -- follows the language the application or the browser asks for. It sits beside users.locale, which
 -- stays the OIDC locale claim applications receive and no longer steers any page.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) 32 wide, as locale is,
+-- The six questions (docs/development/data.md): (1) all four engines. (2) 32 wide, as locale is,
 -- and case-sensitive like every string column (#283): a tag is compared exactly with the loaded
 -- catalogs' tags. (3) Nothing looks a user up by it, so it has no index; every read and write is by
 -- users.id. (4) No uniqueness. (5) No existing row changes meaning: NOT NULL DEFAULT '' lands every

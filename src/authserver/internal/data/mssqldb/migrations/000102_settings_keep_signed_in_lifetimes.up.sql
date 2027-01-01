@@ -3,7 +3,7 @@
 -- existing row takes its own regular lifetimes.
 --
 -- The default constraints are NAMED for the reason 000031 gives: SQL Server refuses to drop a column
--- while a default constraint depends on it, so the down migration drops each constraint by name first.
+-- while a default constraint depends on it, so a later migration needs known names to drop first.
 ALTER TABLE [settings] ADD [keep_signed_in_idle_timeout_in_seconds] INT NOT NULL
     CONSTRAINT [df_settings_keep_signed_in_idle_timeout_in_seconds] DEFAULT 604800;
 ALTER TABLE [settings] ADD [keep_signed_in_max_lifetime_in_seconds] INT NOT NULL

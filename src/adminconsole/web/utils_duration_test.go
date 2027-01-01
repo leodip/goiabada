@@ -97,9 +97,9 @@ func withStrings(cases []durationCase, strings map[string]string) []durationCase
 	return cases
 }
 
-// scriptStringsIn returns the client-side duration and email-verification script strings as the
-// page hands them over in the language of ctx, read with Raw as the console's JSBootstrap reads
-// them (#667 decision 17, #1204 decision 4).
+// scriptStringsIn returns the client-side duration script strings as the page hands them over in
+// the language of ctx, read with Raw as the console's JSBootstrap reads them (#667 decision 17,
+// #1204 decision 4).
 func scriptStringsIn(ctx context.Context) map[string]string {
 	return map[string]string{
 		"js.duration.zero_global":         i18n.Raw(ctx, "js.duration.zero_global"),
@@ -113,32 +113,7 @@ func scriptStringsIn(ctx context.Context) map[string]string {
 		"js.duration.no_unit_fit_inherit": i18n.Raw(ctx, "js.duration.no_unit_fit_inherit"),
 		"js.duration.cannot_convert":      i18n.Raw(ctx, "js.duration.cannot_convert"),
 		"js.duration.converted":           i18n.Raw(ctx, "js.duration.converted"),
-		"js.email_verification.wait":      i18n.Raw(ctx, "js.email_verification.wait"),
 	}
-}
-
-// waitIn is the verification wait for wait, a duration the browser wrote, as utils.js's tFormat
-// fills the page's script string with it under Node, on a left-to-right page rendered from the
-// catalog of ctx.
-func waitIn(t *testing.T, ctx context.Context, wait string) string {
-	t.Helper()
-	value, err := json.Marshal(wait)
-	require.NoError(t, err)
-	c := durationCase{Lang: i18n.CatalogTag(ctx), CatalogLang: tag(i18n.CatalogTag(ctx)), Dir: "ltr",
-		Strings: scriptStringsIn(ctx), Call: `tFormat("js.email_verification.wait", { wait: ` + string(value) + ` })`}
-	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": []durationCase{c}})
-	require.NoError(t, err)
-	cmd := exec.CommandContext(t.Context(), "node", "-e", durationRun)
-	cmd.Stdin = bytes.NewReader(input)
-	output, err := cmd.Output()
-	require.NoError(t, err)
-	var answer struct {
-		Answers []struct{ Type, Value string }
-	}
-	require.NoError(t, json.Unmarshal(output, &answer))
-	require.Len(t, answer.Answers, 1)
-	require.Equal(t, "string", answer.Answers[0].Type, answer.Answers[0].Value)
-	return answer.Answers[0].Value
 }
 
 // The two unit ranges the console's callers ask for: a settings field's readout, and the wait

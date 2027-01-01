@@ -166,8 +166,6 @@ func freePort(t *testing.T) int {
 	return freePorts(t, 1)[0]
 }
 
-// getWhenUp sends a GET to url until something answers it, for as long as ctx allows, following no
-// redirect.
 // returningBrowserCookie is the session cookie a browser brings back, sealed under the session
 // keys startMetricsChild starts the child with, so the child opens it and asks the auth server's
 // session endpoint for the row it names, which no auth server here holds.
@@ -190,6 +188,8 @@ func returningBrowserCookie(t *testing.T) *http.Cookie {
 	return cookies[0]
 }
 
+// getWhenUp sends a GET to url until something answers it, for as long as ctx allows, following no
+// redirect.
 func getWhenUp(t *testing.T, ctx context.Context, url string, cookies ...*http.Cookie) (int, string, string) {
 	t.Helper()
 

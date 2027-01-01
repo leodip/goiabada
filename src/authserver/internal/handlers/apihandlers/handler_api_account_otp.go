@@ -99,7 +99,11 @@ func HandleAccountOTPPut(
 		}
 
 		var req api.UpdateAccountOTPRequest
-		if !decodeAccountMutationBody(w, r, &req, false, true) {
+		obj, ok := decodeAccountPutBody(w, r, &req, true, nil)
+		if !ok {
+			return
+		}
+		if req.Enabled && !requirePutField(w, r, obj, "otpCode", putKindString, codedRequiredField(errcode.AccountOTPCodeRequired, "OTP_CODE_REQUIRED", "otpCode")) {
 			return
 		}
 

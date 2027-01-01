@@ -1,5 +1,5 @@
 -- Client memberships in groups (#1120 decision 2). See the sqlite migration of the same number for
--- the table's purpose, why it starts empty, and why this migration is the rollback floor.
+-- the table's purpose, why it starts empty, and why no .down.sql is kept.
 --
 -- The table holds no string column and is pinned to utf8mb4_0900_as_cs (#283) so any string
 -- column added later starts there. Both idx_<table>_<column> keys are declared inline so InnoDB

@@ -13,7 +13,7 @@ This page helps you write your privacy notice and answer people's requests about
 
 1. **Publish your privacy notice** as a legal document, and link its public page from your apps and your website. See [Publish legal documents](/guides/publish-legal-documents/). The sections below list what Goiabada stores and shares, for your notice to cover.
 
-2. **Choose how users stay signed in and whether browsers can be remembered,** under **Admin**, **Sessions** (**Keep users signed in after the browser closes**) and **Admin**, **Settings**, **Remembered browsers** (plus per-client participation). Both can keep a persistent cookie past the browser's close, which is yours to decide on: see [What's yours to decide](#whats-yours-to-decide).
+2. **Choose how users stay signed in and whether browsers can be remembered,** under **Admin**, **Sessions** (**Keep users signed in after the browser closes**) and **Admin**, **Remembered browsers** (plus per-client participation). Both can keep a persistent cookie past the browser's close, which is yours to decide on: see [What's yours to decide](#whats-yours-to-decide).
 
 3. **Set how long audit events are kept,** under **Admin**, **Audit logging**, and decide where the servers' logs go and how long you keep them there. See [How long each record is kept](#how-long-each-record-is-kept).
 
@@ -64,7 +64,7 @@ Goiabada ships no consent banner and gives no legal assurance: session-scoped si
 ### What's yours to decide
 
 - **Always.** Under **Keep users signed in after the browser closes**, **Always** keeps non-administrators' sign-in cookies past the browser's close, without asking them. WP194, section 3.2, notes that a persistent sign-in cookie isn't exempt. Under the default, **Let each user choose**, a non-administrator's cookie outlives the browser only when they choose **Yes** on the **Stay signed in on this browser?** prompt after signing in.
-- **Remembered browsers.** Decide whether the user's explicit opt-in and your privacy notice meet your legal obligations. You can shorten the lifetime or turn the feature off under **Admin**, **Settings**, **Remembered browsers**. You can also [opt individual clients out](/concepts/clients/#remembered-browsers).
+- **Remembered browsers.** Decide whether the user's explicit opt-in and your privacy notice meet your legal obligations. You can shorten the lifetime or turn the feature off under **Admin**, **Remembered browsers**. You can also [opt individual clients out](/concepts/clients/#remembered-browsers).
 - **Turnstile.** While it's on, the sign-in, forgot-password and registration forms load Cloudflare's script and frame, so the visitor's browser sends Cloudflare its data. Cloudflare's [Turnstile privacy addendum](https://www.cloudflare.com/turnstile-privacy-policy/) says what it does with it. Your notice, and whether to ask first, are up to you. See [Require a Turnstile challenge](/guides/require-a-turnstile-challenge/).
 
 ## What Goiabada stores

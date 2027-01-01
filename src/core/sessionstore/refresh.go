@@ -15,7 +15,7 @@ import (
 // has written no cookie of that name itself and the row the cookie names still holds what the read
 // found. The touch happens when the session is first read, before the handler runs, and while the
 // handler works another request of the same browser can rotate the session, end it, or write it
-// anew, as a password entry recording a new Keep me signed in answer does, and answer first with a
+// anew, as a sign-in recording a new Stay signed in answer does, and answer first with a
 // cookie of its own. A cookie sent from the read would then reach the browser last: naming a row
 // that is gone, it signs the browser out, and built from the older contents, it undoes the newer
 // answer, keeping a cookie past the browser's restart that the user just declined. A cookie the

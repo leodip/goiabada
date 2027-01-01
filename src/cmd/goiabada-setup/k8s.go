@@ -554,10 +554,6 @@ func writeSharedURLs(sb *strings.Builder, config *Config) {
 	fmt.Fprintf(sb, "  GOIABADA_ADMINCONSOLE_BASEURL: %s\n", yamlQuote(config.AdminConsoleURL))
 }
 
-// writeDeploymentHead opens the Deployment name, whose pods carry the label app: name, down to its
-// pod spec's first fields: its rollout, under the line saying what its surge pod costs, and the two
-// things Kubernetes hands a pod unasked that neither server uses. A scrapePort other than 0 annotates
-// the pods for a scraper that discovers them by the prometheus.io annotations (#400 decision 7).
 // configChecksumAnnotation is the pod template annotation holding configChecksum of the ConfigMaps
 // the pod reads. A pod reads a ConfigMap's variables only when it starts, so a manifest written
 // again with a changed answer and applied left the running pods on the old values when only a
@@ -571,6 +567,10 @@ func configChecksum(configMaps string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// writeDeploymentHead opens the Deployment name, whose pods carry the label app: name, down to its
+// pod spec's first fields: its rollout, under the line saying what its surge pod costs, and the two
+// things Kubernetes hands a pod unasked that neither server uses. A scrapePort other than 0 annotates
+// the pods for a scraper that discovers them by the prometheus.io annotations (#400 decision 7).
 func writeDeploymentHead(sb *strings.Builder, config *Config, name, checksum string, scrapePort int, surge string) {
 	replicas := 1
 	if name == "goiabada-authserver" {

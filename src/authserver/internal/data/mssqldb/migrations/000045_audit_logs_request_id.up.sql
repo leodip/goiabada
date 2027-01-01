@@ -7,7 +7,7 @@
 -- server folds case. The filter the next stage adds compares this column with =.
 --
 -- The DEFAULT constraint is named because SQL Server generates a per-database name otherwise,
--- and the down below drops it by name.
+-- which a later migration could not drop by name.
 ALTER TABLE [audit_logs]
     ADD [request_id] NVARCHAR(256) COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NOT NULL
         CONSTRAINT [df_audit_logs_request_id] DEFAULT '';

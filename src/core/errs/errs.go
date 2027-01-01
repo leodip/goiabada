@@ -19,10 +19,10 @@
 //     less.
 //
 // %+v prints the message and then one "func\n\tfile:line" pair per frame, which is
-// github.com/pkg/errors' own layout: the servers run slog's default handler, which formats an
-// error attribute with %+v, so log readers keep the shape they had. %v and Error() print the
-// message alone. There is no LogValue: a JSON handler would then print the message only, which is
-// slog's convention, and the 500 writers print the stack explicitly regardless.
+// github.com/pkg/errors' own layout: the servers install core/logging's handler, whose text format
+// prints an error attribute with %+v and whose JSON format does the same through errorWithStack,
+// so log readers keep the shape they had. %v and Error() print the message alone. There is no
+// LogValue: a JSON handler would otherwise print the message only, which is slog's convention.
 //
 // This package imports nothing outside the standard library, deliberately: it sits below record
 // and data, so anything it imported could never construct an error through it (#279).

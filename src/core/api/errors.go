@@ -11,12 +11,12 @@ package api
 //   - error_code: specific stable identifier for the failure (UPPER_SNAKE
 //     for legacy codes, dotted lowercase for catalog-keyed localized codes).
 //   - error_description: a sentence for people to read, in the request's
-//     language when error_code is a catalog key and in English otherwise.
+//     language when the server has the sentence in that language, and in
+//     English otherwise.
 //   - error_field: when set, a JSON Pointer (RFC 6901) to the member of the
 //     request body the refusal is about, such as /footerLinks/1/url or
-//     /palette/light/brand. The refusals of a brand's footer links (#814
-//     decision 10), palette (#815 decision 2) and custom CSS, and of an email
-//     template's text and brandId, set it.
+//     /palette/light/brand. Left out when the refusal names no member. The
+//     operations that set it say so.
 //   - userCount, groupCount, clientCount: set on 409 ROLE_HOLDERS_CHANGED to the
 //     role's current direct holder counts (#1116 decision 17).
 //

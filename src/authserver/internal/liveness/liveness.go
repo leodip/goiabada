@@ -233,8 +233,10 @@ func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, to
 	return client.ID, true, nil
 }
 
-// AccessToken checks an access token whose signature, audience and expiry the caller has already
-// verified, against the state it stands for at now.
+// AccessToken checks an access token outside any transaction, delegating to AccessTokenTx with a
+// nil transaction so the route guard, revocation and introspection share one code path with
+// transactional write rechecks (#1170 decision 3). It checks an access token whose signature,
+// audience and expiry the caller has already verified, against the state it stands for at now.
 //
 // First the token itself, as RFC 9068 section 4 asks of every resource server (#676 decisions 2 and
 // 4): its JOSE header typ is at+jwt, and its iss is exactly the configured issuer. An access token
@@ -312,9 +314,6 @@ func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, to
 // settings carry the issuer and bound the session, so every token that gets past its header needs
 // them: a nil settings is ErrNoSettings. Any error is a fault, never a refusal: the token's state
 // could not be read, and a caller must not answer it as a dead token.
-// AccessToken checks an access token outside any transaction, delegating to AccessTokenTx with a
-// nil transaction so the route guard, revocation and introspection share one code path with
-// transactional write rechecks (#1170 decision 3).
 func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, settings *record.Settings,
 	now time.Time) (Verdict, error) {
 	return AccessTokenTx(ctx, database, nil, token, settings, now)

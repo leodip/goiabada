@@ -96,9 +96,9 @@ type GetEmailTemplateResponse struct {
 // SaveEmailTemplateRequest is the whole text of one language. ButtonLabel is for an email with a
 // button, and refused for one without.
 type SaveEmailTemplateRequest struct {
-	Subject     string `json:"subject"`
-	ButtonLabel string `json:"buttonLabel"`
-	Body        string `json:"body"`
+	Subject     string `json:"subject" put:"required"`
+	ButtonLabel string `json:"buttonLabel" put:"conditional"`
+	Body        string `json:"body" put:"required"`
 }
 
 // PreviewEmailTemplateRequest is a text of one language to preview, saved or not: its subject, its

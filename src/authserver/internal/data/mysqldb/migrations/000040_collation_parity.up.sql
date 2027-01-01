@@ -17,8 +17,7 @@
 -- violates all three.
 --
 -- The direction is the safe one. Going from a folding collation to a non-folding one only
--- ever RELAXES uniqueness, so no existing row can fail this conversion. The down migration
--- is the direction that can fail, and it says so.
+-- ever RELAXES uniqueness, so no existing row can fail this conversion.
 --
 -- The database default goes first, so a column a LATER migration adds without spelling
 -- COLLATE lands at the new collation rather than the old one. The name is omitted

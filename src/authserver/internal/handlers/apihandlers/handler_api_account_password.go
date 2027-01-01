@@ -5,6 +5,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/accountops"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
+	"github.com/leodip/goiabada/authserver/internal/apiresponse"
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -28,12 +29,14 @@ func HandleAccountPasswordPut(
 		}
 
 		var req api.UpdateAccountPasswordRequest
-		if !decodeAccountMutationBody(w, r, &req, false, false) {
+		if _, ok = decodeAccountPutBody(w, r, &req, false, map[string]putFieldRefusal{
+			"newPassword": codedRequiredField(errcode.AccountNewPasswordRequired, "VALIDATION_ERROR", "newPassword"),
+		}); !ok {
 			return
 		}
 
 		if req.NewPassword == "" {
-			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountNewPasswordRequired, nil), "VALIDATION_ERROR", http.StatusBadRequest)
+			apiresponse.WriteErrorAt(w, i18n.NewLocalizedError(errcode.AccountNewPasswordRequired, nil).Localize(r.Context()), "VALIDATION_ERROR", jsonPointer("newPassword"), http.StatusBadRequest)
 			return
 		}
 

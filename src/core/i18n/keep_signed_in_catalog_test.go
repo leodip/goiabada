@@ -97,7 +97,7 @@ func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 }
 
 // Each built-in catalog formats the four duration units (day, hour, minute, second) in its own
-// plural forms for the Keep me signed in note (#1107 decision 6, #1125 decision 1).
+// plural forms for the Stay signed in note (#1107 decision 6, #1125 decision 1).
 func TestCatalog_KeepMeSignedInDurationPlurals(t *testing.T) {
 	for _, tc := range []struct {
 		lang   string

@@ -46,10 +46,10 @@ func (t *TokenIssuer) generateRefreshToken(ctx context.Context, tx *sql.Tx, sett
 	claims["aud"] = settings.Issuer
 	claims["sub"] = code.User.Subject
 
-	// Use Offline type if the offline_access scope was granted, or if no session identifier
-	// exists (e.g. ROPC, which creates no browser session). In both cases the refresh token
-	// cannot be bound to a user session. Shared with the access token's sid decision through
-	// grantIsOffline, so the two cannot disagree about what "offline" means.
+	// Use Offline type if the offline_access scope was granted, or if the code names no session.
+	// In both cases the refresh token cannot be bound to a user session. Shared with the access
+	// token's sid decision through grantIsOffline, so the two cannot disagree about what "offline"
+	// means.
 	if grantIsOffline(scope, code.SessionIdentifier) {
 		// offline refresh token (not related to user session)
 		claims["typ"] = TokenTypeOffline.String()

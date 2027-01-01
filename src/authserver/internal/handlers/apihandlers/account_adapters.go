@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
 	"github.com/leodip/goiabada/authserver/internal/accountops"
+	"github.com/leodip/goiabada/authserver/internal/apiresponse"
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/core/i18n"
@@ -183,7 +184,7 @@ func writeAccountOpsError(w http.ResponseWriter, r *http.Request, err error, att
 	case errors.Is(err, accountops.ErrOTPEnrollmentNotPending):
 		writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountOTPEnrollmentNotPending, nil), "OTP_ENROLLMENT_NOT_PENDING", http.StatusBadRequest)
 	case errors.Is(err, accountops.ErrOTPCodeRequired):
-		writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountOTPCodeRequired, nil), "OTP_CODE_REQUIRED", http.StatusBadRequest)
+		apiresponse.WriteErrorAt(w, i18n.NewLocalizedError(errcode.AccountOTPCodeRequired, nil).Localize(r.Context()), "OTP_CODE_REQUIRED", jsonPointer("otpCode"), http.StatusBadRequest)
 	case errors.Is(err, accountops.ErrOTPCodeInvalid):
 		writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.AccountOTPCodeInvalid, nil), "INVALID_OTP_CODE", http.StatusBadRequest)
 	case errors.Is(err, accountops.ErrOTPIncorrectCode):

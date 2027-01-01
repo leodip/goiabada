@@ -9,5 +9,5 @@
 --
 -- Every existing client starts empty through the column's default and keeps authenticating with
 -- either method: what a client registered before this migration was never stored, so there is
--- nothing to backfill. The down migration drops the column, and every method stored since with it.
+-- nothing to backfill.
 ALTER TABLE clients ADD COLUMN token_endpoint_auth_method TEXT NOT NULL DEFAULT '';

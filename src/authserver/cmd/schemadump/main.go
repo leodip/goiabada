@@ -215,8 +215,8 @@ func dumpOne(t target) ([]byte, error) {
 }
 
 // migratable is what the four concrete database types have in common here. Declared over the
-// one method this command calls on them rather than over data.Database, whose two hundred-odd
-// methods none of this needs.
+// one method this command calls on them rather than over the full data.Database interface,
+// which none of this needs.
 type migratable interface {
 	NewMigrator(ctx context.Context, progress migrator.Progress) (*migrator.Migrator, error)
 }
@@ -227,8 +227,8 @@ type migratable interface {
 func open(ctx context.Context, t target, name string) (migratable, *sql.DB, func(), error) {
 	switch t.dialect {
 	case data.SQLite:
-		// A file rather than :memory:, because the SQLite driver requires WAL and an
-		// in-memory database cannot provide it. The whole directory goes at cleanup.
+		// A temporary file rather than :memory:, matching the file-backed mode production uses.
+		// The whole directory goes at cleanup.
 		dir, err := os.MkdirTemp("", "goiabada-schemadump-")
 		if err != nil {
 			return nil, nil, nil, errs.Errorf("create a scratch directory: %w", err)

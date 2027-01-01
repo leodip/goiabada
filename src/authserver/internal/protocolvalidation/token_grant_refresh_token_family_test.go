@@ -20,8 +20,8 @@ import (
 )
 
 // Seam 2 for the revoked-family record (#132, #259, #437). A live refresh token whose rotation
-// family is recorded as revoked is refused at presentation. The record is written by replay
-// containment and by a client made public in the same transaction as the revocation, and it is what
+// family is recorded as revoked is refused at presentation. The record is written by every
+// revocation that ends a family (package revocation) and by replay containment, and it is what
 // refuses a child that committed live into a family whose sweep had already run.
 //
 // The check sits below the ownership check, for the reason #137 states for the user's state (a

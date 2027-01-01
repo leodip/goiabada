@@ -5,7 +5,7 @@
 -- stored, at /userinfo, at the admin and account APIs and at introspection alike. A token carrying
 -- grant_id is never looked up here: its grant already answers.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) jti is pinned
+-- The six questions (docs/development/data.md): (1) all four engines. (2) jti is pinned
 -- case-sensitive and is 64 wide, as refresh_tokens.refresh_token_jti is; the auth server signs a
 -- UUID. (3) The lookup compares the jti with =, so the data layer compares the row it got back
 -- against the jti it asked for in Go. (4) The jti is the primary key: a token is revoked once, and a

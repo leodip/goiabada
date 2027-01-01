@@ -249,7 +249,7 @@ func createDatabaseUnderAppLock(ctx context.Context, masterDB *sql.DB, name stri
 	// it times out with a second session attached, which is what a running application is. That
 	// is why every string column a future migration adds must spell its own COLLATE clause
 	// explicitly, naming the collation below, rather than relying on this line, and why a data
-	// test migrates the whole chain into a hostile database and asserts all 92 columns.
+	// test migrates the whole chain into a hostile database and asserts every string column.
 	//nolint:gosec // G201: the name passes through quoteLiteral and quoteIdentifier; CREATE DATABASE takes no parameter
 	createDatabaseCommand := fmt.Sprintf(`
         IF NOT EXISTS (SELECT * FROM sys.databases WHERE name = N%s)
@@ -411,11 +411,30 @@ func (d *Database) ensureSchemaMigrationsTable(ctx context.Context, progress mig
 		}
 	}()
 
+	discarded := false
+	discard := func() {
+		if discarded {
+			return
+		}
+		discarded = true
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	}
+
 	// The lock waits indefinitely, which is what the library did too, and a stop ends the wait.
 	if lockErr := eng.LockReporting(ctx, conn, progress); lockErr != nil {
+		if errors.Is(lockErr, migrator.ErrMigrationLockNotHeld) {
+			discard()
+		}
 		return errs.Wrap(lockErr, "unable to take the migration lock")
 	}
 	defer func() {
+		if discarded {
+			return
+		}
+		if errors.Is(err, migrator.ErrMigrationLockNotHeld) {
+			discard()
+			return
+		}
 		// The same two obligations Migrator.run carries, for the same reasons, because this is
 		// the same resource on the same instance. A lock that did not come back blocks every
 		// later migrator on this database indefinitely, so reporting the start as successful is
@@ -425,12 +444,15 @@ func (d *Database) ensureSchemaMigrationsTable(ctx context.Context, progress mig
 		// release runs whatever became of ctx, as the runner's does.
 		if unlockErr := eng.Unlock(context.WithoutCancel(ctx), conn); unlockErr != nil {
 			err = errs.Join(err, errs.Wrap(unlockErr, "unable to release the migration lock"))
-			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			discard()
 		}
 	}()
 
-	if _, err := conn.ExecContext(ctx, schemaMigrationsTableDDL); err != nil {
-		return errs.Wrap(err, "unable to create the schema_migrations table")
+	if lockErr := eng.CheckLock(ctx, conn); lockErr != nil {
+		return lockErr
+	}
+	if _, execErr := conn.ExecContext(ctx, schemaMigrationsTableDDL); execErr != nil {
+		return errs.Wrap(execErr, "unable to create the schema_migrations table")
 	}
 	return nil
 }

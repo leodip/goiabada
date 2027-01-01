@@ -22,15 +22,15 @@ const (
 	userSessionsKeepSignedIn000103       = 103
 )
 
-// TestMigration000103_UserSessionsKeepSignedIn exercises the migration that stores each password
-// entry's Keep me signed in answer on user_sessions (#1107 decision 3), against a REAL engine of
+// TestMigration000103_UserSessionsKeepSignedIn exercises the migration that stores each sign-in's
+// Stay signed in answer on user_sessions (#1107 decision 3), against a REAL engine of
 // the configured dialect.
 //
 // The properties:
 //
 //  1. user_sessions.keep_signed_in does not exist at 000102; at 000103 it is the only thing about
 //     user_sessions that moved: NOT NULL, defaulting to false, with the type this engine's file
-//     spells, and a named default constraint on SQL Server so the down can drop it.
+//     spells, and a named default constraint on SQL Server.
 //  2. A session that predates 000103 reads false: its earlier answer lives inside the encrypted
 //     browser session where a migration cannot read it.
 //  3. A session inserted as the previous release inserts one during a rolling upgrade, naming no

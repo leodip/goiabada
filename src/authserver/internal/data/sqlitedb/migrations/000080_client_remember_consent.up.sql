@@ -11,8 +11,6 @@
 -- The default is off, so a public row inserted without the column fails closed. The backfill turns
 -- it on for every confidential client and leaves every public client off: an administrator who can
 -- vouch for a public client's identity turns it on for that client.
---
--- The down migration drops the column, and with it every setting an administrator turned on since.
 ALTER TABLE clients ADD COLUMN remember_consent numeric NOT NULL DEFAULT 0;
 
 UPDATE clients SET remember_consent = 1 WHERE is_public = 0;

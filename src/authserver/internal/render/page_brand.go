@@ -74,7 +74,7 @@ type PageBrand struct {
 	DataTheme        string
 	Stylesheet       string
 	ColorsStylesheet string
-	// STUB(#816)
+	// The two stylesheets' safe-mode twins, without the brand's custom CSS, custom palette or uploaded font.
 	SafeStylesheet       string
 	SafeColorsStylesheet string
 	Logo                 string

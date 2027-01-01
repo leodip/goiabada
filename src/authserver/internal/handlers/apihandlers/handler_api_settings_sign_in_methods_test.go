@@ -331,6 +331,19 @@ func TestSettingsSignInMethodsPut_RefusesMissingNullWrongTypeBadItemsAndPolicyWi
 		{
 			name:      "null level1 reports /level1",
 			body:      `{"level1":null,"level2":["otp"]}`,
+			wantCode:  i18n.ErrCodeSettingsSignInMethodsLevelRequired,
+			wantField: "/level1",
+		},
+		{
+			name:      "null level2 reports /level2",
+			body:      `{"level1":["pwd"],"level2":null}`,
+			needsTx:   true,
+			wantCode:  i18n.ErrCodeSettingsSignInMethodsLevelRequired,
+			wantField: "/level2",
+		},
+		{
+			name:      "non-array level1 reports /level1",
+			body:      `{"level1":"pwd","level2":["otp"]}`,
 			wantCode:  i18n.ErrCodeSettingsSignInMethodsLevelInvalidList,
 			wantField: "/level1",
 		},

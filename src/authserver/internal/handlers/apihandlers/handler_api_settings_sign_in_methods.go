@@ -409,7 +409,7 @@ func parseSignInMethodsPutBody(bodyReader io.Reader) (parsedSignInMethodsPutBody
 func parseSignInMethodsLevelList(level int, present bool, raw json.RawMessage) ([]string, error) {
 	token := signInMethodsLevelToken(level)
 	args := map[string]any{"level": level}
-	if !present {
+	if !present || isJSONNull(raw) {
 		return nil, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsSignInMethodsLevelRequired, args), token)
 	}
 	trimmed := bytes.TrimSpace(raw)

@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -142,8 +141,15 @@ func HandleEmailTemplatePut(database emailTemplateSaver, auditLogger AuditLogger
 			return
 		}
 		var req api.SaveEmailTemplateRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		obj, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"subject": localizedRequiredField(i18n.ErrCodeEmailTemplateSubjectRequired, "subject"),
+			},
+		})
+		if !ok {
+			return
+		}
+		if email.HasButton() && !requirePutField(w, r, obj, "buttonLabel", putKindString, localizedRequiredField(i18n.ErrCodeEmailTemplateButtonLabelRequired, "buttonLabel")) {
 			return
 		}
 		text := emailtemplate.Text{Subject: req.Subject, ButtonLabel: req.ButtonLabel, Body: normalizeLineBreaks(req.Body)}

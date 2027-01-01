@@ -359,7 +359,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name: "turning off the admin console's authorization code flow",
-			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", `{"authorizationCodeEnabled":false,"clientCredentialsEnabled":true}`,
+			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", `{"authorizationCodeEnabled":false,"clientCredentialsEnabled":true,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier}, nil,
 				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
 					return HandleClientOAuth2FlowsPut(database, auditLogger)
@@ -371,7 +371,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name: "turning off the admin console's client credentials flow",
-			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", `{"authorizationCodeEnabled":true,"clientCredentialsEnabled":false}`,
+			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", `{"authorizationCodeEnabled":true,"clientCredentialsEnabled":false,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier}, nil,
 				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
 					return HandleClientOAuth2FlowsPut(database, auditLogger)
@@ -841,7 +841,7 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	assertRefusalLanguages(t, []refusalCase{
 		{
 			name:       "a token expiration past the bound",
-			serve:      save(`{"tokenExpirationInSeconds":160000001,` + valid + `}`),
+			serve:      save(`{"tokenExpirationInSeconds":160000001,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,` + valid + `}`),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_tokens.token_expiration_out_of_range",
 			english:    "Token lifetime must be between 0 and 160000000 seconds.",
@@ -849,7 +849,7 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "a negative offline idle timeout",
-			serve:      save(`{"refreshTokenOfflineIdleTimeoutInSeconds":-1,` + valid + `}`),
+			serve:      save(`{"tokenExpirationInSeconds":0,"refreshTokenOfflineIdleTimeoutInSeconds":-1,"refreshTokenOfflineMaxLifetimeInSeconds":0,` + valid + `}`),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_tokens.offline_idle_timeout_out_of_range",
 			english:    "Offline idle timeout must be between 0 and 160000000 seconds.",
@@ -857,7 +857,7 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an offline max lifetime past the bound",
-			serve:      save(`{"refreshTokenOfflineMaxLifetimeInSeconds":160000001,` + valid + `}`),
+			serve:      save(`{"tokenExpirationInSeconds":0,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":160000001,` + valid + `}`),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_tokens.offline_max_lifetime_out_of_range",
 			english:    "Offline maximum lifetime must be between 0 and 160000000 seconds.",
@@ -865,7 +865,7 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an offline idle timeout above the max lifetime",
-			serve:      save(`{"refreshTokenOfflineIdleTimeoutInSeconds":20,"refreshTokenOfflineMaxLifetimeInSeconds":10,` + valid + `}`),
+			serve:      save(`{"tokenExpirationInSeconds":0,"refreshTokenOfflineIdleTimeoutInSeconds":20,"refreshTokenOfflineMaxLifetimeInSeconds":10,` + valid + `}`),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_tokens.offline_idle_timeout_above_max_lifetime",
 			english:    "The offline idle timeout can't be longer than the offline maximum lifetime.",
@@ -873,7 +873,7 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an offline idle timeout above the inherited global max lifetime",
-			serve:      saveWithGlobalMax(`{"refreshTokenOfflineIdleTimeoutInSeconds":2592001,"refreshTokenOfflineMaxLifetimeInSeconds":0,`+valid+`}`, 2592000),
+			serve:      saveWithGlobalMax(`{"tokenExpirationInSeconds":0,"refreshTokenOfflineIdleTimeoutInSeconds":2592001,"refreshTokenOfflineMaxLifetimeInSeconds":0,`+valid+`}`, 2592000),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime",
 			english:    "The offline idle timeout can't be longer than the global offline maximum lifetime of 2592000 seconds, which this client uses.",
@@ -881,7 +881,7 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an unknown value for the access token's claims",
-			serve:      save(`{"includeOpenIDConnectClaimsInAccessToken":"sometimes","includeOpenIDConnectClaimsInIdToken":"default"}`),
+			serve:      save(`{"tokenExpirationInSeconds":0,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"sometimes","includeOpenIDConnectClaimsInIdToken":"default"}`),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_tokens.include_claims_in_access_token_invalid",
 			english:    "Invalid value for includeOpenIDConnectClaimsInAccessToken.",
@@ -889,7 +889,7 @@ func TestClientTokenRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "an unknown value for the ID token's claims",
-			serve:      save(`{"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"sometimes"}`),
+			serve:      save(`{"tokenExpirationInSeconds":0,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"sometimes"}`),
 			status:     http.StatusBadRequest,
 			code:       "handler.client_tokens.include_claims_in_id_token_invalid",
 			english:    "Invalid value for includeOpenIDConnectClaimsInIdToken.",

@@ -13,10 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints, the token tab's hint and the verification wait read Kiswahili for a
-// page asking for sw-KE, with unit-first browser durations ("dakika 1", "saa 1 na dakika 30") and
-// verification wait framed as a length of time ("muda wa ...") (#1182 decisions 3 and 4).
-func TestSwahili_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+// The console's duration hints and the token tab's hint read Kiswahili for a page asking for sw-KE,
+// with unit-first browser durations ("dakika 1", "saa 1 na dakika 30") (#1182 decisions 3 and 4).
+func TestSwahili_DurationHintsAndTokenHint(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "sw-KE")
 	messages, err := json.Marshal(map[string]string{
@@ -59,16 +58,5 @@ func TestSwahili_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 	for i, tc := range cases {
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
-	}
-	for _, tc := range []struct {
-		answer int
-		want   string
-	}{
-		{8, "Subiri muda wa dakika 1 kabla ya kuomba msimbo mwingine."},
-		{9, "Subiri muda wa dakika 11 kabla ya kuomba msimbo mwingine."},
-		{10, "Subiri muda wa saa 1 kabla ya kuomba msimbo mwingine."},
-	} {
-		assert.Equal(t, tc.want,
-			waitIn(t, ctx, answer.Answers[tc.answer].Value))
 	}
 }

@@ -35,13 +35,15 @@ names)
 
 ## Permissions model
 
-Resources contain Permissions; Users/Groups/Clients can have Permissions
+Resources contain permissions, and roles collect them. Users, groups and clients can hold
+permissions directly or through roles; a user also gets those of their groups.
 
 ## Credential form fields
 
-A handler reads a credential-bearing field (`password`, `passwordConfirmation`, `currentPassword`,
-`newPassword`, `newPasswordConfirmation`, `otp`, `secretKey`, `base64Image`, `verificationCode`,
-`clientSecret`) and a form-binding marker (`ceremonyId`, `continuationId`) with `r.PostFormValue`,
+A handler reads a credential-bearing field (`password`, `passwordConfirmation`, `confirmPassword`,
+`currentPassword`, `newPassword`, `newPasswordConfirmation`, `otp`, `otpCode`, `secretKey`,
+`base64Image`, `verificationCode`, `recoveryCode`, `clientSecret`) and a form-binding marker
+(`ceremonyId`, `continuationId`) with `r.PostFormValue`,
 never `r.FormValue`. `r.FormValue` merges the URL query behind the request body, so the value would
 be accepted from the request target, where it reaches the browser's history, the `Referer` of
 anything the page loads, and the access log of every proxy, gateway and CDN in front of the
@@ -50,7 +52,8 @@ is never a submission. Enforced by `core/guard.AssertNoCredentialQueryFallback`,
 walk and the four merged-form accessors it refuses, called from a `credential_read_lint_test.go` in
 each `internal/handlers` package and from `core/httpmw`; each caller owns its own name list, because
 the lists must differ. The auth server's adds the four token-endpoint credentials (`code`,
-`code_verifier`, `refresh_token`, `client_secret`) and `access_token`, which
+`code_verifier`, `refresh_token`, `client_secret`), `token` (read by `/auth/introspect` and
+`/auth/revoke`), and `access_token`, which
 `JWTAuthorizationHeaderToContext` in `authserver/internal/middleware` reads lawfully from a form
 body per OIDC Core 1.0 5.3.1; the kernel's is `access_token` alone, and since #385 moved that read
 out of core it refuses the read coming back rather than holding a site. Only `state` is exempt, at
@@ -139,19 +142,34 @@ JSON too (#435)
 
 The admin API's error answer (`core/api.ErrorResponse`) is `error_code`, `error_description` and,
 optionally, `error_field`: a JSON Pointer (RFC 6901) to the member of the request body the refusal
-is about, such as `/footerLinks/1/url` or `/footerLinks/1/labels/pt-BR` (#814 decision 10), or
-`/palette/mode` and `/palette/light/brand` (#815 decision 2). Set it for a refusal about one member
-of a list item or of a nested object, where a code per kind of refusal cannot say which one: the
-validator returns `refusalAt(localizedErr, tokens...)`, which escapes each token as RFC 6901
+is about, such as `/pkceRequired`, `/footerLinks/1/url`, `/footerLinks/1/labels/pt-BR` (#814
+decision 10), or `/palette/mode` and `/palette/light/brand` (#815 decision 2). A 409
+`ROLE_HOLDERS_CHANGED` also carries `userCount`, `groupCount` and `clientCount` (#1116 decision 17). Set it on missing
+required PUT fields and on refusals about one member of a request body, list item or nested object:
+the validator returns `refusalAt(localizedErr, tokens...)`, which escapes each token as RFC 6901
 section 3 says (`~` as `~0`, then `/` as `~1`), and `writeValidationError` answers it through
 `apiresponse.WriteErrorAt`. The index is zero-based, as the pointer's, while the sentence names the
-item by its number from 1 for a person. Today a brand's footer links and its custom palette's mode
-and colors set it; a refusal about a field of its own keeps its own code, which the console maps to
-an input through `render.ErrorField`. The console reads a pointer with `render.ErrorPointer`, which
-unescapes its tokens, and maps it to the input it draws for that member, as the brand editor's
-`footerLinkInput` and `paletteInput` do. The member is optional, so a caller ignoring it is
+item by its number from 1 for a person. The console reads a pointer with `render.ErrorPointer`,
+which unescapes its tokens, and maps it to the input it draws for that member, as the brand
+editor's `footerLinkInput` and `paletteInput` do. The member is optional, so a caller ignoring it is
 unaffected: reuse it for the next list of items with several fields rather than adding a code per
 item and field.
+
+## PUT request fields
+
+Every `PUT` endpoint in the Admin API and Account API replaces the resource representation (RFC 9110
+section 9.3.4) and never resets a field because it was left out (#1318). Mark every exported JSON
+field of a PUT request struct in `src/core/api/` with a `put` struct tag: `put:"required"` (must be
+present and non-null), `put:"nullable"` (must be present, `null` accepted for a distinct meaning),
+`put:"optional"` (absent or `null` keeps the stored value, or false for an action switch), or
+`put:"conditional"` (required only when its documented condition applies, enforced by the handler).
+Decode PUT request bodies in `authserver/internal/handlers/apihandlers` through the shared strict
+PUT decoder (`decodePutBody`, built on `parseStrictJSONObject`), answering missing or `null`
+required fields with 400 and `error_field` pointing at the member (`VALIDATION_ERROR` for newly
+required fields; existing `…_required` codes keep their code and gain `error_field`). Initialize
+empty lists in `adminconsole` handlers as non-nil slices (`[]T{}`) so they marshal as `[]` rather
+than `null`. `TestOpenAPI_PutRequestRequirednessMatchesTags` holds `openapi.yaml`'s `required` and
+`nullable` declarations to the `put` tags.
 
 A refusal, warning or log message about a submitted URI or URL leaves the address out whenever its
 raw text contains `@` anywhere, whatever the scheme, its length and whether it parses, so embedded

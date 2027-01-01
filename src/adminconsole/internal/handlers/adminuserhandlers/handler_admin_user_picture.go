@@ -94,12 +94,12 @@ type userProfilePictureAPI interface {
 	UploadUserProfilePicture(ctx context.Context, accessToken string, userID int64, pictureData []byte, filename string) (*api.ProfilePictureUploadResponse, error)
 }
 
+// HandleProfilePicturePost handles uploading a profile picture for a user (admin).
 // The error surface here answers through the console's shared JSON writers rather than the
 // hand-rolled {"success": false, "error": <message>} these handlers wrote until #279, which put an
 // internal message on the wire at 500 with nothing in the log, answered 401 for the middleware
 // invariant the other 100 sites answer 500 for, and rendered the HTML 500 page into a fetch() that
 // was about to call response.json(). The success bodies are unchanged.
-// HandleProfilePicturePost handles uploading a profile picture for a user (admin)
 func HandleProfilePicturePost(
 	httpHelper HTTPHelper,
 	apiClient userProfilePictureAPI,

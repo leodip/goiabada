@@ -690,7 +690,7 @@ func printImportantNotes(out *console, config *Config) {
 	printConnectionSum(out, config, "    ")
 	out.println()
 	out.println("  • If using a managed database service (Supabase, PlanetScale, etc.),")
-	out.println("    use the connection pooler endpoint for better compatibility (IPv4).")
+	out.println("    use the direct endpoint or a session-mode connection pooler (IPv4) — never transaction mode.")
 	out.println()
 	printMetricsNotes(out, config)
 }
@@ -863,7 +863,7 @@ func printNativeListenerNote(out *console, config *Config, envFile string) {
 		out.println("  • Both servers listen on every interface and serve plain HTTP until you set")
 		out.printf("    their CERTFILE and KEYFILE in %s, as its comments say. The admin console\n", envFile)
 		out.println("    reaches the auth server at its public URL, so it waits to listen until the")
-		out.println("    auth server serves HTTPS there.")
+		out.println("    auth server answers there.")
 		return
 	}
 	var note string

@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
+	"github.com/leodip/goiabada/authserver/internal/apiresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
@@ -131,25 +131,28 @@ func HandleRolePermissionsPut(
 		}
 
 		var request api.UpdateRolePermissionsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&request); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		obj, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedPermissionIds": validationRequiredField("expectedPermissionIds", "expectedPermissionIds is required: send the permission ids as you last read them, or [] if there were none."),
+				"expectedUserCount":     validationRequiredField("expectedUserCount", "expectedUserCount is required and must be a non-negative integer."),
+				"expectedGroupCount":    validationRequiredField("expectedGroupCount", "expectedGroupCount is required and must be a non-negative integer."),
+				"expectedClientCount":   validationRequiredField("expectedClientCount", "expectedClientCount is required and must be a non-negative integer."),
+			},
+		})
+		if !ok {
 			return
 		}
 
-		if request.ExpectedPermissionIDs == nil {
-			writeJSONError(w, "expectedPermissionIds is required: send the permission ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if *request.ExpectedUserCount < 0 {
+			apiresponse.WriteErrorAt(w, "expectedUserCount is required and must be a non-negative integer.", "VALIDATION_ERROR", jsonPointer("expectedUserCount"), http.StatusBadRequest)
 			return
 		}
-		if request.ExpectedUserCount == nil || *request.ExpectedUserCount < 0 {
-			writeJSONError(w, "expectedUserCount is required and must be a non-negative integer.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if *request.ExpectedGroupCount < 0 {
+			apiresponse.WriteErrorAt(w, "expectedGroupCount is required and must be a non-negative integer.", "VALIDATION_ERROR", jsonPointer("expectedGroupCount"), http.StatusBadRequest)
 			return
 		}
-		if request.ExpectedGroupCount == nil || *request.ExpectedGroupCount < 0 {
-			writeJSONError(w, "expectedGroupCount is required and must be a non-negative integer.", "VALIDATION_ERROR", http.StatusBadRequest)
-			return
-		}
-		if request.ExpectedClientCount == nil || *request.ExpectedClientCount < 0 {
-			writeJSONError(w, "expectedClientCount is required and must be a non-negative integer.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if *request.ExpectedClientCount < 0 {
+			apiresponse.WriteErrorAt(w, "expectedClientCount is required and must be a non-negative integer.", "VALIDATION_ERROR", jsonPointer("expectedClientCount"), http.StatusBadRequest)
 			return
 		}
 		expectedCounts := record.RoleHolderCounts{
@@ -184,9 +187,14 @@ func HandleRolePermissionsPut(
 		// GET /roles/{id}/reach; it is ignored elsewhere (#1116 decision 18).
 		plannedGranted, _ := grantedAndRevoked(wanted, request.ExpectedPermissionIDs)
 		expectedFingerprint := strings.TrimSpace(request.ExpectedReachFingerprint)
-		if containsAnyAdministrative(plannedGranted, administrative) && expectedFingerprint == "" {
-			writeJSONError(w, "expectedReachFingerprint is required when adding an administrative permission.", "VALIDATION_ERROR", http.StatusBadRequest)
-			return
+		if containsAnyAdministrative(plannedGranted, administrative) {
+			if !requirePutField(w, r, obj, "expectedReachFingerprint", putKindString, validationRequiredField("expectedReachFingerprint", "expectedReachFingerprint is required when adding an administrative permission.")) {
+				return
+			}
+			if expectedFingerprint == "" {
+				apiresponse.WriteErrorAt(w, "expectedReachFingerprint is required when adding an administrative permission.", "VALIDATION_ERROR", jsonPointer("expectedReachFingerprint"), http.StatusBadRequest)
+				return
+			}
 		}
 
 		holdsManage := callerHoldsManage(r)

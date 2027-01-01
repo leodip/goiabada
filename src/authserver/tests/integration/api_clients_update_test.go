@@ -134,8 +134,19 @@ func TestAPIClientUpdatePut_LegacyExpectedSettings(t *testing.T) {
 	require.Len(t, expected, 17)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, token, map[string]any{
-		"clientIdentifier": client.ClientIdentifier, "description": "Legacy update",
-		"enabled": client.Enabled, "expectedSettings": expected,
+		"clientIdentifier":  client.ClientIdentifier,
+		"description":       "Legacy update",
+		"displayName":       client.DisplayName,
+		"websiteUrl":        client.WebsiteURL,
+		"privacyPolicyUrl":  client.PrivacyPolicyURL,
+		"termsOfServiceUrl": client.TermsOfServiceURL,
+		"showLogo":          client.ShowLogo,
+		"showDisplayName":   client.ShowDisplayName,
+		"showDescription":   client.ShowDescription,
+		"showWebsiteUrl":    client.ShowWebsiteURL,
+		"enabled":           client.Enabled,
+		"consentRequired":   client.ConsentRequired,
+		"expectedSettings":  expected,
 	})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -819,6 +830,14 @@ func TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser(
 	putResp, requestID := sendAdmin(t, accessToken, http.MethodPut, path, map[string]any{
 		"clientIdentifier":       client.ClientIdentifier,
 		"description":            "Reviewed for remembered browser",
+		"displayName":            client.DisplayName,
+		"websiteUrl":             client.WebsiteURL,
+		"privacyPolicyUrl":       client.PrivacyPolicyURL,
+		"termsOfServiceUrl":      client.TermsOfServiceURL,
+		"showLogo":               client.ShowLogo,
+		"showDisplayName":        client.ShowDisplayName,
+		"showDescription":        client.ShowDescription,
+		"showWebsiteUrl":         client.ShowWebsiteURL,
 		"enabled":                true,
 		"consentRequired":        true,
 		"allowRememberedBrowser": true,
@@ -846,11 +865,19 @@ func TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser(
 
 	// Omitting allowRememberedBrowser on a subsequent edit preserves true.
 	omitResp, omitReqID := sendAdmin(t, accessToken, http.MethodPut, path, map[string]any{
-		"clientIdentifier": client.ClientIdentifier,
-		"description":      "Edited without allowRememberedBrowser",
-		"enabled":          true,
-		"consentRequired":  true,
-		"expectedSettings": expectedSettingsFromClientByID(t, client.ID),
+		"clientIdentifier":  client.ClientIdentifier,
+		"description":       "Edited without allowRememberedBrowser",
+		"displayName":       client.DisplayName,
+		"websiteUrl":        client.WebsiteURL,
+		"privacyPolicyUrl":  client.PrivacyPolicyURL,
+		"termsOfServiceUrl": client.TermsOfServiceURL,
+		"showLogo":          client.ShowLogo,
+		"showDisplayName":   client.ShowDisplayName,
+		"showDescription":   client.ShowDescription,
+		"showWebsiteUrl":    client.ShowWebsiteURL,
+		"enabled":           true,
+		"consentRequired":   true,
+		"expectedSettings":  expectedSettingsFromClientByID(t, client.ID),
 	})
 	defer func() { _ = omitResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, omitResp.StatusCode)
@@ -1020,10 +1047,18 @@ func TestAPIClientUpdatePut_MissingExpectedSettingsAndConcurrentConflictFlow(t *
 
 	// 1. Legacy caller omitting expectedSettings is refused 400 VALIDATION_ERROR naming /expectedSettings.
 	legacyResp, legacyReqID := sendAdmin(t, accessToken, http.MethodPut, clientPath, map[string]any{
-		"clientIdentifier": client.ClientIdentifier,
-		"description":      "Legacy overwrite",
-		"enabled":          true,
-		"consentRequired":  true,
+		"clientIdentifier":  client.ClientIdentifier,
+		"description":       "Legacy overwrite",
+		"displayName":       client.DisplayName,
+		"websiteUrl":        client.WebsiteURL,
+		"privacyPolicyUrl":  client.PrivacyPolicyURL,
+		"termsOfServiceUrl": client.TermsOfServiceURL,
+		"showLogo":          client.ShowLogo,
+		"showDisplayName":   client.ShowDisplayName,
+		"showDescription":   client.ShowDescription,
+		"showWebsiteUrl":    client.ShowWebsiteURL,
+		"enabled":           true,
+		"consentRequired":   true,
 	})
 	defer func() { _ = legacyResp.Body.Close() }()
 	require.Equal(t, http.StatusBadRequest, legacyResp.StatusCode)

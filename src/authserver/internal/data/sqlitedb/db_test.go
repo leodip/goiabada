@@ -216,7 +216,7 @@ func TestNew_EveryConnectionIsConfigured(t *testing.T) {
 // WAL into the database file when its last connection closes, but a checkpoint gives up while an
 // interrupt is pending, so the interrupted connection, the only one, closed and left the -wal and
 // -shm beside the file, with the data in them. A server stopped as its first query ran did exactly
-// that (#562): the -wal TestMain_AStopLeavesTheSQLiteDatabaseInOneFile found under load.
+// that (#562): the -wal TestMain_AShutdownSignalDuringStartupStopsCleanly found under load.
 func TestDatabase_CloseLeavesOneFileAfterAnInterruptedQuery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.db")
 	db, err := New(context.Background(), "file:"+filepath.ToSlash(path), false)
@@ -252,7 +252,7 @@ func TestDatabase_CloseLeavesOneFileAfterAnInterruptedQuery(t *testing.T) {
 // file but not reset the log, so it answers busy with the log wholly copied, and the -wal stays
 // beside the file holding nothing the file lacks. Close returns the three numbers as an error,
 // which main's "unable to close the database" warning then says and
-// TestMain_AStopLeavesTheSQLiteDatabaseInOneFile fails on.
+// TestMain_AShutdownSignalDuringStartupStopsCleanly fails on.
 func TestDatabase_CloseReportsACheckpointThatDidNotComplete(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.db")
 	db, err := New(context.Background(), "file:"+filepath.ToSlash(path), false)

@@ -147,7 +147,7 @@ func TestRememberedBrowser_SessionReuse_Serial(t *testing.T) {
 		t.Run("forgotten entry", func(t *testing.T) {
 			owner, settings, client, entry, secret, sess := setup(t)
 			auth, reuse := buildMarkedReuseInputs(t, client, sess, settings, secret, true)
-			res, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, entry.ManagementID)
+			res, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 			require.NoError(t, err)
 			require.True(t, res.Changed)
 
@@ -271,7 +271,7 @@ func runMarkedSessionReuseRaceChecks(t *testing.T, db data.Database, other data.
 		forgetTx, err := db.BeginTransaction(ctx)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), forgetTx) })
-		fRes, err := rememberedbrowser.ForgetOneTx(ctx, db, forgetTx, owner.ID, entry.ManagementID)
+		fRes, err := forgetRememberedBrowserTxOn(ctx, db, forgetTx, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: entry.ManagementID})
 		require.NoError(t, err)
 		require.True(t, fRes.Changed)
 

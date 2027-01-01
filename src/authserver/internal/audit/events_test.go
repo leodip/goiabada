@@ -148,14 +148,14 @@ func TestEventTypes_Alphabetical(t *testing.T) {
 // column and what the admin API's auditEvent filter matches, so editing one orphans every row
 // already carrying it and silently breaks whatever alert was watching for it.
 //
-// The roster is the one TestEventTypes_ContainsCriticalEvents already treats as worth
-// naming individually, and it stops there on purpose: a literal for all 100 would be a fourth
-// hand-maintained list, which is the liability #351 decision 10 just removed. What these
-// fourteen buy is that a value cannot drift without a test saying so (#351).
+// The table builds on the roster TestEventTypes_ContainsCriticalEvents names individually, adding
+// the events an operator alerts on, and stops there on purpose: a literal for every event in the
+// catalog would be another hand-maintained list, which is the liability #351 decision 10 removed.
+// What this table buys is that a value cannot drift without a test saying so (#351).
 //
-// EventStartedNewUserSession is the one row not on that roster. Its name was misspelled until
-// #443 corrected it, and its value never was, so it is the value a reader would be tempted to
-// change to match a name.
+// EventStartedNewUserSession is included even though it is not on that roster: its name was
+// misspelled until #443 corrected it, and its value never was, so it is a value a reader would be
+// tempted to change to match a name.
 func TestEventTypes_CriticalEventValuesAreWireValues(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -244,7 +244,6 @@ func TestRememberedBrowserAuditVocabulary_StoredValues(t *testing.T) {
 		{"RecoveryCommand", RememberedBrowserReasonRecoveryCommand, "recovery_command"},
 		{"AuthenticatorRemoved", RememberedBrowserReasonAuthenticatorRemoved, "authenticator_removed"},
 		{"AccountDeleted", RememberedBrowserReasonAccountDeleted, "account_deleted"},
-		{"UserRevoked", RememberedBrowserReasonUserRevoked, "user_revoked"},
 	}
 	seenReasons := make(map[string]bool, len(reasons))
 	for _, tc := range reasons {

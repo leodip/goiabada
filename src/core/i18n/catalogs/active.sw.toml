@@ -60,7 +60,7 @@
 "common.password_toggle.hide_password_confirmation" = "Ficha uthibitisho wa nenosiri"
 
 # The password rules a form that sets a password shows under its field, on the auth server's registration,
-# activation and reset forms and the admin console's change-password, new user and Authentication tab pages.
+# activation, reset and Password card forms and the admin console's new user and Authentication tab pages.
 # passwordrules.Describe builds the sentence from the rules the password validator applies, as the public
 # settings carry them, so these pieces change with them.
 "password_rules.length" = "Angalau herufi {{.min}}."
@@ -130,7 +130,7 @@
 # --- Session device categories -----------------------------------------------
 #
 # Synthesized device categories and the unknown-name fallback produced by
-# useragent.Labels, shown in the console's Account, Users and Clients sessions
+# useragent.Labels, shown in the auth server's Sessions card and the console's Users and Clients sessions
 # lists, confirmations and accessible button names (#1048, #1170 decision 8).
 "common.device.desktop" = "Kompyuta"
 "common.device.mobile" = "Simu"
@@ -478,9 +478,6 @@
 "adminconsole.account_launch_form_post.message" = "Ikiwa hakuna kinachotokea, chagua Endelea."
 "adminconsole.account_launch_form_post.button" = "Endelea"
 
-# --- Adminconsole account-side drawer ---------------------------------------
-
-
 # --- Adminconsole admin-side drawer -----------------------------------------
 
 "adminconsole.admin_menu.clients" = "Wateja"
@@ -822,37 +819,16 @@
 "adminconsole.welcome.api_card_title" = "REST API"
 "adminconsole.welcome.api_card_body" = "Vipimo vya OpenAPI, kuchunguza endpoints au kutengeneza maktaba ya mteja."
 
-# === Adminconsole — account self-service =====================================
-
-# --- Account profile --------------------------------------------------------
-
-
-# --- Account address --------------------------------------------------------
-
+# === Adminconsole — shared account labels ====================================
 
 # --- Account email ----------------------------------------------------------
 
 "adminconsole.account.email.field.email" = "Barua pepe"
 
-# --- Account email verification ---------------------------------------------
-
-
-# --- Account phone ----------------------------------------------------------
-
-
-# --- Account phone verification ---------------------------------------------
-
-
-# --- Account change password ------------------------------------------------
-
-
 # --- Account OTP ------------------------------------------------------------
 
 "adminconsole.account.otp.enabled_status" = "Uthibitishaji wa hatua mbili umewashwa."
 "adminconsole.account.otp.disabled_status" = "Uthibitishaji wa hatua mbili umezimwa."
-
-# --- Account applications ---------------------------------------------------
-
 
 # --- Account profile picture ------------------------------------------------
 
@@ -865,12 +841,6 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.col_actions" = "Vitendo"
-
-# --- Account deletion (#783) ------------------------------------------------
-
-
-# --- Your data (#782) -------------------------------------------------------
-
 
 # === Adminconsole — admin clients =============================================
 
@@ -3294,8 +3264,8 @@
 # --- JS bootstrap ------------------------------------------------------------
 #
 # Strings consumed by client-side JS. The JSBootstrap template helper renders
-# this set into a window.i18n object on every page that loads utils.js;
-# utils.js's t() / tFormat() helpers read from there. Substitution
+# this set into the JSON data block #js-i18n, which both console layouts write
+# and utils.js reads on first use. Substitution
 # placeholders use the {{name}} form (tFormat does plain string-replace —
 # values are NOT HTML-escaped, so don't put untrusted data in them).
 
@@ -3327,7 +3297,6 @@
 "js.duration.no_unit_fit_inherit" = "Hakuna nambari kamili chanya inayotosha katika kipimo hiki (kiwango cha juu: {{exactMax}}). Chagua kipimo kidogo zaidi, au ingiza 0 kutumia mpangilio wa jumla."
 "js.duration.cannot_convert" = "{{value}} haiwezi kubadilishwa kuwa {{toUnit}}. Futa kiasi, chagua {{toUnit}}, kisha ingiza nambari mpya."
 "js.duration.converted" = "Imebadilishwa kuwa {{value}}."
-"js.email_verification.wait" = "Subiri muda wa {{wait}} kabla ya kuomba msimbo mwingine."
 "js.combobox.results.one" = "tokeo {{count}}"
 "js.combobox.results.other" = "matokeo {{count}}"
 "js.row_description.show_more" = "Onyesha zaidi"

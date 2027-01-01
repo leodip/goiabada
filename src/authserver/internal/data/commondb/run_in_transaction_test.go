@@ -373,9 +373,9 @@ func TestInTransaction_OnlyTheOwnerRetries(t *testing.T) {
 //
 // The scripted driver is the only seam where these are observable: a real engine reports the
 // outcome of a transaction and nothing about how many attempts asked for one. It answers them
-// truthfully only because it implements ConnBeginTx, StmtExecContext and StmtQueryContext --
-// probe/driverfallback measured a legacy driver ignoring a 100ms deadline for 700ms and
-// reporting no error at all, against which every case here would pass on a helper that dropped
+// truthfully only because it implements ConnBeginTx, StmtExecContext and StmtQueryContext:
+// a legacy driver ignores a 100ms deadline for 700ms and
+// reports no error at all, against which every case here would pass on a helper that dropped
 // the context on the floor.
 
 func TestRunInTransaction_ACancelledContextIsRefusedBeforeTheFirstAttempt(t *testing.T) {

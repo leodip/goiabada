@@ -45,9 +45,9 @@ export async function cancelDialog(page: Page, expectedText?: string | RegExp) {
   await expect(dialog).toBeHidden();
 }
 
-// The hint the baseline's nist password policy draws under a new password's field, on the console's
-// change-password, new user and Authentication tab pages as on the auth server's forms (#550
-// decisions 10 and 11).
+// The hint the baseline's nist password policy draws under a new password's field, on the auth
+// server's registration, activation, reset and account Password card forms and the admin console's
+// new user page and Authentication tab (#550 decisions 10 and 11).
 export const nistPasswordRules =
   "At least 15 characters. A few unrelated words make a long password that's easy to remember. Common passwords, and the account's email address or the app's name, are refused.";
 

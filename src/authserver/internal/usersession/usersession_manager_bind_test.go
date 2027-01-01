@@ -302,7 +302,7 @@ func TestStartNewUserSession_AClaimThatNoLongerStandsCreatesNothing(t *testing.T
 	m.db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
 }
 
-// StartNewUserSession stores the password entry's Keep me signed in answer on the new session row
+// StartNewUserSession stores the Stay signed in answer on the new session row
 // (#1107 decision 3).
 func TestStartNewUserSession_RecordsKeepSignedIn(t *testing.T) {
 	for _, tc := range []struct {
@@ -331,7 +331,7 @@ func TestStartNewUserSession_RecordsKeepSignedIn(t *testing.T) {
 	}
 }
 
-// A replacing bind writes the password entry's Keep me signed in answer over the reused session's
+// A replacing bind writes the Stay signed in answer over the reused session's
 // stored answer in either direction; a non-replacing bind (single sign-on, step-up, or token
 // refresh bump) leaves the session's stored answer untouched (#1107 decisions 3 and 5).
 func TestBindUserSession_ReplaceWritesKeepSignedInAndNonReplaceLeavesIt(t *testing.T) {

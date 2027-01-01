@@ -40,8 +40,8 @@ import (
 	"github.com/leodip/goiabada/core/routing"
 )
 
-// accountExportMaxAge is how old a sign-in may be for the account's own data download: five
-// minutes, fixed rather than a setting (#782 decision 1).
+// accountExportMaxAge is how old a sign-in may be for the Account API's Tier 2b routes, the data
+// download among them: five minutes, fixed rather than a setting (#782 decision 1, #1278).
 const accountExportMaxAge = 300 * time.Second
 
 // adminCeiling names one administrative-policy ceiling a handler applies, spelled as the policy's

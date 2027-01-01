@@ -53,7 +53,7 @@ export default defineConfig({
     // before deferred scripts run, how it reads a font and picks a picture's source, and how it
     // lays a page out right to left, is its engine's own code, so the spec that keeps the focus
     // clear of the console's header (#722 decision 12), the brand editor's preview (#811 decision
-    // 5; its 56 per-language Custom and full-footer fits carry @chromium-only while the four
+    // 5; its per-language Custom and full-footer fits carry @chromium-only while the four
     // all-language fits stay in every engine), the brand's uploaded font and logos (#813), the
     // footer links' on-demand language labels (#956), the console's components drawn right to left
     // (#936 decision 10), the early form submission guard (#995), copying a secret fetched on demand (#1229),

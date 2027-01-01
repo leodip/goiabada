@@ -124,12 +124,22 @@ var clientTargetCeilingRoutes = []clientTargetCeilingRoute{
 		name: "PUT clients", method: http.MethodPut, route: "/api/v1/admin/clients/{id}",
 		prepare: func(t *testing.T, f *clientTargetFixture) { f.before = storedClient(t, f.clientID).Description },
 		send: func(t *testing.T, token string, f *clientTargetFixture) (*http.Response, string) {
+			c := storedClient(t, f.clientID)
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d", f.clientID),
 				map[string]any{
-					"clientIdentifier": f.identifier,
-					"description":      "Taken over",
-					"enabled":          true,
-					"expectedSettings": expectedSettingsFromClientByID(t, f.clientID),
+					"clientIdentifier":  f.identifier,
+					"description":       "Taken over",
+					"displayName":       c.DisplayName,
+					"websiteUrl":        c.WebsiteURL,
+					"privacyPolicyUrl":  c.PrivacyPolicyURL,
+					"termsOfServiceUrl": c.TermsOfServiceURL,
+					"showLogo":          c.ShowLogo,
+					"showDisplayName":   c.ShowDisplayName,
+					"showDescription":   c.ShowDescription,
+					"showWebsiteUrl":    c.ShowWebsiteURL,
+					"enabled":           true,
+					"consentRequired":   c.ConsentRequired,
+					"expectedSettings":  expectedSettingsFromClient(c),
 				})
 		},
 		changed: func(t *testing.T, f *clientTargetFixture) bool {
@@ -155,7 +165,13 @@ var clientTargetCeilingRoutes = []clientTargetCeilingRoute{
 		prepare: noClientPrepare,
 		send: func(t *testing.T, token string, f *clientTargetFixture) (*http.Response, string) {
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d/oauth2-flows", f.clientID),
-				map[string]any{"authorizationCodeEnabled": true, "clientCredentialsEnabled": true, "implicitGrantEnabled": true})
+				map[string]any{
+					"authorizationCodeEnabled":                true,
+					"clientCredentialsEnabled":                true,
+					"pkceRequired":                            nil,
+					"implicitGrantEnabled":                    true,
+					"resourceOwnerPasswordCredentialsEnabled": nil,
+				})
 		},
 		changed: func(t *testing.T, f *clientTargetFixture) bool {
 			enabled := storedClient(t, f.clientID).ImplicitGrantEnabled
@@ -290,8 +306,13 @@ var clientTargetCeilingRoutes = []clientTargetCeilingRoute{
 		prepare: noClientPrepare,
 		send: func(t *testing.T, token string, f *clientTargetFixture) (*http.Response, string) {
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d/tokens", f.clientID),
-				map[string]any{"tokenExpirationInSeconds": 4321,
-					"includeOpenIDConnectClaimsInAccessToken": "default", "includeOpenIDConnectClaimsInIdToken": "default"})
+				map[string]any{
+					"tokenExpirationInSeconds":                4321,
+					"refreshTokenOfflineIdleTimeoutInSeconds": 0,
+					"refreshTokenOfflineMaxLifetimeInSeconds": 0,
+					"includeOpenIDConnectClaimsInAccessToken": "default",
+					"includeOpenIDConnectClaimsInIdToken":     "default",
+				})
 		},
 		changed: func(t *testing.T, f *clientTargetFixture) bool {
 			return storedClient(t, f.clientID).TokenExpirationInSeconds == 4321
@@ -303,7 +324,7 @@ var clientTargetCeilingRoutes = []clientTargetCeilingRoute{
 		send: func(t *testing.T, token string, f *clientTargetFixture) (*http.Response, string) {
 			current := clientPermissionIDs(t, f.clientID)
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d/permissions", f.clientID),
-				map[string]any{"permissionIDs": append(append([]int64{}, current...), f.ordinaryPermissionID), "expectedPermissionIds": current})
+				map[string]any{"permissionIds": append(append([]int64{}, current...), f.ordinaryPermissionID), "expectedPermissionIds": current})
 		},
 		changed: func(t *testing.T, f *clientTargetFixture) bool {
 			for _, id := range clientPermissionIDs(t, f.clientID) {

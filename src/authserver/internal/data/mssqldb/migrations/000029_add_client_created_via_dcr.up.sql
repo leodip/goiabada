@@ -3,8 +3,8 @@
 -- why the escape character is '!' rather than '\'.
 --
 -- The default constraint is NAMED deliberately, for the reason 000024 and 000026 give:
--- SQL Server refuses to drop a column while a default constraint depends on it, so the
--- down migration has to drop the constraint by name first.
+-- SQL Server refuses to drop a column while a default constraint depends on it, so a
+-- later migration dropping the column needs a known constraint name to drop first.
 ALTER TABLE [clients] ADD [created_via_dcr] BIT NOT NULL
     CONSTRAINT [df_clients_created_via_dcr] DEFAULT 0;
 

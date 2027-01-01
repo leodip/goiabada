@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -145,15 +144,11 @@ func HandleResourcePermissionsPut(
 		}
 
 		var req api.UpdateResourcePermissionsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		// The list as the caller loaded it, required as it is on every list save: absent or null
-		// decodes to nil and is refused, [] means the caller read no permissions (#428).
-		if req.ExpectedPermissions == nil {
-			writeJSONError(w, "expectedPermissions is required: send the resource's permissions as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedPermissions": validationRequiredField("expectedPermissions", "expectedPermissions is required: send the resource's permissions as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 
@@ -420,5 +415,3 @@ func HandleResourcePermissionsPut(
 func permissionEntryOf(p record.Permission) api.ResourcePermissionUpsert {
 	return api.ResourcePermissionUpsert{ID: p.ID, PermissionIdentifier: p.PermissionIdentifier, Description: p.Description}
 }
-
-// Note: The previous validation endpoint [/resources/validate-permission] was removed.

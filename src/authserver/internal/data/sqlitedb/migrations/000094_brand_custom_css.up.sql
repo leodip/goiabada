@@ -11,5 +11,5 @@
 -- The text is unbounded, as footer_links' is: the admin API bounds the CSS to 65,536 bytes.
 --
 -- The previous release never reads brands, so a replica of it still serving during a rolling
--- upgrade keeps working. The down migration drops the column and every brand's CSS in it.
+-- upgrade keeps working.
 ALTER TABLE brands ADD COLUMN custom_css TEXT NOT NULL DEFAULT '';

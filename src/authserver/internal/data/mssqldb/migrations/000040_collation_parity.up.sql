@@ -32,8 +32,7 @@
 -- for with Go's ==. A future query writing its own `=` needs the same guard.
 --
 -- The direction is the safe one. Going from a folding collation to a non-folding one only
--- ever RELAXES uniqueness, so no existing row can fail this conversion. The down migration
--- is the direction that can fail, and it says so.
+-- ever RELAXES uniqueness, so no existing row can fail this conversion.
 --
 -- The database default is NOT touched, and cannot be. Measured: ALTER DATABASE ... COLLATE
 -- blocks until it times out the moment a second session is attached, which is exactly what
@@ -50,8 +49,8 @@
 -- column. 23 indexes and 6 default constraints have to come off first, because ALTER
 -- COLUMN under either fails Msg 5074 then Msg 4922.
 
--- ATOMIC, for the reason the down file spells out at length: golang-migrate's SQL Server
--- driver submits this file as ONE batch and opens no transaction, so without the pair below
+-- ATOMIC: SQL Server receives this file as ONE batch with no outer transaction, so without the
+-- pair below
 -- every statement autocommits and ANY failure part way leaves the schema dismantled. This
 -- direction has no failure the data can cause, which is what the paragraph above establishes,
 -- but it can still be stopped by a lock timeout, a full transaction log or a disconnect, and

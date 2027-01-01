@@ -63,8 +63,8 @@ func NewLogger(database auditDatabase, switches switchesSource, actingUser actin
 // ctx is the request's, and every record written below carries it, which is the whole of #328:
 // the installed handler reads the request id off it, so an operator holding a request id from a
 // user's report finds the audit events that request raised beside the request's own log line.
-// Nothing here names request_id, and that is deliberate — core/logging owns the injection, so the
-// 126 call sites pass a context and nothing else.
+// Nothing here names request_id, and that is deliberate — core/logging owns the injection, so
+// every call site passes a context and nothing else.
 //
 // It never fails a request. Every failure path below logs and returns, as it did before, and a
 // context with no request id yields the empty string.
@@ -73,8 +73,8 @@ func (al *Logger) Log(ctx context.Context, auditEvent string, details map[string
 		return
 	}
 
-	// The caller's VALUES, deliberately not the caller's cancellation. Every one of the 126 call
-	// sites logs its event after the outcome it records is already durable -- the token was
+	// The caller's VALUES, deliberately not the caller's cancellation. Every call site logs its
+	// event after the outcome it records is already durable -- the token was
 	// issued, the password was changed, the user was deleted -- so the request going away is not
 	// a reason to stop recording that it happened. Before #386 the two calls below took no
 	// context at all and always ran; net/http cancels a request's context the moment the client

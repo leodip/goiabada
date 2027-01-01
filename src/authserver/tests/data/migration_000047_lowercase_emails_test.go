@@ -182,11 +182,12 @@ func TestMigration000047_LowercaseEmails(t *testing.T) {
 // than a warning, demonstrated rather than reasoned: on a database holding two addresses that
 // differ only by case, 000047's UPDATE really does fail.
 //
-// That failure is the expensive one. The migrator writes a dirty marker before each file runs and
-// clears it after; a dirty database refuses to start with DirtyError; and `migrate` has no force
-// verb, so recovery means hand-editing schema_migrations in SQL. So this test asserts both halves
-// in the order that matters: the pre-flight refuses first, and the migration would indeed have
-// failed had it not.
+// That failure is the expensive one on the non-transactional engines. On MySQL, SQL Server and
+// SQLite the migrator writes a dirty marker before each file runs and clears it after; a dirty
+// database refuses to start with DirtyError; and `migrate` has no force verb, so recovery means
+// hand-editing schema_migrations in SQL (PostgreSQL runs each step in one transaction and rolls a
+// failed step back cleanly). So this test asserts both halves in the order that matters: the
+// pre-flight refuses first, and the migration would indeed have failed had it not.
 //
 // A collision is representable on all four engines HERE, after 000040 has relaxed MySQL's and SQL
 // Server's folding collation. On an upgrade from a released version it can only pre-exist on

@@ -199,7 +199,7 @@ func TestHandleUserSessionDelete_TerminatesAndAuditsBothEvents(t *testing.T) {
 // A request that reached the handler with no validated token on its context records the actor as
 // the empty string, present rather than absent.
 //
-// Production cannot reach this: routes.go mounts authHeaderToContext and a scope middleware ahead
+// Production cannot reach this: routes.go mounts JWTAuthorizationHeaderToContext and a scope middleware ahead
 // of every route in this package, so a request without a token is refused before the handler runs.
 // It is pinned anyway because it is the fallback arm of callerSubject, and an arm no test enters is
 // one a later edit can turn into a panic or a dropped key without anything going red. Present

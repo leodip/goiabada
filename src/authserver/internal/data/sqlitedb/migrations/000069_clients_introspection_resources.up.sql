@@ -4,7 +4,7 @@
 -- resources it stands for. One client may stand for several resources and several clients for one.
 -- Every list starts empty, so no client introspects until an administrator allows it.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) No string column, so no
+-- The six questions (docs/development/data.md): (1) all four engines. (2) No string column, so no
 -- collation is pinned on a column. (3) The lookups compare ids. (4) A client lists a resource once:
 -- the pair is unique, and a list save that overlaps another meets the key as the 409 every list
 -- save answers. (5) No existing row changes meaning, and nothing is backfilled: before this

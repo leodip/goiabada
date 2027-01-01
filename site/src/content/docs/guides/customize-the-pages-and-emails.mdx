@@ -35,9 +35,9 @@ To change the default, open a brand and click **Make default**.
 
 The default brand can't be deleted, so make another one the default first.
 
-The Admin API manages the same brands, from [`GET /api/v1/admin/brands`](/reference/api/admin/operations/getbrands/), and [`GET /api/v1/admin/brand-themes`](/reference/api/admin/operations/getbrandthemes/) lists each built-in theme's colors. [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) replaces the whole brand, so a member you leave out is emptied. To change one thing, send back the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) answers, with that change.
+The Admin API manages the same brands, from [`GET /api/v1/admin/brands`](/reference/api/admin/operations/getbrands/), and [`GET /api/v1/admin/brand-themes`](/reference/api/admin/operations/getbrandthemes/) lists each built-in theme's colors. [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) replaces the whole brand, so every field is required and leaving one out returns `400`. To change one thing, send back the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) answers, with that change.
 
-Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` or `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). With `authserver:manage-settings` or `authserver:manage-branding`, you can still update the rest of a brand by keeping those five members as `GET` returned them; leaving a populated one out tries to clear it and is refused with `403` `MANAGE_SCOPE_REQUIRED`.
+Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` or `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). With `authserver:manage-settings` or `authserver:manage-branding`, you can still update the rest of a brand by keeping those five members as `GET` returned them; sending empty values (`[]` or `""`) to clear a populated one is refused with `403` `MANAGE_SCOPE_REQUIRED`.
 
 ### Custom palettes
 
@@ -121,11 +121,23 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
     "corners": "rounded",
     "font": "system-ui",
     "backgroundFit": "cover",
+    "hideAppName": false,
+    "logo": null,
+    "darkLogo": null,
+    "favicon": null,
+    "background": null,
+    "regularFont": null,
+    "boldFont": null,
+    "footerLinks": [],
+    "supportEmail": "",
+    "supportUrl": "",
+    "supportPhone": "",
     "palette": {
       "mode": "basic",
       "light": {"canvas": "#f3f6f4", "surface": "#ffffff", "ink": "#17211b", "brand": "#1e7a4c"},
       "dark": {"canvas": "#0f1512", "surface": "#17201b", "ink": "#e4ece7", "brand": "#5cc58f"}
-    }
+    },
+    "customCss": ""
   }'
 ```
 
@@ -215,7 +227,17 @@ The Admin API sets the kit in two steps.
        "backgroundFit": "cover",
        "hideAppName": true,
        "logo": {"id": 42},
-       "regularFont": {"id": 43}
+       "darkLogo": null,
+       "favicon": null,
+       "background": null,
+       "regularFont": {"id": 43},
+       "boldFont": null,
+       "footerLinks": [],
+       "supportEmail": "",
+       "supportUrl": "",
+       "supportPhone": "",
+       "palette": null,
+       "customCss": ""
      }'
    ```
 
@@ -278,13 +300,22 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
     "corners": "rounded",
     "font": "system-ui",
     "backgroundFit": "cover",
+    "hideAppName": false,
+    "logo": null,
+    "darkLogo": null,
+    "favicon": null,
+    "background": null,
+    "regularFont": null,
+    "boldFont": null,
     "footerLinks": [
       {"url": "https://acme.example/privacy", "label": "Privacy", "labels": {"pt-BR": "Privacidade", "de": "Datenschutz"}},
       {"url": "https://status.acme.example", "label": "Status"}
     ],
     "supportEmail": "help@acme.example",
     "supportUrl": "https://acme.example/help",
-    "supportPhone": "+44 20 7946 0958"
+    "supportPhone": "+44 20 7946 0958",
+    "palette": null,
+    "customCss": ""
   }'
 ```
 
@@ -339,6 +370,18 @@ curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
     "corners": "rounded",
     "font": "system-ui",
     "backgroundFit": "cover",
+    "hideAppName": false,
+    "logo": null,
+    "darkLogo": null,
+    "favicon": null,
+    "background": null,
+    "regularFont": null,
+    "boldFont": null,
+    "footerLinks": [],
+    "supportEmail": "",
+    "supportUrl": "",
+    "supportPhone": "",
+    "palette": null,
     "customCss": "body[data-page=\"sign-in\"] .auth-card {\n  border: 2px solid var(--color-brand);\n}\n"
   }'
 ```

@@ -5,8 +5,8 @@
 -- both clients and groups. Existing clients, groups and grants are left untouched; the table
 -- starts empty.
 --
--- This migration is the rollback floor (migrator.RollbackFloor = 108), so no .down.sql is kept:
--- stepping back would drop clients_groups and erase client group memberships.
+-- At or below migrator.RollbackFloor, so no .down.sql is kept: stepping back would drop
+-- clients_groups and erase client group memberships.
 CREATE TABLE clients_groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at DATETIME NULL,

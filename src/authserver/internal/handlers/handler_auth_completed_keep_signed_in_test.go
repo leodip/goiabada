@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-// /auth/completed resolves the password entry's Keep me signed in answer against the deployment's
+// /auth/completed resolves the Stay signed in answer against the deployment's
 // current mode and records the result in the browser session when the ceremony entered the
 // password, on either arm, so the session's cookie follows it from then on; outside Ask any carried
 // answer is discarded and no browser answer is stored, and a single sign-on that entered no

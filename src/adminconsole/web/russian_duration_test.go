@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints and the verification wait read Russian for a page asking for ru-RU:
+// The console's duration hints and the token tab's hint read Russian for a page asking for ru-RU:
 // the browser writes each unit in the nominative, by the count's category (1 секунда, 2 секунды,
-// 5 секунд, 11 секунд, 21 секунда, 22 секунды, 25 секунд), with no conjunction between the units,
-// and the one sentence that embeds a duration puts it after a colon (#666 decision 5).
-func TestRussian_DurationHintsAndVerificationWait(t *testing.T) {
+// 5 секунд, 11 секунд, 21 секунда, 22 секунды, 25 секунд), with no conjunction between the units
+// (#666 decision 5).
+func TestRussian_DurationHints(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "ru-RU")
 	messages, err := json.Marshal(map[string]string{
@@ -63,8 +63,4 @@ func TestRussian_DurationHintsAndVerificationWait(t *testing.T) {
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
-	assert.Equal(t, "До следующего запроса кода: 1 минута.",
-		waitIn(t, ctx, answer.Answers[12].Value))
-	assert.Equal(t, "До следующего запроса кода: 21 минута.",
-		waitIn(t, ctx, answer.Answers[13].Value))
 }

@@ -1,6 +1,6 @@
 -- New-user default roles and groups (#1122 decisions 1 and 3). See the sqlite migration of the
 -- same number for the tables' purpose, why both start empty, why the stock manage-settings
--- description is updated only on exact match, and why this migration is the rollback floor.
+-- description is updated only on exact match, and why no .down.sql is kept.
 --
 -- settings does not reach roles or groups and neither reaches settings, so SQL Server sees no
 -- cycle and no second cascade path to either join table. Wrapped in an explicit transaction with

@@ -266,7 +266,7 @@ func (w *Worker) reapParkedRequests(ctx context.Context) {
 
 // reapBrowserSessions deletes browser sessions whose expires_at has passed.
 //
-// It runs on the poll, outside the claim, which is the one sweep in this worker that does.
+// It runs on the poll, outside the claim, the first of the four sweeps that do.
 // The reason is a rate the others do not face: /auth/authorize saves a browser session on
 // every request that passes its first validation, and the authorize admission tier bounds
 // how fast one address may spend those rows only while the rate limiter switch is on, so

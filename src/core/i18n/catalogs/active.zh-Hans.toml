@@ -67,7 +67,7 @@
 "common.password_toggle.hide_password_confirmation" = "隐藏确认密码"
 
 # The password rules a form that sets a password shows under its field, on the auth server's registration,
-# activation and reset forms and the admin console's change-password, new user and Authentication tab pages.
+# activation, reset and Password card forms and the admin console's new user and Authentication tab pages.
 # passwordrules.Describe builds the sentence from the rules the password validator applies, as the public
 # settings carry them, so these pieces change with them.
 "password_rules.length" = "至少{{.min}}个字符。"
@@ -464,9 +464,6 @@
 "adminconsole.account_launch_form_post.message" = "如果页面没有反应，请选择“继续”。"
 "adminconsole.account_launch_form_post.button" = "继续"
 
-# --- Adminconsole account-side drawer ---------------------------------------
-
-
 # --- Adminconsole admin-side drawer -----------------------------------------
 
 "adminconsole.admin_menu.clients" = "客户端"
@@ -807,37 +804,16 @@
 "adminconsole.welcome.api_card_title" = "REST API"
 "adminconsole.welcome.api_card_body" = "OpenAPI 规范，可用于了解各 endpoint 或生成客户端库。"
 
-# === Adminconsole — account self-service =====================================
-
-# --- Account profile --------------------------------------------------------
-
-
-# --- Account address --------------------------------------------------------
-
+# === Adminconsole — shared account labels ====================================
 
 # --- Account email ----------------------------------------------------------
 
 "adminconsole.account.email.field.email" = "电子邮件地址"
 
-# --- Account email verification ---------------------------------------------
-
-
-# --- Account phone ----------------------------------------------------------
-
-
-# --- Account phone verification ---------------------------------------------
-
-
-# --- Account change password ------------------------------------------------
-
-
 # --- Account OTP ------------------------------------------------------------
 
 "adminconsole.account.otp.enabled_status" = "双因素认证已开启。"
 "adminconsole.account.otp.disabled_status" = "双因素认证已关闭。"
-
-# --- Account applications ---------------------------------------------------
-
 
 # --- Account profile picture ------------------------------------------------
 
@@ -850,12 +826,6 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.col_actions" = "操作"
-
-# --- Account deletion (#783) ------------------------------------------------
-
-
-# --- Your data (#782) -------------------------------------------------------
-
 
 # === Adminconsole — admin clients =============================================
 
@@ -3260,8 +3230,8 @@
 # --- JS bootstrap ------------------------------------------------------------
 #
 # Strings consumed by client-side JS. The JSBootstrap template helper renders
-# this set into a window.i18n object on every page that loads utils.js;
-# utils.js's t() / tFormat() helpers read from there. Substitution
+# this set into the JSON data block #js-i18n, which both console layouts write
+# and utils.js reads on first use. Substitution
 # placeholders use the {{name}} form (tFormat does plain string-replace —
 # values are NOT HTML-escaped, so don't put untrusted data in them).
 
@@ -3290,7 +3260,6 @@
 "js.duration.no_unit_fit_inherit" = "此单位下没有符合限制的正整数（最大值：{{exactMax}}）。请选择更小的单位，或输入 0 以使用全局设置。"
 "js.duration.cannot_convert" = "{{value}} 无法精确转换为{{toUnit}}。请清空数值，选择{{toUnit}}，然后输入新的数字。"
 "js.duration.converted" = "已转换为 {{value}}。"
-"js.email_verification.wait" = "请等待{{wait}}后再请求新的验证码。"
 "js.combobox.results.other" = "{{count}}个匹配项"
 "js.row_description.show_more" = "显示更多"
 "js.row_description.show_less" = "收起"

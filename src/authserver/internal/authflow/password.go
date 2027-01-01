@@ -84,9 +84,9 @@ func passwordClient(ctx context.Context, registry *signinmethods.Registry, db cl
 }
 
 // Run resolves the active deployment policy, restarts at /auth/level1 when password is no longer
-// accepted at level 1, and otherwise loads the ceremony's client display block (loadClientDisplay).
-// An unusable policy or failed client read is returned as an error and writes nothing (#1110
-// decisions 1 and 2).
+// accepted at level 1, and otherwise builds the ceremony's client display block
+// (getClientDisplayInfo). An unusable policy or failed client read is returned as an error and
+// writes nothing (#1110 decisions 1 and 2).
 func (o *PasswordPrompt) Run(ctx context.Context, browser stepSaver, settings *record.Settings,
 	authContext *ceremony.AuthContext) (PasswordPromptResult, error) {
 	registry := o.registryOrDefault()
@@ -126,16 +126,16 @@ type passwordSubmissionBrowser interface {
 	credentialFailureRecorder
 }
 
-// PasswordSubmission is POST /auth/pwd, the password form submitted in level1_password: it checks
-// the password and, when it is right and the account enabled, records level 1 as performed by this
-// ceremony. The route table builds one.
+// PasswordSubmission is POST /auth/pwd, the password form submitted in level1_password or
+// level1_choice: it checks the password and, when it is right and the account enabled, records
+// level 1 as performed by this ceremony. The route table builds one.
 type PasswordSubmission struct {
 	database        clientReader
 	accountResolver *signinmethods.AccountResolver
 	auditLogger     auditLogger
 	registry        *signinmethods.Registry
-	// proof records an accepted password on the ceremony, as registration and activation record
-	// theirs (#622 decision 9).
+	// proof records an accepted password on the ceremony, as registration, activation and a
+	// password reset carrying on the sign-in record theirs (#622 decision 9, #812).
 	proof *PasswordProof
 	// verifyPassword is the password comparison the form makes, a field so a test can see which
 	// hash each refusal compared against (#681).
@@ -213,16 +213,18 @@ type PasswordSubmissionResult struct {
 // sign-in resolver so lookup, rate-limit keys and audit digests agree (#219, #1109 decision 8). In
 // order:
 //
-//  1. Resolves the account identifier names; a failed read is returned as an error, and nothing is audited.
-//  2. No account: compares the password against a dummy hash, so the answer takes as long as for a
+//  1. Checks the active deployment and client sign-in policy (passwordClient), restarting at
+//     /auth/level1 (PasswordRestarted) if password is no longer accepted at level 1.
+//  2. Resolves the account identifier names; a failed read is returned as an error, and nothing is audited.
+//  3. No account: compares the password against a dummy hash, so the answer takes as long as for a
 //     wrong password, charges the guess to the rate limiter, audits EventAuthFailedPwd with the
 //     address's digest, and answers PasswordRefused.
-//  3. A wrong password, or an account with no password yet, whose password is compared against
+//  4. A wrong password, or an account with no password yet, whose password is compared against
 //     the dummy hash for the same reason and refused whatever that comparison says: charges the
 //     guess, audits EventAuthFailedPwd with the digest and the account, and answers PasswordRefused.
-//  4. A disabled account: audits EventUserDisabled and answers PasswordAccountDisabled. Not charged
+//  5. A disabled account: audits EventUserDisabled and answers PasswordAccountDisabled. Not charged
 //     to the rate limiter: the password was right, so there is no guess to bound (#219).
-//  5. Accepted: records the proven password on the ceremony through PasswordProof (which calls
+//  6. Accepted: records the proven password on the ceremony through PasswordProof (which calls
 //     RecordLevel1Verified, clearing any prior KeepSignedIn answer), audits EventAuthSuccessPwd,
 //     rotates the browser session's identifier, and only then saves the ceremony in
 //     level1_password_completed.
@@ -303,8 +305,9 @@ type passwordProofBrowser interface {
 }
 
 // PasswordProof records on a sign-in that its user has just proven a password: the password page's
-// accepted submission, and registration and activation carrying on the sign-in that started them,
-// where the user has just chosen it (#622 decision 9). The rotation and the state change are
+// accepted submission, and registration, activation and a password reset carrying on the sign-in
+// that started them, where the user has just chosen it (#622 decision 9, #812). The rotation and
+// the state change are
 // security-critical, so they live here alone, and every page that proves a password makes them in
 // the same order. Built by the route table, or by a handler over its audit log.
 type PasswordProof struct {

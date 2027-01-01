@@ -13,12 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints, the token tab's hint and the verification wait read Hindi for a page
-// asking for hi-IN. The browser writes a duration in the form that stands alone ("1 घंटा और 30
-// मिनट", "0 सेकंड"), so the catalog's sentences place it where no postposition follows it: in
-// brackets in the token hint, and as what is waited for in the verification wait, where "1 घंटा
-// तक" would read wrong (#670 decision 7).
-func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+// The console's duration hints and the token tab's hint read Hindi for a page asking for hi-IN.
+// The browser writes a duration in the form that stands alone ("1 घंटा और 30 मिनट", "0 सेकंड"),
+// so the catalog's sentence places it in brackets in the token hint (#670 decision 7).
+func TestHindi_DurationHintsAndTokenHint(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "hi-IN")
 	messages, err := json.Marshal(map[string]string{
@@ -61,16 +59,5 @@ func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 	for i, tc := range cases {
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
-	}
-	for _, tc := range []struct {
-		answer int
-		want   string
-	}{
-		{8, "दूसरा कोड मांगने से पहले 1 मिनट रुकें।"},
-		{9, "दूसरा कोड मांगने से पहले 11 मिनट रुकें।"},
-		{10, "दूसरा कोड मांगने से पहले 1 घंटा रुकें।"},
-	} {
-		assert.Equal(t, tc.want,
-			waitIn(t, ctx, answer.Answers[tc.answer].Value))
 	}
 }

@@ -141,11 +141,14 @@ type OTPPromptResult struct {
 //
 //  1. Checks that the sign-in's level 1 proof still stands (checkStepProof): a session-backed
 //     sign-in whose session is gone, foreign or expired, any sign-in whose user's generation moved
-//     on, or a password-backed sign-in whose password is missing a timestamp or more than 30
-//     minutes old, restarts at /auth/level1 without loading the client or minting a key; a missing
-//     user is an error; a disabled account audits EventUserDisabled, clears the ceremony and
-//     answers access_denied (#945 decisions 1, 2 and 5).
-//  2. Loads the client block (loadClientDisplay); a failure is returned as an error.
+//     on, a password-backed sign-in whose password is missing a timestamp or more than 30 minutes
+//     old, or a sign-in whose freshly proved method is no longer accepted by the active policy
+//     (method_disallowed), restarts at /auth/level1 without loading the client or minting a key; a
+//     missing user is an error; a disabled account audits EventUserDisabled, clears the ceremony
+//     and answers access_denied (#945 decisions 1, 2 and 5, #1110).
+//  2. Loads the client and checks that OTP is still accepted under the client-narrowed policy
+//     (restarting with method_disallowed if not), then builds the client display block
+//     (getClientDisplayInfo); a failed read is returned as an error.
 //  3. A user with an authenticator: clears the ceremony's enrolment key and saves the ceremony, for
 //     OTPCodeForm. A key generated before the user enrolled elsewhere is dead, and the POST picks
 //     the form it shows again by whether one is present (#242).
@@ -415,10 +418,12 @@ type OTPSubmissionResult struct {
 
 // Run checks first that the sign-in's level 1 proof still stands (checkStepProof), before calling
 // readSubmission to read the code (#945 decision 1): a session-backed sign-in whose session is gone, foreign or
-// expired, any sign-in whose user's generation moved on, or a password-backed sign-in whose
-// password is missing a timestamp or more than 30 minutes old, restarts at /auth/level1
-// (OTPRestarted); a missing user is an error; a disabled account audits EventUserDisabled, clears
-// the ceremony and answers access_denied (OTPClientError) (#945 decisions 1, 2 and 5).
+// expired, any sign-in whose user's generation moved on, a password-backed sign-in whose password
+// is missing a timestamp or more than 30 minutes old, or a sign-in whose freshly proved method (or
+// OTP under the client-narrowed policy) is no longer accepted (method_disallowed), restarts at
+// /auth/level1 (OTPRestarted); a missing user is an error; a disabled account audits
+// EventUserDisabled, clears the ceremony and answers access_denied (OTPClientError) (#945 decisions
+// 1, 2 and 5, #1110).
 func (o *OTPSubmission) Run(ctx context.Context, browser codeSubmissionBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string,
 	readSubmission func() OTPFormSubmission) (OTPSubmissionResult, error) {

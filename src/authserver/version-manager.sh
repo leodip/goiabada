@@ -16,7 +16,7 @@
 #   generate - Regenerate committed data files (timezones, countries, passwordblocklist)
 #   all     - Run all commands in sequence (check → update → deps)
 #
-# Scope: this script manages TOOLCHAIN and CDN pins (Go, Tailwind, Node.js,
+# Scope: this script manages TOOLCHAIN and vendored library pins (Go, Tailwind, Node.js,
 # golangci-lint, mockery, oapi-codegen and its runtime library, staticcheck,
 # unparam, govulncheck, Trivy, Grype, npm-check-updates, Mailpit, cropperjs,
 # acorn), and
@@ -24,7 +24,7 @@
 # check also reports when the pinned sources of generate's data have moved.
 # It does NOT manage the product version.
 #
-# Workflow, for bumping a tool or CDN pin:
+# Workflow, for bumping a tool or vendored library pin:
 #   1. Edit versions.yaml to set desired versions
 #   2. Run: ./version-manager.sh update
 #   3. Review changes: git diff
@@ -1575,8 +1575,7 @@ cmd_deps() {
 # Exit status: the script omits 'set -e', so exit codes are captured
 # explicitly. An unknown target, a missing generator dir, or any `go run`
 # failure returns non-zero; for 'all', any target failing fails the whole
-# command. (Verified via documented manual checks -- see the migration plan --
-# rather than a shell-test framework, which the repo does not use.)
+# command.
 
 cmd_generate() {
     local target="${1:-all}"
@@ -1675,10 +1674,10 @@ show_help() {
     echo "check and deps take a release only once it has been public for $RELEASE_MIN_AGE_DAYS days."
     echo "With --now they take the newest, for an urgent fix that cannot wait."
     echo ""
-    echo "Scope: toolchain and CDN pins only. The product version comes from"
+    echo "Scope: toolchain and vendored library pins only. The product version comes from"
     echo "the git tag, not from versions.yaml."
     echo ""
-    echo "Workflow, for bumping a tool or CDN pin:"
+    echo "Workflow, for bumping a tool or vendored library pin:"
     echo "  1. Edit versions.yaml to set desired versions"
     echo "  2. Run: $0 update"
     echo "  3. Review changes: git diff"

@@ -49,7 +49,7 @@ func dumpColumns(ctx context.Context, db *sql.DB, d data.Dialect, table string) 
 		//
 		// Generation is read in both spellings PostgreSQL has: attidentity is set for a
 		// declared GENERATED ... AS IDENTITY column, and a nextval() default is what
-		// BIGSERIAL expands to, which is what all 26 tables here use. Reading only one
+		// BIGSERIAL expands to, which is what the auto-numbered tables here use. Reading only one
 		// would make a future migration written the other way look ungenerated.
 		q = fmt.Sprintf(`SELECT a.attname, format_type(a.atttypid, a.atttypmod),
 			CASE WHEN a.attnotnull THEN '0' ELSE '1' END,
@@ -69,8 +69,8 @@ func dumpColumns(ctx context.Context, db *sql.DB, d data.Dialect, table string) 
 		// reading INFORMATION_SCHEMA.COLUMN_DEFAULT because it is the same value and
 		// this is the catalog the rest of the mssql migrations already work against.
 		//
-		// is_system_named separates the 42 defaults SQL Server named for itself from the
-		// 22 a migration named, which is what the golden file needs to know before it can
+		// is_system_named separates defaults SQL Server named for itself from those a
+		// migration named, which is what the golden file needs to know before it can
 		// mask the generated ones. It is NULL for a column with no default at all, and
 		// the CASE reports that as '0'.
 		q = fmt.Sprintf(`SELECT c.name,

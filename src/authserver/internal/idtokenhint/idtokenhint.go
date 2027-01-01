@@ -1,10 +1,9 @@
-// Package idtokenhint reads the encrypted id_token_hint RP-Initiated Logout accepts, and holds
-// the reference encryptor for it: a compact JWE, dir + A256GCM, keyed by SHA-256 of the client's
-// secret.
+// Package idtokenhint validates an id_token_hint for RP-Initiated Logout and account-card launches
+// (Validate), reading an encrypted one, and holds the reference encryptor for it: a compact JWE,
+// dir + A256GCM, keyed by SHA-256 of the client's secret.
 //
 // It shares nothing with the data cipher in encryption, whose key comes from the environment and
-// never leaves the server: this key is derived from a secret the relying party also holds, and
-// the logout handler is its one production caller (#434).
+// never leaves the server: this key is derived from a secret the relying party also holds.
 package idtokenhint
 
 import (

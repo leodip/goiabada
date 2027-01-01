@@ -1,6 +1,6 @@
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 
-// Sign users out, "Get told when a session ends", step 2: the checks OpenID Connect Back-Channel
+// Sign users out, "Get told when a session ends", step 3: the checks OpenID Connect Back-Channel
 // Logout 1.0 section 2.6 asks of a logout token. It imports nothing of the app's own, so its test
 // (test/logout-token.test.mjs) runs on Node alone.
 

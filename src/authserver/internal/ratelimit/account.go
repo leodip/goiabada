@@ -142,22 +142,17 @@ func AccountKey(identifier string) string {
 	return normalized
 }
 
-// maxAccountIdentifierLen is where exact keying stops and the digest begins. It is a
-// legibility threshold rather than a security boundary: correctness does not depend on
-// its value, because wherever it sits the exact branch stays injective, the two branches
-// stay disjoint, and a collision inside the digest branch stays out of reach, so two
-// accounts cannot be made to share a bucket. It is set at the longest address RFC
-// 5321 sections 4.5.3.1.1 and 4.5.3.1.2 allow for a local-part and a domain, plus the
-// '@', so every address a deployment could plausibly hold stays readable in the warning
-// line and the audit event rather than arriving there as 64 hex characters.
+// maxAccountIdentifierLen is where exact keying stops and the digest begins. Correctness does not
+// depend on its value, because wherever it sits the exact branch stays injective, the two branches
+// stay disjoint, and a collision inside the digest branch stays out of reach, so two accounts
+// cannot be made to share a bucket. It is set at the longest address RFC 5321 sections 4.5.3.1.1
+// and 4.5.3.1.2 allow for a local-part and a domain, plus the '@', bounding the exact-key branch
+// to normal address lengths.
 const maxAccountIdentifierLen = 64 + 1 + 255
 
-// oversizedAccountKeyPrefix marks a digested key, so a reader of an audit event can tell
-// one from an address. It is also reserved: AccountKey digests any submission spelled to
-// start with it, however short. The digest keys it marks are written to the warning line
-// and to the audit event, so without that a reader of either could spend a long account's
-// rate-limit budget by submitting its key straight back, never having known the identifier
-// behind it (#276).
+// oversizedAccountKeyPrefix marks a digested key and is reserved: AccountKey digests any
+// submission spelled to start with it, however short, so a short submission cannot land on a long
+// identifier's digested key (#276).
 const oversizedAccountKeyPrefix = "<sha256>"
 
 // User submissions beginning with this prefix are hashed by AccountKey.

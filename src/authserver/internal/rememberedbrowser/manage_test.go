@@ -3,7 +3,6 @@ package rememberedbrowser
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -424,26 +423,35 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 	})
 }
 
-func TestForgetOne_MalformedIDsValidationAndRetryIsolation(t *testing.T) {
+func TestForgetTx_ValidationLocksMalformedAndOutcomes(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	tx := new(sql.Tx)
 	validID := testCanonicalManagementID('d')
+	lockedOwner := AcquiredLocks{
+		Users:     map[int64]*record.User{7: testEligibleUser(7)},
+		UserOrder: []int64{7},
+	}
 
-	t.Run("missing facts refused before touching database", func(t *testing.T) {
+	t.Run("missing facts or unlocked owner refused before touching database", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
-		_, err := ForgetOneTx(ctx, db, nil, 7, validID)
+		_, err := ForgetTx(ctx, db, nil, lockedOwner, ForgetRequest{UserID: 7, ManagementID: validID})
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
-		_, err = ForgetOneTx(ctx, db, tx, 0, validID)
+		_, err = ForgetTx(ctx, db, tx, lockedOwner, ForgetRequest{UserID: 0, ManagementID: validID})
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
-		_, err = ForgetOneTx(ctx, db, tx, -2, validID)
+		_, err = ForgetTx(ctx, db, tx, lockedOwner, ForgetRequest{UserID: -2, ManagementID: validID})
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
-		_, err = ForgetOne(ctx, db, 0, validID)
+		_, err = ForgetTx(ctx, db, tx, AcquiredLocks{}, ForgetRequest{UserID: 7, ManagementID: validID})
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
-		// Even with malformed ID, non-positive userID is still a caller contract error.
-		_, err = ForgetOne(ctx, db, 0, "BAD")
+		_, err = ForgetTx(ctx, db, tx, AcquiredLocks{
+			Users:     map[int64]*record.User{8: testEligibleUser(8)},
+			UserOrder: []int64{8},
+		}, ForgetRequest{UserID: 7, All: true})
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+		// Even with malformed ID, unlocked owner is still a caller contract error.
+		_, err = ForgetTx(ctx, db, tx, AcquiredLocks{}, ForgetRequest{UserID: 7, ManagementID: "BAD"})
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
 	})
 
@@ -461,153 +469,69 @@ func TestForgetOne_MalformedIDsValidationAndRetryIsolation(t *testing.T) {
 			t.Parallel()
 			db := datamocks.NewDatabase(t)
 			// Zero DB calls expected: malformed IDs are rejected before DB comparisons.
-			resTx, err := ForgetOneTx(ctx, db, tx, 7, badID)
+			res, err := ForgetTx(ctx, db, tx, lockedOwner, ForgetRequest{UserID: 7, ManagementID: badID})
 			require.NoError(t, err)
-			assert.Equal(t, ForgetOneResult{}, resTx)
-
-			resOwned, err := ForgetOne(ctx, db, 7, badID)
-			require.NoError(t, err)
-			assert.Equal(t, ForgetOneResult{}, resOwned)
+			assert.Equal(t, ForgetResult{}, res)
 		})
 	}
 
-	t.Run("missing user produces identical no-change outcome without delete", func(t *testing.T) {
+	t.Run("locked absent owner produces zero outcome without delete", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(nil, nil).Once()
+		absentOwner := AcquiredLocks{
+			Users:     map[int64]*record.User{7: nil},
+			UserOrder: []int64{7},
+		}
 
-		res, err := ForgetOneTx(ctx, db, tx, 7, validID)
+		resOne, err := ForgetTx(ctx, db, tx, absentOwner, ForgetRequest{UserID: 7, ManagementID: validID})
 		require.NoError(t, err)
-		assert.Equal(t, ForgetOneResult{}, res)
+		assert.Equal(t, ForgetResult{}, resOne)
+
+		resAll, err := ForgetTx(ctx, db, tx, absentOwner, ForgetRequest{UserID: 7, All: true})
+		require.NoError(t, err)
+		assert.Equal(t, ForgetResult{}, resAll)
 	})
 
 	t.Run("unknown or foreign id produces identical no-change outcome to malformed", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
 		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(7), validID).Return(false, nil).Once()
 
-		res, err := ForgetOneTx(ctx, db, tx, 7, validID)
+		res, err := ForgetTx(ctx, db, tx, lockedOwner, ForgetRequest{UserID: 7, ManagementID: validID})
 		require.NoError(t, err)
-		assert.Equal(t, ForgetOneResult{}, res)
+		assert.Equal(t, ForgetResult{}, res)
 	})
 
-	t.Run("effective delete returns safe committed outcome", func(t *testing.T) {
+	t.Run("effective single delete returns safe committed outcome", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
 		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(7), validID).Return(true, nil).Once()
 
-		res, err := ForgetOneTx(ctx, db, tx, 7, validID)
+		res, err := ForgetTx(ctx, db, tx, lockedOwner, ForgetRequest{UserID: 7, ManagementID: validID})
 		require.NoError(t, err)
-		assert.Equal(t, ForgetOneResult{
-			Changed:      true,
-			Reason:       ChangeReasonForgotten,
-			ManagementID: validID,
+		assert.Equal(t, ForgetResult{
+			Changed:       true,
+			Reason:        ChangeReasonForgotten,
+			AffectedCount: 1,
 		}, res)
 	})
 
-	t.Run("retry isolation drops aborted attempt outcome on rerun and on failure", func(t *testing.T) {
+	t.Run("bulk delete returns zero when no rows deleted and safe count when deleted", func(t *testing.T) {
 		t.Parallel()
-		tx := new(sql.Tx)
-		db := datamocks.NewDatabase(t)
-
-		datamocks.ExpectRunInTransactionRerun(db, tx)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(7), validID).Return(true, nil).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(7), validID).Return(false, nil).Once()
-
-		res, err := ForgetOne(ctx, db, 7, validID)
+		dbZero := datamocks.NewDatabase(t)
+		dbZero.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(0), nil).Once()
+		resZero, err := ForgetTx(ctx, dbZero, tx, lockedOwner, ForgetRequest{UserID: 7, All: true})
 		require.NoError(t, err)
-		assert.Equal(t, ForgetOneResult{}, res, "rerun that deleted nothing must not inherit aborted attempt's Changed=true")
+		assert.Equal(t, ForgetResult{}, resZero)
 
-		// Failure after attempt 1 succeeded must return zero result and the error.
-		dbFail := datamocks.NewDatabase(t)
-		txFail := new(sql.Tx)
-		commitErr := errors.New("commit failed")
-		datamocks.ExpectRunInTransactionThenFail(dbFail, txFail, commitErr)
-		dbFail.EXPECT().GetUserByIDForUpdate(ctx, txFail, int64(7)).Return(testEligibleUser(7), nil).Once()
-		dbFail.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, txFail, int64(7), validID).Return(true, nil).Once()
-
-		resFail, err := ForgetOne(ctx, dbFail, 7, validID)
-		require.ErrorIs(t, err, commitErr)
-		assert.Equal(t, ForgetOneResult{}, resFail)
-	})
-}
-
-func TestForgetAll_ValidationOutcomesAndRetryIsolation(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	tx := new(sql.Tx)
-
-	t.Run("missing facts refused", func(t *testing.T) {
-		t.Parallel()
-		db := datamocks.NewDatabase(t)
-		_, err := ForgetAllTx(ctx, db, nil, 7)
-		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
-		_, err = ForgetAllTx(ctx, db, tx, 0)
-		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
-		_, err = ForgetAll(ctx, db, -1)
-		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
-	})
-
-	t.Run("missing user or zero deleted rows produces zero outcome", func(t *testing.T) {
-		t.Parallel()
-		db := datamocks.NewDatabase(t)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(nil, nil).Once()
-		res, err := ForgetAllTx(ctx, db, tx, 7)
+		dbDel := datamocks.NewDatabase(t)
+		dbDel.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(3), nil).Once()
+		resDel, err := ForgetTx(ctx, dbDel, tx, lockedOwner, ForgetRequest{UserID: 7, All: true})
 		require.NoError(t, err)
-		assert.Equal(t, ForgetAllResult{}, res)
-
-		db2 := datamocks.NewDatabase(t)
-		db2.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db2.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(0), nil).Once()
-		res2, err := ForgetAllTx(ctx, db2, tx, 7)
-		require.NoError(t, err)
-		assert.Equal(t, ForgetAllResult{}, res2)
-	})
-
-	t.Run("effective delete returns safe bulk count and reason", func(t *testing.T) {
-		t.Parallel()
-		db := datamocks.NewDatabase(t)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(3), nil).Once()
-
-		res, err := ForgetAllTx(ctx, db, tx, 7)
-		require.NoError(t, err)
-		assert.Equal(t, ForgetAllResult{
-			Changed:        true,
-			Reason:         ChangeReasonForgottenAll,
-			ForgottenCount: 3,
-		}, res)
-	})
-
-	t.Run("retry isolation drops aborted attempt count on rerun and failure", func(t *testing.T) {
-		t.Parallel()
-		tx := new(sql.Tx)
-		db := datamocks.NewDatabase(t)
-
-		datamocks.ExpectRunInTransactionRerun(db, tx)
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(4), nil).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(0), nil).Once()
-
-		res, err := ForgetAll(ctx, db, 7)
-		require.NoError(t, err)
-		assert.Equal(t, ForgetAllResult{}, res)
-
-		dbFail := datamocks.NewDatabase(t)
-		txFail := new(sql.Tx)
-		commitErr := errors.New("commit failed")
-		datamocks.ExpectRunInTransactionThenFail(dbFail, txFail, commitErr)
-		dbFail.EXPECT().GetUserByIDForUpdate(ctx, txFail, int64(7)).Return(testEligibleUser(7), nil).Once()
-		dbFail.EXPECT().DeleteRememberedBrowsersByUserID(ctx, txFail, int64(7)).Return(int64(2), nil).Once()
-
-		resFail, err := ForgetAll(ctx, dbFail, 7)
-		require.ErrorIs(t, err, commitErr)
-		assert.Equal(t, ForgetAllResult{}, resFail)
+		assert.Equal(t, ForgetResult{
+			Changed:       true,
+			Reason:        ChangeReasonForgottenAll,
+			AffectedCount: 3,
+		}, resDel)
 	})
 }
