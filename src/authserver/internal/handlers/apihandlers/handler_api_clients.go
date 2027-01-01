@@ -1560,7 +1560,8 @@ func HandleClientAuthenticationPut(
 				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientAuthenticationAdminConsoleSecretRotationRequired, nil))
 				return
 			}
-			if !requirePutField(w, r, obj, "clientSecret", putKindString, nil) {
+			if !requirePutField(w, r, obj, "clientSecret", putKindString,
+				localizedRequiredField(i18n.ErrCodeClientSecretInvalid, "clientSecret")) {
 				return
 			}
 			// Confidential: require strong secret

@@ -1044,6 +1044,22 @@ func TestPutConditionalFields_RequiredOnlyWhenApplicable(t *testing.T) {
 		assert.Equal(t, "/backchannelLogoutUri", errResp.ErrorField)
 	})
 
+	t.Run("client authentication requires clientSecret for a confidential client", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		al := handlersmocks.NewAuditLogger(t)
+		db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app", IsPublic: true}, nil).Maybe()
+		req := clientRequest(http.MethodPut, "/api/v1/admin/clients/7/authentication", `{"isPublic":false}`, "authserver:manage")
+		req.SetPathValue("id", "7")
+		rr := httptest.NewRecorder()
+		HandleClientAuthenticationPut(db, al, testDataCipher).ServeHTTP(rr, req)
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		// The refusal an empty or weak secret gets, which the console shows at the field.
+		assert.Equal(t, i18n.ErrCodeClientSecretInvalid, errResp.ErrorCode)
+		assert.Equal(t, "/clientSecret", errResp.ErrorField)
+	})
+
 	t.Run("legal-document apps requires clientIds only when appliesTo is selected", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		al := handlersmocks.NewAuditLogger(t)
