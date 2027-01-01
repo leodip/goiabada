@@ -537,6 +537,29 @@ jobs:
         working-directory: src/authserver
         run: ./run-tests.sh --type setup --no-build
 
+  # The secrets file the wizard writes on Windows, created with an access list
+  # naming the user who runs it and nobody else (#1312), which no Linux runner can
+  # create. Every other job runs on Linux, where those tests are not even compiled.
+  # Only they run here, with the shared ones about the same file: the rest of the
+  # module has never been held to pass on Windows.
+  unit-setup-windows:
+    name: Unit / setup (Windows)
+    needs: versions
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ needs.versions.outputs.go }}
+          cache: false
+      - name: Secrets file tests
+        working-directory: src/cmd/goiabada-setup
+        shell: bash
+        run: >-
+          go test -count=1 -v
+          -run '^(TestCreatePrivateFile|TestWritePrivateFile|TestExtendedWindowsPath|TestPrivateTempName|TestWizard_WritesTheSecretsFile)'
+          .
+
   # The three module tiers again, under the race detector, as three parallel jobs so
   # the quick tiers stop queueing behind the auth server: as one job the tier ran
   # 12 to 18 minutes, and a red run was a 15-minute wait for the next signal (#691).
