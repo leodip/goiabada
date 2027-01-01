@@ -9,7 +9,7 @@ This page helps you start the auth server when PostgreSQL's `PGSSL` environment 
 
 ## What you see
 
-With `GOIABADA_DB_TYPE=postgres`, the auth server won't start while one of these variables is set and not empty: `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY`, `PGSSLPASSWORD`, `PGSSLSNI` or `PGSSLNEGOTIATION`. It prints one `malformed configuration:` line naming each variable, never its value, and exits with status 2. For example:
+With `GOIABADA_DB_TYPE=postgres`, the auth server won't start while one of these variables is set and not empty: `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY`, `PGSSLPASSWORD`, `PGSSLCERTMODE`, `PGSSLSNI` or `PGSSLNEGOTIATION`. It prints one `malformed configuration:` line naming each variable, never its value, and exits with status 2. For example:
 
 - `malformed configuration: PGSSLMODE is set, which the auth server no longer reads: unset it and set GOIABADA_DB_TLS_MODE (--db-tls-mode) instead`
 - `malformed configuration: PGSSLROOTCERT is set, which the auth server no longer reads: unset it and set GOIABADA_DB_TLS_CA_FILE (--db-tls-ca-file) instead`

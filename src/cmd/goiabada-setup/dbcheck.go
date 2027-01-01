@@ -58,7 +58,7 @@ func postgresMaintenanceDSN(t dbTarget) string { return postgresURL(t, "postgres
 
 // postgresTLSQuery is postgresdb's tlsQuery: every key the connection's TLS is decided by after
 // sslmode, written so that no PGSSL* variable, service file or file under ~/.postgresql decides it.
-const postgresTLSQuery = "&sslrootcert=&sslcert=&sslkey=&sslpassword=&sslsni=1&sslnegotiation=postgres"
+const postgresTLSQuery = "&sslrootcert=&sslcert=&sslkey=&sslpassword=&sslcertmode=allow&sslsni=1&sslnegotiation=postgres"
 
 func postgresURL(t dbTarget, database string) string {
 	mode := t.TLSMode

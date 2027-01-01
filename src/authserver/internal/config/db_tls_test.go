@@ -357,11 +357,12 @@ var libpqTLSRefusals = map[string]string{
 	"PGSSLKEY":      "PGSSLKEY is set, which the auth server no longer reads: unset it and set GOIABADA_DB_TLS_CLIENT_KEY_FILE (--db-tls-client-key-file) instead",
 	"PGSSLPASSWORD": "PGSSLPASSWORD is set, which the auth server no longer reads: unset it; the auth server reads no passphrase for the client key, and " +
 		wantLibpqTLSSettings,
+	"PGSSLCERTMODE":    "PGSSLCERTMODE is set, which the auth server no longer reads: unset it; " + wantLibpqTLSSettings,
 	"PGSSLSNI":         "PGSSLSNI is set, which the auth server no longer reads: unset it; " + wantLibpqTLSSettings,
 	"PGSSLNEGOTIATION": "PGSSLNEGOTIATION is set, which the auth server no longer reads: unset it; " + wantLibpqTLSSettings,
 }
 
-// TestLoad_RefusesLibpqsTLSVariablesOnPostgres: on PostgreSQL, any of the seven PGSSL* variables
+// TestLoad_RefusesLibpqsTLSVariablesOnPostgres: on PostgreSQL, any of the PGSSL* variables
 // set and non-empty stops the start with one line naming it and its replacement, whatever its value,
 // because Goiabada's two settings are the whole of the connection's TLS and an operator who followed
 // the old PGSSLMODE advice must not drop to prefer in silence (#502 decision 5).

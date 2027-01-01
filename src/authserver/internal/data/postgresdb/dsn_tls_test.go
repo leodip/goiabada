@@ -104,6 +104,7 @@ func assertEveryModeMaps(t *testing.T, certs tlsCertificates) {
 					assert.Empty(t, parsed.Fallbacks, "with no plain-text fallback")
 				}
 				assert.Empty(t, parsed.TLSConfig.Certificates, "no client certificate is presented")
+				assert.Equal(t, "allow", parsed.SSLCertMode, "and one the configuration named would be")
 				assert.NotEqual(t, "direct", parsed.SSLNegotiation, "TLS is negotiated as libpq does by default")
 				assert.Empty(t, parsed.TLSConfig.NextProtos)
 
@@ -141,7 +142,7 @@ func TestConnConfig_EveryModeMaps(t *testing.T) {
 // #502, when the URL carried no sslmode and libpq's environment decided the connection's TLS.
 // Every PGSSL* variable, a service file PGSERVICE names and the files libpq reads from
 // ~/.postgresql are each set to undo the mode: plain text, another authority's root, a client
-// certificate, no SNI and direct negotiation. Every mode still maps as it does with none of them.
+// certificate, none sent, no SNI and direct negotiation. Every mode still maps as it does with none of them.
 func TestConnConfig_TheEnvironmentNoLongerReachesTheConnection(t *testing.T) {
 	certs := newTLSCertificates(t)
 	theirs := tlstest.NewAuthority(t, "the environment's authority")
@@ -172,6 +173,7 @@ func TestConnConfig_TheEnvironmentNoLongerReachesTheConnection(t *testing.T) {
 		t.Setenv("PGSSLCERT", write("client.pem", clientCertPEM))
 		t.Setenv("PGSSLKEY", write("client.key", clientKeyPEM))
 		t.Setenv("PGSSLPASSWORD", "unused")
+		t.Setenv("PGSSLCERTMODE", "disable")
 		t.Setenv("PGSSLSNI", "0")
 		t.Setenv("PGSSLNEGOTIATION", "direct")
 		t.Setenv("PGSERVICEFILE", write("pg_service.conf", []byte("[goiabada]\nsslmode=allow\nsslrootcert="+
@@ -197,7 +199,7 @@ func TestConnConfig_TheEnvironmentNoLongerReachesTheConnection(t *testing.T) {
 func cleanLibpqEnvironment(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{"PGSSLMODE", "PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "PGSSLPASSWORD",
-		"PGSSLSNI", "PGSSLNEGOTIATION", "PGSERVICE", "PGSERVICEFILE"} {
+		"PGSSLCERTMODE", "PGSSLSNI", "PGSSLNEGOTIATION", "PGSERVICE", "PGSERVICEFILE"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("HOME", t.TempDir())

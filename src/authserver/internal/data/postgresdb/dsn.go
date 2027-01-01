@@ -78,9 +78,9 @@ func connConfig(cfg *DatabaseConfig, dsn string) (*pgx.ConnConfig, error) {
 // libpq's PGSSL* variables, from a service file PGSERVICE names, and from the root certificate and
 // client pair under ~/.postgresql; a key the URL carries, even empty, wins over all three. So
 // no root file, no client certificate and no key passphrase, which leaves the system's roots and
-// the CA file, the client certificate pair and the host name override ConnConfig adds; SNI on and
-// the negotiation PostgreSQL's own, libpq's defaults.
-const tlsQuery = "&sslrootcert=&sslcert=&sslkey=&sslpassword=&sslsni=1&sslnegotiation=postgres"
+// the CA file, the client certificate pair and the host name override ConnConfig adds; the pair sent
+// when there is one, SNI on and the negotiation PostgreSQL's own, libpq's defaults.
+const tlsQuery = "&sslrootcert=&sslcert=&sslkey=&sslpassword=&sslcertmode=allow&sslsni=1&sslnegotiation=postgres"
 
 func connectionURL(cfg *DatabaseConfig, database string) string {
 	u := url.URL{

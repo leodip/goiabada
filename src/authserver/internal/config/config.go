@@ -657,6 +657,7 @@ var libpqTLSVariables = []struct{ name, instead string }{
 	{"PGSSLCERT", "unset it and set GOIABADA_DB_TLS_CLIENT_CERT_FILE (--db-tls-client-cert-file) instead"},
 	{"PGSSLKEY", "unset it and set GOIABADA_DB_TLS_CLIENT_KEY_FILE (--db-tls-client-key-file) instead"},
 	{"PGSSLPASSWORD", libpqNoKeyPassphrase},
+	{"PGSSLCERTMODE", "unset it; " + libpqTLSSettings},
 	{"PGSSLSNI", "unset it; " + libpqTLSSettings},
 	{"PGSSLNEGOTIATION", "unset it; " + libpqTLSSettings},
 }
