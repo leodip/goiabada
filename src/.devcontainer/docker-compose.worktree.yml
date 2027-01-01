@@ -22,6 +22,10 @@
 # down such a stack.
 services:
   devcontainer:
+    # The tree to mount, when it is not the one these files are in: scripts/stack.sh sets it, so a
+    # stack can run code that must not reach the setup the host reads (GOIABADA_STACK_SETUP).
+    volumes:
+      - ${GOIABADA_STACK_TREE:-../..}:/workspaces/goiabada
     ports:
       - "127.0.0.1::19290"
       - "127.0.0.1::19291"

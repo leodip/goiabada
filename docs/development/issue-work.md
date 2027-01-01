@@ -64,6 +64,31 @@ and cite the guide in the reply. Misreading real code or breaking an existing fi
 significant. Where a few lines suffice to report an unreadable form, do that. File remaining
 work as a [follow-up](#file-a-follow-up).
 
+## Review a contributor's pull request
+
+The maintainer's machine runs `scripts/` and `src/.devcontainer/` itself: the stack script, the
+Compose files, the image's Dockerfile and the script that writes `.env`. Compare both with main
+before starting a stack for someone else's branch, and read any difference first.
+
+Test an export of the commit, a plain folder with no `.git`, so a test can't change what is
+reviewed and pushed. Keep the setup the host reads in a second folder, which holds the same
+commit's `scripts/` and `src/.devcontainer/` and which no container mounts:
+
+```sh
+export GOIABADA_WORKTREE=<export> GOIABADA_STACK_SETUP=<setup> GOIABADA_NAME=goiabada-pr-<n>
+env -u GH_TOKEN <setup>/scripts/stack.sh up
+```
+
+Run the checks [AGENTS.md](../../AGENTS.md) asks for before a PR, and the affected tests, through
+that same script with those variables set. Then run its `down` and delete both folders. Tests use
+only the stack's own databases and mail server, and download Go modules. The docs site, the
+browser specs' type-check and their suites install packages on the host, so leave them to CI and
+the maintainer.
+
+GitHub holds the workflow runs of a contributor's branch until the maintainer approves them, after
+the maintainer's own pushes too. Before merging, `Check` must have run on the head commit with its
+Lint, Unit, Data and Integration jobs passed. Build validation is skipped on pull requests.
+
 ## File a follow-up
 
 Fix small adjacent omissions on the branch. For the rest, search the open issues first. When one

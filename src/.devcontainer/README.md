@@ -105,6 +105,11 @@ And it caps the devcontainer's memory at 16 GB, swap included, so a test that ru
 killed inside its own stack instead of starving the machine and every other stack on it. The
 human container has no cap.
 
+The devcontainer mounts the tree these files are in. `scripts/stack.sh` can mount another one, named
+by `GOIABADA_WORKTREE`, and still read the files here when `GOIABADA_STACK_SETUP` names this tree.
+[Review a contributor's pull request](../../docs/development/issue-work.md#review-a-contributors-pull-request)
+says when that matters.
+
 ### Start
 
 Run from anywhere. `--project-directory` pins the compose files' relative paths (the build

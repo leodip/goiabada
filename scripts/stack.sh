@@ -14,6 +14,12 @@
 #   stack.sh serve       start the auth server and admin console from this worktree, for a browser
 #   stack.sh serve stop  stop them
 #   stack.sh ps          the stack's containers
+#
+# GOIABADA_WORKTREE names another tree to mount in place of this script's own. The host reads
+# the compose files, the image's Dockerfile, devcontainer.json and generate-env.sh from that tree
+# too, and the tests can write to it. For code the machine must not trust, GOIABADA_STACK_SETUP
+# names a folder outside that tree whose src/.devcontainer is read instead, on every command.
+# Name such a stack yourself, with GOIABADA_NAME.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,13 +27,18 @@ WT="$(realpath -m "${GOIABADA_WORKTREE:-$here/..}")"
 NAME="${GOIABADA_NAME:-goiabada-$(basename "$WT")}"
 NAME="$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')"
 WAIT="${GOIABADA_STACK_WAIT:-300}"
-DC="$WT/src/.devcontainer"
+SETUP="$(realpath -m "${GOIABADA_STACK_SETUP:-$WT}")"
+DC="$SETUP/src/.devcontainer"
 CONTAINER="$NAME-devcontainer-1"
 REPO_IN_CONTAINER=/workspaces/goiabada
 
 die() { echo "stack.sh: $*" >&2; exit 1; }
 [[ "$NAME" =~ ^[a-z0-9] ]] || die "the project name must start with a letter or digit."
 [[ "$NAME" != goiabada ]] || die "the project name goiabada belongs to the human stack."
+# One setup folder can serve several trees, so the tree's name alone does not tell its stack apart.
+[[ -z "${GOIABADA_STACK_SETUP:-}" || -n "${GOIABADA_NAME:-}" ]] || die "GOIABADA_STACK_SETUP needs a GOIABADA_NAME for the stack."
+# Inside the mounted tree, the tests could rewrite the setup the host reads next.
+[[ -z "${GOIABADA_STACK_SETUP:-}" || "$SETUP/" != "$WT/"* ]] || die "GOIABADA_STACK_SETUP must be outside $WT."
 [[ ${1:-} == down || -f "$DC/docker-compose.worktree.yml" ]] || die "$DC has no docker-compose.worktree.yml."
 
 # Builds use the Docker context's own builder, not whichever one `docker buildx use`
@@ -37,7 +48,7 @@ BUILDX_BUILDER="${BUILDX_BUILDER:-$(docker context show)}"
 export BUILDX_BUILDER
 
 compose() {
-    docker compose -p "$NAME" --project-directory "$DC" \
+    GOIABADA_STACK_TREE="$WT" docker compose -p "$NAME" --project-directory "$DC" \
         -f "$DC/docker-compose.yml" -f "$DC/docker-compose.worktree.yml" "$@"
 }
 
@@ -345,7 +356,7 @@ case "${1:-}" in
         compose ps
         ;;
     *)
-        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
         exit 2
         ;;
 esac
