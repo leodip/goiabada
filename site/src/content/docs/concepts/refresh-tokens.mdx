@@ -79,21 +79,15 @@ A normal refresh token uses its [session's idle timeout and maximum lifetime](/c
 
 ## What a refresh checks
 
-A refresh is refused with `invalid_grant` when the token can't be used any more:
+Besides the cases in the table above, a refresh is refused with `invalid_grant` when:
 
-- it expired, or the offline grant reached its maximum lifetime;
 - the auth server's [issuer](/reference/endpoints/discovery-and-jwks/#the-discovery-document) changed after the token was issued;
-- an administrator changed your app's [client identifier](/concepts/clients/#client-identifier) after the token was issued;
-- a normal refresh token's session ended or expired;
-- the user was disabled, or their password changed or was reset, apart from the tokens of the session a user changed their own password in;
-- the user no longer holds a permission the token carries;
-- the user or an administrator [disconnected](/concepts/ending-sessions/#disconnect-a-client) your app from the user, or withdrew their consent to it. That revokes your app's refresh tokens for the user at once, whatever **Ask users for consent** says;
-- your app revoked the grant at `/auth/revoke`, which reaches normal and offline tokens alike;
-- your app signed the user out with an `id_token_hint` the auth server confirmed, and the token is one of your app's normal refresh tokens tied to the session the hint named. Its offline refresh tokens keep working;
-- your app's **Ask users for consent** was turned on after the user signed in, and they haven't approved it since. A token from the [password grant](/legacy-flows/ropc/) isn't checked for this;
-- the user hasn't approved `authserver:manage-account` for your app, or withdrew it, when the refresh renews that scope from a sign-in, whatever **Ask users for consent** says—unless the client is the admin console's client or a confidential [Trusted First-Party](/concepts/clients/#trusted-first-party) client with **Ask users for consent** off.
+- your app's [client identifier](/concepts/clients/#client-identifier) changed after the token was issued, or your app was made public;
+- the user was disabled;
+- the user no longer holds a permission the refresh asks for. Your app can still refresh with a narrower `scope` that leaves it out;
+- the user hasn't given the consent the refresh needs.
 
-A token issued to another client is refused with `invalid_grant`. `scope` can narrow one refresh's access token. The [token endpoint](/reference/endpoints/token/#refresh-token-grant) describes the refresh refusals, and [This refresh token has been revoked](/troubleshooting/this-refresh-token-has-been-revoked/#other-reasons-a-refresh-fails) explains the most common `invalid_grant` descriptions.
+The [token endpoint](/reference/endpoints/token/#refresh-token-grant) lists each refusal with its `error_description`.
 
 ## Revoking a grant
 

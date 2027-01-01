@@ -53,14 +53,14 @@ The rest of the message says which versions the schema can be at, and what to re
 
 On SQLite, MySQL and SQL Server, the auth server marks the version it's applying as dirty in the `schema_migrations` table before each migration file runs, and clears the mark once the file finishes. A mark left in place means a file started and didn't finish, so the schema sits somewhere between two versions. The auth server won't guess how far it got, so it refuses to migrate.
 
-On PostgreSQL, each migration step runs inside one transaction together with its `schema_migrations` update, so a failed or killed migration rolls back whole and leaves the database clean at the version before it instead of marking it dirty. You can still see a dirty mark on PostgreSQL if an older release or a manual edit left one behind.
-
-On SQLite, MySQL and SQL Server, a file leaves the dirty mark when:
+A file leaves the mark when:
 
 - **The file failed,** on one of its statements or on a lost connection to the database. The start that ran it said so: its `error` names the migration file that failed and the database's own error, before the dirty refusal.
 - **The process was killed mid-file,** by SIGKILL or a crash. A stop signal doesn't do it: the auth server lets the running file finish first. But when the platform's grace period runs out, `terminationGracePeriodSeconds` on Kubernetes or `stop_grace_period` in Compose, the platform kills it.
 
 On MySQL and SQL Server a file doesn't run inside one transaction, so some of its statements may have applied.
+
+On PostgreSQL, a file that fails or is killed rolls back whole, and the database stays clean at the version before it. After a failure, the start's `error` says `rolled back; schema remains clean at version`, then gives the database's own error. Fix what it names, and start again.
 
 ### Fix it
 

@@ -137,7 +137,7 @@ A stop signal (SIGTERM, which Kubernetes and Compose send, or SIGINT) that reach
 
 The auth server then writes `shutdown signal received`, `database migration stopped` if migrations were under way, and `auth server stopped`, and exits 0. In `database migration stopped`, `reached_version` is where the schema now is, and `remaining` how many files the next start will run.
 
-The one thing the auth server can't finish is a migration file that runs longer than the grace period the platform allows a stop, `terminationGracePeriodSeconds` on Kubernetes or `stop_grace_period` in Compose. The platform then ends it with SIGKILL, which no process can catch. On PostgreSQL, the interrupted step's transaction rolls back and leaves the schema clean at the version before it; on SQLite, MySQL and SQL Server, that file is left marked dirty (and on MySQL and SQL Server, which run a file without an enclosing transaction, partly applied), so the next start refuses until the schema is repaired by hand, as [A migration was cut short](/troubleshooting/waiting-for-the-migration-lock-or-marked-dirty/#a-migration-was-cut-short) walks through. Before an upgrade whose release notes announce a long migration, give the start enough time that the platform doesn't stop it, and don't stop it yourself.
+The one thing the auth server can't finish is a migration file that runs longer than the grace period the platform allows a stop, `terminationGracePeriodSeconds` on Kubernetes or `stop_grace_period` in Compose. The platform then kills it. On PostgreSQL, the file rolls back, and the next start runs it again. On SQLite, MySQL and SQL Server, the next start refuses until you repair the schema by hand, as [A migration was cut short](/troubleshooting/waiting-for-the-migration-lock-or-marked-dirty/#a-migration-was-cut-short) walks through. Before an upgrade whose release notes announce a long migration, give the start enough time that the platform doesn't stop it, and don't stop it yourself.
 
 ## Roll back to an earlier release
 
@@ -182,7 +182,7 @@ The `migrate` command steps the schema without starting the server, against the 
 
 </Steps>
 
-`migrate to` stops cleanly, as [a stopped start](#a-start-thats-stopped) does, on Ctrl-C (SIGINT), SIGTERM, SIGQUIT (`Ctrl-\`) and SIGHUP, which closing the terminal or losing an SSH session sends: a migration file already running finishes, and no other starts. It then exits 1, since it didn't reach the version you asked for. Run the same command again to carry on. Don't end it with SIGKILL (`kill -9`): that stops it mid-file and, on SQLite, MySQL and SQL Server, leaves the schema dirty (on PostgreSQL the running step rolls back).
+`migrate to` stops cleanly, as [a stopped start](#a-start-thats-stopped) does, on Ctrl-C (SIGINT), SIGTERM, SIGQUIT (`Ctrl-\`) and SIGHUP, which closing the terminal or losing an SSH session sends: a migration file already running finishes, and no other starts. It then exits 1, since it didn't reach the version you asked for. Run the same command again to carry on. Don't end it with SIGKILL (`kill -9`): on every engine but PostgreSQL, that leaves a schema you have to [repair by hand](/troubleshooting/waiting-for-the-migration-lock-or-marked-dirty/#a-migration-was-cut-short).
 
 ## Next steps
 

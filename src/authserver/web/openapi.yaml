@@ -7460,10 +7460,9 @@ paths:
       tags: [Settings]
       summary: Update session settings
       description: |
-        Replace the session settings. All six fields are required. A request without
-        `maxUserSessionsPerUser`, `keepSignedIn`, `keepSignedInIdleTimeoutInSeconds` or
-        `keepSignedInMaxLifetimeInSeconds`, or with any of them `null`, is refused with `400`, and
-        so is a value outside its allowed range.
+        Replace the session settings. All six fields are required: a request without
+        one of them, or with one `null`, is refused with `400`, and so is a value outside its
+        allowed range.
 
         Lowering `maxUserSessionsPerUser` ends no session at once: each user's sessions over the new
         value end at that user's next sign-in, their expired sessions first and then the least
@@ -13648,7 +13647,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/URIProblemResponse'
-          description: The current link rule a stored legacy website URL breaks; [] when it conforms
+          description: The link rule the stored website URL breaks (`userinfo` or `invalid_syntax`); [] when it's valid or empty
         privacyPolicyUrl:
           type: string
           description: The client's own privacy policy, linked from the consent screen whenever set; empty when it has none
@@ -13656,7 +13655,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/URIProblemResponse'
-          description: The current link rule a stored legacy privacy policy URL breaks; [] when it conforms
+          description: The link rule the stored privacy policy URL breaks (`userinfo` or `invalid_syntax`); [] when it's valid or empty
         termsOfServiceUrl:
           type: string
           description: The client's own terms of service, linked from the consent screen whenever set; empty when it has none
@@ -13664,7 +13663,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/URIProblemResponse'
-          description: The current link rule a stored legacy terms of service URL breaks; [] when it conforms
+          description: The link rule the stored terms of service URL breaks (`userinfo` or `invalid_syntax`); [] when it's valid or empty
         displayName:
           type: string
           description: A user-friendly name for the client

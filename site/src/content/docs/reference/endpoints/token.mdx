@@ -123,7 +123,7 @@ For an unknown, redeemed or revoked code, the auth server returns `invalid_grant
 | `invalid_grant` | "This code was issued without PKCE, and public clients are required to use PKCE. Please start a new authorization request with a code_challenge." | A public client's code has no challenge |
 | `invalid_request` | "The code_verifier parameter was provided, but PKCE was not used during authorization." | A verifier for a code issued without a challenge |
 | `invalid_grant` | "The redirect URI recorded on this authorization code is no longer registered on the client, so the code can no longer be redeemed." | An administrator removed the redirect URI after the code was issued |
-| `invalid_grant` | "The authorization code is bound to a DPoP key, and the request carries no proof by that key." | The code was bound to a DPoP key and the token request carries no matching DPoP proof |
+| `invalid_grant` | "The authorization code is bound to a DPoP key, and the request carries no proof by that key." | The authorization request sent [`dpop_jkt`](/concepts/dpop/#bind-the-code-to-your-key), and this request has no proof by that key |
 
 ## Refresh token grant
 
@@ -132,22 +132,29 @@ For an unknown, redeemed or revoked code, the auth server returns `invalid_grant
 | `refresh_token` | Yes | The refresh token |
 | `scope` | No | A subset of the refresh token's scopes for this response |
 
-Every refresh rotates the token: the answer carries a new refresh token, and the one you sent stops working. Store the new one before you use the answer. Presenting a refresh token that was already rotated is treated as a replay: it revokes the live tokens of its rotation family, the one your app holds now included, and is refused with `invalid_grant`, "This refresh token has been revoked." See [This refresh token has been revoked](/troubleshooting/this-refresh-token-has-been-revoked/).
+Every refresh rotates the token: the answer carries a new refresh token, and the one you sent stops working. Store the new one before you use the answer. Presenting a refresh token that was already rotated is treated as a replay: it revokes the live tokens of its rotation family, the one your app holds now included.
 
 `scope` narrows the access token and the claims in the ID token. Leave out `openid` and you get no ID token. The new refresh token keeps the original scope, so a later refresh can ask for all of it again. Asking for a scope the grant doesn't hold, or narrowing `scope` to `offline_access` alone, is refused with `invalid_scope` without spending the token.
 
-The refresh is refused with `unauthorized_client` when the flow that issued the token (authorization code or password grant) is now turned off for the client. It is refused with `invalid_grant` when the token can't be used any more, with a description saying why: the refresh token expired ("The refresh token is invalid because it has expired."), the user's session has ended or expired, the user was disabled or their credentials changed, an offline refresh token reached its maximum lifetime, or the client was [disconnected](/concepts/ending-sessions/#disconnect-a-client) from the user, which revokes every refresh token the user holds with that client at once. So is a refresh token issued to another client, with "The refresh token is invalid because it does not belong to the client.", a public client's refresh token from a code issued without PKCE, with "This refresh token descends from an authorization code issued without PKCE, and public clients are required to use PKCE.", a refresh token bound to a [DPoP](/concepts/dpop/#refresh-tokens-bound-to-your-key) key sent without a proof by that key, with "The refresh token is bound to a DPoP key, and the request carries no proof by that key.", and one that's malformed or that none of the auth server's signing keys verifies, with "The refresh token is invalid." [Refresh tokens](/concepts/refresh-tokens/#how-long-a-refresh-token-lasts) explains how long each kind lasts.
+| `error` | `error_description` | Why |
+|---|---|---|
+| `invalid_grant` | "This refresh token has been revoked." | It was already used, or its grant was revoked. See [This refresh token has been revoked](/troubleshooting/this-refresh-token-has-been-revoked/) |
+| `invalid_grant` | "The refresh token is invalid because it has expired." | It went unused for its idle timeout, or reached its maximum lifetime. See [How long a refresh token lasts](/concepts/refresh-tokens/#how-long-a-refresh-token-lasts) |
+| `invalid_grant` | "The refresh token is invalid because the associated session has expired or been terminated." | The session it was issued through ended or expired, or the client was made public or its client identifier changed |
+| `invalid_grant` | "The refresh token is invalid because it was superseded." | The user's password was changed or reset, or the user was disabled and has since been enabled again |
+| `invalid_grant` | "The refresh token is invalid." | The user is disabled, the auth server's [issuer](/reference/endpoints/discovery-and-jwks/#the-discovery-document) changed, or the token is unknown, malformed or signed by a key that [rotating the signing keys](/reference/endpoints/discovery-and-jwks/#the-key-set) deleted |
+| `invalid_grant` | "The refresh token is invalid because it does not belong to the client." | It was issued to another client |
+| `invalid_grant` | "The refresh token is bound to a DPoP key, and the request carries no proof by that key." | It's [bound to a key](/concepts/dpop/#refresh-tokens-bound-to-your-key), and every refresh needs a proof by that key |
+| `invalid_grant` | "Scope '*name*' is not recognized. The user does not have the '*name*' permission." | The user no longer holds that permission. Refresh with a `scope` that leaves it out |
+| `invalid_grant` | "Scope '*name*' is not recognized. The client is not allowed to request the administrative scope '*name*'." | See [Administrative scopes](#administrative-scopes) |
+| `invalid_grant` | "The user has either not given consent to this client or the previously granted consent has been revoked." | The refresh needs the user's consent, and there's none. Sign the user in again |
+| `invalid_grant` | "Scope '*name*' is not recognized. The user has not consented to the '*name*' permission." | The user's consent leaves that scope out. Refresh with a `scope` that leaves it out, or sign the user in again |
+| `unauthorized_client` | "The client associated with the provided client_id does not support authorization code flow." | The authorization code flow issued the token, and it's off for the client |
+| `unauthorized_client` | "The client is not authorized to use the resource owner password credentials grant type. [...]" | The [password grant](/legacy-flows/ropc/) issued the token, and it's off for the client |
 
-A refresh that asks for a permission the user no longer holds is also refused with `invalid_grant` without spending the refresh token ("Scope '*name*' is not recognized. The user does not have the '*name*' permission."); refresh again with a narrower `scope` that leaves that permission out.
+A refusal about the client, a DPoP key, a scope, consent or a flow that's off doesn't spend the refresh token: your app can send it again once the cause is fixed.
 
-A refresh renewing `authserver:manage-account` is checked against the user's consent even when **Ask users for consent** is off. Only the admin console's client and confidential [Trusted First-Party](/concepts/clients/#trusted-first-party) clients with **Ask users for consent** off are exempt; every other client gets that scope only after the user approves it on the [consent screen](/concepts/clients/#consent-required). If the user never gave consent or unticked the scope, the refresh is refused with `invalid_grant` and the refresh token isn't spent:
-
-| `error_description` | Why |
-|---|---|
-| "The user has either not given consent to this client or the previously granted consent has been revoked." | The user has no consent to the client |
-| "Scope 'authserver:manage-account' is not recognized. The user has not consented to the 'authserver:manage-account' permission." | The user's consent leaves `authserver:manage-account` out |
-
-A refresh whose `scope` leaves `authserver:manage-account` out isn't checked for it, so it still works. A refresh token from the [password grant](/legacy-flows/ropc/) isn't checked either.
+A refresh needs the user's consent in three cases: the client has [**Ask users for consent**](/concepts/clients/#consent-required) on, the refresh token is an offline one, or the refresh renews `authserver:manage-account`. The last one doesn't apply to the admin console's client or to confidential [Trusted First-Party](/concepts/clients/#trusted-first-party) clients. A refresh token from the password grant never needs consent.
 
 ## Client credentials grant
 

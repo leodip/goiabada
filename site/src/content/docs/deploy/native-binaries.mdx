@@ -136,7 +136,7 @@ Renewing a certificate takes a restart, since each server reads its files when i
 If you forward port 80 to the HTTP listeners, you can keep them on instead: with `https://` URLs they only redirect, so visitors who type `http://` reach HTTPS. See [listen addresses](/reference/environment-variables/#listen-addresses).
 
 <Aside type="note" title="macOS and Windows">
-The releases include macOS and Windows binaries, which read the same variables. Load `goiabada.env` into their environment and run them under the service manager you use there. On Windows, check the server account's read access each time you regenerate the file. See the **Native binaries** tab in [Where your setup keeps them](/deploy/secrets/#where-your-setup-keeps-them).
+The releases include macOS and Windows binaries, which read the same variables. Load `goiabada.env` into their environment and run them under the service manager you use there. On Windows, only the account that ran the wizard can read the file. To run the servers as another account, see the **Native binaries** tab in [Where your setup keeps them](/deploy/secrets/#where-your-setup-keeps-them).
 </Aside>
 
 ## Recover a locked-out administrator
