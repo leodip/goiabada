@@ -1022,12 +1022,12 @@ func (w *wizard) askRateLimiter() error {
 		w.out.info("Rate limiter: %s", answer)
 		return nil
 	}
-	w.out.println("The auth server always limits, per user, wrong one-time codes, password checks on the")
-	w.out.println("Account pages, email verification codes and verification mails, and, per sign-in name, wrong")
-	w.out.println("passwords (100 an hour), password-reset mails and registration notices. Its rate limiter")
-	w.out.println("adds limits per client address on sign-ins, password resets, self-registrations and")
-	w.out.println("client registrations, and on wrong passwords per sign-in name from one network (10 per 15")
-	w.out.println("minutes).")
+	w.out.println("The auth server always limits, per user, wrong one-time codes and recovery codes, email")
+	w.out.println("verification codes and verification mails, and changes to one's own account; per sign-in")
+	w.out.println("name, wrong passwords (100 an hour) and password-reset mails; and registrations per email")
+	w.out.println("address or username. Its rate limiter adds limits per client address on sign-ins, password")
+	w.out.println("resets, self-registrations and client registrations, and on wrong passwords per sign-in name")
+	w.out.println("from one network (10 per 15 minutes).")
 	if w.config.servedByEnvoyGateway() {
 		if defaultOn {
 			w.out.println("Under the Local traffic policy Goiabada sees each client's address, so the per-IP")
@@ -1412,7 +1412,7 @@ func (w *wizard) databaseTLSFromPrompts() error {
 		}
 		w.out.printf("  %s. %s: %s\n", number, m.name, description)
 	}
-	w.out.println("Only verify-full makes sure the auth server reached your database and nothing in between.")
+	w.out.println("Only verify-full always makes sure the auth server reached your database and nothing in between.")
 	w.out.println()
 	choice, err := w.choiceOffering(fmt.Sprintf("Select TLS mode [1-%d]", len(choices)), choices, offered)
 	if err != nil {

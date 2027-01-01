@@ -105,7 +105,7 @@ data:
   # How the auth server protects its connection to the database: disable, prefer, require,
   # verify-ca or verify-full.
   # prefer: the login encrypted, and the rest only when the database forces encryption; no certificate is checked.
-  # Only verify-full makes sure it reached your database and nothing in between.
+  # Only verify-full always makes sure it reached your database and nothing in between.
   GOIABADA_DB_TLS_MODE: "prefer"
 
 ---
@@ -231,7 +231,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "696c8ed02bcc8bd3e9db4a0f30bcbf5c08015c973bf46228f1c448242160a837"
+        goiabada.dev/config-checksum: "f6654a3dd37878daa5f9cf810a5905232b10cd64d7d280e9579cd84acc23da3e"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver

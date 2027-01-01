@@ -2076,7 +2076,7 @@ func TestWizard_TheRateLimiterQuestionSaysWhatAppliesEitherWay(t *testing.T) {
 			said := strings.Join(strings.Fields(out.String()), " ")
 			for _, want := range []string{
 				"always limits, per user, wrong one-time codes",
-				"and, per sign-in name, wrong passwords (100 an hour), password-reset mails and registration notices",
+				"per sign-in name, wrong passwords (100 an hour) and password-reset mails; and registrations per email address or username.",
 				"Its rate limiter adds limits per client address",
 				"wrong passwords per sign-in name from one network (10 per 15 minutes)",
 			} {

@@ -378,7 +378,7 @@ func (c *Config) dbTLSComment() []string {
 	}
 	switch {
 	case !checksCertificate(c.DBTLSMode):
-		lines = append(lines, "Only verify-full makes sure it reached your database and nothing in between.")
+		lines = append(lines, "Only verify-full always makes sure it reached your database and nothing in between.")
 	case c.DBTLSCA == "":
 		lines = append(lines, "The certificate is checked against the system's roots; GOIABADA_DB_TLS_CA_FILE names a",
 			"PEM file of the authorities to trust instead.")
