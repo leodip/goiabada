@@ -79,26 +79,32 @@
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.description_tooltip" }}</p>
       </div>
       <div class="field">
+        {{ $websiteUrlProblems := and (eq .client.WebsiteURL .storedClient.WebsiteURL) .storedClient.WebsiteURLProblems }}
         <label class="field-label" for="websiteUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url" }}</label>
-        <input class="control" id="websiteUrl" type="url" dir="ltr" name="websiteUrl" value="{{ .client.WebsiteURL }}" placeholder="https://example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "websiteUrl" }}websiteUrl-error {{ end }}{{ end }}websiteUrlHint"
+        <input class="control" id="websiteUrl" type="url" dir="ltr" name="websiteUrl" value="{{ .client.WebsiteURL }}" placeholder="https://example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "websiteUrl" }}websiteUrl-error {{ end }}{{ end }}{{ if $websiteUrlProblems }}websiteUrl-problems {{ end }}websiteUrlHint"
           {{- if .error }}{{ if eq .errorField "websiteUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "websiteUrl" }}<p class="field-error" id="websiteUrl-error">{{ .error }}</p>{{ end }}{{ end }}
+        {{ template "client_link_problems" (args "websiteUrl-problems" $websiteUrlProblems) }}
         <p class="field-hint" id="websiteUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url_tooltip" }}</p>
       </div>
       {{/* The client's own documents, linked from the consent screen whenever set, with no switch
            below (#622 decision 12). */}}
       <div class="field">
+        {{ $privacyPolicyUrlProblems := and (eq .client.PrivacyPolicyURL .storedClient.PrivacyPolicyURL) .storedClient.PrivacyPolicyURLProblems }}
         <label class="field-label" for="privacyPolicyUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url" }}</label>
-        <input class="control" id="privacyPolicyUrl" type="url" dir="ltr" name="privacyPolicyUrl" value="{{ .client.PrivacyPolicyURL }}" placeholder="https://example.com/privacy" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}privacyPolicyUrl-error {{ end }}{{ end }}privacyPolicyUrlHint"
+        <input class="control" id="privacyPolicyUrl" type="url" dir="ltr" name="privacyPolicyUrl" value="{{ .client.PrivacyPolicyURL }}" placeholder="https://example.com/privacy" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}privacyPolicyUrl-error {{ end }}{{ end }}{{ if $privacyPolicyUrlProblems }}privacyPolicyUrl-problems {{ end }}privacyPolicyUrlHint"
           {{- if .error }}{{ if eq .errorField "privacyPolicyUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "privacyPolicyUrl" }}<p class="field-error" id="privacyPolicyUrl-error">{{ .error }}</p>{{ end }}{{ end }}
+        {{ template "client_link_problems" (args "privacyPolicyUrl-problems" $privacyPolicyUrlProblems) }}
         <p class="field-hint" id="privacyPolicyUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url_tooltip" }}</p>
       </div>
       <div class="field">
+        {{ $termsOfServiceUrlProblems := and (eq .client.TermsOfServiceURL .storedClient.TermsOfServiceURL) .storedClient.TermsOfServiceURLProblems }}
         <label class="field-label" for="termsOfServiceUrl">{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url" }}</label>
-        <input class="control" id="termsOfServiceUrl" type="url" dir="ltr" name="termsOfServiceUrl" value="{{ .client.TermsOfServiceURL }}" placeholder="https://example.com/terms" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}termsOfServiceUrl-error {{ end }}{{ end }}termsOfServiceUrlHint"
+        <input class="control" id="termsOfServiceUrl" type="url" dir="ltr" name="termsOfServiceUrl" value="{{ .client.TermsOfServiceURL }}" placeholder="https://example.com/terms" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}termsOfServiceUrl-error {{ end }}{{ end }}{{ if $termsOfServiceUrlProblems }}termsOfServiceUrl-problems {{ end }}termsOfServiceUrlHint"
           {{- if .error }}{{ if eq .errorField "termsOfServiceUrl" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "termsOfServiceUrl" }}<p class="field-error" id="termsOfServiceUrl-error">{{ .error }}</p>{{ end }}{{ end }}
+        {{ template "client_link_problems" (args "termsOfServiceUrl-problems" $termsOfServiceUrlProblems) }}
         <p class="field-hint" id="termsOfServiceUrlHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url_tooltip" }}</p>
       </div>
     </div>
@@ -316,15 +322,15 @@
       {{ end }}
       {{ if .storedClient.WebsiteURL }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.WebsiteURL }}</bdi></dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.WebsiteURL }}</bdi>{{ template "client_link_problems" (args "websiteUrl-problems" .storedClient.WebsiteURLProblems) }}</dd>
       {{ end }}
       {{ if .storedClient.PrivacyPolicyURL }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.PrivacyPolicyURL }}</bdi></dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.PrivacyPolicyURL }}</bdi>{{ template "client_link_problems" (args "privacyPolicyUrl-problems" .storedClient.PrivacyPolicyURLProblems) }}</dd>
       {{ end }}
       {{ if .storedClient.TermsOfServiceURL }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.TermsOfServiceURL }}</bdi></dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.TermsOfServiceURL }}</bdi>{{ template "client_link_problems" (args "termsOfServiceUrl-problems" .storedClient.TermsOfServiceURLProblems) }}</dd>
       {{ end }}
     </dl>
   </div>
@@ -407,4 +413,14 @@
   </div>
 </div>
 {{ end }}
+{{end}}
+
+{{define "client_link_problems"}}
+  {{- $id := index . 0 }}
+  {{- with index . 1 }}
+  <div class="notice notice-caution mt-2" id="{{ $id }}">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+    <div>{{ range . }}<p>{{ .Message }}</p>{{ end }}</div>
+  </div>
+  {{- end }}
 {{end}}

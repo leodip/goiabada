@@ -38,7 +38,7 @@ func BackchannelLogoutHTTPAllowed(isPublic, createdViaDCR bool) bool {
 const BackchannelLogoutURIMaxBytes = 2048
 
 // uriExcludedChars are the characters RFC 3986 excludes from a URI, which must be percent-encoded
-// to appear at all: the set dynamic client registration refuses in a policy_uri or tos_uri.
+// to appear in a back-channel logout URI.
 const uriExcludedChars = "<>\"{}|\\^` "
 
 // CheckBackchannelLogoutURI holds a back-channel logout URI to OpenID Connect Back-Channel Logout

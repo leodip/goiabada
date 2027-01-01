@@ -72,8 +72,11 @@ type ClientSettings struct {
 	ClientIdentifier            string
 	Description                 string
 	WebsiteURL                  string
+	WebsiteURLProblems          []api.URIProblemResponse
 	PrivacyPolicyURL            string
+	PrivacyPolicyURLProblems    []api.URIProblemResponse
 	TermsOfServiceURL           string
+	TermsOfServiceURLProblems   []api.URIProblemResponse
 	DisplayName                 string
 	Enabled                     bool
 	ConsentRequired             bool
@@ -103,8 +106,11 @@ func clientSettingsFrom(c *api.ClientResponse) ClientSettings {
 		ClientIdentifier:            c.ClientIdentifier,
 		Description:                 c.Description,
 		WebsiteURL:                  c.WebsiteURL,
+		WebsiteURLProblems:          c.WebsiteURLProblems,
 		PrivacyPolicyURL:            c.PrivacyPolicyURL,
+		PrivacyPolicyURLProblems:    c.PrivacyPolicyURLProblems,
 		TermsOfServiceURL:           c.TermsOfServiceURL,
+		TermsOfServiceURLProblems:   c.TermsOfServiceURLProblems,
 		DisplayName:                 c.DisplayName,
 		Enabled:                     c.Enabled,
 		ConsentRequired:             c.ConsentRequired,
@@ -574,15 +580,15 @@ func HandleSettingsPost(
 			})
 		}
 
-		// Build API request carrying only the 18 main settings fields in ExpectedSettings (#1202
-		// decisions 5 and 6).
+		// Send links as typed. The API compares them with the original values before
+		// trimming edits, so an untouched legacy link keeps even a trailing U+00A0.
 		expectedAPI := expectedForm.ExpectedClientSettings
 		updateReq := &api.UpdateClientSettingsRequest{
 			ClientIdentifier:       strings.TrimSpace(adminClientSettings.ClientIdentifier),
 			Description:            resolvedDescription,
-			WebsiteURL:             strings.TrimSpace(adminClientSettings.WebsiteURL),
-			PrivacyPolicyURL:       strings.TrimSpace(adminClientSettings.PrivacyPolicyURL),
-			TermsOfServiceURL:      strings.TrimSpace(adminClientSettings.TermsOfServiceURL),
+			WebsiteURL:             adminClientSettings.WebsiteURL,
+			PrivacyPolicyURL:       adminClientSettings.PrivacyPolicyURL,
+			TermsOfServiceURL:      adminClientSettings.TermsOfServiceURL,
 			DisplayName:            resolvedDisplayName,
 			Enabled:                adminClientSettings.Enabled,
 			ConsentRequired:        adminClientSettings.ConsentRequired,

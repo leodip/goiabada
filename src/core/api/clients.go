@@ -283,8 +283,9 @@ type UpdateClientSettingsRequest struct {
 	ClientIdentifier string `json:"clientIdentifier" put:"required"`
 	Description      string `json:"description" put:"required"`
 	WebsiteURL       string `json:"websiteUrl" put:"required"`
-	// PrivacyPolicyURL and TermsOfServiceURL are validated like WebsiteURL: http or https, at most
-	// 256 characters. Send "" to remove the link.
+	// Like WebsiteURL, changed document links must be HTTP(S) URLs in RFC 3986 syntax with a
+	// host, no user information and at most 256 characters. Fragments are allowed. Send a stored
+	// value verbatim to keep it or "" to remove it.
 	PrivacyPolicyURL  string `json:"privacyPolicyUrl" put:"required"`
 	TermsOfServiceURL string `json:"termsOfServiceUrl" put:"required"`
 	DisplayName       string `json:"displayName" put:"required"`

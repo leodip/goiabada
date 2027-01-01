@@ -31,7 +31,6 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
-	"github.com/leodip/goiabada/core/rfc3986"
 	"github.com/leodip/goiabada/core/securerandom"
 )
 
@@ -2445,9 +2444,8 @@ const clientURLMaxLength = 256
 // validateOptionalClientURL trims one of a client's optional URLs and returns it, empty when none
 // was sent. A non-empty value is a valid http or https link of at most clientURLMaxLength
 // characters, with a host, without user information and with an optional fragment. An unchanged
-// stored value stays compatible byte for byte, including its outer whitespace: it has already
-// passed this endpoint's older checks and can be saved back while other settings change, with its
-// new-rule problems reported on reads.
+// link from an earlier save or registration keeps its exact bytes. The transaction checks
+// expected against the locked client before writing.
 func validateOptionalClientURL(value, expected string, refusals clientURLRefusals) (string, error) {
 	if value == expected {
 		return value, nil
@@ -2459,7 +2457,7 @@ func validateOptionalClientURL(value, expected string, refusals clientURLRefusal
 	if inputvalidation.TextLength(trimmed) > clientURLMaxLength {
 		return "", i18n.NewLocalizedError(refusals.tooLong, map[string]any{"max": clientURLMaxLength})
 	}
-	if !rfc3986.IsHTTPLink(trimmed) {
+	if urlmatch.ParseClientLink(trimmed) == nil {
 		if parsed, err := url.ParseRequestURI(trimmed); err == nil && parsed.Scheme != "http" && parsed.Scheme != "https" {
 			return "", i18n.NewLocalizedError(refusals.schemeInvalid, nil)
 		}

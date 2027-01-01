@@ -522,11 +522,11 @@ func validateDCRURIList(uris []string, isPublic bool, field dcrURIField) error {
 // choosing as its own. Schemes and hosts compare without regard to case (RFC 3986 sections 3.1 and
 // 3.2.2), and the port is no part of the host. The redirect URIs were validated before this runs.
 func keptDCRDocumentURI(uri string, redirectURIs []string) string {
-	if uri == "" || inputvalidation.TextLength(uri) > clientDocumentURIMaxLength || !rfc3986.IsHTTPLink(uri) {
+	if uri == "" || inputvalidation.TextLength(uri) > clientDocumentURIMaxLength {
 		return ""
 	}
-	parsed, err := url.Parse(uri)
-	if err != nil {
+	parsed := urlmatch.ParseClientLink(uri)
+	if parsed == nil {
 		return ""
 	}
 	for _, redirectURI := range redirectURIs {

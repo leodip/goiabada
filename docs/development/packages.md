@@ -298,7 +298,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   reads the raw string directly without parsing and re-rendering, checking scheme, authority
   (userinfo, IPv6address, IPvFuture, IPv4address, reg-name, port), hier-part and query, and
   refusing fragments, malformed percent-escapes, IPv6 zone identifiers and characters outside each
-  component's production. Moved from `authserver/internal/urlmatch` so redirect-URI and
+  component's production. `IsURI` also accepts a fragment under Appendix A (#973). The grammar
+  moved from `authserver/internal/urlmatch` so redirect-URI and
   back-channel logout checks share one grammar with the base-URL and issuer rules across the
   servers and the setup wizard (#712, #713). A standard-library leaf, for `adminpassword/`'s
   reason, held there by `depguard` in `.golangci.yml` (list `rfc3986`)
@@ -740,7 +741,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `core/i18n`'s `error_codes.go`, and `core/i18n/catalogs/active.en.toml` holds every key's English sentence (#819)
 - `internal/{encryption,passwordhash,oidc,rsakey,urlmatch,uuid}/` - The authserver-only utilities
   #360 moved out of `core`: AES and bcrypt, discovery metadata, RSA key generation, redirect-URI and
-  origin predicates, UUIDs (#360); `urlmatch` also holds the back-channel logout URI rule every intake
+  origin predicates, UUIDs (#360). `urlmatch` holds the website and document link rule
+  (`ParseClientLink`, #973), the back-channel logout URI rule every intake
   and delivery checks (#784), the redirect-URI rule check (`CheckRedirectURIRules`, which calls
   `core/rfc3986`), the shared query response-parameter writer (`WriteResponseParams`, shared by
   authorization, post-logout, and account-card return builders, #1275), and the authorization

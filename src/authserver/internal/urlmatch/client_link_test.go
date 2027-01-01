@@ -1,4 +1,4 @@
-package rfc3986
+package urlmatch
 
 import (
 	"testing"
@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestIsHTTPLink(t *testing.T) {
+func TestParseClientLink(t *testing.T) {
 	tests := []struct {
 		name string
 		uri  string
@@ -15,6 +15,8 @@ func TestIsHTTPLink(t *testing.T) {
 		{"http link", "http://app.example", true},
 		{"https link with a query and fragment", "https://app.example/legal?doc=privacy#section-2", true},
 		{"uppercase scheme", "HTTPS://app.example/legal", true},
+		{"fragment without a path", "https://app.example#privacy", true},
+		{"slash and question mark in fragment", "https://app.example/#section/2?x", true},
 		{"empty fragment", "https://app.example/legal#", true},
 		{"IPv6 host", "http://[::1]:8080/legal", true},
 		{"percent-encoded path", "https://app.example/a%20b", true},
@@ -30,6 +32,7 @@ func TestIsHTTPLink(t *testing.T) {
 		{"space in path", "https://app.example/a b", false},
 		{"non-ASCII path", "https://app.example/privacidadé", false},
 		{"bad percent escape", "https://app.example/legal%zz", false},
+		{"bad query escape", "https://app.example/legal?doc=%zz", false},
 		{"bad fragment escape", "https://app.example/legal#section%zz", false},
 		{"space in fragment", "https://app.example/legal#section 2", false},
 		{"second fragment delimiter", "https://app.example/legal#one#two", false},
@@ -39,7 +42,7 @@ func TestIsHTTPLink(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, IsHTTPLink(tc.uri))
+			assert.Equal(t, tc.want, ParseClientLink(tc.uri) != nil)
 		})
 	}
 }

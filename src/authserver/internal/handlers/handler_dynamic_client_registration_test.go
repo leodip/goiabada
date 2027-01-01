@@ -825,10 +825,7 @@ func TestHandleDynamicClientRegistrationPost_KeepsADocumentURLOnARedirectURIsSch
 		{"not a URL", "", nil, confidential, "not a url", false},
 		{"characters a URI cannot carry", "", nil, confidential, `https://app.example.com/"><b>privacy`, false},
 		{"brackets in the path", "", nil, confidential, "https://app.example.com/privacy[1]", false},
-		{"non-ASCII in the path", "", nil, confidential, "https://app.example.com/privacidadé", false},
 		{"user information on the redirect URI's host", "", nil, confidential, "https://user:pw@app.example.com/privacy", false},
-		{"bad percent escape", "", nil, confidential, "https://app.example.com/privacy%zz", false},
-		{"second fragment delimiter", "", nil, confidential, "https://app.example.com/privacy#one#two", false},
 		{"257 characters", "", nil, confidential, "https://app.example.com/" + strings.Repeat("p", 257-len("https://app.example.com/")), false},
 		{"no redirect URIs at all", "", []string{"client_credentials"}, nil, "https://app.example.com/privacy", false},
 	}
@@ -1300,7 +1297,6 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAcceptedCompanions(
 		})
 		assert.Equal(t, []string{"myapp://user@host/cb"}, resp.RedirectURIs)
 	})
-
 }
 
 // Untrusted input validation paths in DCR: an unsupported token_endpoint_auth_method (RFC 7591
