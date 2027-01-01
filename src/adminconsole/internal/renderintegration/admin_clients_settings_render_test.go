@@ -524,6 +524,34 @@ func TestRender_AdminClientSettings_TheClientsDocumentURLFields(t *testing.T) {
 	assert.NotContains(t, out, `name="showTermsOfServiceUrl"`)
 }
 
+func TestRender_AdminClientSettings_OnlyWarnsAboutLinksStillShown(t *testing.T) {
+	stored := adminclienthandlers.ClientSettings{
+		ClientID:                  7,
+		ClientIdentifier:          "portal",
+		WebsiteURL:                "https:///portal",
+		WebsiteURLProblems:        []api.URIProblemResponse{{Message: "Check the website."}},
+		PrivacyPolicyURL:          "https://portal.example.com/privacy[1]",
+		PrivacyPolicyURLProblems:  []api.URIProblemResponse{{Message: "Check privacy."}},
+		TermsOfServiceURL:         "https://portal.example.com/terms[1]",
+		TermsOfServiceURLProblems: []api.URIProblemResponse{{Message: "Check terms."}},
+	}
+	draft := stored
+	draft.PrivacyPolicyURL = "https://portal.example.com/privacy"
+	out := renderClientSettings(t, draft, map[string]interface{}{"storedClient": stored})
+	for _, field := range []string{"websiteUrl", "termsOfServiceUrl"} {
+		assert.Contains(t, out, `aria-describedby="`+field+`-problems `+field+`Hint"`)
+		assert.Contains(t, out, `id="`+field+`-problems"`)
+	}
+	assert.Contains(t, out, "Check the website.")
+	assert.Contains(t, out, "Check terms.")
+	assert.NotContains(t, out, "Check privacy.")
+	assert.NotContains(t, out, "privacyPolicyUrl-problems")
+
+	readOnly := renderClientSettingsWithScope(t, stored, nil, "openid authserver:read-clients")
+	assert.Contains(t, readOnly, "Check privacy.")
+	assert.NotContains(t, readOnly, `id="formClientSettings"`)
+}
+
 // brandSelectRe matches the Brand select's opening tag, and brandOptionRe each of its options.
 var (
 	brandSelectRe = regexp.MustCompile(`<select [^>]*id="brandId"[^>]*>`)

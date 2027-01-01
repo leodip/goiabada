@@ -1315,21 +1315,21 @@ func handleClientUpdatePutWithRegistry(
 			return
 		}
 
-		// The three optional URLs take one rule: http or https, at most 256 characters. The privacy
-		// policy and terms of service URLs are linked from the consent screen whenever set, and an
-		// administrator's are not held to the redirect URIs' hosts as a registration's are (#622
-		// decision 12).
-		websiteURL, refusal := validateOptionalClientURL(updateReq.WebsiteURL, clientWebsiteURLRefusals)
+		// The three optional URLs take one rule: a valid http or https link with a host, without
+		// user information, at most 256 characters. The privacy policy and terms of service URLs are
+		// linked from the consent screen whenever set, and an administrator's are not held to the
+		// redirect URIs' hosts as a registration's are (#622 decision 12).
+		websiteURL, refusal := validateOptionalClientURL(updateReq.WebsiteURL, expected.WebsiteURL, clientWebsiteURLRefusals)
 		if refusal != nil {
 			writeValidationError(w, r, refusal)
 			return
 		}
-		privacyPolicyURL, refusal := validateOptionalClientURL(updateReq.PrivacyPolicyURL, clientPrivacyPolicyURLRefusals)
+		privacyPolicyURL, refusal := validateOptionalClientURL(updateReq.PrivacyPolicyURL, expected.PrivacyPolicyURL, clientPrivacyPolicyURLRefusals)
 		if refusal != nil {
 			writeValidationError(w, r, refusal)
 			return
 		}
-		termsOfServiceURL, refusal := validateOptionalClientURL(updateReq.TermsOfServiceURL, clientTermsOfServiceURLRefusals)
+		termsOfServiceURL, refusal := validateOptionalClientURL(updateReq.TermsOfServiceURL, expected.TermsOfServiceURL, clientTermsOfServiceURLRefusals)
 		if refusal != nil {
 			writeValidationError(w, r, refusal)
 			return
@@ -2441,10 +2441,15 @@ var (
 // in inputvalidation.TextLength's characters: their columns' width.
 const clientURLMaxLength = 256
 
-// validateOptionalClientURL trims one of a client's optional URLs and returns it, empty when none was
-// sent, or the refusal of a value longer than clientURLMaxLength, one that does not parse, or one
-// whose scheme is not http or https.
-func validateOptionalClientURL(value string, refusals clientURLRefusals) (string, error) {
+// validateOptionalClientURL trims one of a client's optional URLs and returns it, empty when none
+// was sent. A non-empty value is a valid http or https link of at most clientURLMaxLength
+// characters, with a host, without user information and with an optional fragment. An unchanged
+// link from an earlier save or registration keeps its exact bytes. The transaction checks
+// expected against the locked client before writing.
+func validateOptionalClientURL(value, expected string, refusals clientURLRefusals) (string, error) {
+	if value == expected {
+		return value, nil
+	}
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "", nil
@@ -2452,12 +2457,11 @@ func validateOptionalClientURL(value string, refusals clientURLRefusals) (string
 	if inputvalidation.TextLength(trimmed) > clientURLMaxLength {
 		return "", i18n.NewLocalizedError(refusals.tooLong, map[string]any{"max": clientURLMaxLength})
 	}
-	parsed, err := url.ParseRequestURI(trimmed)
-	if err != nil {
+	if urlmatch.ParseClientLink(trimmed) == nil {
+		if parsed, err := url.ParseRequestURI(trimmed); err == nil && parsed.Scheme != "http" && parsed.Scheme != "https" {
+			return "", i18n.NewLocalizedError(refusals.schemeInvalid, nil)
+		}
 		return "", i18n.NewLocalizedError(refusals.invalid, nil)
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", i18n.NewLocalizedError(refusals.schemeInvalid, nil)
 	}
 	return trimmed, nil
 }

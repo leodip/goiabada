@@ -245,7 +245,8 @@ Notes on rows that are not self-evident:
 - `core/rfc3986` is kernel for `core/adminpassword`'s reason: it holds the strict, position-aware
   RFC 3986 section 4.3 `absolute-URI` grammar check (`IsAbsoluteURI`), once for the auth server's
   redirect-URI and back-channel logout checks and for the shared base-URL and issuer rules the two
-  servers and the setup wizard apply, so they cannot disagree on URI syntax (#713). `depguard` in
+  servers and the setup wizard apply (#713). `IsURI` extends that grammar with an optional
+  fragment for links (#973). `depguard` in
   `.golangci.yml` (list `rfc3986`) holds it to the standard library.
 - `core/baseurl` is kernel for `core/adminpassword`'s reason: it holds the shared base-URL rule
   (`Check`, `ErrTrailingSlash`) and secret-safe quoting predicate (`SafeToPrint`), built on

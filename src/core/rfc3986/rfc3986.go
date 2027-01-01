@@ -1,6 +1,5 @@
-// Package rfc3986 holds the strict, position-aware RFC 3986 section 4.3 absolute-URI grammar
-// check, IsAbsoluteURI. The auth server's redirect-URI and back-channel logout checks call it,
-// and the base-URL and issuer rules share it so every URI check applies one grammar (#713).
+// Package rfc3986 checks RFC 3986 URI syntax with optional fragments (IsURI)
+// or without fragments (IsAbsoluteURI).
 //
 // It is a package of its own, importing nothing beyond the standard library, for
 // core/adminpassword's reason: the setup wizard reaches it through the base-URL rule and links
@@ -8,6 +7,13 @@
 package rfc3986
 
 import "strings"
+
+// IsURI reports whether raw matches the URI grammar in RFC 3986 Appendix A.
+// The fragment and query productions allow the same characters.
+func IsURI(raw string) bool {
+	before, fragment, _ := strings.Cut(raw, "#")
+	return IsAbsoluteURI(before) && isValidQuery(fragment)
+}
 
 // IsAbsoluteURI reports whether raw matches RFC 3986 section 4.3's absolute-URI grammar:
 //

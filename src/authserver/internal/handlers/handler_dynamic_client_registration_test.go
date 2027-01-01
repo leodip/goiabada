@@ -824,6 +824,8 @@ func TestHandleDynamicClientRegistrationPost_KeepsADocumentURLOnARedirectURIsSch
 		{"a relative reference", "", nil, confidential, "/privacy", false},
 		{"not a URL", "", nil, confidential, "not a url", false},
 		{"characters a URI cannot carry", "", nil, confidential, `https://app.example.com/"><b>privacy`, false},
+		{"brackets in the path", "", nil, confidential, "https://app.example.com/privacy[1]", false},
+		{"user information on the redirect URI's host", "", nil, confidential, "https://user:pw@app.example.com/privacy", false},
 		{"257 characters", "", nil, confidential, "https://app.example.com/" + strings.Repeat("p", 257-len("https://app.example.com/")), false},
 		{"no redirect URIs at all", "", []string{"client_credentials"}, nil, "https://app.example.com/privacy", false},
 	}
@@ -1278,9 +1280,8 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 }
 
 // Companion accepted cases for the new DCR redirect URI rules: a non-reserved query name stays
-// accepted, a custom-scheme URI with userinfo stays accepted (RFC 9110 section 4.2.4 covers http
-// and https only), and policy_uri / tos_uri keep their existing excluded-characters check rather
-// than adopting the RFC 3986 grammar check (#712 decisions 6, 11 and 15).
+// accepted, and a custom-scheme URI with userinfo stays accepted (RFC 9110 section 4.2.4 covers
+// http and https only) (#712 decisions 6 and 15).
 func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAcceptedCompanions(t *testing.T) {
 	t.Run("non-reserved query parameter mystate is accepted", func(t *testing.T) {
 		_, resp, _ := registerCapturingClient(t, oidc.DynamicClientRegistrationRequest{
@@ -1295,18 +1296,6 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAcceptedCompanions(
 			TokenEndpointAuthMethod: "none",
 		})
 		assert.Equal(t, []string{"myapp://user@host/cb"}, resp.RedirectURIs)
-	})
-
-	t.Run("policy_uri and tos_uri keep excludedURIChars and are not held to RFC 3986 syntax", func(t *testing.T) {
-		written, resp, _ := registerCapturingClient(t, oidc.DynamicClientRegistrationRequest{
-			RedirectURIs: []string{"https://app.example.com/cb"},
-			PolicyURI:    "https://app.example.com/privacy[1]",
-			TOSURI:       "https://app.example.com/terms[1]",
-		})
-		assert.Equal(t, "https://app.example.com/privacy[1]", written.PrivacyPolicyURL)
-		assert.Equal(t, "https://app.example.com/terms[1]", written.TermsOfServiceURL)
-		assert.Equal(t, "https://app.example.com/privacy[1]", resp.PolicyURI)
-		assert.Equal(t, "https://app.example.com/terms[1]", resp.TOSURI)
 	})
 }
 

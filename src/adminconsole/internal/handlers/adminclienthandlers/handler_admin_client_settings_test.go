@@ -410,34 +410,40 @@ func TestHandleSettingsGet_BindsTheClientsDocumentURLs(t *testing.T) {
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/settings",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
 	client := &api.ClientResponse{ID: 7, ClientIdentifier: "portal",
-		PrivacyPolicyURL: "https://portal.example.com/privacy", TermsOfServiceURL: "https://portal.example.com/terms"}
+		PrivacyPolicyURL: "https://portal.example.com/privacy[1]", TermsOfServiceURL: "https://portal.example.com/terms",
+		PrivacyPolicyURLProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Check the privacy URL."}}}
 
 	HandleSettingsGet(httpHelper, newTestSessionStore(), &stubAdministrativeScopesAPIClient{client: client}).
 		ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NoError(t, httpHelper.err)
 	require.NotNil(t, httpHelper.bind, "the handler rendered nothing")
-	bound := reflect.ValueOf(httpHelper.bind["client"])
-	assert.Equal(t, "https://portal.example.com/privacy", bound.FieldByName("PrivacyPolicyURL").String())
-	assert.Equal(t, "https://portal.example.com/terms", bound.FieldByName("TermsOfServiceURL").String())
+	bound := httpHelper.bind["storedClient"].(ClientSettings)
+	assert.Equal(t, "https://portal.example.com/privacy[1]", bound.PrivacyPolicyURL)
+	assert.Equal(t, client.PrivacyPolicyURLProblems, bound.PrivacyPolicyURLProblems)
+	assert.Equal(t, "https://portal.example.com/terms", bound.TermsOfServiceURL)
 }
 
-// A save sends the two URLs as typed, trimmed, and an emptied field as empty, which clears it; a
+// A save sends the URLs as typed, and an emptied field as empty, which clears it; a
 // refused save draws them again as typed.
 func TestHandleSettingsPost_SendsTheClientsDocumentURLs(t *testing.T) {
+	const legacy = "https://portal.example.com/privacy[1]\u00a0"
 	stored := &api.ClientResponse{ID: 7, ClientIdentifier: "portal",
-		PrivacyPolicyURL: "https://portal.example.com/privacy", TermsOfServiceURL: "https://portal.example.com/terms"}
+		PrivacyPolicyURL: legacy, TermsOfServiceURL: "https://portal.example.com/terms"}
 	apiClient := &stubAdministrativeScopesAPIClient{client: stored}
 
 	rec := postSettings(t, apiClient, &stubHTTPHelper{}, url.Values{
 		"clientIdentifier":  {"portal"},
-		"privacyPolicyUrl":  {"  https://legal.example.org/portal/privacy  "},
+		"websiteUrl":        {"  https://portal.example.com  "},
+		"privacyPolicyUrl":  {legacy},
 		"termsOfServiceUrl": {""},
 	}, "")
 
 	assert.Equal(t, http.StatusFound, rec.Code)
 	require.NotNil(t, apiClient.sentSettings)
-	assert.Equal(t, "https://legal.example.org/portal/privacy", apiClient.sentSettings.PrivacyPolicyURL)
+	assert.Equal(t, "  https://portal.example.com  ", apiClient.sentSettings.WebsiteURL)
+	assert.Equal(t, legacy, apiClient.sentSettings.PrivacyPolicyURL)
+	assert.Equal(t, legacy, apiClient.sentSettings.ExpectedSettings.PrivacyPolicyURL)
 	assert.Empty(t, apiClient.sentSettings.TermsOfServiceURL, "an emptied field clears the URL")
 
 	refused := &stubAdministrativeScopesAPIClient{client: stored,

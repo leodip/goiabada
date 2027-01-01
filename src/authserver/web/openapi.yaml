@@ -5372,6 +5372,10 @@ paths:
         value; turning it off prevents remembered-browser skips on this client without deleting
         stored remembered browsers or ending sessions.
 
+        You can keep a stored website, privacy policy or terms of service URL that breaks the
+        current link rule. Send it verbatim in both the field and `expectedSettings`.
+        Changed links are trimmed and checked. An empty string removes the link.
+
         List primary method IDs in `disabledSignInMethods` to exclude them at both levels.
         Recovery codes can stand in for any level 2 method the user holds and this client
         accepts. You can't exclude them separately. Other methods follow the deployment,
@@ -13484,13 +13488,15 @@ components:
           description: >-
             The rule broken: `userinfo`, `invalid_syntax` or `reserved_query_parameter`. A sign-out
             redirect URI entry does not emit `reserved_query_parameter`, and
-            `backchannelLogoutUriProblems` emits only `invalid_syntax`.
+            `backchannelLogoutUriProblems` emits only `invalid_syntax`. Website, privacy policy
+            and terms of service links report `userinfo` for embedded credentials and
+            `invalid_syntax` for other violations of the link rule.
         message:
           type: string
           description: >-
             The sentence a save would refuse that URI with, in the request's language. Omits the
             URI when an `http` or `https` row carries a user name or password, and on
-            `backchannelLogoutUriProblems`.
+            back-channel logout, website, privacy policy and terms of service links.
       required:
         - rule
         - message
@@ -13635,12 +13641,27 @@ components:
         websiteUrl:
           type: string
           description: The client's website URL
+        websiteUrlProblems:
+          type: array
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
+          description: The current link rule a stored legacy website URL breaks; [] when it conforms
         privacyPolicyUrl:
           type: string
           description: The client's own privacy policy, linked from the consent screen whenever set; empty when it has none
+        privacyPolicyUrlProblems:
+          type: array
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
+          description: The current link rule a stored legacy privacy policy URL breaks; [] when it conforms
         termsOfServiceUrl:
           type: string
           description: The client's own terms of service, linked from the consent screen whenever set; empty when it has none
+        termsOfServiceUrlProblems:
+          type: array
+          items:
+            $ref: '#/components/schemas/URIProblemResponse'
+          description: The current link rule a stored legacy terms of service URL breaks; [] when it conforms
         displayName:
           type: string
           description: A user-friendly name for the client
@@ -13813,8 +13834,11 @@ components:
         - clientIdentifier
         - description
         - websiteUrl
+        - websiteUrlProblems
         - privacyPolicyUrl
+        - privacyPolicyUrlProblems
         - termsOfServiceUrl
+        - termsOfServiceUrlProblems
         - displayName
         - enabled
         - consentRequired
@@ -14166,13 +14190,13 @@ components:
           type: string
         websiteUrl:
           type: string
-          description: The client's website URL (http or https, max 256 chars)
+          description: The client's website URL (http or https, max 256 chars), in valid RFC 3986 syntax with a host and no user information; a fragment is allowed. A stored URL can be sent back unchanged. Empty removes it
         privacyPolicyUrl:
           type: string
-          description: The client's own privacy policy (http or https, max 256 chars), linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
+          description: The client's own privacy policy, with the same link rule as websiteUrl, linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
         termsOfServiceUrl:
           type: string
-          description: The client's own terms of service (http or https, max 256 chars), linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
+          description: The client's own terms of service, with the same link rule as websiteUrl, linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs
         displayName:
           type: string
           description: A user-friendly name for the client (max 100 chars)

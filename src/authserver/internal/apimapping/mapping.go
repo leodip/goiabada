@@ -22,6 +22,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
 func ToUserResponse(user *record.User) *api.UserResponse {
@@ -745,8 +746,11 @@ func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientRes
 		ClientIdentifier:                        client.ClientIdentifier,
 		Description:                             client.Description,
 		WebsiteURL:                              client.WebsiteURL,
+		WebsiteURLProblems:                      clientLinkProblems(ctx, client.WebsiteURL, i18n.ErrCodeClientWebsiteURLInvalid),
 		PrivacyPolicyURL:                        client.PrivacyPolicyURL,
+		PrivacyPolicyURLProblems:                clientLinkProblems(ctx, client.PrivacyPolicyURL, i18n.ErrCodeClientPrivacyPolicyURLInvalid),
 		TermsOfServiceURL:                       client.TermsOfServiceURL,
+		TermsOfServiceURLProblems:               clientLinkProblems(ctx, client.TermsOfServiceURL, i18n.ErrCodeClientTermsOfServiceURLInvalid),
 		DisplayName:                             client.DisplayName,
 		Enabled:                                 client.Enabled,
 		ConsentRequired:                         client.ConsentRequired,
