@@ -5372,10 +5372,6 @@ paths:
         value; turning it off prevents remembered-browser skips on this client without deleting
         stored remembered browsers or ending sessions.
 
-        You can keep a stored website, privacy policy or terms of service URL that breaks the
-        current link rule. Send it verbatim in both the field and `expectedSettings`.
-        Changed links are trimmed and checked. An empty string removes the link.
-
         List primary method IDs in `disabledSignInMethods` to exclude them at both levels.
         Recovery codes can stand in for any level 2 method the user holds and this client
         accepts. You can't exclude them separately. Other methods follow the deployment,
@@ -14190,7 +14186,7 @@ components:
           type: string
         websiteUrl:
           type: string
-          description: The client's website URL (http or https, max 256 chars), in valid RFC 3986 syntax with a host and no user information; a fragment is allowed. A stored URL can be sent back unchanged. Empty removes it
+          description: The client's website URL (http or https, max 256 chars), in valid RFC 3986 syntax with a host and no user information; a fragment is allowed. Empty removes it
         privacyPolicyUrl:
           type: string
           description: The client's own privacy policy, with the same link rule as websiteUrl, linked from the consent screen whenever set. Empty removes it. Not checked against the client's redirect URIs

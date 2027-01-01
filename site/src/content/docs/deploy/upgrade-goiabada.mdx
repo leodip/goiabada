@@ -119,7 +119,7 @@ A start writes these Info records about the schema:
 
 Only one process migrates a database at a time. A process takes the migration lock before it migrates and releases it when it's done, so with several replicas the first to start migrates, and the others wait for it, then find the schema current and start. The `migrate` command takes the same lock, and waits the same way.
 
-A waiting process waits for as long as the lock is held, on every engine; nothing in Goiabada gives up. A start that writes `waiting for the migration lock` and nothing more is waiting for a process that's still migrating, not hung. On a direct connection or a session-mode pooler, the lock belongs to the holder's database session, so a holder that dies releases it and can't strand the others (see [Waiting for the migration lock](/troubleshooting/waiting-for-the-migration-lock-or-marked-dirty/#another-process-is-migrating) if a transaction-mode pooler kept a session open). On SQLite the lock covers one process only, so a start there never waits for it.
+A waiting process waits for as long as the lock is held, on every engine; nothing in Goiabada gives up. A start that writes `waiting for the migration lock` and nothing more is waiting for a process that's still migrating, not hung. If the wait doesn't end, see [Another process is migrating](/troubleshooting/waiting-for-the-migration-lock-or-marked-dirty/#another-process-is-migrating). On SQLite the lock covers one process only, so a start there never waits for it.
 
 Your platform decides how long a start may take:
 

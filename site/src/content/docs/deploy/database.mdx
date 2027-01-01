@@ -39,7 +39,7 @@ The connection to PostgreSQL, MySQL or SQL Server carries the database password 
 | `verify-ca` | Always, the whole session. | The certificate must chain to a trusted authority. With no [CA file](#the-ca-file), it must also name `GOIABADA_DB_HOST`; with one, the host name isn't checked. |
 | `verify-full` | Always, the whole session. | The certificate must chain to a trusted authority and name `GOIABADA_DB_TLS_SERVER_NAME` when it's set, or `GOIABADA_DB_HOST` when it isn't. An IP address must be one of the certificate's IP addresses. |
 
-Only `verify-full` always makes sure the auth server reached your database and nothing in between, so use it when you can. When the auth server reaches the database by a name its certificate doesn't carry, such as an IP address or a session-mode connection pooler's host name, keep `verify-full` and set [the host name it checks](#the-host-name-verify-full-checks). Use `verify-ca` only when the certificate names no host you can give, and set the CA file with it.
+Only `verify-full` always makes sure the auth server reached your database and nothing in between, so use it when you can. When the auth server reaches the database by a name its certificate doesn't carry, such as an IP address or a connection pooler's host name, keep `verify-full` and set [the host name it checks](#the-host-name-verify-full-checks). Use `verify-ca` only when the certificate names no host you can give, and set the CA file with it.
 
 <Aside type="danger" title="Three of the modes check no certificate">
 **Never** use `disable`, `prefer` or `require` across a network you don't trust. They check no certificate, so anyone on the path can pose as your database and read or change the traffic.
@@ -68,7 +68,7 @@ The auth server holds a session-scoped migration lock while it runs schema migra
 
 ### The host name verify-full checks
 
-`GOIABADA_DB_TLS_SERVER_NAME` names the host `verify-full` checks the certificate against, in place of `GOIABADA_DB_HOST`. Set it when the address the auth server dials isn't a name the certificate carries: an IP address, a session-mode pooler, a private endpoint. The auth server still dials `GOIABADA_DB_HOST`.
+`GOIABADA_DB_TLS_SERVER_NAME` names the host `verify-full` checks the certificate against, in place of `GOIABADA_DB_HOST`. Set it when the address the auth server dials isn't a name the certificate carries: an IP address, a pooler, a private endpoint. The auth server still dials `GOIABADA_DB_HOST`.
 
 ### A client certificate
 

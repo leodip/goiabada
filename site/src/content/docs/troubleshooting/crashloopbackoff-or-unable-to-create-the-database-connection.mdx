@@ -63,7 +63,7 @@ On SQLite, `unable to connect to database` means the file couldn't be opened. Wh
      nc -zv your-db-host 5432
    ```
 
-   If it doesn't connect, fix the network first: the host name, the database's allowed networks, or a **session-mode** pooler endpoint over IPv4 (never transaction mode).
+   If it doesn't connect, fix the network first: the host name, the database's allowed networks, or a session-mode pooler endpoint over IPv4.
 
 3. If it connects, the credentials or the database name are what's wrong. Connect with the same username and password from your own client to check them, and see [Database](/deploy/database/) for what each engine needs prepared, including what `GOIABADA_DB_CREATE` asks of the user.
 

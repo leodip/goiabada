@@ -35,9 +35,7 @@ To change the default, open a brand and click **Make default**.
 
 The default brand can't be deleted, so make another one the default first.
 
-The Admin API manages the same brands, from [`GET /api/v1/admin/brands`](/reference/api/admin/operations/getbrands/), and [`GET /api/v1/admin/brand-themes`](/reference/api/admin/operations/getbrandthemes/) lists each built-in theme's colors. [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) replaces the whole brand, so every field is required and leaving one out returns `400`. To change one thing, send back the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) answers, with that change.
-
-Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` or `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). With `authserver:manage-settings` or `authserver:manage-branding`, you can still update the rest of a brand by keeping those five members as `GET` returned them; sending empty values (`[]` or `""`) to clear a populated one is refused with `403` `MANAGE_SCOPE_REQUIRED`.
+The Admin API manages the same brands, from [`GET /api/v1/admin/brands`](/reference/api/admin/operations/getbrands/), and [`GET /api/v1/admin/brand-themes`](/reference/api/admin/operations/getbrandthemes/) lists each built-in theme's colors. [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) replaces the whole brand. To change one thing, send back the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) answers, with that change.
 
 ### Custom palettes
 
