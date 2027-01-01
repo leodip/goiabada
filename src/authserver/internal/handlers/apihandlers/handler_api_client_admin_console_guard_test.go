@@ -66,7 +66,7 @@ func TestAdminConsoleClient_FiveLockoutChangesAreRefused(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-			`{"authorizationCodeEnabled":false,"clientCredentialsEnabled":true}`,
+			`{"authorizationCodeEnabled":false,"clientCredentialsEnabled":true,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 			"authserver:manage")
 		HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 
@@ -86,7 +86,7 @@ func TestAdminConsoleClient_FiveLockoutChangesAreRefused(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-			`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":false}`,
+			`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":false,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 			"authserver:manage")
 		HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 
@@ -267,7 +267,7 @@ func TestAdminConsoleClient_OtherChangesAndRepairsStayAccepted(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-			`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true,"pkceRequired":true}`,
+			`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true,"pkceRequired":true,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 			"authserver:manage")
 		HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 
@@ -434,7 +434,7 @@ func TestAdminConsoleClient_LockoutGuardsRunBeforeCeilings(t *testing.T) {
 			serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-					`{"authorizationCodeEnabled":false,"clientCredentialsEnabled":true}`,
+					`{"authorizationCodeEnabled":false,"clientCredentialsEnabled":true,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 					granularScopeOfClients)
 				HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -446,7 +446,7 @@ func TestAdminConsoleClient_LockoutGuardsRunBeforeCeilings(t *testing.T) {
 			serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-					`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":false}`,
+					`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":false,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 					granularScopeOfClients)
 				HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -552,7 +552,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
-			`{"tokenExpirationInSeconds":300,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"}`,
+			`{"tokenExpirationInSeconds":300,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"}`,
 			"authserver:manage")
 		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 		HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
@@ -624,7 +624,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/oauth2-flows",
-			`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true}`,
+			`{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true,"pkceRequired":null,"implicitGrantEnabled":null,"resourceOwnerPasswordCredentialsEnabled":null}`,
 			"authserver:manage")
 		HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
 
@@ -665,7 +665,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/tokens",
-			`{"tokenExpirationInSeconds":300,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"}`,
+			`{"tokenExpirationInSeconds":300,"refreshTokenOfflineIdleTimeoutInSeconds":0,"refreshTokenOfflineMaxLifetimeInSeconds":0,"includeOpenIDConnectClaimsInAccessToken":"default","includeOpenIDConnectClaimsInIdToken":"default"}`,
 			"authserver:manage")
 		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
 		HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)

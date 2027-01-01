@@ -26,7 +26,7 @@ const clientTimeout = 10 * time.Second
 // maxResponseBytes is the ceiling on the public settings answer. 1 MiB, the same value as
 // apiclient's ceiling, oauthclient.MaxTokenResponseBytes and the session wire's, declared here
 // because apiclient's is unexported and this package does not reach into the admin API client
-// for a number (#441). The answer is four short fields, so anything near it is a peer replying
+// for a number (#441). The answer is a small object, so anything near it is a peer replying
 // with something absurd, and it is refused rather than cut by boundedread.Read.
 const maxResponseBytes = 1 << 20
 
@@ -72,7 +72,7 @@ func (c *Client) URL() string {
 
 // GetPublicSettings fetches public settings from the unauthenticated /api/public/settings endpoint.
 // No access token is required for this call.
-// Returns only safe-to-share settings: appName, smtpEnabled, issuer, the console's brand. The issuer is
+// Returns api.PublicSettingsResponse, which holds only values safe to share with anyone. The issuer is
 // already served anonymously at /.well-known/openid-configuration, which OIDC Discovery
 // section 3 requires, so carrying it here discloses nothing new (#285).
 //

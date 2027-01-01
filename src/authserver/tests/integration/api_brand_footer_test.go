@@ -82,9 +82,9 @@ func TestAPIBrandFooter_StoredReadAndWrittenBackUnchanged(t *testing.T) {
 	rewritten.UpdatedAt = stored.UpdatedAt
 	assert.Equal(t, stored, rewritten, "a brand read and written back is unchanged")
 
-	// An update that leaves the four out removes them.
+	// Clearing footer links and support contact sends explicit empty values (#1318).
 	status, body, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		brandBody(map[string]any{"name": read["name"], "appearance": "auto", "theme": "guava"}))
+		brandPutBody(map[string]any{"name": read["name"], "appearance": "auto", "theme": "guava"}))
 	require.Equal(t, http.StatusOK, status, "update: %v", body)
 	assert.Equal(t, []any{}, body["brand"].(map[string]any)["footerLinks"])
 	assert.Empty(t, body["brand"].(map[string]any)["supportPhone"])
@@ -99,52 +99,69 @@ func TestAPIBrandFooter_Refusals(t *testing.T) {
 	_, created := keepDefaultBrand(t)
 	other := createBrandOverAPI(t, accessToken, created, brandName("Other"), "auto", "blueberry")
 
-	with := func(edit func(map[string]any)) map[string]any {
-		body := footerBrandBody(brandName("New"))
+	with := func(base func(map[string]any) map[string]any, edit func(map[string]any)) map[string]any {
+		body := base(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "guava",
+			"footerLinks": []any{
+				map[string]any{"url": "https://acme.example/privacy", "label": " Privacy ", "labels": map[string]any{
+					"en": "Privacy notice", "de": "Datenschutz", "es": "Privacidad", "fr": "Confidentialité",
+					"id": "Privasi", "it": "Riservatezza", "pl": "Prywatność", "pt-BR": "Privacidade", "ru": "Конфиденциальность", "sw": "Faragha", "ja": "プライバシー", "ko": "개인정보", "hi": "गोपनीयता", "ar": "الخصوصية", "zh-Hans": "隐私"}},
+				map[string]any{"url": "https://status.acme.example", "label": "Status", "labels": map[string]any{"de": "  "}},
+				map[string]any{"url": "https://acme.example", "label": "Acme & Co"},
+			},
+			"supportEmail": " help+desk%2@acme.example ",
+			"supportUrl":   "https://help.acme.example/contact",
+			"supportPhone": "+44 (20) 7946-0958",
+		})
 		edit(body)
 		return body
 	}
 	link := func(b map[string]any, i int) map[string]any { return b["footerLinks"].([]any)[i].(map[string]any) }
 	refusals := []struct {
 		name, code, field, description string
-		body                           map[string]any
+		edit                           func(map[string]any)
 	}{
 		{"a fourth link", "handler.brand.footer_links_too_many", "/footerLinks/3", "A brand has at most 3 footer links.",
-			with(func(b map[string]any) {
+			func(b map[string]any) {
 				b["footerLinks"] = append(b["footerLinks"].([]any), map[string]any{"url": "https://acme.example/terms", "label": "Terms"})
-			})},
+			}},
 		{"a label of 41 characters", "handler.brand.footer_link_label_too_long", "/footerLinks/2/label",
 			"The label of link 3 cannot exceed 40 characters.",
-			with(func(b map[string]any) { link(b, 2)["label"] = strings.Repeat("ü", 41) })},
+			func(b map[string]any) { link(b, 2)["label"] = strings.Repeat("ü", 41) }},
 		{"a language that is not built in", "handler.brand.footer_link_language_invalid", "/footerLinks/1/labels/nl",
 			"Link 2 has a label for nl, which is not a built-in language.",
-			with(func(b map[string]any) { link(b, 1)["labels"] = map[string]any{"nl": "Status"} })},
+			func(b map[string]any) { link(b, 1)["labels"] = map[string]any{"nl": "Status"} }},
 		{"a language label with an angle bracket", "handler.brand.footer_link_language_label_angle_brackets", "/footerLinks/0/labels/pt-BR",
 			"The pt-BR label of link 1 cannot contain the characters < or >.",
-			with(func(b map[string]any) { link(b, 0)["labels"] = map[string]any{"pt-BR": "<b>Privacidade</b>"} })},
+			func(b map[string]any) { link(b, 0)["labels"] = map[string]any{"pt-BR": "<b>Privacidade</b>"} }},
 		{"an http: URL", "handler.brand.footer_link_url_invalid", "/footerLinks/1/url",
 			"The URL of link 2 must start with https:// and name a site, with no user name or password.",
-			with(func(b map[string]any) { link(b, 1)["url"] = "http://status.acme.example" })},
+			func(b map[string]any) { link(b, 1)["url"] = "http://status.acme.example" }},
 		{"a URL with a user name", "handler.brand.footer_link_url_invalid", "/footerLinks/0/url",
 			"The URL of link 1 must start with https:// and name a site, with no user name or password.",
-			with(func(b map[string]any) { link(b, 0)["url"] = "https://acme.com@other.example" })},
+			func(b map[string]any) { link(b, 0)["url"] = "https://acme.com@other.example" }},
 		{"a URL of 257 characters", "handler.brand.footer_link_url_too_long", "/footerLinks/2/url",
 			"The URL of link 3 cannot exceed 256 characters.",
-			with(func(b map[string]any) { link(b, 2)["url"] = "https://acme.example/" + strings.Repeat("a", 236) })},
+			func(b map[string]any) { link(b, 2)["url"] = "https://acme.example/" + strings.Repeat("a", 236) }},
 		{"a support address of the wrong shape", "handler.brand.support_email_invalid", "",
 			"Enter a valid support email address.",
-			with(func(b map[string]any) { b["supportEmail"] = "help@acme" })},
+			func(b map[string]any) { b["supportEmail"] = "help@acme" }},
 		{"an http: support page", "handler.brand.support_url_invalid", "",
 			"The support page URL must start with https:// and name a site, with no user name or password.",
-			with(func(b map[string]any) { b["supportUrl"] = "http://help.acme.example" })},
+			func(b map[string]any) { b["supportUrl"] = "http://help.acme.example" }},
 		{"a phone number with no country code", "handler.brand.support_phone_invalid", "",
 			"Enter the support phone number in international format: + and the country code, then the number, at most 15 digits in all, such as +44 20 7946 0958.",
-			with(func(b map[string]any) { b["supportPhone"] = "020 7946 0958" })},
+			func(b map[string]any) { b["supportPhone"] = "020 7946 0958" }},
 	}
 	for _, c := range refusals {
-		for _, write := range []struct{ method, path string }{{http.MethodPost, brandsPath}, {http.MethodPut, brandPath(other, "")}} {
+		for _, write := range []struct {
+			method, path string
+			base         func(map[string]any) map[string]any
+		}{
+			{http.MethodPost, brandsPath, brandBody},
+			{http.MethodPut, brandPath(other, ""), brandPutBody},
+		} {
 			t.Run(write.method+" "+c.name, func(t *testing.T) {
-				status, body, _ := brandCall(t, accessToken, write.method, write.path, c.body)
+				status, body, _ := brandCall(t, accessToken, write.method, write.path, with(write.base, c.edit))
 				assert.Equal(t, http.StatusBadRequest, status)
 				assert.Equal(t, c.code, body["error_code"])
 				assert.Equal(t, c.description, body["error_description"])
@@ -186,7 +203,7 @@ func TestAPIBrandFooter_ChangesAreAudited(t *testing.T) {
 		auditRows(t, accessToken, "created_brand", requestID))
 
 	_, _, requestID = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""),
-		brandBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum",
+		brandPutBody(map[string]any{"name": name, "appearance": "dark", "theme": "plum",
 			"footerLinks":  []any{map[string]any{"url": "https://acme.example/terms", "label": "Terms"}},
 			"supportEmail": "support@acme.example"}))
 	assert.Equal(t, []map[string]any{{"brand_id": float64(id), "brand_name": name, "appearance": "dark",

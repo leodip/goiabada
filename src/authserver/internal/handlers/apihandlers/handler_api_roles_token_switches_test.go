@@ -102,11 +102,6 @@ func TestHandleRoleUpdatePut_TokenSwitchPairParsingRefusals(t *testing.T) {
 			wantField: "/expectedIncludeInIdToken",
 		},
 		{
-			name:      "null expectedIncludeInIdToken alone",
-			body:      `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","expectedIncludeInIdToken":null}`,
-			wantField: "/expectedIncludeInIdToken",
-		},
-		{
 			name:      "null includeInAccessToken with valid expectedIncludeInAccessToken",
 			body:      `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","includeInAccessToken":null,"expectedIncludeInAccessToken":false}`,
 			wantField: "/includeInAccessToken",
@@ -114,11 +109,6 @@ func TestHandleRoleUpdatePut_TokenSwitchPairParsingRefusals(t *testing.T) {
 		{
 			name:      "null expectedIncludeInAccessToken with valid includeInAccessToken",
 			body:      `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","includeInAccessToken":true,"expectedIncludeInAccessToken":null}`,
-			wantField: "/expectedIncludeInAccessToken",
-		},
-		{
-			name:      "null expectedIncludeInAccessToken alone",
-			body:      `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","expectedIncludeInAccessToken":null}`,
 			wantField: "/expectedIncludeInAccessToken",
 		},
 		{

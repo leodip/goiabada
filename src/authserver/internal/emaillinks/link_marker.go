@@ -67,7 +67,7 @@ const (
 )
 
 // continuationIDLength matches the length of the codes both flows email
-// (GenerateSecurityRandomString(32)), which over that 65-character alphabet is far
+// (securerandom.String(32)), which over that 65-character alphabet is far
 // more entropy than this value needs. It is not guessed at: nobody outside the
 // session ever sees it, and it authorizes nothing on its own.
 const continuationIDLength = 32
@@ -111,10 +111,9 @@ type LinkMarker struct {
 	//
 	// No rule about WRITING the slot can do that job, because the retarget happens to a
 	// page that is already rendered: the marker can be replaced legitimately once it
-	// expires, and the reset form otherwise carries nothing identifying it while every
-	// reset form in a browser posts to the identical clean URL. The reset POST is what
-	// checks it. Activation carries no id anywhere, because its continuation is the
-	// browser following a 303 with no page in between (#112).
+	// expires, and the form otherwise carries nothing identifying it while every
+	// form in a browser posts to the identical clean URL. The reset POST and the
+	// activation POST both check it (#112).
 	ContinuationID string `json:"continuationId"`
 }
 
@@ -222,8 +221,8 @@ func SaveLinkMarker(httpSession markerSessionStore, w http.ResponseWriter, r *ht
 // Exactly one of the three results is set. A rejection is an ordinary outcome the
 // caller audits and renders indistinguishably; an error is a genuine server fault,
 // which keeps its stack trace and keeps alerting rather than being answered as a bad
-// link. A value that will not unmarshal is a fault, not a miss: the session cookie is
-// encrypted and signed, so nobody outside this process can put one there.
+// link. A value that will not unmarshal is a fault, not a miss: the session's data is
+// an encrypted row only this server writes.
 func GetLinkMarker(httpSession markerSessionStore, r *http.Request,
 	want LinkMarkerFlow) (*LinkMarker, LinkMarkerRejection, error) {
 
@@ -244,8 +243,8 @@ func GetLinkMarker(httpSession markerSessionStore, r *http.Request,
 // "is this slot occupied at all", because the thing it must not do is overwrite another
 // continuation, and another continuation of the other flow is still another continuation.
 //
-// A value that will not unmarshal is a fault rather than an empty slot: the session
-// cookie is encrypted and signed, so nobody outside this process can put one there.
+// A value that will not unmarshal is a fault rather than an empty slot: the session's
+// data is an encrypted row only this server writes.
 func decodeLinkMarker(values map[string]any) (*LinkMarker, error) {
 	jsonData, ok := values[sessionkeys.LinkMarker].(string)
 	if !ok {

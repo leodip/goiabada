@@ -190,7 +190,8 @@ func TestHandleBrandPost_SendsTheFooterTheFormHolds(t *testing.T) {
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(footerForm(nil))))
 	require.NotNil(t, apiClient.updated)
-	assert.Nil(t, apiClient.updated.FooterLinks, "no links, sent as null")
+	assert.NotNil(t, apiClient.updated.FooterLinks, "no links, sent as [] rather than null")
+	assert.Empty(t, apiClient.updated.FooterLinks)
 }
 
 // A refused form is drawn again with its links in the order they were sent, empty rows last, so the

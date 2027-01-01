@@ -6,8 +6,8 @@
 // back from a challenge that refuses every sign-in, the administrators' included (#642 decision
 // 11), restores both deployment sign-in method levels to the registry defaults when stored
 // choices become unusable (#1110 decision 7), and registers the configured admin console's
-// redirect URI and sign-out redirect URI on admin-console-client when missing, the way back from a
-// changed console URL (#738).
+// redirect URI, sign-out redirect URI and account return URI on admin-console-client when missing,
+// the way back from a changed console URL (#738).
 //
 // The command's authority is the database credentials it is run with, which is what makes it
 // trustworthy: whoever holds them already controls the instance. Run refuses an unknown or

@@ -253,8 +253,8 @@ func TestMain_RefusesAStrayArgumentBeforeOpeningAnything(t *testing.T) {
 	assert.Equal(t, `unknown command "migrat": run goiabada-authserver [flags] with no command `+
 		`to start the server, goiabada-authserver [flags] migrate version, or `+
 		`goiabada-authserver [flags] migrate to <version>, to manage the schema, `+
-		`goiabada-authserver [flags] recover --email <address> [flags], to restore sign-in for `+
-		`one user, goiabada-authserver [flags] reencrypt, to move every stored secret to the `+
+		`goiabada-authserver [flags] recover --email <address> | --username <name> | <a repair that names no user> [flags], `+
+		`to restore sign-in or repair settings, goiabada-authserver [flags] reencrypt, to move every stored secret to the `+
 		`current data key, goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel>, `+
 		`to rotate the admin console client secret, or goiabada-authserver healthcheck, alone, to check the running `+
 		`server's health; the server's flags go before the command`+"\n", stderr)

@@ -74,7 +74,7 @@ func NewID() string {
 
 // IsWellFormedID reports whether id has the length and the alphabet NewID produces. It is the shape
 // check for an id that arrives from outside the session and is only ever echoed back into a link,
-// as the registration page does with the one its "Register" link carried: a value of any other shape
+// as the registration page does with the one its "Create an account" link carried: a value of any other shape
 // is dropped rather than repeated into a page (#246, #437). It says nothing about whether the id
 // names a ceremony that exists.
 func IsWellFormedID(id string) bool {

@@ -39,8 +39,8 @@ const (
 //
 // It is the nist password policy's rule, which the same seed installs for every other password:
 // beside the bounds, a password on the list of commonly used passwords is refused, and so is the
-// admin email, its local part or the app name, or a simple derivative of them, the words the seed
-// writes beside it, which each caller hands in (#550 decisions 6 and 7).
+// admin email, its local part, any admin username or the app name, or a simple derivative of them,
+// the words the seed writes beside it, which each caller hands in (#550 decisions 6 and 7).
 func Check(password, adminEmail, appName string, usernames ...string) error {
 	if password == "" {
 		return errs.Errorf("it is empty, and the first administrator needs a password of at least %d characters",

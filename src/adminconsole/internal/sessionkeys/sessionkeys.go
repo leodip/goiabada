@@ -2,20 +2,24 @@
 // sign-in handshake. Every value here is stored data. Request-scoped values are not session keys
 // and live in reqctx (#440).
 //
-// Three name entries in the admin console's own browser session, written and read by this process
-// alone: the authenticated-session key with the access token's recorded expiry beside it, and the
-// signed-in user's page language. A live session carries these spellings, so renaming one of the
-// first two signs every administrator out at deploy, and renaming the third puts every signed-in
+// The signed-in session keys are written and read by this process alone: the authenticated-session
+// key with the access token's recorded expiry beside it, the signed-in user's page language, and
+// the session-ended return path. A live session carries these spellings, so renaming JWT or its
+// expiry signs every administrator out at deploy, and renaming PageLanguage puts every signed-in
 // user on Automatic until they sign in again, save their own user Profile page, or return from the
-// launched Profile card. The
-// auth server stores that session server-side but never opens it, so there is nothing for the two
-// binaries to agree on beyond the session's name, which core/builtin declares (#385).
+// launched Profile card. The pending confirmation-draft keys (RolePermissionsDrafts,
+// RememberBrowserSettingsDrafts, SignInMethodsSettingsDrafts) and the account-card launch keys
+// (AccountLaunchState, AccountLaunchCard, AccountLaunchReturnTo) also live in the session;
+// renaming one loses only what is pending. The auth server stores that session server-side but
+// never opens it, so there is nothing for the two binaries to agree on beyond the session's name,
+// which core/builtin declares (#385).
 //
-// The other six name the values the OAuth ceremony carries between the authorize redirect and the
-// callback. Since #620 they ride in the sealed handshake cookie rather than the session, so
-// renaming one fails only the sign-ins in flight at the deploy. They stay declared here because
-// they key the sealed map, and because the callback deletes the stale copies a session written
-// before #620 can still hold.
+// The sealed-handshake keys (State, Nonce, RedirectURI, CodeVerifier, RedirectBack,
+// RequestedScope, ExpectedSubject, and SafeMode) name the values the OAuth ceremony carries
+// between the authorize redirect and the callback. Since #620 they ride in the sealed handshake
+// cookie rather than the session, so renaming one fails only the sign-ins in flight at the deploy.
+// They stay declared here because they key the sealed map, and because the callback deletes the
+// stale copies a session written before #620 can still hold.
 //
 // SafeMode is in both: the handshake carries it to the callback, which writes it into the session
 // (#816 decision 2). Renaming it takes the sessions in safe mode at the deploy out of it.

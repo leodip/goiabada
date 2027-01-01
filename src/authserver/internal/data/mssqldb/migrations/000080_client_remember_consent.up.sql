@@ -2,7 +2,7 @@
 -- same number for what the column means, why it defaults to off and why the backfill turns it on
 -- for every confidential client alone.
 --
--- The default constraint is NAMED so the down migration can drop it by name before the column,
+-- The default constraint is NAMED so a later migration can drop it by name before the column,
 -- for the reason 000029 gives.
 ALTER TABLE [clients] ADD [remember_consent] BIT NOT NULL
     CONSTRAINT [df_clients_remember_consent] DEFAULT 0;

@@ -6,8 +6,7 @@
 -- width-sensitive collation every string column here carries since 000040.
 --
 -- The default constraints are NAMED for the reason 000031 gives: SQL Server refuses to drop a column
--- while a default constraint depends on it, so the down migration drops each constraint by name
--- first.
+-- while a default constraint depends on it, so a later migration needs known names to drop first.
 ALTER TABLE [clients] ADD [privacy_policy_url] NVARCHAR(256) COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NOT NULL
     CONSTRAINT [df_clients_privacy_policy_url] DEFAULT '';
 ALTER TABLE [clients] ADD [terms_of_service_url] NVARCHAR(256) COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NOT NULL

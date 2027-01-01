@@ -223,13 +223,11 @@ func (c *TokenClient) ClientCredentials(ctx context.Context, scope string) (*oau
 // needs, so an administrator locked out by it has no page to fix it from. The route back in is
 // direct SQL, which is not discoverable from "answered 400" (#266).
 //
-// How a deployment reaches it, now that the client this authenticates as is the constant the
-// seeder writes rather than configuration (#285): both things migration 000035 provisions on
-// that client are editable from the admin console afterwards. An administrator can turn the
-// client credentials flow off on `admin-console-client`, or take the browser-sessions
-// permission away from it, and the next token request is refused. The two codes below are the
-// two ways the endpoint says which one happened: unauthorized_client when client credentials
-// is off, invalid_scope when the permission is gone.
+// How a deployment reaches it: the Admin API refuses to turn the client credentials flow off on
+// `admin-console-client` or to take its browser-sessions permission away (#1033), so this is a row
+// left that way before those refusals or changed by direct SQL. The two codes below are the two
+// ways the endpoint says which one happened: unauthorized_client when client credentials is off,
+// invalid_scope when the permission is gone.
 //
 // The remedy sentence is attached to exactly those two codes rather than to every refusal,
 // because a server_error or a gateway's 502 is not a provisioning fault and telling an operator

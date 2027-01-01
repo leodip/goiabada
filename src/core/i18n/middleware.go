@@ -138,7 +138,7 @@ func Locale(uiLocalesReader UILocalesReader) func(http.Handler) http.Handler {
 
 // ResolveRequestLocale attaches a tentative localizer to ctx from the request
 // alone: ?ui_locales, then Accept-Language, then English. It is exactly what
-// Locale does when authHelper is nil.
+// Locale does when uiLocalesReader is nil.
 //
 // It exists for a middleware that answers a request before Locale has
 // run and so has no localizer to reach for. httpmw.CSRF is the case: it is

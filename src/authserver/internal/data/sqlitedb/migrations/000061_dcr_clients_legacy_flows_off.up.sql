@@ -18,9 +18,6 @@
 -- tells it from a client an administrator created, so this can't reach it; the 1.7.0 release notes
 -- ask operators who ran dynamic client registration before 000029 to find such clients and turn
 -- both flows off on them by hand.
---
--- The down migration changes nothing: once applied, an off written here can't be told from one an
--- administrator saved since.
 UPDATE clients SET implicit_grant_enabled = 0
  WHERE created_via_dcr = 1 AND implicit_grant_enabled IS NULL;
 

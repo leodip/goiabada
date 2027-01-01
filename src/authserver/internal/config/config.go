@@ -183,7 +183,8 @@ const (
 	defaultConnMaxIdleTime = 5 * time.Minute
 )
 
-// The HTTP and HTTPS listeners' defaults, for a variable unset or empty. The healthcheck command
+// The listeners' defaults: a host's for a variable that is unset (an empty one turns the listener
+// off), a port's for one unset or empty. The healthcheck command
 // reads the same variables without loading the configuration, from these same defaults, so the
 // listener it asks is the one the server listens on (#808).
 const (
@@ -349,13 +350,15 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	// The pool flags parse as the flag package reads an integer or a duration; their ranges, and
 	// the one rule between two of them, are held here, in the same line as the variables' (#394).
 	// So is the TLS mode's flag, and the CA file is read here, once, with libpq's variables
-	// refused beside it (#502). Under `migrate` and `recover` those two wait for the subcommand's
-	// own parse, which reads the file of the configuration it runs with: a --db-* flag after the
-	// subcommand can change the engine, the mode or the file they are checked against (#498).
+	// refused beside it (#502). Under `migrate`, `recover`, `reencrypt`, and
+	// `rotate-admin-console-secret`, those two wait for the subcommand's own parse, which reads
+	// the file of the configuration it runs with: a --db-* flag after the subcommand can change
+	// the engine, the mode or the file they are checked against (#498, #1320).
 	checkDatabaseFlags(fs, &c.Database, &malformed)
 
 	// The three base URLs are held to core/baseurl's rule on the value the parse left, whichever
-	// side supplied it, and before `migrate`, `recover` and `reencrypt` as well: a trailing slash
+	// side supplied it, and before `migrate`, `recover`, `reencrypt` and
+	// `rotate-admin-console-secret` as well: a trailing slash
 	// doubles slashes on advertised endpoints, and a query, fragment or user info would otherwise
 	// surface only after opening the database (#713). An empty internal base URL stays the default
 	// meaning the public URL.
@@ -365,16 +368,17 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	}
 	checkBaseURL("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL, &malformed)
 
-	if len(c.Args) == 0 || (c.Args[0] != "migrate" && c.Args[0] != "recover") {
+	if !defersServerOnlyChecks(c.Args) {
 		checkDatabaseTLS(&c.Database, &malformed)
 
 		// The first start registers the admin console's redirect URI and sign-out redirect URI
 		// from its URL, and either one that is plain http off loopback receives nothing, so a
 		// server started with one would lock its administrators out with nothing to say why. Refused
 		// here, before the database is opened, so the refusal changes nothing and the line can
-		// give the order of the move. `migrate` never reads the console URL, and `recover` checks
-		// it only when `--register-admin-console-uris` asks for it so other recovery actions never
-		// wait on it (#590, #738).
+		// give the order of the move. `migrate`, `reencrypt`, and `rotate-admin-console-secret`
+		// never read the console URL, and `recover` checks it only when
+		// `--register-admin-console-uris` asks for it so other recovery actions never wait on it
+		// (#590, #738, #1320).
 		if loopback.IsPlainHTTPOff(c.AdminConsole.BaseURL) {
 			malformed.addLine(baseURLSettingPrefix("GOIABADA_ADMINCONSOLE_BASEURL", "--adminconsole-baseurl", c.AdminConsole.BaseURL) +
 				"plain http on a host other than 127.0.0.1, [::1] or localhost, where the admin console cannot sign in; " +
@@ -425,6 +429,21 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	return c, nil
 }
 
+// defersServerOnlyChecks reports whether args begins with one of the four database subcommands
+// that parse their own --db-* flags (checking database TLS after that parse) and never require an
+// HTTPS admin console base URL upfront (#1320).
+func defersServerOnlyChecks(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "migrate", "recover", "reencrypt", "rotate-admin-console-secret":
+		return true
+	default:
+		return false
+	}
+}
+
 // registerFlags registers every flag of the server's command line on fs, each writing into c and
 // defaulting to the value c already holds, except the three base-URL flags, which bind to baseURLs
 // with their static safe defaults so flag usage printed before validation never leaks an
@@ -462,7 +481,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs
 
 	// Admin console: the two values this process reads, and nothing else. A flag the binary
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
-	// something -- so -adminconsole-log-level and the twelve others beside it are not
+	// something -- so the admin console's other flags, -adminconsole-log-level among them, are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
 	fs.StringVar(&baseURLs.adminConsoleBaseURL, "adminconsole-baseurl", defaultAdminConsoleBaseURL, "Goiabada admin console base URL")
 	fs.Var(secretStringFlag{&c.AdminConsole.OAuthClientSecret}, "adminconsole-oauth-client-secret", "OAuth client_secret used by admin console (confidential client)")

@@ -195,7 +195,7 @@ func TestDeleteWebOrigin(t *testing.T) {
 // the only one that can tell whether the real query works at all.
 //
 // The two cases that are not the happy path are the ones that matter, per
-// testing.md section 4. A miss must be a clean false with no error, since an
+// docs/development/testing.md. A miss must be a clean false with no error, since an
 // error mistaken for absence and absence mistaken for an error are both silent
 // here. And a query failure must be an ERROR rather than a benign false: false
 // fails closed with nothing explaining why, and the one-character variant that

@@ -1,4 +1,4 @@
-// Package revocation invalidates what the auth server issued. Callers enter through seven *Tx
+// Package revocation invalidates what the auth server issued. Callers enter through eight *Tx
 // operations, each of which opens its own transaction through RunInTransaction or, where a
 // family record can lose its key to a concurrent containment, RunInTransactionRetryingConflict:
 // RevokeUserAuthStateTx, which advances a user's authentication generation, purges the user's
@@ -6,6 +6,8 @@
 // refresh tokens it authorized, at every credential change;
 // TerminateUserSessionTx (and TerminateUserSessionWithHooksTx for callers that lock and re-check
 // policy on the same transaction), which ends one session and the grants issued under it;
+// EndClientPartTx, which takes one client off a session at a hinted sign-out and revokes that
+// client's session-bound grants from it;
 // RevokeOnAuthCodeReuseTx, the answer to a redeemed code presented again;
 // RevokeClientGrantsTx, for a client that no longer has to authenticate;
 // DisconnectClientTx (and DisconnectClientWithHooksTx for callers that lock and re-check policy

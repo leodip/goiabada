@@ -14,9 +14,8 @@
 -- BOOLEAN on visible_to_all_clients maps directly to parityBool with no schema parity allowlist
 -- entry.
 --
--- This migration is the rollback floor (migrator.RollbackFloor = 107), so no .down.sql is kept:
--- stepping back would drop visible_to_all_clients and roles_visible_clients and erase visibility
--- restrictions.
+-- At or below migrator.RollbackFloor, so no .down.sql is kept: stepping back would drop
+-- visible_to_all_clients and roles_visible_clients and erase visibility restrictions.
 ALTER TABLE roles ADD COLUMN visible_to_all_clients BOOLEAN NOT NULL DEFAULT 1;
 
 CREATE TABLE roles_visible_clients (

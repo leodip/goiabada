@@ -122,7 +122,7 @@ Every endpoint that authenticates its calling client (RFC 6749 section 2.3) does
   introspection endpoint. Goiabada generates every secret with `securerandom.String(60)`, about 361
   bits, far past the 2^-128 guessing bound RFC 6749 section 10.10 sets for credentials not handled
   by end users, and one an administrator sets must also be at least 60 characters
-  (`validateClientSecret`). A limit counted by client would protect nothing those secrets don't,
+  (`clientsecret.ValidateSecret`). A limit counted by client would protect nothing those secrets don't,
   and would let anyone who knows a confidential client's identifier, which every authorization
   request of a client signing users in carries, have its right secret refused and stop its users'
   sign-ins and refreshes. That departs from section 2.3.1's brute-force MUST, knowingly (#707)
@@ -131,7 +131,8 @@ Every endpoint that authenticates its calling client (RFC 6749 section 2.3) does
 Every access token, from every grant, is an RFC 9068 JWT access token.
 - One finishing step, `issuance.finishAccessToken`, ends every grant's access token, the client
   credentials grant's included: it writes the claims every access token carries (`iss`,
-  `client_id`, `iat`, `nbf`, `jti`, `typ`, `exp`, `scope`), sets the JOSE header
+  `client_id`, `client_internal_id`, `iat`, `nbf`, `jti`, `typ`, `exp`, `scope`, and, with an
+  `authserver:` scope of generation 1, `authserver_permissions_generation`), sets the JOSE header
   `typ: at+jwt` (`issuance.AccessTokenHeaderType`) and signs it. Each grant's builder decides only
   `sub`, `aud` and, for a user's grant, the claims of the sign-in. ID and refresh tokens keep the
   library's `JWT` header. The `typ: Bearer` claim stays on every access token, bound or not. A
@@ -465,7 +466,7 @@ A client ends one of its grants by sending a token of it.
   The gate is shared across access and refresh tokens and callers: changing public client
   identifiers, tokens or hints cannot reset it. Every request is still refused and counted;
   successful revocations are audited independently
-- Revocation: `revocation.RevokeGrantTx`, the sixth operation, records the family under
+- Revocation: `revocation.RevokeGrantTx` records the family under
   `client_revoked` and revokes every member in one transaction; `revoked_grant` is written after the
   commit. It ends no session and no other grant
 - A revocable access token without `grant_id` (client credentials, implicit) is revoked by its jti:
@@ -700,7 +701,7 @@ Legacy flow returning tokens directly in redirect URI fragment. **Deprecated in 
 - Disabled by default. Enable via `Settings.ImplicitFlowEnabled` or `Client.ImplicitGrantEnabled`;
   existing implicit-flow access tokens are also refused by `liveness.AccessToken` while the
   client's resolved implicit setting is off (#968)
-- Security risk: Tokens exposed in browser history/Referer headers
+- Security risk: Tokens exposed in browser history and to every script on the page
 - Implementation: `handler_auth_issue.go`, `authflow/issuance.go`, `issuance/grant_implicit.go`,
   `protocolvalidation/authorize_validator.go`
 
@@ -808,13 +809,14 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | State | Assigned by | When |
 |---|---|---|
 | `requires_level_1` | `authflow.Authorization`, `authflow.AccountCeremony` | four authorization conditions (a deferred error is parked; `prompt=login`; `id_token_hint` names another user; no valid session), or an internal account ceremony starting fresh (no live owned session, `ExpectedSubject` mismatch, disabled user, Delete Account `AccountFlowID != ""`, or stale `auth_time`) (#1275) |
-| | `authflow.Level1Completion`, `authflow.Level2Selection`, `authflow.OTPPrompt`, `authflow.OTPSubmission`, `authflow.RecoveryCodesPrompt`, `authflow.RecoveryCodesContinuation`, `authflow.KeepSignedInPrompt`, `authflow.KeepSignedInSubmission` | level 1 proof no longer stands (`checkStepProof`, `authflow/step_proof.go`): resolves the request's active deployment policy first (`ResolveUsablePolicy`, returning `ErrUnusablePolicy` for a generic 500 when either usable primary list is empty); for a session-backed ceremony (`!Level1AuthCompleted`) the browser's session is gone, foreign or invalid (with `max_age`), or for any ceremony the user's authentication generation moved on, or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), or any freshly proved method (`FreshLevel1Method`, `FreshLevel2Method`) is no longer accepted under the active policy (`method_disallowed`), through `Restart()` (#945, #1167, #1109, #1110) |
+| | `authflow.Level1Completion`, `authflow.Level2Selection`, `authflow.OTPPrompt`, `authflow.OTPSubmission`, `authflow.RecoveryCodePrompt`, `authflow.RecoveryCodeSubmission`, `authflow.RecoveryCodesPrompt`, `authflow.RecoveryCodesContinuation`, `authflow.KeepSignedInPrompt`, `authflow.KeepSignedInSubmission` | level 1 proof no longer stands (`checkStepProof`, `authflow/step_proof.go`): resolves the request's active deployment policy first (`ResolveUsablePolicy`, returning `ErrUnusablePolicy` for a generic 500 when either usable primary list is empty); for a session-backed ceremony (`!Level1AuthCompleted`) the browser's session is gone, foreign or invalid (with `max_age`), or for any ceremony the user's authentication generation moved on, or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), or any freshly proved method (`FreshLevel1Method`, `FreshLevel2Method`) is no longer accepted under the active policy (`method_disallowed`), through `Restart()` (#945, #1167, #1109, #1110) |
+| | `authflow.PasswordPrompt`, `authflow.PasswordSubmission` | password no longer accepted at level 1 by the active policy (`method_disallowed`), through `Restart()` |
 | | `authflow.LegalAcceptance`, `authflow.ConsentPrompt`, `authflow.ConsentSubmission` | bound proof no longer stands (`checkBoundStepProof`, `authflow/step_proof.go`): resolves the active policy first, then checks that the browser's session is live and owned (without `max_age`), the user's authentication generation matches (the 30-minute level-1 proof cap no longer applies once recorded in a session), and any freshly proved method remains accepted under the active policy (`method_disallowed`), through `Restart()` (#945, #1109, #1110) |
 | | `authflow.Completion` | no reusable session and `!Level1AuthCompleted`, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's level-2 evidence no longer stands under the active policy and generation (`Level2Evidence.StandsForWithRegistry`), or a fresh level-1/level-2 proof is disallowed under the active policy (`beforeBindingFreshProofDisallowed` / `ErrFreshProofDisallowed`), or for a fresh level-1 ceremony (`Level1AuthCompleted`) its `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`, #945, #1109, #1110), checked before any session is bound and again by the session write under lock (restart route 1, through `Restart()`) |
 | | `authflow.Issuance` | bound session gone, expired or foreign, or the user's authentication generation moved on since the ceremony authenticated, or the ceremony's level-2 evidence no longer stands under the active policy and generation, or a fresh proof is disallowed under the active policy (`sessionFreshProofDisallowed`), checked again by the issuer, or the ceremony's level claims a second factor its methods do not name (#199), or late remembered-browser permission loss on a marked optional code (entry, cookie, bound snapshot, or policy no longer standing under lock, #1172 decision 8), and not `prompt=none` (restart route 2, through `Restart()`) |
 | `level1_choice` | `authflow.Level1Selection` | several usable level-1 methods, awaiting an explicit button on the shared form |
 | `level1_password` | `authflow.Level1Selection` | password is the only usable level-1 method |
-| `level1_password_completed` | `authflow.PasswordProof` | Go constant `AuthStateLevel1Completed` (wire value `level1_password_completed`, written by `RecordLevel1Verified`, also recording `FreshLevel1Method`): a first-level proof verified — today a password verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`, gated by active policy and `MethodAccountNeedsMet`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` or `level1_choice` and active settings accept `pwd` (`accounthandlers.carryOnSignIn`, #622, #812, #1109, #1110) |
+| `level1_password_completed` | `authflow.PasswordProof` | Go constant `AuthStateLevel1Completed` (wire value `level1_password_completed`, written by `RecordLevel1Verified`, also recording `FreshLevel1Method`): a first-level proof verified — today a password verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`, gated by active policy and `MethodAccountNeedsMet`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot your password? link named while the browser holds it at `level1_password` or `level1_choice` and active settings accept `pwd` (`accounthandlers.carryOnSignIn`, #622, #812, #1109, #1110) |
 | `level1_existing_session` | `authflow.Authorization`, `authflow.AccountCeremony` | valid session, hint matches, user enabled (and for internal account ceremonies, `Freshness.Recent` holds and only a `remembered_browser` or ACR gap remains). Password entry is skipped and `/auth/level1completed` accepts this state directly (#1275) |
 | `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, a required second proof excluded by client or deployment policy, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
 | | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, clears `RememberBrowserSpent`, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer; or locked optional reuse declined for an adopted marked session (`requireStepUpForDeniedReuse`, #1172 decision 6) |
@@ -849,7 +851,7 @@ reads them first too), then loads the ceremony and gates its state as below. It 
 boundary's `loadAuthContext`, the ceremony the request names, through the one rule
 `ceremony.RequestedID`: the `ceremony` query parameter on a GET, built into every redirect between
 steps by `stepRedirect`, and the `ceremonyId` form field on a POST. A browser holding no ceremony at
-all goes to the account page. An id missing, or naming a ceremony the browser does not hold while it
+all goes to the Account Hub, or gets the "no longer active" page, 400, while the hub is off. An id missing, or naming a ceremony the browser does not hold while it
 holds others, gets the "no longer active" page, 400, and the `auth_ceremony_mismatch` audit event,
 whose details describe the ceremony the browser most recently wrote. Each route then gates on the
 state it finds through `requireAuthState`, which answers 400 when it is not one it accepts (#246,
@@ -885,7 +887,7 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 |---------|------|---------|
 | `/auth/authorize` | `handler_authorize.go`, `authflow/authorization.go`, `authflow/silent_authentication.go` | Entry point. `authflow.Authorization` creates the ceremony, validates the request, checks the existing session and routes it to level1 or SSO; a `prompt=none` request is answered by `authflow.SilentAuthentication`, without a page. A POST (`handler_authorize_post.go`, `authflow/authorization_parking.go`) only parks the request and redirects to the GET |
 | `/auth/level1` | `handler_auth_level1.go`, `authflow/level1_selection.go` | Resolves the deployment policy narrowed by the client on each GET. Redirects to the sole method (today `/auth/pwd`) or shows all usable entries in deployment order. No account lookup. An unusable policy answers 500 without saving |
-| `/auth/pwd` | `handler_auth_pwd.go`, `authflow/password.go` | Password login form. Verifies the password, then `authflow.PasswordProof` rotates the browser session's identifier and records level 1 on the ceremony. Registration, activation and a password reset reach the same operation when they carry on the sign-in the Create an account or Forgot password? link named (`accounthandlers/sign_in_continuation.go`, #622, #812); a reset proves the account as its own locked read left it, with the generation its revocation advanced to. They redirect to `/auth/level1completed` |
+| `/auth/pwd` | `handler_auth_pwd.go`, `authflow/password.go` | Password login form. Verifies the password, then `authflow.PasswordProof` rotates the browser session's identifier and records level 1 on the ceremony. Registration, activation and a password reset reach the same operation when they carry on the sign-in the Create an account or Forgot your password? link named (`accounthandlers/sign_in_continuation.go`, #622, #812); a reset proves the account as its own locked read left it, with the generation its revocation advanced to. They redirect to `/auth/level1completed` |
 | `/auth/level1completed` | `handler_auth_level1.go`, `authflow/level1_completion.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`), before delivering a parked error (RFC 9700 section 4.11.2) and restarting a session-backed ceremony with no valid owned session instead of sending it to level 2 (#945). Otherwise delivers a deferred authorization error if one is parked (see Deferred error redirects), else decides if level2 needed based on ACR and session state |
 | `/auth/level2` | `handler_auth_level2.go`, `authflow/level2_selection.go`, `authflow/step_proof.go` | Both methods check the level-1 proof first. GET selects the first held method, offers mandatory setup or skips optional verification. POST checks an explicit choice against the current eligible methods. A transition captures `Level2Generation` |
 | `/auth/otp` | `handler_auth_otp.go`, `authflow/otp.go`, `authflow/step_proof.go` | Checks first that the sign-in's level 1 proof still stands (`checkStepProof`): a session-backed ceremony whose session is gone, foreign or invalid (with `max_age`), any ceremony whose user's generation moved on, or a fresh level-1 ceremony whose `Level1VerifiedAt` is missing, zero, or more than 30 minutes old (`ceremony.Level1ProofExpired`), restarts at `/auth/level1` (302 on GET, 303 on POST) with a warning naming the reason and `user_id` and leaves submitted fields unused; a disabled account audits `user_disabled`, clears the ceremony and answers `access_denied` through `ClientErrorResponder` (#945, #1109). Otherwise OTP verification (or enrollment if user doesn't have OTP yet). Rotates the browser session's identifier, records level 2 on the ceremony (without moving `Level1VerifiedAt`). Only an enrollment that created a set goes on to `/auth/recovery-codes`, anything else to `/auth/completed` |
@@ -910,7 +912,9 @@ both structs' declarations, always into fresh sign-ins (#1089). The compiler the
 direct write to an existing sign-in's request outside `ceremony`. A restart
 keeps the request and discards the attempt: `AuthContext.Restart()` zeroes every attempt field,
 puts `Scope` back from `Request().RequestedScope` and sets `requires_level_1`, so the second pass
-earns its own `amr`, scope and consent (#140, #436). Three restart routes call it:
+earns its own `amr`, scope and consent (#140, #436). Four restart paths call it:
+`authflow/password.go` (`PasswordPrompt` and `PasswordSubmission` on `/auth/pwd` GET and POST)
+when the active policy no longer accepts `pwd` at level 1 (`method_disallowed`);
 `authflow/step_proof.go` (`checkStepProof` on
 `/auth/level1completed`, `/auth/level2` GET and POST, `/auth/otp` GET and POST,
 `/auth/recovery-code` GET and POST, `/auth/recovery-codes` GET
@@ -1010,8 +1014,9 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
   000062 ended the sessions stored before that, so no write leaves such a session now; the check is
   kept as a second line. Checked apart from the generation, because a `level2_optional` ceremony
   answers a moved generation for such a user by skipping the code and promoting it
-- If the session's `Level2Generation` differs from the user's → re-auth level2 (user changed level-2
-  credentials). This block writes nothing: the obligation is discharged at `/auth/completed`
+- If the target is above level 1 and the session's `Level2Generation` differs from the user's →
+  re-auth level2 (user changed level-2 credentials). This block writes nothing: the obligation is
+  discharged at `/auth/completed`
 - If the target is above level 1 and the session carries `remembered_browser` → requires
   `target == level2_optional`, `session.ACRLevel == level2_optional`, exact canonical
   `pwd remembered_browser`, and destination reuse permission (read-only `PurposeReuse` + matching
@@ -1109,7 +1114,7 @@ When user has valid session (`UserSession` in DB + session cookie):
   dropped if the request wrote the session's cookie itself or the row no longer holds the contents
   the read found: another request of the browser that rotated, ended or rewrote the session and
   answered first would otherwise be undone by a cookie naming the removed row or built from the
-  older contents, such as a Keep me signed in answer just replaced. Every answer on that branch is
+  older contents, such as a Stay signed in answer just replaced. Every answer on that branch is
   `no-store`, the router's 405 under a page group included (#743)
 - Only the page branch reads the browser session at all (#825). The cookie reset
   (`httpmw.CookieReset`), which deletes what the old chunked cookie store left, and the session
@@ -1132,7 +1137,7 @@ When user has valid session (`UserSession` in DB + session cookie):
   (`sessionbackend.NewKeepSignedIn`), asked per cookie write. It reads
   `sessionkeys.NeverKeepSignedIn` ahead of the mode and answers false whenever that mark is true, so
   an administrator's cookie ends with the browser under every mode, **Always** and later page
-  refreshes included. Otherwise, under Let each user choose it reads the post-authentication Keep me
+  refreshes included. Otherwise, under Let each user choose it reads the post-authentication Stay
   signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a bool; no key counts as
   No). The answer travels on the ceremony (`AuthContext.KeepSignedIn`, cleared to `nil` by
   `RecordLevel1Verified` and written only by `RecordKeepSignedInAnswer`), and `/auth/completed`
@@ -1399,8 +1404,7 @@ the End-User even if the End-User is already authenticated", and section 2 defin
 
 1. **Owes every factor its target needs.** `authflow.Level1Completion` passes no session to
 `StepUpOwed`, so a level 3 target asks for the code (or enrolment), and a level 2 target asks for it
-when the user has one, whatever the session already gave. Keycloak does the same ("the LoA from
-previous authentications are not considered").
+when the user has one, whatever the session already gave.
 2. **Replaces the session's authentication** on `/auth/completed`'s reuse arm
 (`reuseSessionPlan.replaceAuthentication`): the session takes the target level, this ceremony's
 methods, its credential's instant, its password's, and its `KeepSignedIn` answer (always false for
@@ -1458,7 +1462,7 @@ every client in the same transaction via `revocation.RevokePasswordGrants` under
 once at the auth server's own endpoints and at introspection (#949 decision 5, #1109 decision 7).
 Browser sign-in tokens are untouched, no back-channel logout token is sent, families already
 recorded keep their first reason and time, removing a level-2 credential later never revives revoked
-grants, and both enrollment sites (`PUT /api/v1/account/otp` and `POST /auth/otp`) write
+grants, and every enrollment site (`PUT /api/v1/account/otp`, `POST /account/otp` and `POST /auth/otp`) writes
 `audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call moved at
 least one token from live to revoked.
 
@@ -1835,15 +1839,15 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   never used, and effective `ExpiresAt`) (#1169 decision 7). When `SettingsID > 0`, both entry
   points derive and validate the enabled flag and lifetime cap from the locked settings row rather
   than short-circuiting on a stale `ListRequest.Policy`.
-- **Idempotent owner revocation and safe outcomes**: `ForgetOne`/`ForgetOneTx` and
-  `ForgetAll`/`ForgetAllTx` acquire the owner lock (`GetUserByIDForUpdate`) and physically delete
-  matching rows — active and stale alike — without terminating or modifying any user session.
-  Malformed management IDs are rejected before database queries and return the identical zero
-  no-change `ForgetOneResult{}` as missing, foreign, and repeated IDs so cross-account facts stay
-  isolated. Only effective committed changes populate `ChangeReason` (`forgotten` or
-  `forgotten_all`) alongside `ManagementID` or `ForgottenCount`; owned-transaction wrappers rebuild
-  attempt-local state inside `RunInTransaction` and return results only after commit so callers in
-  #1170 can emit trusted audit events (#1169 decision 7).
+- **Idempotent owner revocation and safe outcomes**: `ForgetTx` takes `AcquiredLocks` from
+  `AcquireLocksTx`, refuses an owner who was not locked, and physically deletes either one entry
+  (`All: false`) or every entry (`All: true`) for that owner — active and stale alike — without
+  terminating or modifying any user session. Malformed management IDs are rejected before database
+  queries and return the identical zero no-change `ForgetResult{}` as missing, foreign, and
+  repeated IDs so cross-account facts stay isolated. Only effective committed changes populate
+  `ChangeReason` (`forgotten` or `forgotten_all`) alongside a positive `AffectedCount`; callers
+  rebuild attempt-local state inside `RunInTransaction` and emit audit events only after commit
+  (#1169 decision 7, #1170, #1320).
 
 ### Opt-in confirmation, predecessor rotation, and #1172 composition
 - **Pre-transaction predecessor hint**: Before opening the binding transaction, callers pass any
@@ -2009,14 +2013,14 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
      cross-account opt-in replacement), rechecking any claimed `Level2Evidence` against the locked user
      row before proceeding, then taking non-mutating shared locks on settings and client
      (`GetSettingsByIDForShare`, `GetClientByIDForPolicyShare`);
-  2. `rememberedbrowser.AcquireEntryLockTx` locking the exact `remembered_browsers` row via
-     `GetRememberedBrowserBySecretHashForUpdate` so the entry lock precedes any session lock and
-     reads current committed state across waits;
+  2. `rememberedbrowser.AcquireEntryLockTx` (skips and reuse) or `AcquireOptInEntriesTx` (opt-ins)
+     locking the exact `remembered_browsers` row (or the predecessor row and all of the owner's
+     rows) so entry locks precede any session lock and read current committed state across waits;
   3. any replaced or reused session lock (`AcquireUserSessionRow`), session read, ownership check,
      and `staleAuthentication` check;
   4. sampling the current clock after all waits have passed (including any replaced or reused
-     session lock wait) and running `ConfirmNewSkipTx` or `ConfirmSkipReuseTx` under those locks,
-     committing or rolling back the session write and association together.
+     session lock wait) and running `ConfirmOptInTx`, `ConfirmNewSkipTx` or `ConfirmSkipReuseTx`
+     under those locks, committing or rolling back the session write and association together.
 - **Locked confirmation, exact session binding, and reuse matching**: `ConfirmNewSkipTx` and
   `ConfirmSkipReuseTx` both require `locks.Settings` and `locks.Client`, deriving the current
   deployment policy (enabled flag and validated 1–90 day lifetime cap) from `locks.Settings` and
@@ -2040,10 +2044,10 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     `checkStepProof` first, loads the client and checks `Level2Choices`. The initial GET
     considers a skip only when `targetACRLevel == level2_optional`, `user.OTPEnabled` is true,
     `Level1AuthCompleted` is true (never on SSO-only step-up),
-    `RememberBrowserRevision` is set, and no prior skip failed (`!RememberBrowserSkipAttempted`),
-    does `Level2Selection` read any presented `__Host-authserver_remembered` cookie through
-    `RememberedBrowserCookie.Read`, evaluate `SignInPolicy.Evaluate(PurposeNewSkip)`, and run
-    read-only `rememberedbrowser.SelectSkipCandidate`. Absent, malformed, duplicate, unknown,
+    `RememberBrowserRevision` is set, and no prior skip failed (`!RememberBrowserSkipAttempted`).
+    Only then does `Level2Selection` read any presented `__Host-authserver_remembered` cookie
+    through `RememberedBrowserCookie.Read`, evaluate `SignInPolicy.Evaluate(PurposeNewSkip)`, and
+    run read-only `rememberedbrowser.SelectSkipCandidate`. Absent, malformed, duplicate, unknown,
     foreign, stale, expired, revoked, or unreadable evidence (lookup failures logged redacted with
     no secret) falls through to ordinary `/auth/otp`. On selection, `Level2Selection` stores
     `ceremony.RememberBrowserSkip` (`AttemptID` + `OpaqueSkipReference`) without touching
@@ -2115,7 +2119,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     user (`ErrRememberedBrowserUserDisabled`), `auth_state_generation`, `#538` `staleAuthentication`
     against `AdoptedAuthTime` (`ErrStaleAuthentication`, preventing adoption of a newer sign-in's
     methods), `ConfirmSkipReuseTx`, and `PurposeReuse` (`ErrRememberedBrowserReuseDeclined`). On
-    confirmation it updates only `LastAccessed`, `IPAddress`, and `user_sessions_clients`, leaving
+    confirmation it updates only `LastAccessed`, `IPAddress`, and `user_session_clients`, leaving
     the session proof, association, and `remembered_browsers` (`last_used_at` and `expires_at`)
     untouched. On locked refusal, interactive completion routes `ErrRememberedBrowserReuseDeclined`
     to `/auth/level2` (keeping the adopted session for genuine step-up), restarts
@@ -2162,10 +2166,9 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   - `remembered_browser_used` (`reason`: `code_skipped`)
   - `remembered_browser_forgotten` (`reason`: `forgotten`, `forgotten_all`, `replaced`, `evicted`,
     `policy_disabled`, `password_change`, `password_reset`, `admin_password_set`,
-    `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted`, or
-    `user_revoked`)
+    `account_disabled`, `recovery_command`, `authenticator_removed`, or `account_deleted`)
   - `remembered_browser_expiry_shortened` (`reason`: `policy_shortened`)
-  - `actor_source` values: `self` (user-bound Account API), `administrator` (user-bound Admin API,
+  - `actor_source` values: `self` (the auth server's account pages or the Account API), `administrator` (user-bound Admin API,
     even on oneself), `client` (machine grants), `recovery_command` (operator recovery),
     `password_reset` (tokenless reset), and `sign_in` (sign-in creation, use, replacement, and
     eviction).
@@ -2181,14 +2184,14 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     nothing on rollback, uncertain commit, or zero rows).
   - `LogOwnerForgotten`: emits one owner-scoped `remembered_browser_forgotten` summary for a
     positive committed removal count.
-  - `LogSignInOptInOutcome` and `LogSignInSkipOutcome` (shared `#1172` decision 9 handoff):
-    creation requires a committed `OptInResult.Created`, successful browser save, and cookie
-    publication, and stays free of cross-account links; committed replacements and cap evictions
-    stand and are summarized per `(owner, cause)` even when browser save or cookie publication
-    fails; cross-owner replacement is attributed to the displaced owner (`user_id`) with
+  - `LogSignInRemovals`, `LogCreated`, and `LogUsed` (shared `#1172` decision 9 handoff):
+    `LogCreated` requires a committed `OptInResult.Created`, successful browser save, and cookie
+    publication, and stays free of cross-account links; `LogSignInRemovals` summarizes committed
+    replacements and cap evictions per `(owner, cause)` even when browser save or cookie publication
+    fails, attributing cross-owner replacement to the displaced owner (`user_id`) with
     `actor_source: "sign_in"` and a separate internal `initiating_user_id` in details, which
     `userexport.Build` strips in both Admin and Account personal-data downloads (failing closed on
-    unparseable `remembered_browser_forgotten` details); a confirmed new skip is audited after
+    unparseable `remembered_browser_forgotten` details); `LogUsed` audits a confirmed new skip after
     browser save succeeds even if `PublishSkipLastUse` fails; SSO reuse (`ConfirmSkipReuseTx` /
     `SkipReuseResult`) emits no `remembered_browser_used` event.
 
@@ -2214,12 +2217,16 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   - Every Admin forget attempt takes `AcquireManagePermissionRow` first (even for
     `authserver:manage`), then `rememberedbrowser.AcquireLocksTx` locking involved users (caller and
     target when user-bound, target alone for machine grants) in ascending ID order, `settings`
-    (`GetSettingsByIDForShare`), and `client` (`GetClientByIDForPolicyShare`). Every Account forget
-    attempt takes `AcquireManagePermissionRowForShare` first (serializing against concurrent
+    (`GetSettingsByIDForShare`), and `client` (`GetClientByIDForPolicyShare`). Every Account API
+    forget attempt takes `AcquireManagePermissionRowForShare` first (serializing against concurrent
     permission/role/group edits without blocking unrelated account callers), then `AcquireLocksTx`
-    for the owner, `settings`, and `client`.
+    for the owner, `settings`, and `client`. Browser forget operations from the auth server's
+    account pages (`accountops.ForgetRememberedBrowser` and `ForgetAllRememberedBrowsers`, passing
+    `tokenCheck == nil`) take `AcquireManagePermissionRowForShare` and `AcquireLocksTx` for the
+    owner and `settings` only (with `ClientID == 0`, so no client-row lock is taken), verify the
+    owner's identity, and skip the bearer-token recheck.
   - After all lock waits pass (leaving MySQL's `REPEATABLE READ` snapshot unfixed until then),
-    each attempt reads the clock once, checks JWT expiration at that instant via
+    each API attempt reads the clock once, checks JWT expiration at that instant via
     `signingkeys.ValidateTokenExpirationAt`, re-evaluates the access token on `tx` through
     `liveness.AccessTokenTx` at the same instant, rechecks user-bound/scope/ability requirements,
     verifies locked owner existence and identity match, and (for Admin callers below
@@ -2233,7 +2240,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     unrelated token revocations. Captured removal counts reset on every retry attempt and publish
     at most one post-commit `remembered_browser_forgotten` audit event (`forgotten` or
     `forgotten_all`) via `rememberedbrowser.LogOwnerForgotten` with `actor_source` set to `self`
-    (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
+    (the auth server's account pages or the Account API), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
     only when the committing attempt deleted at least one row.
 - **Step-up enforcement (#1229)**. Admin forget writes and lists follow the deployment's
   administrator verification policy. Own-account forget writes and lists stay available without
@@ -2251,7 +2258,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
   after `IncrementUserLevel2Generation` and before `LowerUserSessions`, reporting the
   deleted row count in `RemoveResult.ForgottenRememberedBrowserCount` without ending live sessions.
-  Account deletion (`HandleAccountDeletionPost`) and admin user deletion (`HandleUserDelete`) call
+  Account deletion (`accountops.DeleteAccount`, reached from `POST /account/delete`) and admin user deletion (`HandleUserDelete`) call
   `DeleteRememberedBrowsersByUserID` inside their deletion transaction under the held
   administrators' and owner row locks, after credential, target-ceiling, and pre-delete guard checks
   and before reading sessions (`revocation.UserWideDeliveries`) and `DeleteUser`'s cascade.
@@ -2259,7 +2266,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   recounted later, captures the pre-cascade removal count on deletion, and ensures a purge failure
   rolls the entire credential change, generation advance, session/token work, or user deletion back.
 - **Covered sites and audit attribution:**
-  - Account password change (`HandleAccountPasswordPut`): keeps `exceptSid` session and refresh-token
+  - Account password change (`accountops.ChangePassword`, reached from `HandleAccountPasswordPut`
+    and `POST /account/password`): keeps `exceptSid` session and refresh-token
     preservation while purging all of the owner's remembered browsers, emitting
     `remembered_browser_forgotten` (`reason: "password_change"`, `actor_source: "self"`,
     `logged_in_user`).
@@ -2273,7 +2281,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     transition (enabling, re-disabling an already-disabled account, and last-administrator refusals
     do not purge), emitting `reason: "account_disabled"`, `actor_source: "administrator"` or
     `"client"`, and `logged_in_user`.
-  - Account authenticator removal and replacement (`HandleAccountOTPPut` with `enabled: false`):
+  - Account authenticator removal and replacement (`accountops.DisableOTP`, reached from
+    `HandleAccountOTPPut` with `enabled: false` and `POST /account/otp`):
     purges active and stale remembered browsers in `otpcredential.Remove` before lowering sessions,
     emitting `reason: "authenticator_removed"`, `actor_source: "self"`, and `logged_in_user`.
     Replacing an authenticator purges on this removal step; the subsequent enrollment step
@@ -2284,7 +2293,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     lowering sessions, emitting `reason: "authenticator_removed"`, `actor_source: "administrator"`
     (user-bound, even on self) or `"client"` (machine grant), and `logged_in_user`. Target-ceiling
     refusals and lost compare-and-sets never purge.
-  - Account deletion (`HandleAccountDeletionPost`) and admin user deletion (`HandleUserDelete`):
+  - Account deletion (`accountops.DeleteAccount`, reached from `POST /account/delete`) and admin user deletion (`HandleUserDelete`):
     purge active and stale remembered browsers under the held `manage permission` → `users` row
     locks before `revocation.UserWideDeliveries` and `DeleteUser`, preserving `DeleteUser`'s
     `ON DELETE CASCADE` and last-administrator rollback (`errLastAdministrator` rolls back both the
@@ -2461,8 +2470,8 @@ have plain names, which section 2.2.2 allows.
   `src/authserver/internal/server/routes.go`, mounting `apiBearer.RequireAbility` so the route's
   gate comes from that ability's scope sets (OR over sets, AND within each set).
   `TestAdminRoutes_EveryRouteDeclaresItsAbility` walks the router and fails any `/api/v1/admin`
-  route registered without a valid ability. From #1127, the admin console's pages and controls will
-  read the same table (#1131)
+  route registered without a valid ability. The admin console's pages and controls read the same
+  table (#1127, #1131)
   - **Administrator verification** (#1229). After token liveness and ability checks,
     `RequireAdminVerification` applies the live deployment policy to user-bound grants.
     `trust` accepts a remembered sign-in. `entry` checks every call, including reads, and
@@ -2524,8 +2533,7 @@ have plain names, which section 2.2.2 allows.
       excluded). Each of the eleven narrow permissions opens its part of the Admin API through the
       abilities table in `core/abilities` (and each opens `GET /api/v1/admin/phone-countries`),
       while writes to administrators and other `authserver:manage`-only operations remain behind
-      the handler ceilings. From #1127, the admin console's Admin pages will open to these sixteen
-      scopes.
+      the handler ceilings. The admin console's Admin pages open to these sixteen scopes.
   - **Administrative policy** (`apihandlers/administrative_policy.go`): only an `authserver:manage`
     token creates an administrator, changes one, or changes what reaches one; any other token is
     refused `403 MANAGE_SCOPE_REQUIRED` with one `administrator_change_refused` audit record
@@ -2644,9 +2652,10 @@ have plain names, which section 2.2.2 allows.
     `GET`/`DELETE /connected-clients{,/{clientId}}`, `GET`/`DELETE /consents{,/{id}}`.
   - **Tier 2a no-remembered-browser (3 routes):** `DELETE /email/pending`,
     `POST /email/verification/send`, and `POST /email/verification`. Each runs
-    `RequireTrustedFirstPartyClient` → `RefuseAdministratorAccountAPI`, then its per-subject
-    limiter (`LimitEmailVerificationSend` or `LimitEmailVerification`) ahead of
-    `RequireNoRememberedBrowser` so 429 precedence stays intact on the verification follow-ups.
+    `RequireTrustedFirstPartyClient` → `RefuseAdministratorAccountAPI`, then, on the two `POST`
+    routes, its per-subject limiter (`LimitEmailVerificationSend` or `LimitEmailVerification`)
+    ahead of `RequireNoRememberedBrowser` so 429 precedence stays intact on the verification
+    follow-ups; `DELETE /email/pending` has no limiter.
   - **Tier 2b fresh sign-in confirmation (9 routes):** `PUT /email`, `DELETE /email`,
     `PUT /username`, `PUT /password`, `GET /otp/enrollment` (no limiter), `PUT /otp`,
     `POST /recovery-codes`, `DELETE /recovery-codes`, and `GET /export`. Each runs
@@ -2761,7 +2770,7 @@ password confirmation on the card itself.
   - Launch (`POST` & `GET`, guarded by per-IP `account_launch` limiter `120/min`):
     `/account/launch/{card}` for each of the 13 slugs: `password`, `email`, `otp`,
     `recovery-codes`, `data`, `delete`, `sessions`, `applications`, `profile`, `picture`, `phone`,
-    `address`, `legal-documents` (`password` replaces the console's legacy `change-password`).
+    `address`, `legal-documents`.
     Unknown slugs answer `404`.
   - Cards & sub-actions:
     - `/account` (`GET`, Account Hub) and `/account/deleted` (`GET`, public static landing)
@@ -2842,7 +2851,7 @@ password confirmation on the card itself.
   instances with the Account API (`account_credential_change`, `account_email_change`,
   `email_verification_send`, `email_verification`, `account_export`) via fail-closed `500`
   browser wrappers keyed from `reqctx.AccountCardSubjectFrom`, returning browser `429` responses.
-- **Retirement of console My Account, Hub-gated links/claims, and code-only verification (#1277):**
+- **Hub-gated links/claims, console card launcher, and code-only verification (#1277):**
   - `(*record.Settings).AccountURL(baseURL, path)` returns `""` when `AccountHubEnabled` is false
     and `<trimmed baseURL><path>` when true. Auth server links on register/activate/forgot/reset
     pages, `CeremonyBoundary.loadAuthContext`, OIDC `profile` claim emission (evaluated on live
@@ -2854,7 +2863,7 @@ password confirmation on the card itself.
   - `emailtemplate.VerificationCode` is code-only (`{{app_name}}`, `{{name}}`, `{{code}}`,
     `{{expiry}}`; `{{link}}` removed). Custom saved edits still referencing `{{link}}` fail
     validation on render and fall back to the built-in code-only text with a `Warn` log.
-  - The admin console retires `/account/*` and launches the 13 auth-server cards from its user menu
+  - The admin console launches the 13 auth-server cards from its user menu
     and `$self` user tabs via `POST /auth/account/{card}` (mounted in its own `adminGroupAuth`
     subrouter so unauthenticated requests redirect rather than leaking `405 Allow: POST`). It stores
     `AccountLaunchState`, `AccountLaunchCard`, and `AccountLaunchReturnTo` in the console session

@@ -198,7 +198,7 @@ func ExpiresAt(now, createdAt time.Time, authenticated bool, idleTimeout, maxLif
 // hundred places that already take that interface are untouched (#266).
 type ServerSideStore struct {
 	// current seals everything this store writes, and is tried first on everything it
-	// opens. It holds one AEAD for the cookie and one for the stored blob, derived from
+	// opens. It holds one AEAD each for the cookie, the stored blob and values cookies, derived from
 	// the deployment's configured key pair, so a backend that is somebody else's server
 	// holds bytes it cannot read.
 	current *sealer
@@ -418,7 +418,7 @@ func (s *ServerSideStore) openWithEither(pick func(*sealer) cipher.AEAD, name, v
 //
 // Values is gob encoded, so its Go type is the stored wire type: map[string]any since
 // #269. gob needs nothing registered for the strings and booleans this repository stores,
-// and each main.go registers the one struct type its module puts in a session.
+// and the admin console's sessionkeys registers the one struct type a session holds.
 //
 // The length check is here rather than at either caller because both of them write the
 // blob and a ceiling enforced on one path is not a ceiling. It is applied to the sealed

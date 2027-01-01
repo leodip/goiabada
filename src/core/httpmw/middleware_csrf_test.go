@@ -589,7 +589,7 @@ func TestExplainCSRFFailure(t *testing.T) {
 			secFetchSite:    "bogus",
 			origin:          "https://" + ourHost,
 			wantExplanation: "CSRF rejected a state-changing request.",
-			wantRemedy:      "See the reason field.",
+			wantRemedy:      "See the error and sec_fetch_site fields.",
 		},
 	}
 

@@ -346,40 +346,62 @@ func TestHandleSettingsNewUserDefaultsPut_SavesPlanAndAuditsDiffOnceOnRerun(t *t
 }
 
 func TestHandleSettingsNewUserDefaultsPut_SetSemantics(t *testing.T) {
-	t.Run("omitted or null desired arrays clear both lists", func(t *testing.T) {
-		for _, body := range []string{
-			`{"expectedRoleIds":[10],"expectedGroupIds":[30]}`,
-			`{"roleIds":null,"groupIds":null,"expectedRoleIds":[10],"expectedGroupIds":[30]}`,
+	t.Run("empty desired arrays clear both lists", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		datamocks.ExpectRunInTransaction(database, newUserDefaultsTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, newUserDefaultsTx).Return(int64(1), nil).Once()
+		database.On("GetNewUserDefaultRolesBySettingsID", mock.Anything, newUserDefaultsTx, int64(1)).
+			Return([]record.NewUserDefaultRole{{ID: 101, SettingsID: 1, RoleID: 10}}, nil).Once()
+		database.On("GetNewUserDefaultGroupsBySettingsID", mock.Anything, newUserDefaultsTx, int64(1)).
+			Return([]record.NewUserDefaultGroup{{ID: 201, SettingsID: 1, GroupID: 30}}, nil).Once()
+		database.On("GetRolesByIDs", mock.Anything, newUserDefaultsTx, []int64{10}).
+			Return([]record.Role{{ID: 10, RoleIdentifier: "customer"}}, nil).Once()
+		database.On("GetGroupsByIDs", mock.Anything, newUserDefaultsTx, []int64{30}).
+			Return([]record.Group{{ID: 30, GroupIdentifier: "everyone"}}, nil).Once()
+		database.On("DeleteNewUserDefaultRole", mock.Anything, newUserDefaultsTx, int64(101)).Return(nil).Once()
+		database.On("DeleteNewUserDefaultGroup", mock.Anything, newUserDefaultsTx, int64(201)).Return(nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedNewUserDefaults, map[string]interface{}{
+			"logged_in_user": grantCaller,
+			"added_roles":    []map[string]interface{}{},
+			"removed_roles":  []map[string]interface{}{{"id": int64(10), "role_identifier": "customer"}},
+			"added_groups":   []map[string]interface{}{},
+			"removed_groups": []map[string]interface{}{{"id": int64(30), "group_identifier": "everyone"}},
+		}).Return().Once()
+
+		rr := serveNewUserDefaultsPut(database, auditLogger, `{"roleIds":[],"groupIds":[],"expectedRoleIds":[10],"expectedGroupIds":[30]}`, "", "")
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.JSONEq(t, `{"roles":[],"groups":[]}`, rr.Body.String())
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("omitted or null desired arrays are refused without writing", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			body      string
+			wantField string
+		}{
+			{"omitted roleIds and groupIds", `{"expectedRoleIds":[10],"expectedGroupIds":[30]}`, "/roleIds"},
+			{"null roleIds", `{"roleIds":null,"groupIds":[],"expectedRoleIds":[10],"expectedGroupIds":[30]}`, "/roleIds"},
+			{"null groupIds", `{"roleIds":[],"groupIds":null,"expectedRoleIds":[10],"expectedGroupIds":[30]}`, "/groupIds"},
 		} {
-			database := datamocks.NewDatabase(t)
-			auditLogger := handlersmocks.NewAuditLogger(t)
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
 
-			datamocks.ExpectRunInTransaction(database, newUserDefaultsTx)
-			database.On("AcquireManagePermissionRow", mock.Anything, newUserDefaultsTx).Return(int64(1), nil).Once()
-			database.On("GetNewUserDefaultRolesBySettingsID", mock.Anything, newUserDefaultsTx, int64(1)).
-				Return([]record.NewUserDefaultRole{{ID: 101, SettingsID: 1, RoleID: 10}}, nil).Once()
-			database.On("GetNewUserDefaultGroupsBySettingsID", mock.Anything, newUserDefaultsTx, int64(1)).
-				Return([]record.NewUserDefaultGroup{{ID: 201, SettingsID: 1, GroupID: 30}}, nil).Once()
-			database.On("GetRolesByIDs", mock.Anything, newUserDefaultsTx, []int64{10}).
-				Return([]record.Role{{ID: 10, RoleIdentifier: "customer"}}, nil).Once()
-			database.On("GetGroupsByIDs", mock.Anything, newUserDefaultsTx, []int64{30}).
-				Return([]record.Group{{ID: 30, GroupIdentifier: "everyone"}}, nil).Once()
-			database.On("DeleteNewUserDefaultRole", mock.Anything, newUserDefaultsTx, int64(101)).Return(nil).Once()
-			database.On("DeleteNewUserDefaultGroup", mock.Anything, newUserDefaultsTx, int64(201)).Return(nil).Once()
-			auditLogger.On("Log", mock.Anything, audit.EventUpdatedNewUserDefaults, map[string]interface{}{
-				"logged_in_user": grantCaller,
-				"added_roles":    []map[string]interface{}{},
-				"removed_roles":  []map[string]interface{}{{"id": int64(10), "role_identifier": "customer"}},
-				"added_groups":   []map[string]interface{}{},
-				"removed_groups": []map[string]interface{}{{"id": int64(30), "group_identifier": "everyone"}},
-			}).Return().Once()
+				rr := serveNewUserDefaultsPut(database, auditLogger, tc.body, "", "")
 
-			rr := serveNewUserDefaultsPut(database, auditLogger, body, "", "")
-
-			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-			assert.JSONEq(t, `{"roles":[],"groups":[]}`, rr.Body.String())
-			database.AssertExpectations(t)
-			auditLogger.AssertExpectations(t)
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var refusal api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
+				assert.Equal(t, "VALIDATION_ERROR", refusal.ErrorCode)
+				assert.Equal(t, tc.wantField, refusal.ErrorField)
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
 		}
 	})
 

@@ -47,12 +47,12 @@ var ErrAuthorizationCodeStale = errors.New("the authorization code's authenticat
 // That is acceptable, since codes are one-time and 60 seconds lived, and it is the price of never
 // issuing two token sets from one code.
 //
-// A lost claim is ErrCodeNotClaimed, and it runs no session-wide reuse cascade. In the race the
+// A lost claim is ErrCodeNotClaimed, and it does not run the reuse response. In the race the
 // winner is a legitimate redemption in flight (a concurrent duplicate still had to carry the right
-// PKCE verifier), and tearing the session down would fight its mint on the same rows; in the revoked
-// case the session is already gone and its grants already swept. Reuse protection is not weakened:
-// a genuine LATER replay of a used code is detected by the validator and cascaded by the token
-// handler (#77).
+// PKCE verifier), and revoking the grant would fight the winner's mint on the same rows; in the
+// revoked case the session is already gone and its grants already swept. Reuse protection is not
+// weakened: a genuine LATER replay of a used code is detected by the validator and revoked by the
+// token handler (#77).
 //
 // dpopThumbprint binds the access token to the request's proof key, empty for a bearer token, and a
 // public client's refresh token too, the first of its family (#42 decision 11).

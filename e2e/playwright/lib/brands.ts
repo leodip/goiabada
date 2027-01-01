@@ -504,8 +504,8 @@ export async function setBrandKit(request: APIRequestContext, token: string, bra
       background: slot(brand.background),
       regularFont: slot(brand.regularFont),
       boldFont: slot(brand.boldFont),
-      // The footer, palette and custom CSS as read, so each is kept: a member left out would mean
-      // none, and clearing footer or custom CSS is refused to authserver:manage-settings (#814, #946).
+      // The footer, palette and custom CSS as read, so every required field is sent and
+      // unchanged content stays intact (changing footer or custom CSS needs authserver:manage).
       footerLinks: brand.footerLinks,
       supportEmail: brand.supportEmail,
       supportUrl: brand.supportUrl,

@@ -24,6 +24,7 @@ const (
 	ManagePermissionIdentifier        = "manage"
 
 	// Granular admin API scopes
+
 	AdminReadPermissionIdentifier      = "admin-read"
 	ManageUsersPermissionIdentifier    = "manage-users"
 	ManageClientsPermissionIdentifier  = "manage-clients"
@@ -38,6 +39,7 @@ const (
 
 	// Narrower administrative permissions on authserver (#1126 decision 2). Each is
 	// narrower than one of the five wide administrative permissions above.
+
 	ReadUsersPermissionIdentifier            = "read-users"
 	ReadClientsPermissionIdentifier          = "read-clients"
 	ReadSettingsPermissionIdentifier         = "read-settings"

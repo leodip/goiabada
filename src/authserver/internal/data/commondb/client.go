@@ -214,15 +214,16 @@ var insertClient = statement{
 }
 
 // updateClient writes the whole row but created_at, client_identifier,
-// administrative_scopes_allowed, remember_consent, the two back-channel logout columns,
-// dpop_bound_access_tokens, brand_id and token_endpoint_auth_method, which are dont-update: the
-// identifier is written after creation only by SetClientIdentifier, the allowance has one writer,
-// SetClientAdministrativeScopesAllowed, Remember consent is written only by CreateClient,
+// administrative_scopes_allowed, trusted_first_party, remember_consent, the two back-channel
+// logout columns, dpop_bound_access_tokens, brand_id and token_endpoint_auth_method, which are
+// dont-update: the identifier is written after creation only by SetClientIdentifier, the allowance
+// has one writer, SetClientAdministrativeScopesAllowed, Trusted First-Party is written only by
+// CreateClient and SetClientTrustedFirstParty, Remember consent is written only by CreateClient,
 // SetClientRememberConsent and SetClientPublic's transition, the back-channel logout columns only
 // by CreateClient and SetClientBackchannelLogout, "Require DPoP for token requests" only by
 // CreateClient and SetClientDPoPBoundAccessTokens, a client's brand only by CreateClient,
 // SetClientBrand and a brand's deletion, and the registered method only by CreateClient and
-// SetClientPublic's transition (#710, #499, #711, #784, #42, #812, #708).
+// SetClientPublic's transition (#710, #499, #711, #784, #42, #812, #708, #1278).
 var updateClient = statement{
 	sqlite: "UPDATE clients SET updated_at = ?, client_secret_encrypted = ?, " +
 		"description = ?, website_url = ?, privacy_policy_url = ?, terms_of_service_url = ?, " +

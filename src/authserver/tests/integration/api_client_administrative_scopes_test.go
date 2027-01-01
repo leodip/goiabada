@@ -270,7 +270,18 @@ func TestClientAdministrativeScopes_EveryClientResponseCarriesTheAllowanceReadOn
 	for id, w := range map[int64]bool{allowed.clientID: true, notAllowed.clientID: false} {
 		stored := storedClient(t, id)
 		resp, _ := sendAdmin(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d", id), map[string]any{
-			"clientIdentifier": stored.ClientIdentifier, "description": "Saved", "enabled": true,
+			"clientIdentifier":            stored.ClientIdentifier,
+			"description":                 "Saved",
+			"displayName":                 stored.DisplayName,
+			"websiteUrl":                  stored.WebsiteURL,
+			"privacyPolicyUrl":            stored.PrivacyPolicyURL,
+			"termsOfServiceUrl":           stored.TermsOfServiceURL,
+			"showLogo":                    stored.ShowLogo,
+			"showDisplayName":             stored.ShowDisplayName,
+			"showDescription":             stored.ShowDescription,
+			"showWebsiteUrl":              stored.ShowWebsiteURL,
+			"enabled":                     true,
+			"consentRequired":             stored.ConsentRequired,
 			"administrativeScopesAllowed": !w,
 			"expectedSettings":            expectedSettingsFromClient(stored),
 		})

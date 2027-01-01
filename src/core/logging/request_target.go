@@ -74,15 +74,16 @@ var loggableQueryParams = map[string]struct{}{
 // redactedValue before the whole-target cap runs, so a management ID, cookie or
 // digest submitted there does not reach the log.
 //
-// It sits beside FieldForLog because three sites log a request target and none
-// may do it differently: the request logger and the CSRF refusal in
-// core/httpmw, and the auth server's API debug middleware (#159, #442).
+// It sits beside FieldForLog because every site that logs a request target must
+// do it the same way: the request logger and the CSRF refusal in core/httpmw,
+// the auth server's API debug middleware, and the admin console's API client in
+// the error of a call that failed (#159, #442).
 func RequestTargetForLog(u *url.URL) string {
 	// The escaped path and never u.Path: Path is decoded, so a request for
 	// /auth/%0d%0aFAKE reaches a handler carrying a real CRLF. slog's handlers
 	// escape that today, but slog.SetDefault is process-global and a log line that
 	// is safe only because of the handler currently installed is safe by accident.
-	pathHead, pathLen := pathForLog(u)
+	pathHead, pathLen := pathForLog(u, maxLoggedTarget)
 	if u.RawQuery == "" {
 		return truncateCounted(pathHead, maxLoggedTarget, pathLen)
 	}
@@ -246,40 +247,6 @@ func queryEscapedLen(s string) int {
 	return n
 }
 
-// escapedPathForLog renders u's path exactly as u.EscapedPath() would, but keeps
-// only the first limit bytes of it and returns the true rendered length
-// alongside, so the caller's truncation marker can still report it.
-//
-// It exists because EscapedPath renders the whole path however long that is: a
-// 900000-byte path of bytes needing escaping cost 5,416,840 B of allocation to
-// produce the 4096 that reach the log. net/http allocates a comparable amount
-// parsing that same request before any of this runs, which is what bounds the
-// input, but that is a reason to keep this proportionate rather than a licence to
-// pay it a second time: with logging on, the process paid it twice (#159).
-//
-// The semantics have to match EscapedPath byte for byte, so net/url's two
-// branches are reproduced rather than approximated, and
-// TestEscapedPathForLog_MatchesEscapedPath pins the whole function against the
-// standard library over both of them.
-func escapedPathForLog(u *url.URL, limit int) (head string, total int) {
-	// Branch one: the request carried an encoding of its own and it is a valid
-	// one, so EscapedPath hands it straight back and nothing needs rendering. This
-	// is the branch every request through net/http takes whose path holds a byte
-	// the default escaping would write differently.
-	if u.RawPath != "" && rawPathEncodes(u.RawPath, u.Path) {
-		return clip(u.RawPath, limit), len(u.RawPath)
-	}
-	if u.Path == "*" {
-		// The asterisk-form request target, which net/url leaves alone.
-		return "*", 1
-	}
-
-	// Branch two: escape u.Path, but only as far as the clip reaches. Each byte
-	// escapes independently to one or three bytes, so the first limit input bytes
-	// always yield at least limit output bytes, and they are exactly the ones kept.
-	return clip(escapePathForLog(clip(u.Path, limit)), limit), pathEscapedLen(u.Path)
-}
-
 // IsRememberedBrowserAPIPath reports whether u targets either remembered-browser
 // management API family: /api/v1/account/remembered-browsers or
 // /api/v1/admin/users/{id}/remembered-browsers (including collection, /forget-all,
@@ -295,28 +262,51 @@ func IsRememberedBrowserAPIPath(u *url.URL) bool {
 }
 
 // pathForLog renders u's path for RequestTargetForLog, masking any item segment
-// under either remembered-browser API family before applying the target cap.
-func pathForLog(u *url.URL) (head string, total int) {
+// under either remembered-browser API family before applying the cap.
+//
+// For every other path it renders u's path byte for byte as u.EscapedPath() would,
+// keeping only the first limit bytes and returning the true rendered length
+// alongside so the caller's truncation marker can still report it. It exists because
+// EscapedPath renders the whole path however long that is: a 900000-byte path of
+// bytes needing escaping cost 5,416,840 B of allocation to produce the 4096 that
+// reach the log. net/http allocates a comparable amount parsing that same request
+// before any of this runs, which is what bounds the input, but that is a reason to
+// keep this proportionate rather than a licence to pay it a second time: with
+// logging on, the process paid it twice (#159).
+//
+// The semantics have to match EscapedPath byte for byte, so net/url's two branches
+// are reproduced rather than approximated, and TestPathForLog_MatchesEscapedPath
+// pins the whole function against the standard library over both of them.
+func pathForLog(u *url.URL, limit int) (head string, total int) {
+	// Branch one: the request carried an encoding of its own and it is a valid
+	// one, so EscapedPath hands it straight back and nothing needs rendering. This
+	// is the branch every request through net/http takes whose path holds a byte
+	// the default escaping would write differently.
 	if u.RawPath != "" && rawPathEncodes(u.RawPath, u.Path) {
 		m := matchRememberedBrowserPath(u.RawPath, true)
 		if m.redactFrom < 0 {
-			return clip(u.RawPath, maxLoggedTarget), len(u.RawPath)
+			return clip(u.RawPath, limit), len(u.RawPath)
 		}
-		return combineRedactedPath(clip(u.RawPath[:m.redactFrom], maxLoggedTarget), m.redactFrom, m.keepTrailingSlash)
+		return combineRedactedPath(clip(u.RawPath[:m.redactFrom], limit), m.redactFrom, m.keepTrailingSlash, limit)
 	}
 	if u.Path == "*" {
+		// The asterisk-form request target, which net/url leaves alone.
 		return "*", 1
 	}
+
+	// Branch two: escape u.Path, but only as far as the clip reaches. Each byte
+	// escapes independently to one or three bytes, so the first limit input bytes
+	// always yield at least limit output bytes, and they are exactly the ones kept.
 	m := matchRememberedBrowserPath(u.Path, false)
 	if m.redactFrom < 0 {
-		return clip(escapePathForLog(clip(u.Path, maxLoggedTarget)), maxLoggedTarget), pathEscapedLen(u.Path)
+		return clip(escapePathForLog(clip(u.Path, limit)), limit), pathEscapedLen(u.Path)
 	}
 	prefix := u.Path[:m.redactFrom]
-	return combineRedactedPath(clip(escapePathForLog(clip(prefix, maxLoggedTarget)), maxLoggedTarget), pathEscapedLen(prefix), m.keepTrailingSlash)
+	return combineRedactedPath(clip(escapePathForLog(clip(prefix, limit)), limit), pathEscapedLen(prefix), m.keepTrailingSlash, limit)
 }
 
-func combineRedactedPath(prefixHead string, prefixLen int, keepTrailingSlash bool) (string, int) {
-	c := clipped{limit: maxLoggedTarget}
+func combineRedactedPath(prefixHead string, prefixLen int, keepTrailingSlash bool, limit int) (string, int) {
+	c := clipped{limit: limit}
 	c.writeCounted(prefixHead, prefixLen)
 	c.writeString(redactedValue)
 	if keepTrailingSlash {

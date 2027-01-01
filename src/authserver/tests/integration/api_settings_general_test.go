@@ -562,7 +562,7 @@ func TestAPISettingsGeneralPut_AccountDeletionEnabledIsRequired(t *testing.T) {
 	before := changeSettings(t, func(settings *record.Settings) { settings.AccountDeletionEnabled = true })
 	accessToken, _ := createAdminClientWithToken(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
-	rest := `"appName":"Required probe","issuer":"` + before.Issuer + `","passwordPolicy":"low"`
+	rest := `"appName":"Required probe","issuer":"` + before.Issuer + `","selfRegistrationEnabled":false,"selfRegistrationRequiresEmailVerification":false,"dynamicClientRegistrationEnabled":false,"passwordPolicy":"low","pkceRequired":true,"implicitFlowEnabled":false,"resourceOwnerPasswordCredentialsEnabled":false,"accountHubEnabled":true`
 
 	for name, body := range map[string]string{
 		"absent": `{` + rest + `}`,
@@ -582,6 +582,7 @@ func TestAPISettingsGeneralPut_AccountDeletionEnabledIsRequired(t *testing.T) {
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&refusal))
 			assert.Equal(t, "handler.settings_general.account_deletion_enabled_required", refusal.ErrorCode)
 			assert.Equal(t, "Choose whether to let users delete their own account.", refusal.ErrorDescription)
+			assert.Equal(t, "/accountDeletionEnabled", refusal.ErrorField)
 
 			after, err := database.GetSettingsByID(context.Background(), nil, 1)
 			require.NoError(t, err)
@@ -640,7 +641,7 @@ func TestAPISettingsGeneralPut_AccountHubEnabledIsRequired(t *testing.T) {
 	before := changeSettings(t, func(settings *record.Settings) { settings.AccountHubEnabled = true })
 	accessToken, _ := createAdminClientWithToken(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/general"
-	rest := `"appName":"Hub required probe","issuer":"` + before.Issuer + `","passwordPolicy":"low","accountDeletionEnabled":true`
+	rest := `"appName":"Hub required probe","issuer":"` + before.Issuer + `","selfRegistrationEnabled":false,"selfRegistrationRequiresEmailVerification":false,"dynamicClientRegistrationEnabled":false,"passwordPolicy":"low","pkceRequired":true,"implicitFlowEnabled":false,"resourceOwnerPasswordCredentialsEnabled":false,"accountDeletionEnabled":true`
 
 	for name, body := range map[string]string{
 		"absent": `{` + rest + `}`,
@@ -660,6 +661,7 @@ func TestAPISettingsGeneralPut_AccountHubEnabledIsRequired(t *testing.T) {
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&refusal))
 			assert.Equal(t, "handler.settings_general.account_hub_enabled_required", refusal.ErrorCode)
 			assert.Equal(t, "Choose whether to enable the Account Hub.", refusal.ErrorDescription)
+			assert.Equal(t, "/accountHubEnabled", refusal.ErrorField)
 
 			after, err := database.GetSettingsByID(context.Background(), nil, 1)
 			require.NoError(t, err)

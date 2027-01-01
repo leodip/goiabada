@@ -7,18 +7,19 @@
 package errcode
 
 const (
-	// Turnstile challenge — the refusal of a submission whose token Cloudflare did not verify,
-	// or that carried none, on each form the challenge is on (#642).
+	// ChallengeFailed is the Turnstile challenge refusal for a submission whose token Cloudflare
+	// did not verify, or that carried none, on each form the challenge is on (#642).
 	ChallengeFailed = "handler.challenge.failed"
 
-	// OTP handler — second-factor verification step.
-	// A code from the time step after the server's current one during authenticator setup (the
-	// sign-in setup form and turning two-factor authentication on through the account API): refused
-	// with this rather than as a wrong code (#142, #950). Against a stored authenticator, a
-	// next-step code is refused as a wrong code.
+	// OTPClockAhead is the refusal for a code from the time step after the server's current one
+	// during authenticator setup (the sign-in setup form and turning two-factor authentication on
+	// through the account API or card), refused with this rather than as a wrong code (#142, #950).
+	// Against a stored authenticator, a next-step code is refused as a wrong code.
 	OTPClockAhead = "handler.otp.clock_ahead"
+
 	// The recovery-code form's refusals (#257): no code, and a code that is wrong, of a replaced
 	// set or already used, which one message answers so the submitter cannot tell them apart.
+
 	OTPRecoveryCodeRequired  = "handler.otp.recovery_code_required"
 	OTPIncorrectRecoveryCode = "handler.otp.incorrect_recovery_code"
 
@@ -28,6 +29,7 @@ const (
 	//
 	// Shared by several areas: the two conflicts of a list save, the email taken by a concurrent
 	// write, the last administrator, and the image upload's two refusals.
+
 	ListSaveChangedSinceLoaded      = "handler.list_save.changed_since_loaded"
 	ListSaveChangedConcurrently     = "handler.list_save.changed_concurrently"
 	EmailAlreadyExists              = "handler.email.already_exists"
@@ -47,10 +49,12 @@ const (
 	BrandAssetUploadNoFile          = "handler.brand_asset.no_file"
 
 	// Legal documents (#622).
+
 	LegalDocumentPublishedConcurrently = "handler.legal_document.published_concurrently"
 
 	// Users, a user's groups, and the email verification code an administrator generates. The
 	// account's own send says the code's sentence too.
+
 	UserEmailTooLong                = "handler.user.email_too_long" // Args: {"max": int}
 	UserOTPNotEnabled               = "handler.user.otp_not_enabled"
 	EmailVerificationAccountChanged = "handler.email_verification.account_changed"
@@ -61,6 +65,7 @@ const (
 	// handler.otp.clock_ahead, and the email verification
 	// send's conflict is handler.email_verification.account_changed. SMTP being off is one sentence
 	// for every endpoint that needs it.
+
 	AccountNewPasswordRequired      = "handler.account.new_password_required"
 	AccountPasswordFieldNotAccepted = "handler.account.password_field_not_accepted"
 	AccountChangedSinceLoaded       = "handler.account.changed_since_loaded"
@@ -78,6 +83,7 @@ const (
 	// The account's own deletion (#783 decisions 3 and 9): the setting turned off, and the last
 	// administrator, worded for a user deleting themselves rather than for an administrator acting on
 	// another user.
+
 	AccountDeletionDisabled          = "handler.account_deletion.disabled"
 	AccountDeletionLastAdministrator = "handler.account_deletion.last_administrator"
 
@@ -107,6 +113,7 @@ const (
 	// Refusal and marker sentences that leave the URI out when its raw text contains "@"
 	// (possible credentials, RFC 3986 section 3.2.1): the refusal keeps its existing wire
 	// error_code while rendering a sentence without the URI or its prefix (#712 decision 19, #1034).
+
 	ClientRedirectURITooLongNoURI                     = "handler.client_redirect_uris.too_long_no_uri" // Args: {"length": int, "max": int}
 	ClientRedirectURIInvalidNoURI                     = "handler.client_redirect_uris.invalid_no_uri"
 	ClientRedirectURINotAbsoluteNoURI                 = "handler.client_redirect_uris.not_absolute_no_uri"
@@ -136,9 +143,10 @@ const (
 	// the only authorize-endpoint errors represented here, and the reason is
 	// where they come out rather than what they say: RFC 6749 4.1.2.1 forbids
 	// redirecting to an invalid redirection URI, so each of these renders a
-	// page and none of them ever becomes an error_description. The five
+	// page and none of them ever becomes an error_description. The deferrable
 	// validations that run after them do become one, are addressed to the
 	// client developer, and stay English (#213).
+
 	AuthorizeClientIDMissing          = "validator.authorize.client_id_missing"
 	AuthorizeClientNotFound           = "validator.authorize.client_not_found"
 	AuthorizeClientDisabled           = "validator.authorize.client_disabled"

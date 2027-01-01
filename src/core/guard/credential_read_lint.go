@@ -15,7 +15,7 @@ import (
 // http.Request.ParseForm merges the URL query into r.Form behind the request body, and r.FormValue
 // reads that merged map. So a handler reading a credential with r.FormValue accepts it from the
 // request target: POST /auth/pwd?password=... authenticates, and POST
-// /account/change-password?newPassword=... changes the password, with the value then sitting in the
+// /account/password?newPassword=... changes the password, with the value then sitting in the
 // browser's history, in the Referer of anything the page loads, and in the access log of every
 // proxy, gateway and CDN in front of the deployment. r.PostFormValue reads the body alone and
 // returns "" for such a request, so the handler's existing required-field or validation path runs
@@ -43,9 +43,9 @@ import (
 // there the accessor's closing ")" or "]" is the only thing keeping ceremonyIdField off
 // .FormValue(ceremonyIdFieldLegacy).
 //
-// The list is the caller's, never a shared one, and the two call sites deliberately differ. The auth
-// server's must not carry "state", because handler_authorize.go reads .FormValue("state") at two
-// sites and OIDC Core 3.1.2.1 requires the authorization endpoint to accept GET as well as POST, so
+// The list is the caller's, never a shared one, and the call sites deliberately differ. The auth
+// server's must not carry "state", because the authorization endpoint reads state from the query
+// and a form body merged (authorizeParameters) and OIDC Core 3.1.2.1 requires the authorization endpoint to accept GET as well as POST, so
 // there the name has a lawful query source; the admin console's carries it because it has no such
 // endpoint and those names reach it only at /auth/callback, which reads them only from a POST and
 // is arranged with response_mode=form_post precisely so they arrive in a body (#202).

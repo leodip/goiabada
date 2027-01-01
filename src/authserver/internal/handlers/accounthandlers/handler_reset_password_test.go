@@ -1821,7 +1821,7 @@ func TestResetPassword_GenuineFaultsStayInternalServerErrors(t *testing.T) {
 	})
 
 	// A marker this process wrote and cannot read back is a fault in this process, not a bad
-	// link: the session cookie is encrypted and signed, so nobody outside it can put one there.
+	// link: the session's data is an encrypted row only this server writes.
 	t.Run("GET, a corrupt marker", func(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		database := datamocks.NewDatabase(t)

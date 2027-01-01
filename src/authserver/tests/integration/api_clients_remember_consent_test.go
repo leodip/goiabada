@@ -271,11 +271,20 @@ func TestAPIClientSettingsPut_PublicClient_AppliesRememberConsent(t *testing.T) 
 
 	save := func(remember bool) map[string]any {
 		return adminRequestClient(t, "PUT", clientPath(client.ID), accessToken, map[string]any{
-			"clientIdentifier": client.ClientIdentifier,
-			"enabled":          true,
-			"consentRequired":  true,
-			"rememberConsent":  remember,
-			"expectedSettings": expectedSettingsFromClientByID(t, client.ID),
+			"clientIdentifier":  client.ClientIdentifier,
+			"description":       "",
+			"displayName":       "",
+			"websiteUrl":        "",
+			"privacyPolicyUrl":  "",
+			"termsOfServiceUrl": "",
+			"showLogo":          false,
+			"showDisplayName":   false,
+			"showDescription":   false,
+			"showWebsiteUrl":    false,
+			"enabled":           true,
+			"consentRequired":   true,
+			"rememberConsent":   remember,
+			"expectedSettings":  expectedSettingsFromClientByID(t, client.ID),
 		}, http.StatusOK)
 	}
 
@@ -295,10 +304,20 @@ func TestAPIClientSettingsPut_ConfidentialClient_StoresRememberConsentOn(t *test
 	client := createRememberConsentClient(t, false, false)
 
 	answer := adminRequestClient(t, "PUT", clientPath(client.ID), accessToken, map[string]any{
-		"clientIdentifier": client.ClientIdentifier,
-		"enabled":          true,
-		"rememberConsent":  false,
-		"expectedSettings": expectedSettingsFromClient(client),
+		"clientIdentifier":  client.ClientIdentifier,
+		"description":       "",
+		"displayName":       "",
+		"websiteUrl":        "",
+		"privacyPolicyUrl":  "",
+		"termsOfServiceUrl": "",
+		"showLogo":          false,
+		"showDisplayName":   false,
+		"showDescription":   false,
+		"showWebsiteUrl":    false,
+		"enabled":           true,
+		"consentRequired":   false,
+		"rememberConsent":   false,
+		"expectedSettings":  expectedSettingsFromClient(client),
 	}, http.StatusOK)
 
 	assert.True(t, clientRememberConsentAnswer(t, answer), "the save's answer")

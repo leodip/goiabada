@@ -318,13 +318,13 @@ the environment build), so a new spec earns its place.
 
 Tests sit under `playwright/tests/`, one folder per area: the admin console (`admin-console/sign-in`,
 `admin-console/shell`, `admin-console/clients/`, `resources/`, `groups/`, `roles/`, `users/`, `legal-documents/`,
-`account/`, `settings/` and `branding/`), the test app (`testapp/`: a user signing in to its web apps, its SPA and its API, single
+`settings/` and `branding/`), the test app (`testapp/`: a user signing in to its web apps, its SPA and its API, single
 sign-on across its two sites, signing out, being told when a session ends, the authorization parameters, and the auth server's own
 pages), the real deployment behind nginx and TLS (`deployment/`: HTTP-to-HTTPS redirects, TLS 1.2/1.3
 vs 1.0/1.1, HSTS on HTTPS CORS preflights, forwarded-address headers, Basic authentication and
 `no-store` headers crossing nginx, and DPoP proofs naming the public URL rather than an internal
 address, with proofs signed by `lib/dpop.ts` using Node's built-in crypto), the auth server's pages
-in a browser (`auth-pages/`: framing and subresource checks across sign-in and error pages, the
+in a browser (`auth-pages/`: the account hub and its cards (`auth-pages/account/`), framing and subresource checks across sign-in and error pages, the
 `form_post` page without JavaScript, the post-sign-in `Stay signed in on this browser?` question,
 its single-submission guard and the `__Host-` sign-in cookie in the browser's jar, the persistent
 script-off remembered-browser sign-in and browser-restart journeys with `__Host-authserver_remembered`,
@@ -446,9 +446,9 @@ isolated values, is the Go tests'.
 ## Screenshots
 
 The docs home page and the README show four screenshots, in `site/src/assets`: the sign-in page,
-that page cropped to its card, the account's Phone page and the admin console's users list. A change
-to one of those pages, or to the console's menus, which two of them show, retakes them in the same
-change. From the repository root, on a machine with Docker:
+that page cropped to its card, the auth server's account Phone card and the admin console's users
+list. A change to one of those pages, or to the console's menus, which the users list shows,
+retakes them in the same change. From the repository root, on a machine with Docker:
 
 ```bash
 e2e/screenshots.sh
@@ -462,9 +462,10 @@ Mailpit at the pin in `src/authserver/versions.yaml`. The browser is Playwright'
 Ubuntu Noble variant at the version `playwright/package.json` pins. It shares the auth server's
 network namespace, so it reaches both servers on `localhost`. The capture, which `screenshots.config.ts`
 runs from `playwright/screenshots/`, uses the suite's helpers: a set-up session turns on email
-sending and self-registration and gives the administrator a name, a username and a phone number
-through the console's forms, and creates the sample users (`sample.ts`); a new browser context then
-captures the password page, signs in, and captures the console pages. The users list's Subject cells
+sending and self-registration in the console, gives the administrator a name, a username and a phone
+number on the auth server's account pages, and creates the sample users (`sample.ts`); a new browser
+context then captures the password page, signs in, and captures the users list (1440 pixels wide)
+and the account Phone card (960 pixels wide). The users list's Subject cells
 show fixed stand-ins in place of the subjects drawn at random. The images are in the dark scheme, in
 English, at 1x, 960 or 1440 pixels wide, each at a height measured from its page.
 

@@ -134,7 +134,7 @@ Remembered browsers let a user who has an authenticator app skip the one-time co
 
 ### Choose the deployment policy
 
-Open **Admin**, **Settings**, **Remembered browsers** (`/admin/settings/remember-browser`), or call [`GET`](/reference/api/admin/operations/getsettingsrememberbrowser/) and [`PUT /api/v1/admin/settings/remember-browser`](/reference/api/admin/operations/updatesettingsrememberbrowser/) in the Admin API. A new installation starts **Enabled** with a **30-day** lifetime.
+Open **Admin**, **Remembered browsers** (`/admin/settings/remember-browser`), or call [`GET`](/reference/api/admin/operations/getsettingsrememberbrowser/) and [`PUT /api/v1/admin/settings/remember-browser`](/reference/api/admin/operations/updatesettingsrememberbrowser/) in the Admin API. A new installation starts **Enabled** with a **30-day** lifetime.
 
 - **Allow remembering a browser** turns the feature on or off across the deployment.
 - **Remembered-browser lifetime, in days** takes 1 to 90 whole 24-hour days, measured from when the browser was remembered, and is validated even while the switch is off.
@@ -144,7 +144,7 @@ The console asks you to confirm before you turn this off or shorten the lifetime
 
 ### Administrator verification
 
-Choose **Administrator verification** under **Admin**, **Settings**, **Remembered browsers**. The same policy applies to administrators using the console and to user access tokens calling the [Admin API](/reference/api/authentication/#a-recent-sign-in).
+Choose **Administrator verification** under **Admin**, **Remembered browsers**. The same policy applies to administrators using the console and to user access tokens calling the [Admin API](/reference/api/authentication/#a-recent-sign-in).
 
 - **Trust remembered browsers** is the default. A password and an eligible remembered browser allow all work the administrator has permission to do, including reading secrets and granting administrator access. Choose a stricter policy if you need proof of a second factor for that work.
 - **Verify at console sign-in** asks users with two-factor authentication for a code before they enter the console, including through single sign-on if they skipped the code earlier. A session that already supplied a code can continue. There are no further administrator checks during that session.

@@ -47,7 +47,8 @@ func (p outputPaths) separate() bool {
 	return p.description != p.secrets
 }
 
-// files are the files a run writes, each once.
+// files are the description and secrets files a run writes, each once (excluding the answers file,
+// which a run overwrites without asking).
 func (p outputPaths) files() []string {
 	if p.separate() {
 		return []string{p.description, p.secrets}
@@ -122,13 +123,13 @@ func gitignorePattern(root, path string) string {
 	return "/" + trimmed + strings.Repeat(`\ `, len(pattern)-len(trimmed))
 }
 
-// writePrivateFile writes a generated file readable by its owner alone. Every file this wizard
-// generates carries the admin password, the session keys and the AES key, and each was written
-// 0644, readable by every account on the host (#426). The content goes into a new file that
-// os.CreateTemp creates 0600 beside the destination, and that file is renamed over it, so the
-// secrets are never in a file anyone else could open. Writing into the existing file and narrowing
-// it afterwards is not enough on a re-run: an account that opened an earlier run's 0644 output
-// keeps its descriptor through a chmod and would read the new secrets through it, and the old
+// writePrivateFile writes a generated file readable by its owner alone. The files holding secrets
+// carry the admin password, the session keys and the AES key, and each was written 0644, readable
+// by every account on the host (#426). Every generated file goes through here. The content goes into
+// a new file that os.CreateTemp creates 0600 beside the destination, and that file is renamed over
+// it, so the secrets are never in a file anyone else could open. Writing into the existing file and
+// narrowing it afterwards is not enough on a re-run: an account that opened an earlier run's 0644
+// output keeps its descriptor through a chmod and would read the new secrets through it, and the old
 // inode is what that descriptor names. Staging in the same directory keeps the rename on one
 // filesystem.
 func writePrivateFile(path, content string) error {

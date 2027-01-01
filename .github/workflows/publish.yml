@@ -28,7 +28,7 @@ jobs:
     if: ${{ !github.event.release.prerelease }}
     # The push credentials, DOCKER_USERNAME and DOCKER_PASSWORD, exist only in this environment,
     # which admits main and v* tags alone, and GitHub exposes environment secrets only to jobs
-    # that declare it. The Check workflow pulls with a separate read-only token.
+    # that declare it. The Check workflow logs in nowhere: it pulls from CI's public mirror.
     environment: prod
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

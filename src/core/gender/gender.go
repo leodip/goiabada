@@ -23,8 +23,8 @@ const (
 // String returns the wire value, or "" for a Gender outside the declared range.
 //
 // Total rather than panicking on the slice index, because the value is converted from a
-// caller-supplied integer at four production sites and only one of them range-checks first: the
-// two admin console profile forms convert inside the callback that runs exactly when the API
+// caller-supplied integer at two production sites and only one range-checks first: the admin
+// console's user profile form converts inside the callback that runs exactly when the API
 // rejected the submitted value, so gender=3 answered 500 instead of re-rendering the form with its
 // validation message. "" is already what every one of those sites writes for no gender, so the
 // out-of-range answer is the one they were reaching for (#385).

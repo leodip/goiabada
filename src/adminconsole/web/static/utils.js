@@ -419,14 +419,9 @@ function goToSessionEnded() {
 // scriptRequestHeaders is the headers of every request a page's script sends, with the request's
 // own in extra: X-Requested-With, by which the console tells the request from a navigation and
 // answers one whose sign-in has ended with SESSION_ENDED_CODE rather than a redirect to sign in that
-// fetch cannot follow (render.IsScriptRequest), and the CSRF token, when the page carries it.
+// fetch cannot follow (render.IsScriptRequest).
 function scriptRequestHeaders(extra) {
-  const headers = Object.assign({ "X-Requested-With": "XMLHttpRequest" }, extra);
-  const token = document.querySelector('input[name="gorilla.csrf.Token"]');
-  if (token) {
-    headers["X-CSRF-Token"] = token.value;
-  }
-  return headers;
+  return Object.assign({ "X-Requested-With": "XMLHttpRequest" }, extra);
 }
 
 // submitSignOut ends the administrator's session as the sign-out confirmation's own button does:

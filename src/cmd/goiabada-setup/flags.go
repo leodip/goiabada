@@ -11,7 +11,7 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// CLI flags for non-interactive mode
+// CLIFlags holds the command-line flags for non-interactive mode.
 type CLIFlags struct {
 	Version                                          bool
 	Output                                           string

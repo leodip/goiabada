@@ -534,6 +534,8 @@ func TestAPISettingsEmailPut_PasswordLifecycle(t *testing.T) {
 			"smtpEnabled":    true,
 			"smtpHost":       host,
 			"smtpPort":       1025,
+			"smtpUsername":   "",
+			"smtpFromName":   "",
 			"smtpFromEmail":  "noreply@goiabada.dev",
 			"smtpEncryption": "none",
 		}

@@ -169,19 +169,8 @@ func stepUpUnhandled(err error) error {
 	return errs.Wrap(err, "the page does not answer the API's step-up refusal: check render.IsStepUpRequired before the classifier and sign the user in again")
 }
 
-// IsRateLimited reports whether the admin API refused the call under its rate limit.
-//
-// The auth server allows five wrong passwords per user per 15 minutes on the account API's
-// password, email and two-factor authentication changes, whatever its rate limiter switch says,
-// and limits the email verification code the same way. It also refuses the email change after
-// five changes per user an hour, whatever the password, since past the password the change mails
-// a verification code to whatever address the user asks for (#683, #947 decision 7). Past any of
-// these limits it answers 429
-// TOO_MANY_REQUESTS. Five mistyped passwords is ordinary use, so a page whose call the limiter can
-// refuse answers it the way it answers a 400, with RateLimitedMessage, rather than with the 500
-// page, which blamed the server for the limit doing its job (#559 decision 10). Exported for the
-// two-factor authentication page, which routes its refusals on code rather than through
-// HandleAPIErrorWithCallback.
+// IsRateLimited reports whether the admin API refused the call with 429 TOO_MANY_REQUESTS so both
+// classifiers answer it with RateLimitedMessage rather than with a 500 page (#559 decision 10).
 func IsRateLimited(err error) bool {
 	var apiErr *apiclient.APIError
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests

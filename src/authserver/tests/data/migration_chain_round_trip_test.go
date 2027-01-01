@@ -42,8 +42,8 @@ func TestMigrationChain_EveryDownRestoresTheCatalog(t *testing.T) {
 
 	// The engine's own carried versions, ascending. Plan answers exactly the versions a
 	// Migrate to head would step through, read off the empty database, so the four sets' gaps
-	// (postgres has no 000002, three engines have no 000015, and 000036 to 000043 are each on
-	// one or two engines) come from the source rather than from a list written down here that
+	// (PostgreSQL and SQL Server have no 000002, only SQL Server has 000015, and most of 000036
+	// to 000043 are on one or two engines) come from the source rather than from a list written down here that
 	// the next migration would make wrong.
 	versions, err := h.Migrator.Plan(context.Background(), h.Migrator.Head())
 	require.NoErrorf(t, err, "plan the whole chain on %s", dbType())

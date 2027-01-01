@@ -6,8 +6,8 @@
 #   e2e/test.sh --ui                     # Playwright's UI mode
 #   e2e/test.sh tests/admin-console      # one area (any Playwright argument passes through)
 #
-# Installs the suite's packages and Chromium the first time, and when package-lock.json changes, and
-# checks the suite's types before it runs.
+# Installs the suite's packages and its browsers (Chromium, Firefox and WebKit) the first time,
+# and when package-lock.json changes, and checks the suite's types before it runs.
 set -uo pipefail
 # shellcheck source=infra/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/infra/lib.sh"

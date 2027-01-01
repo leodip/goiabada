@@ -34,10 +34,9 @@ var ErrPasswordGrantStale = errors.New("the password grant's authentication is n
 // budget. A package-level sentinel on stdlib errors.New, for the reason ErrIssuingClientGone states.
 var ErrPasswordGrantTwoFactorEnabled = errors.New("the user enabled two-factor authentication before the password grant committed")
 
-// ROPCGrantInput contains the parameters needed to generate tokens for ROPC flow.
-// RFC 6749 Section 4.3 - Resource Owner Password Credentials Grant
+// ROPCGrantInput carries the parameters for a password grant
+// (RFC 6749 Section 4.3 - Resource Owner Password Credentials Grant).
 // SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks.
-// ROPCGrantInput carries the parameters for a password grant.
 //
 // There is deliberately NO session identifier here. ROPC has no browser session: the
 // grant is a direct credential exchange. A field used to exist, populated from whatever

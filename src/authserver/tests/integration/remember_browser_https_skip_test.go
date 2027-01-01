@@ -16,7 +16,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -201,7 +200,7 @@ func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPSWithScope(browse
 //     bind with exact session association -> required legal acceptance & consent -> /auth/issue ->
 //     stored code and both signed tokens match password proof with ["pwd","remembered_browser"] ->
 //     monotonic last_used_at and remembered_browser_used audit;
-//   - remote revocation (ForgetOne without cookie) while paused at Stay signed in causes locked
+//   - remote revocation (ForgetTx without cookie) while paused at Stay signed in causes locked
 //     bind decline and clean fallback to /auth/level2 -> /auth/otp keeping password and Stay answer;
 //   - retained cookie after remote forget causes subsequent password return to take ordinary OTP
 //     without clearing the cookie;
@@ -468,7 +467,7 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 		_ = pauseResp.Body.Close()
 
 		// Step 3: While paused at Stay signed in, a second actor remotely forgets the entry without the cookie.
-		forgetRes, err := rememberedbrowser.ForgetOne(context.Background(), database, user.ID, mgmtID)
+		forgetRes, err := forgetRememberedBrowserForIntegration(context.Background(), user.ID, mgmtID)
 		require.NoError(t, err)
 		assert.True(t, forgetRes.Changed)
 

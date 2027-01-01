@@ -62,9 +62,25 @@ func settingsRefusal(method, target string, body any, settings *record.Settings,
 // remembered-browser, tokens, audit log and UI theme saves.
 func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	general := func(body map[string]any) func(*testing.T, string) *httptest.ResponseRecorder {
-		full := map[string]any{"appName": "Goiabada", "issuer": "https://auth.example.com", "passwordPolicy": "low"}
+		full := map[string]any{
+			"appName":                 "Goiabada",
+			"issuer":                  "https://auth.example.com",
+			"selfRegistrationEnabled": false,
+			"selfRegistrationRequiresEmailVerification": false,
+			"dynamicClientRegistrationEnabled":          false,
+			"passwordPolicy":                            "low",
+			"pkceRequired":                              true,
+			"implicitFlowEnabled":                       false,
+			"resourceOwnerPasswordCredentialsEnabled":   false,
+			"accountDeletionEnabled":                    false,
+			"accountHubEnabled":                         false,
+		}
 		for key, value := range body {
-			full[key] = value
+			if value == nil {
+				delete(full, key)
+			} else {
+				full[key] = value
+			}
 		}
 		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/general", full, &record.Settings{}, nil,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
@@ -72,7 +88,14 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 			})
 	}
 	sessions := func(idle, lifetime int) func(*testing.T, string) *httptest.ResponseRecorder {
-		body := map[string]any{"userSessionIdleTimeoutInSeconds": idle, "userSessionMaxLifetimeInSeconds": lifetime}
+		body := map[string]any{
+			"userSessionIdleTimeoutInSeconds":  idle,
+			"userSessionMaxLifetimeInSeconds":  lifetime,
+			"maxUserSessionsPerUser":           20,
+			"keepSignedIn":                     "never",
+			"keepSignedInIdleTimeoutInSeconds": 200,
+			"keepSignedInMaxLifetimeInSeconds": 400,
+		}
 		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/sessions", body, &record.Settings{}, nil,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				return HandleSettingsSessionsPut(database, handlersmocks.NewAuditLogger(t))
@@ -80,7 +103,13 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 	}
 	// sessionCap sends valid lifetimes and the cap given, which a nil leaves out.
 	sessionCap := func(maxSessions any) func(*testing.T, string) *httptest.ResponseRecorder {
-		body := map[string]any{"userSessionIdleTimeoutInSeconds": 100, "userSessionMaxLifetimeInSeconds": 200}
+		body := map[string]any{
+			"userSessionIdleTimeoutInSeconds":  100,
+			"userSessionMaxLifetimeInSeconds":  200,
+			"keepSignedIn":                     "never",
+			"keepSignedInIdleTimeoutInSeconds": 200,
+			"keepSignedInMaxLifetimeInSeconds": 400,
+		}
 		if maxSessions != nil {
 			body["maxUserSessionsPerUser"] = maxSessions
 		}
@@ -91,8 +120,13 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 	}
 	// keepSignedIn sends valid lifetimes and cap and the mode given, which a nil leaves out.
 	keepSignedIn := func(mode any) func(*testing.T, string) *httptest.ResponseRecorder {
-		body := map[string]any{"userSessionIdleTimeoutInSeconds": 100, "userSessionMaxLifetimeInSeconds": 200,
-			"maxUserSessionsPerUser": 20}
+		body := map[string]any{
+			"userSessionIdleTimeoutInSeconds":  100,
+			"userSessionMaxLifetimeInSeconds":  200,
+			"maxUserSessionsPerUser":           20,
+			"keepSignedInIdleTimeoutInSeconds": 200,
+			"keepSignedInMaxLifetimeInSeconds": 400,
+		}
 		if mode != nil {
 			body["keepSignedIn"] = mode
 		}
@@ -144,6 +178,8 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 			"tokenExpirationInSeconds":                expiration,
 			"refreshTokenOfflineIdleTimeoutInSeconds": idle,
 			"refreshTokenOfflineMaxLifetimeInSeconds": lifetime,
+			"includeOpenIDConnectClaimsInAccessToken": false,
+			"includeOpenIDConnectClaimsInIdToken":     false,
 		}
 		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/tokens", body, &record.Settings{}, nil,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
@@ -151,7 +187,11 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 			})
 	}
 	auditLogs := func(days int) func(*testing.T, string) *httptest.ResponseRecorder {
-		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/audit-logs", map[string]any{"auditLogRetentionDays": days}, &record.Settings{}, nil,
+		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/audit-logs", map[string]any{
+			"auditLogsInConsoleEnabled":  false,
+			"auditLogsInDatabaseEnabled": false,
+			"auditLogRetentionDays":      days,
+		}, &record.Settings{}, nil,
 			func(t *testing.T, database *datamocks.Database) http.Handler {
 				return HandleSettingsAuditLogsPut(database, handlersmocks.NewAuditLogger(t))
 			})
@@ -201,7 +241,7 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 		},
 		{
 			name:       "no account deletion choice",
-			serve:      general(map[string]any{}),
+			serve:      general(map[string]any{"accountDeletionEnabled": nil}),
 			status:     http.StatusBadRequest,
 			code:       "handler.settings_general.account_deletion_enabled_required",
 			english:    "Choose whether to let users delete their own account.",

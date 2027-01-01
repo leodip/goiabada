@@ -5,6 +5,6 @@
 -- is the SMTP encryption's, the row's other lower-case enumeration.
 --
 -- The default constraint is NAMED for the reason 000031 gives: SQL Server refuses to drop a column
--- while a default constraint depends on it, so the down migration drops the constraint by name first.
+-- while a default constraint depends on it, so a later migration needs a known name to drop first.
 ALTER TABLE [settings] ADD [keep_signed_in] NVARCHAR(16) COLLATE Latin1_General_100_CS_AS_KS_WS_SC_UTF8 NOT NULL
     CONSTRAINT [df_settings_keep_signed_in] DEFAULT 'ask';

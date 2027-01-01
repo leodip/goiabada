@@ -175,18 +175,17 @@ func TestInstantOf(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsFortyThree pins the split #385 made. The one map in core
-// held twenty-two and the auth server parsed every template with all of them, though its pages
-// call seven: T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment, which are also
-// here. The rest -- the page predicates over this console's own URL paths, the JS bootstrap
-// catalog, the reference-data formatters -- are this application's alone, and a new entry here
-// means one of its templates calls it. marshal, which typed the keys page's JSON as already safe, went in #120, the
+// TestTemplateFuncMap_IsWhatThisApplicationsTemplatesCall pins the split #385 made. The auth
+// server's copy declares only what its own templates call; the entries both need are in both. The
+// rest -- the page predicates over this console's own URL paths, the JS bootstrap catalog, the
+// reference-data formatters -- are this application's alone, and a new entry here means one of its
+// templates calls it. marshal, which typed the keys page's JSON as already safe, went in #120, the
 // engine escaping that value itself, and CatalogLang, Lang under the name #559 gave it, in #819.
-// ScopeList came in #617, the scopes the account consents page names in words.
+// ScopeList came in #617, the scopes the consents views name in words.
 // isAdminLegalDocumentPage came in #622, the sidebar's Legal documents section,
 // isAdminBrandingPage in #810, the sidebar's Branding pages, and isAdminRolePage in #1117, the
 // sidebar's Roles section. TCount came in #665, the counted phrase
-// a template draws in its language's plural form; the auth server's templates draw none. FullName
+// a template draws in its language's plural form. FullName
 // came in #662, the users lists' full name, written by core/personname. Dir came in #936, the
 // direction the layouts write beside lang, and Isolate with it, a value isolated where markup cannot
 // go, and DirectionOf, the direction of text in a named language other than the page's.
@@ -195,7 +194,7 @@ func TestInstantOf(t *testing.T) {
 // the same line. LongDate came in #1126, a calendar date in the page language's long form.
 // Can came in #1127, reporting whether the signed-in session holds a named core/abilities ability.
 // SessionDevice came in #1170 (#1048), formatting a session's device label with localized
-// categories and unknown fallbacks across all three sessions pages.
+// categories and unknown fallbacks across the sessions pages.
 // RememberedBrowserLabel, RememberedBrowserName and RememberedBrowserOS came in #1170, formatting
 // remembered-browser labels and approximate browser/OS cells with localized unknown fallbacks on
 // isAdminSettingsRememberBrowserPage came in #1173, marking the sidebar's Remembered browsers
@@ -209,7 +208,7 @@ func TestInstantOf(t *testing.T) {
 // native in-place expansion. DurationBounds, DurationExact, DurationIsZero and DurationUnitLabel
 // came in #1204, exposing the shared per-field duration bounds from core/durationbounds, localized exact
 // durations, zero-inheritance checks, and localized fixed-unit fallback labels.
-func TestTemplateFuncMap_IsThisApplicationsFifty(t *testing.T) {
+func TestTemplateFuncMap_IsWhatThisApplicationsTemplatesCall(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)

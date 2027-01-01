@@ -293,7 +293,7 @@ func explainCSRFFailure(r *http.Request) (explanation, remedy string) {
 			"Compare the origin_header and request_host fields below. If they differ only by proxy rewriting, configure the proxy to preserve the original Host header. If they are genuinely different sites, this rejection is the control working."
 	}
 
-	return "CSRF rejected a state-changing request.", "See the reason field."
+	return "CSRF rejected a state-changing request.", "See the error and sec_fetch_site fields."
 }
 
 // headerOrPlaceholder distinguishes an absent header from one present but empty, which is

@@ -705,7 +705,8 @@ func TestClientCredentials_ARefusalNamesTheClientAndTheRemedy(t *testing.T) {
 var errTransportStops = errors.New("the transport stops here")
 
 // A failure before the answer is read, or of decoding it, keeps its cause in the error tree,
-// so a caller can classify it with errors.Is and errors.As rather than by its text (pattern 7).
+// so a caller can classify it with errors.Is and errors.As rather than by its text
+// (docs/development/conventions.md).
 // The shared transport formatted these with %v, which kept the words and dropped the cause:
 // a cancelled client-credentials caller was not errors.Is context.Canceled, where the
 // transport it replaced had wrapped it (#441).

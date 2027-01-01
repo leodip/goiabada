@@ -2,7 +2,6 @@ package apihandlers
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -65,13 +64,11 @@ func HandleClientAccountReturnURIsPut(
 		}
 
 		var req api.UpdateClientAccountReturnURIsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		if req.ExpectedAccountReturnURIs == nil {
-			writeJSONError(w, "expectedAccountReturnURIs is required: send the account return URIs as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedAccountReturnURIs": validationRequiredField("expectedAccountReturnURIs", "expectedAccountReturnURIs is required: send the account return URIs as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 		expected := expectedURIList(req.ExpectedAccountReturnURIs)

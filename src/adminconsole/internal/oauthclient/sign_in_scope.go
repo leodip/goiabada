@@ -12,8 +12,8 @@ import (
 // settings: the four scopes every sign-in sends (openid, email, profile and
 // authserver:manage-account) plus the console scopes /api/public/settings advertises, or
 // authserver:manage alone when settings lists none (as against an older auth server, #1127
-// decisions 3 and 4). Route scopes are never added, and both the ordinary sign-in and the Your
-// data step-up call this from the request's own settings rather than fixing it at startup.
+// decisions 3 and 4). Route scopes are never added, and the ordinary sign-in, Sign in again and
+// every step-up call this from the request's own settings rather than fixing it at startup.
 func SignInScope(settings *api.PublicSettingsResponse) string {
 	// "profile" is required for the name claims to be emitted in the ID token
 	// (see userclaims.Mapper.AddOpenIDConnectClaims), which the renderer reads for the signed-in

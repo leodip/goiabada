@@ -15,7 +15,7 @@
 -- are unbounded text, as audit_logs.details is: the API bounds the list, not the column.
 --
 -- The previous release never reads brands, so a replica of it still serving during a rolling
--- upgrade keeps working. The down migration drops the four columns and every value in them.
+-- upgrade keeps working.
 ALTER TABLE brands ADD COLUMN support_email TEXT NOT NULL DEFAULT '';
 ALTER TABLE brands ADD COLUMN support_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE brands ADD COLUMN support_phone TEXT NOT NULL DEFAULT '';

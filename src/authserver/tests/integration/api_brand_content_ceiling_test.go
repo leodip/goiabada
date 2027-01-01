@@ -170,7 +170,7 @@ func TestBrandContentCeiling_ManageSettingsCannotChangeTheReservedFields(t *test
 	// Helper returning a copy of seedBody with a look change (theme -> plum) so we also verify
 	// that nothing of a refused update is saved, its change to the look included.
 	baseUpdate := func() map[string]any {
-		return brandBody(map[string]any{
+		return brandPutBody(map[string]any{
 			"name":       seedName,
 			"appearance": "light",
 			"theme":      "plum",
@@ -226,11 +226,11 @@ func TestBrandContentCeiling_ManageSettingsCannotChangeTheReservedFields(t *test
 		{
 			name: "clear all three fields",
 			edit: func(b map[string]any) {
-				delete(b, "footerLinks")
-				delete(b, "supportEmail")
-				delete(b, "supportUrl")
-				delete(b, "supportPhone")
-				delete(b, "customCss")
+				b["footerLinks"] = []any{}
+				b["supportEmail"] = ""
+				b["supportUrl"] = ""
+				b["supportPhone"] = ""
+				b["customCss"] = ""
 			},
 			fields:    []any{"footer_links", "support_contact", "custom_css"},
 			forbidden: []string{"help@acme.example", "https://acme.example/privacy"},
@@ -322,7 +322,7 @@ func TestBrandContentCeiling_ManageSettingsStillCreatesAndUpdatesBrandLook(t *te
 	// manage-settings updates the look alone while carrying the three back with spacing, phone
 	// separators, a blank language label and CRLF line endings that the save normalises.
 	renamed := brandName("RichLookRenamed")
-	status, body, requestID = brandCall(t, granularToken, http.MethodPut, brandPath(richID, ""), brandBody(map[string]any{
+	status, body, requestID = brandCall(t, granularToken, http.MethodPut, brandPath(richID, ""), brandPutBody(map[string]any{
 		"name":          renamed,
 		"appearance":    "dark",
 		"theme":         "plum",
@@ -388,7 +388,7 @@ func TestBrandContentCeiling_AManageTokenChangesTheReservedFields(t *testing.T) 
 	assert.Empty(t, refusalRows(t, manageToken, requestID))
 
 	// Update all three reserved fields.
-	status, body, requestID = brandCall(t, manageToken, http.MethodPut, brandPath(brandID, ""), brandBody(map[string]any{
+	status, body, requestID = brandCall(t, manageToken, http.MethodPut, brandPath(brandID, ""), brandPutBody(map[string]any{
 		"name":         name,
 		"appearance":   "dark",
 		"theme":        "plum",
@@ -404,8 +404,8 @@ func TestBrandContentCeiling_AManageTokenChangesTheReservedFields(t *testing.T) 
 	assert.Equal(t, "support@acme.example", updated.SupportEmail)
 	assert.Equal(t, ".auth-card { border-width: 4px; }", updated.CustomCSS)
 
-	// Clear all three reserved fields.
-	status, body, requestID = brandCall(t, manageToken, http.MethodPut, brandPath(brandID, ""), brandBody(map[string]any{
+	// Clear all three reserved fields with explicit empty values (#1318).
+	status, body, requestID = brandCall(t, manageToken, http.MethodPut, brandPath(brandID, ""), brandPutBody(map[string]any{
 		"name":       name,
 		"appearance": "dark",
 		"theme":      "plum",

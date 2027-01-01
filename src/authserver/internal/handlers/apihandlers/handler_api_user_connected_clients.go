@@ -28,7 +28,7 @@ type userConnectedClientsDatabase interface {
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 }
 
-// GET /api/v1/admin/users/{id}/connected-clients
+// HandleUserConnectedClientsGet handles GET /api/v1/admin/users/{id}/connected-clients.
 //
 // The user's connected clients (#135 decision 4), each marked isCurrent when the user is the
 // caller and the client is the one the calling token was issued to (decision 5): so only on the
@@ -83,7 +83,7 @@ func HandleUserConnectedClientsGet(
 	}
 }
 
-// DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}
+// HandleUserConnectedClientDelete handles DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}.
 //
 // Disconnects the client from the user, as the account DELETE does for the caller (#135
 // decisions 1 and 2): 404 when the user or the client does not exist or the call had nothing to

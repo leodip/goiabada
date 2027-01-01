@@ -54,8 +54,8 @@ var ErrIssuingSessionInvalid = errors.New("the session this ceremony is issuing 
 var ErrIssuingUserDisabled = errors.New("the user this ceremony is issuing for is disabled")
 
 // ErrIssuingRememberedBrowserDenied is returned by IssueAuthCode when a locked recheck for a
-// marked optional code finds that remembered-browser skip permission no longer holds (policy,
-// policy/client/authenticator/entry/binding/snapshot denial) while the user and session remain
+// marked optional code finds that remembered-browser skip permission no longer holds
+// (policy/client/authenticator/entry/binding/snapshot denial) while the user and session remain
 // otherwise valid (#1172 decision 8). Interactive callers restart at level 1 and silent callers
 // return interaction_required ("Higher authentication level required").
 var ErrIssuingRememberedBrowserDenied = errors.New("remembered-browser skip permission no longer holds for this authorization code")
@@ -109,10 +109,10 @@ type RememberedBrowserIssuanceCheck struct {
 		user *record.User, session *record.UserSession, entryConfirmed bool) bool
 }
 
-// CreateCodeInput is what one authorization code is written from: the fields createAuthCode reads
+// CreateCodeInput is what one authorization code is written from: the fields insertAuthCode reads
 // and nothing else. It used to embed the whole ceremony.AuthContext, which made issuance depend on
-// every field of the ceremony's state machine to read seventeen of them; the handler that holds the
-// context copies them across (#437).
+// every field of the ceremony's state machine to read the fields it needs; the handler that holds
+// the context copies them across (#437).
 type CreateCodeInput struct {
 	ClientID            string
 	RedirectURI         string
@@ -190,9 +190,8 @@ func isMarkedOptionalCode(acrLevel record.ACRLevel, authMethods string) bool {
 }
 
 // IssueAuthCodeTx issues one authorization code in a transaction it opens and commits, through
-// IssueAuthCode. Either sentinel, ErrIssuingSessionGone or ErrIssuingClientGone, leaves the body
-// as an error, so nothing is committed and the helper rolls back once and hands it straight back:
-// neither is a deadlock, so neither is rerun.
+// IssueAuthCode. Any refusal sentinel leaves the body as an error, so nothing is committed and the
+// helper rolls back once and hands it straight back: none is a deadlock, so none is rerun.
 //
 // The sentinels reach the caller only AFTER that rollback, and the order is not optional (#139).
 // /auth/issue answers them through the server-side session store, which writes on a nil
@@ -306,12 +305,9 @@ func (ci *CodeIssuer) createAuthCode(ctx context.Context, tx *sql.Tx, input *Cre
 		return nil, err
 	}
 
-	// A client the ceremony started against can be gone by the time this runs, and since #139 that
-	// is a reliable schedule rather than a narrow race: issuance takes a shared lock on the client
-	// row, so a deletion that got there first makes this transaction WAIT and then proceed into
-	// this lookup, which now finds nothing. Dereferencing it for client.ID below was a panic, so
-	// the condition is answered as an error and the caller answers it the way it answers a session
-	// that has gone (#248 part 5).
+	// The client can be deleted between the ceremony's read and this one. Dereferencing it for
+	// client.ID below was a panic, so the condition is answered as an error and the caller answers
+	// it the way it answers a session that has gone (#248 part 5).
 	if client == nil {
 		return nil, errs.WithStack(ErrIssuingClientGone)
 	}

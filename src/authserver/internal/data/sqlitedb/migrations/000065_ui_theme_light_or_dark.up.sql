@@ -7,8 +7,6 @@
 -- deployment that never chose a theme keeps the look it had. Empty means automatic from here on,
 -- which new installations start with. Any other value, which daisyUI drew in its default light
 -- theme, becomes "light".
---
--- The down migration changes nothing: "light" and "dark" were themes before this release too.
 UPDATE settings SET ui_theme = CASE
   WHEN ui_theme IN ('', 'dark', 'synthwave', 'halloween', 'forest', 'aqua', 'black', 'luxury', 'dracula',
     'business', 'night', 'coffee', 'dim', 'sunset') THEN 'dark'

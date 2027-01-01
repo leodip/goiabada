@@ -82,9 +82,9 @@ type CreateLegalDocumentRequest struct {
 // SaveLegalDocumentDraftRequest replaces the document's draft, or starts one. ShortName empty
 // keeps the document's short name; another one is taken only until the first publish.
 type SaveLegalDocumentDraftRequest struct {
-	ShortName string `json:"shortName"`
-	Title     string `json:"title"`
-	Markdown  string `json:"markdown"`
+	ShortName string `json:"shortName" put:"optional"`
+	Title     string `json:"title" put:"required"`
+	Markdown  string `json:"markdown" put:"required"`
 }
 
 // PreviewLegalDocumentRequest is Markdown to render as a published page would.
@@ -101,9 +101,9 @@ type PreviewLegalDocumentResponse struct {
 // does: ExpectedClientIDs is the list as the caller last read it, [] when it was empty, and a
 // stored list that differs from it refuses the save.
 type UpdateLegalDocumentAppsRequest struct {
-	AppliesTo         string  `json:"appliesTo"`
-	ClientIDs         []int64 `json:"clientIds"`
-	ExpectedClientIDs []int64 `json:"expectedClientIds"`
+	AppliesTo         string  `json:"appliesTo" put:"required"`
+	ClientIDs         []int64 `json:"clientIds" put:"conditional"`
+	ExpectedClientIDs []int64 `json:"expectedClientIds" put:"required"`
 }
 
 // GetClientLegalDocumentsResponse is the client and the documents that apply to it: every document

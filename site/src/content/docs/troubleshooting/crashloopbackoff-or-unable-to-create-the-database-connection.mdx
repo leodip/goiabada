@@ -44,7 +44,7 @@ The usual causes:
 - **The host or port is wrong** for where the auth server runs. In Docker Compose, use the database's service name. In Kubernetes, use the database's Service name, or the managed database's host name.
 - **The database refuses the connection,** because its firewall or allowed networks don't include your cluster's or host's addresses.
 - **The username or password is wrong,** or the database doesn't exist and `GOIABADA_DB_CREATE` is off.
-- **The database's endpoint is IPv6 and your cluster isn't.** Some managed services give direct connections over IPv6 only, and a connection pooler endpoint over IPv4.
+- **The database's endpoint is IPv6 and your cluster isn't.** Some managed services give direct connections over IPv6 only, and a connection pooler endpoint over IPv4. Use a **session-mode** pooler endpoint, never a transaction-mode one: see [Connection poolers](/deploy/database/#connection-poolers).
 
 A database that doesn't answer at all, as when a firewall drops packets, makes the start wait for the connection attempt to time out instead. On Kubernetes, a pod that hasn't answered `/health` within its startup probe's 5 minutes is restarted.
 
@@ -63,7 +63,7 @@ On SQLite, `unable to connect to database` means the file couldn't be opened. Wh
      nc -zv your-db-host 5432
    ```
 
-   If it doesn't connect, fix the network first: the host name, the database's allowed networks, or a pooler endpoint over IPv4.
+   If it doesn't connect, fix the network first: the host name, the database's allowed networks, or a **session-mode** pooler endpoint over IPv4 (never transaction mode).
 
 3. If it connects, the credentials or the database name are what's wrong. Connect with the same username and password from your own client to check them, and see [Database](/deploy/database/) for what each engine needs prepared, including what `GOIABADA_DB_CREATE` asks of the user.
 

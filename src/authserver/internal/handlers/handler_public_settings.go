@@ -26,7 +26,8 @@ type publicSettingsDatabase interface {
 // HandlePublicSettingsGet answers GET /api/public/settings, which needs no authentication: the
 // settings the admin console needs before anyone holds a token, the application name, whether SMTP
 // is configured, the issuer, the brand the console draws its pages in, the stored password policy's
-// rules, whether users may delete their own account and the sixteen administrative scopes that open
+// rules, the sign-in identifier, the email collection setting, whether the Account Hub is on,
+// whether users may delete their own account and the sixteen administrative scopes that open
 // the Admin API, as JSON, or the API's JSON 500 when the settings row cannot be read (#279 decision
 // 17, #1131 decision 10). openapi.yaml describes it as getPublicSettings (#783). Every answer is
 // no-store, which the branch it is registered on writes ahead of its chain (#825 decision 3).
@@ -87,9 +88,9 @@ func HandlePublicSettingsGet(database publicSettingsDatabase, baseURL string) ht
 		// 9), whether it has a background image, and its footer links with every label and its support contact (#814 decision 9), all
 		// of which that client's sign-in pages already show anyone.
 		//
-		// AdminConsoleScopes is here because from #1127 the admin console asks for these sixteen
+		// AdminConsoleScopes is here because the admin console asks for these sixteen
 		// built-in authserver scopes alongside openid, email, profile and authserver:manage-account
-		// (#1131 decision 10, assumption 8). They are fixed built-in scope names and disclose no
+		// (#1127, #1131 decision 10, assumption 8). They are fixed built-in scope names and disclose no
 		// secret or data about any user or deployment.
 		response := api.PublicSettingsResponse{
 			SignInIdentifier: settings.Identity().Mode, EmailCollection: settings.Identity().Collection,

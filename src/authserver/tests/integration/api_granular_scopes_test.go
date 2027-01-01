@@ -274,8 +274,17 @@ func TestGranularScopes_ManageUsersCanAccessUserEndpointsOnly(t *testing.T) {
 
 	// Test: Should be able to update user profile (PUT)
 	resp = makeAPIRequest(t, "PUT", fmt.Sprintf("%s/api/v1/admin/users/%d/profile", baseURL, testUser.ID), accessToken, map[string]interface{}{
-		"givenName":  "UpdatedName",
-		"familyName": "",
+		"username":            "",
+		"givenName":           "UpdatedName",
+		"middleName":          "",
+		"familyName":          "",
+		"nickname":            "",
+		"website":             "",
+		"gender":              "",
+		"dateOfBirth":         "",
+		"zoneInfoCountryName": "",
+		"zoneInfo":            "",
+		"locale":              "",
 	})
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "manage-users should update user profile")
 	_ = resp.Body.Close()
@@ -333,9 +342,19 @@ func TestGranularScopes_ManageClientsCanAccessClientEndpointsOnly(t *testing.T) 
 
 	// Test: Should be able to update client (PUT)
 	resp = makeAPIRequest(t, "PUT", fmt.Sprintf("%s/api/v1/admin/clients/%d", baseURL, testClient.ID), accessToken, map[string]interface{}{
-		"clientIdentifier": testClient.ClientIdentifier,
-		"description":      "Updated description",
-		"expectedSettings": expectedSettingsFromClient(testClient),
+		"clientIdentifier":  testClient.ClientIdentifier,
+		"description":       "Updated description",
+		"displayName":       testClient.DisplayName,
+		"websiteUrl":        testClient.WebsiteURL,
+		"privacyPolicyUrl":  testClient.PrivacyPolicyURL,
+		"termsOfServiceUrl": testClient.TermsOfServiceURL,
+		"showLogo":          testClient.ShowLogo,
+		"showDisplayName":   testClient.ShowDisplayName,
+		"showDescription":   testClient.ShowDescription,
+		"showWebsiteUrl":    testClient.ShowWebsiteURL,
+		"enabled":           testClient.Enabled,
+		"consentRequired":   testClient.ConsentRequired,
+		"expectedSettings":  expectedSettingsFromClient(testClient),
 	})
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "manage-clients should update client")
 	_ = resp.Body.Close()
@@ -438,8 +457,17 @@ func TestGranularScopes_ManageCanAccessAllEndpoints(t *testing.T) {
 
 	// Test: Should be able to update user profile
 	resp = makeAPIRequest(t, "PUT", fmt.Sprintf("%s/api/v1/admin/users/%d/profile", baseURL, testUser.ID), accessToken, map[string]interface{}{
-		"givenName":  "UpdatedName",
-		"familyName": "",
+		"username":            "",
+		"givenName":           "UpdatedName",
+		"middleName":          "",
+		"familyName":          "",
+		"nickname":            "",
+		"website":             "",
+		"gender":              "",
+		"dateOfBirth":         "",
+		"zoneInfoCountryName": "",
+		"zoneInfo":            "",
+		"locale":              "",
 	})
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "manage should update user profile")
 	_ = resp.Body.Close()
@@ -451,9 +479,19 @@ func TestGranularScopes_ManageCanAccessAllEndpoints(t *testing.T) {
 
 	// Test: Should be able to update client
 	resp = makeAPIRequest(t, "PUT", fmt.Sprintf("%s/api/v1/admin/clients/%d", baseURL, testClient.ID), accessToken, map[string]interface{}{
-		"clientIdentifier": testClient.ClientIdentifier,
-		"description":      "Updated description",
-		"expectedSettings": expectedSettingsFromClient(testClient),
+		"clientIdentifier":  testClient.ClientIdentifier,
+		"description":       "Updated description",
+		"displayName":       testClient.DisplayName,
+		"websiteUrl":        testClient.WebsiteURL,
+		"privacyPolicyUrl":  testClient.PrivacyPolicyURL,
+		"termsOfServiceUrl": testClient.TermsOfServiceURL,
+		"showLogo":          testClient.ShowLogo,
+		"showDisplayName":   testClient.ShowDisplayName,
+		"showDescription":   testClient.ShowDescription,
+		"showWebsiteUrl":    testClient.ShowWebsiteURL,
+		"enabled":           testClient.Enabled,
+		"consentRequired":   testClient.ConsentRequired,
+		"expectedSettings":  expectedSettingsFromClient(testClient),
 	})
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "manage should update client")
 	_ = resp.Body.Close()

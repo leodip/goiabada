@@ -1261,7 +1261,7 @@ func TestRecordKeepSignedInAnswer(t *testing.T) {
 	}
 }
 
-// describeAnswer names a Keep me signed in answer for a subtest.
+// describeAnswer names a Stay signed in answer for a subtest.
 func describeAnswer(answer *bool) string {
 	switch {
 	case answer == nil:

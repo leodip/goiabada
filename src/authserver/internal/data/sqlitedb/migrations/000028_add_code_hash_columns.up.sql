@@ -27,9 +27,8 @@
 -- give two or more of them the same '' value, and CREATE UNIQUE INDEX would then abort
 -- the migration at startup on any deployment holding more than one. A pre-registration
 -- lives 5 minutes by construction, and anyone caught in the window registers again,
--- which is what the existing expired-link page already tells them to do. The down
--- migration drops the indexes and the columns but CANNOT restore the deleted rows: the
--- data loss is one-way.
+-- which is what the existing expired-link page already tells them to do. The data loss is
+-- one-way.
 DELETE FROM pre_registrations;
 
 ALTER TABLE users ADD COLUMN forgot_password_code_hash TEXT NOT NULL DEFAULT '';

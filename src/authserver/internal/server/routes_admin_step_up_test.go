@@ -32,8 +32,8 @@ const (
 	adminStepUpErrorDescription = "This endpoint requires a more recent sign-in, or a stronger one."
 )
 
-// expectedAdminStepUpExemptWrites is the independent list of the only two Admin API write-method
-// routes exempt from RequireNoRememberedBrowser because they are pure previews with no side
+// expectedAdminStepUpExemptWrites is the independent list of the Admin API write-method
+// routes exempt from RequireAdminVerification because they are pure previews with no side
 // effects (#1171 decision 4).
 var expectedAdminStepUpExemptWrites = []string{
 	"POST /api/v1/admin/legal-documents/preview",
@@ -47,18 +47,17 @@ var expectedAdminStepUpSensitiveReads = []string{
 	"GET /api/v1/admin/users/{id}/export",
 }
 
-// expectedProtectedAdminRoutesBase is the independent inventory of the 101 protected Admin API
-// operations outside #1168's policy route (99 writes with side effects, including #1170's two
-// user remembered-browser forget writes and both sign-in policy PUTs, + 2 sensitive reads).
+// expectedProtectedAdminRoutesBase is the independent inventory of the protected Admin API
+// operations outside #1168's policy route (writes with side effects plus sensitive reads).
 // With #1168's policy routes registered (detected independently via rememberBrowserPolicyGetRoute
-// and expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser makes 102 (#1171
+// and expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser is appended (#1171
 // decision 4, #1170 decision 11, #1110 decision 4).
 var expectedProtectedAdminRoutesBase = []string{
-	// Sensitive GETs (2)
+	// Sensitive GETs
 	"GET /api/v1/admin/clients/{id}/secret",
 	"GET /api/v1/admin/users/{id}/export",
 
-	// PUTs (46 on base; 47 with #1168's PUT /api/v1/admin/settings/remember-browser)
+	// PUTs (plus #1168's PUT /api/v1/admin/settings/remember-browser when mounted)
 	"PUT /api/v1/admin/users/{id}/enabled",
 	"PUT /api/v1/admin/users/{id}/profile",
 	"PUT /api/v1/admin/users/{id}/address",
@@ -189,8 +188,7 @@ func (d *adminStepUpStubDB) GetUserPermissionScopes(_ context.Context, _ *sql.Tx
 // expectedProtectedAdminRoutes builds the expected protected Admin API route inventory from the
 // independent base table plus independent route evidence for #1168's remember-browser policy
 // endpoints. If either policy route exists on the router (or in expectedAdminRouteScopes), both
-// MUST exist and the expected protected count is 102; otherwise it is 101 (#1171 decision 4,
-// #1170 decision 11).
+// MUST exist and the policy PUT is included (#1171 decision 4, #1170 decision 11).
 func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []string {
 	t.Helper()
 

@@ -405,7 +405,7 @@ type hintClassification struct {
 
 // rejectIDTokenHint is the one answer for a hint classifyIDTokenHintParams refuses: the record every
 // refusal writes, and the classification the caller falls back to a hintless logout on. The gate
-// rides as an attribute rather than inside the message, so the twenty rejections are one greppable
+// rides as an attribute rather than inside the message, so every rejection is one greppable
 // message a collector can group and count, and Warn rather than Error because every one of them is
 // a hint refused and handled (#320 decisions 4 and 5).
 //
@@ -631,7 +631,7 @@ func handleExistingSessionOnLogout(
 	userSession, sessionClient := end.Session, end.Ended
 
 	// "" rather than a subject, and the key stays: /auth/logout carries no bearer token --
-	// authHeaderToContext is mounted on /userinfo and the /api/ groups and nowhere else -- so there
+	// JWTAuthorizationHeaderToContext is mounted on /userinfo and the /api/ groups and nowhere else -- so there
 	// is no caller identity to read here, and "" is what this row has always carried. The actor is
 	// this event's own user_id, which is where an auditor reads it (#385).
 	auditLogger.Log(r.Context(), audit.EventDeletedUserSessionClient, map[string]interface{}{

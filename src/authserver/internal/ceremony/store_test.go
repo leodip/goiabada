@@ -874,8 +874,6 @@ func replayThroughJar(t *testing.T, res *http.Response, extra []*http.Cookie) *h
 	return next
 }
 
-// multiChunkAuthContext returns a context whose encoded form spans more than one cookie chunk, so
-// every case also covers the stale higher chunks that a one-chunk clearing write leaves behind.
 // largeAuthContext is a context far bigger than anything the ceremony normally carries: 400
 // scope entries, several kilobytes once encoded. Under the store this replaced it spilled across
 // several cookies, which is what the RealStore cases used to be built around. It stays large for

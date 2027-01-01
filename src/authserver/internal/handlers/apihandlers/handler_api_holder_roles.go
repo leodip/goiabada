@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -170,12 +169,11 @@ func HandleUserRolesPut(database userRolesDatabase, auditLogger AuditLogger) htt
 		}
 
 		var request api.UpdateUserRolesRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&request); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		if request.ExpectedRoleIDs == nil {
-			writeJSONError(w, "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedRoleIds": validationRequiredField("expectedRoleIds", "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 		wanted := firstOccurrences(request.RoleIDs)
@@ -385,12 +383,11 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 		}
 
 		var request api.UpdateGroupRolesRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&request); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		if request.ExpectedRoleIDs == nil {
-			writeJSONError(w, "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedRoleIds": validationRequiredField("expectedRoleIds", "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 		wanted := firstOccurrences(request.RoleIDs)
@@ -652,12 +649,11 @@ func HandleClientRolesPut(database clientRolesDatabase, auditLogger AuditLogger)
 		}
 
 		var request api.UpdateClientRolesRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&request); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-		if request.ExpectedRoleIDs == nil {
-			writeJSONError(w, "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedRoleIds": validationRequiredField("expectedRoleIds", "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 		wanted := firstOccurrences(request.RoleIDs)

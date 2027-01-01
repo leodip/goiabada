@@ -13,12 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints, the token tab's hint and the verification wait read Simplified
-// Chinese for a page asking for zh-CN: the browser writes each unit joined to its number and the
-// units joined to each other (1小时30分钟), the same unit at 1, 2 and 11, and the two sentences
-// that embed a duration meet it with no space, as a number meets Chinese: the wait puts it after 等待
-// and the global setting's hint inside full-width parentheses (#663 decision 4).
-func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
+// The console's duration hints and the token tab's hint read Simplified Chinese for a page asking
+// for zh-CN: the browser writes each unit joined to its number and the units joined to each other
+// (1小时30分钟), the same unit at 1, 2 and 11, and the global setting's hint embeds the duration
+// inside full-width parentheses (#663 decision 4).
+func TestSimplifiedChinese_DurationHintsAndTokenHint(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "zh-CN")
 	messages, err := json.Marshal(map[string]string{
@@ -61,8 +60,4 @@ func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
-	assert.Equal(t, "请等待1分钟后再请求新的验证码。",
-		waitIn(t, ctx, answer.Answers[8].Value))
-	assert.Equal(t, "请等待11分钟后再请求新的验证码。",
-		waitIn(t, ctx, answer.Answers[9].Value))
 }

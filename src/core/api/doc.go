@@ -4,9 +4,9 @@
 // else; the mapping from a persistence model to a response is the auth server's, in
 // internal/apimapping, and nothing here imports a model (#350).
 //
-// One file per resource, each declaring that resource's requests beside its responses: users,
-// groups, clients, resources and their permissions, settings, account (the self-service API),
-// pictures (a user's profile picture and a client's logo), sessions (the user sessions an
-// administrator lists, and the browser session endpoint the admin console keeps its own sessions
-// behind), audit, and errors, which holds the two envelopes every resource answers with (#441).
+// One file per resource, each declaring that resource's requests beside its responses (#441):
+// account (the self-service API), pictures (a user's profile picture and a client's logo),
+// sessions (the user sessions an administrator lists, and the browser session endpoint the admin
+// console keeps its own sessions behind), errors (the envelopes every resource answers with), and
+// one file per admin resource.
 package api

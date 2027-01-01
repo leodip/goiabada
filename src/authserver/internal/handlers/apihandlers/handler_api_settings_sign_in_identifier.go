@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -69,8 +68,7 @@ func HandleSettingsSignInIdentifierPut(db identifierSettingsDatabase, logger Aud
 			return
 		}
 		var req api.UpdateSettingsSignInIdentifierRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req); !ok {
 			return
 		}
 		p := identity.Policy{Mode: req.SignInIdentifier, Collection: req.EmailCollection}

@@ -1,7 +1,6 @@
 package apihandlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -52,8 +51,14 @@ func HandleSettingsSessionsPut(
 		}
 
 		var req api.UpdateSettingsSessionsRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"maxUserSessionsPerUser":           localizedRequiredField(i18n.ErrCodeSettingsSessionsMaxSessionsPerUserRequired, "maxUserSessionsPerUser"),
+				"keepSignedIn":                     localizedRequiredField(i18n.ErrCodeSettingsSessionsKeepSignedInRequired, "keepSignedIn"),
+				"keepSignedInIdleTimeoutInSeconds": localizedRequiredField(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired, "keepSignedInIdleTimeoutInSeconds"),
+				"keepSignedInMaxLifetimeInSeconds": localizedRequiredField(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired, "keepSignedInMaxLifetimeInSeconds"),
+			},
+		}); !ok {
 			return
 		}
 
@@ -79,12 +84,7 @@ func HandleSettingsSessionsPut(
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime, nil))
 			return
 		}
-		// The cap is required: a PUT replaces the whole resource, and an absent or null value read
-		// as 0 would turn the cap off for a caller that does not know the field (#564 decision 6).
-		if req.MaxUserSessionsPerUser == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsMaxSessionsPerUserRequired, nil))
-			return
-		}
+		// MaxUserSessionsPerUser was verified present and non-null by decodePutBody.
 		const maxSessionsPerUser = 1000
 		if *req.MaxUserSessionsPerUser < 0 || *req.MaxUserSessionsPerUser > maxSessionsPerUser {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsMaxSessionsPerUserOutOfRange, map[string]any{"max": maxSessionsPerUser}))
@@ -95,7 +95,7 @@ func HandleSettingsSessionsPut(
 		// field must not choose for the deployment by omission (#743 decision 4).
 		keepSignedIn := record.KeepSignedIn(req.KeepSignedIn)
 		if keepSignedIn == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInRequired, nil), "keepSignedIn"))
 			return
 		}
 		if !keepSignedIn.IsValid() {
@@ -103,16 +103,8 @@ func HandleSettingsSessionsPut(
 			return
 		}
 
-		// Both kept lifetimes are required, within their shared bounds, kept idle <= kept max, and
-		// neither shorter than its regular counterpart (#1107 decision 4, #1204 decision 2).
-		if req.KeepSignedInIdleTimeoutInSeconds == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired, nil))
-			return
-		}
-		if req.KeepSignedInMaxLifetimeInSeconds == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired, nil))
-			return
-		}
+		// Both kept lifetimes were verified present and non-null by decodePutBody; check bounds and
+		// relationships (#1107 decision 4, #1204 decision 2).
 		keepIdle := *req.KeepSignedInIdleTimeoutInSeconds
 		keepMax := *req.KeepSignedInMaxLifetimeInSeconds
 		if keepIdle < bounds.KeepSignedInIdleTimeoutInSeconds.MinSeconds {

@@ -86,11 +86,9 @@ type Request struct {
 	// host the client chose (#213).
 	//
 	// DeferredErrorCode != "" is the sentinel, and it is sound rather than merely convenient:
-	// the five deferrable validations have 23 error returns between them and not one carries
-	// an empty code, while the empty-code constructor oauth.NewErrorDetail("", ...) is
-	// used only by ValidateClientAndRedirectURI, which answers a rendered page and never a
-	// redirect. An edit that introduces an empty-coded error on a deferrable path silently
-	// turns a parked error into no error at all, so it must mint a code instead.
+	// every deferrable validation (validateAuthorizeRequest) answers with a non-empty code. An edit
+	// that introduces an empty-coded error on that path silently turns a parked error into no error
+	// at all, so it must mint a code instead.
 	//
 	// Absent from a context written by an older binary they unmarshal as "", which reads as
 	// "no parked error" and is the safe direction, exactly as Level1AuthCompleted and

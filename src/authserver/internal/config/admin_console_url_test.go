@@ -132,6 +132,18 @@ func TestLoad_APlainHTTPAdminConsoleURLOffLoopbackIsRefused(t *testing.T) {
 			value: "http://admin.example.com",
 		},
 		{
+			name:  "reencrypt is not refused",
+			env:   map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://admin.example.com"},
+			args:  []string{"reencrypt"},
+			value: "http://admin.example.com",
+		},
+		{
+			name:  "rotate-admin-console-secret is not refused",
+			env:   map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://admin.example.com"},
+			args:  []string{"rotate-admin-console-secret", "status"},
+			value: "http://admin.example.com",
+		},
+		{
 			name: "plain http with user info withholds the value from both refusals (decision 12)",
 			env:  map[string]string{"GOIABADA_ADMINCONSOLE_BASEURL": "http://user:s3cr3t@admin.example.com"},
 			want: `malformed configuration: GOIABADA_ADMINCONSOLE_BASEURL (--adminconsole-baseurl): it has user info, remove the user info before "@"; ` +

@@ -421,11 +421,30 @@ func (d *Database) ensureSchemaMigrationsTable(ctx context.Context, progress mig
 		}
 	}()
 
+	discarded := false
+	discard := func() {
+		if discarded {
+			return
+		}
+		discarded = true
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	}
+
 	// The lock waits indefinitely, as the runner's does, and a stop ends the wait.
 	if lockErr := eng.LockReporting(ctx, conn, progress); lockErr != nil {
+		if errors.Is(lockErr, migrator.ErrMigrationLockNotHeld) {
+			discard()
+		}
 		return errs.Wrap(lockErr, "unable to take the migration lock")
 	}
 	defer func() {
+		if discarded {
+			return
+		}
+		if errors.Is(err, migrator.ErrMigrationLockNotHeld) {
+			discard()
+			return
+		}
 		// The two obligations Migrator.run carries, for the same reasons: a lock that did not
 		// come back blocks every later migrator on this database indefinitely, so it is reported;
 		// and the session still holding it must not go back to the pool, where the next borrower
@@ -433,12 +452,19 @@ func (d *Database) ensureSchemaMigrationsTable(ctx context.Context, progress mig
 		// told to discard it (#268). The release runs whatever became of ctx.
 		if unlockErr := eng.Unlock(context.WithoutCancel(ctx), conn); unlockErr != nil {
 			err = errs.Join(err, errs.Wrap(unlockErr, "unable to release the migration lock"))
-			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			discard()
 		}
 	}()
 
-	if _, err := conn.ExecContext(ctx, schemaMigrationsTableDDL); err != nil {
-		return errs.Wrap(err, "unable to create the schema_migrations table")
+	// Run the lock check and CREATE TABLE in one transaction so a transaction-mode connection
+	// pooler cannot route them onto different backend sessions (#1319).
+	if txErr := eng.RunInLockedTx(ctx, conn, func(tx *sql.Tx) error {
+		if _, execErr := tx.ExecContext(ctx, schemaMigrationsTableDDL); execErr != nil {
+			return errs.Wrap(execErr, "unable to create the schema_migrations table")
+		}
+		return nil
+	}); txErr != nil {
+		return txErr
 	}
 	return nil
 }

@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -118,15 +117,11 @@ func HandleClientIntrospectionResourcesPut(
 		}
 
 		var request api.UpdateClientIntrospectionResourcesRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&request); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		// The list as the caller loaded it, required as on every list save: absent or null decodes
-		// to nil and is refused, [] means the caller read an empty list (#428).
-		if request.ExpectedResourceIDs == nil {
-			writeJSONError(w, "expectedResourceIds is required: send the resource ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedResourceIds": validationRequiredField("expectedResourceIds", "expectedResourceIds is required: send the resource ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 

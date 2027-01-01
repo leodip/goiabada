@@ -748,7 +748,7 @@ func TestWorker_Poll_ReapsParkedRequestsWithACurrentTimestamp(t *testing.T) {
 	assert.Equal(t, time.Date(2026, 6, 15, 12, 30, 0, 0, time.UTC), gotNow)
 }
 
-// TestWorker_Poll_ReapsBrowserSessionsBeforeClaiming: a failing reap is logged and the poll
+// TestWorker_Poll_ReapFailureDoesNotStopTheClaim checks that a failing reap is logged and the poll
 // carries on, the same way every step inside performTask does. Housekeeping that cannot run
 // must not stop the housekeeping that can.
 func TestWorker_Poll_ReapFailureDoesNotStopTheClaim(t *testing.T) {

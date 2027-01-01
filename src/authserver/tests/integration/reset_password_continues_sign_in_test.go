@@ -43,7 +43,7 @@ func resetFromTheAppUser(t *testing.T) (*record.User, string) {
 }
 
 // requestResetFromTheApp starts a sign-in at authorizeURL in browser, asks for a reset link for email
-// from the password page's Forgot password? link, and answers the sign-in's id and the link mailed.
+// from the password page's Forgot your password? link, and answers the sign-in's id and the link mailed.
 func requestResetFromTheApp(t *testing.T, browser *http.Client, authorizeURL, email string) (string, string) {
 	t.Helper()
 	forgotURL, ceremonyID := forgotPasswordLink(t, browser, authorizeURL)
@@ -92,7 +92,7 @@ func resetFromLink(t *testing.T, browser *http.Client, link, ceremonyID string) 
 }
 
 // assertResetEndsOnItsPageSendingThePersonBack asserts the reset answered its page in place, telling
-// the person to go back to the application, with My Account as a secondary link.
+// the person to go back to the application, with the Account Hub as a secondary link.
 func assertResetEndsOnItsPageSendingThePersonBack(t *testing.T, resp *http.Response, email string) {
 	t.Helper()
 	require.Equal(t, http.StatusOK, resp.StatusCode, "the page answers in place")
@@ -102,7 +102,7 @@ func assertResetEndsOnItsPageSendingThePersonBack(t *testing.T, resp *http.Respo
 	assert.Contains(t, page.Find(".auth-status").Text(), resetReturnToAppText)
 	assert.Equal(t, email, page.Find("code.auth-address").Text())
 	myAccount := page.Find(`.auth-status a[href="` + appConfig.AuthServer.BaseURL + `/account"]`)
-	require.Equal(t, 1, myAccount.Length(), "My Account is linked")
+	require.Equal(t, 1, myAccount.Length(), "the Account Hub is linked")
 	assert.Equal(t, "Sign in to your account", strings.TrimSpace(myAccount.Text()))
 	assert.False(t, myAccount.HasClass("button-primary"), "as a secondary link")
 }

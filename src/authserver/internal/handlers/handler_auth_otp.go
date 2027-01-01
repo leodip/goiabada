@@ -91,7 +91,7 @@ type AccountNotifier interface {
 }
 
 // HandleAuthOTPPost is POST /auth/otp, which accepts level2_otp. It checks first that the
-// level 1 proof before reading the code, then renders a refusal or redirects after the save.
+// sign-in's level 1 proof still stands, before reading the code, then renders a refusal or redirects after the save.
 // Only an enrollment that created a set goes to the one-time recovery codes display.
 //
 // The boundary refuses a submission naming another ceremony before the state gate and before the

@@ -170,7 +170,7 @@ func putPermissions(t *testing.T, accessToken, path string, wanted, expected []i
 	if expected == nil {
 		expected = []int64{}
 	}
-	body, err := json.Marshal(map[string]any{"permissionIDs": wanted, "expectedPermissionIds": expected})
+	body, err := json.Marshal(map[string]any{"permissionIds": wanted, "expectedPermissionIds": expected})
 	require.NoError(t, err)
 
 	req, err := http.NewRequest(http.MethodPut, appConfig.AuthServer.BaseURL+path, bytes.NewReader(body))

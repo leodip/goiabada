@@ -44,7 +44,7 @@ var selectedDummyHash = sync.OnceValue(func() string {
 
 // defaultDummyHash is the dummy every build compares against outside a race build under go test.
 // The hash was generated using bcrypt.DefaultCost (10) for the string "dummy_password_for_timing_safe_comparison".
-const defaultDummyHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+const defaultDummyHash = "$2a$10$eMuGMcygp.GlRRisCowUGunDzLjXEAOpn8hVbvH06VR.Ta8jqRoQ2"
 
 // Hash returns the bcrypt hash of password. The cost is bcrypt.DefaultCost everywhere except a
 // race build running under go test, where it is bcrypt.MinCost: the detector multiplies what a

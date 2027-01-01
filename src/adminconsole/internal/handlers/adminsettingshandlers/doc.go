@@ -1,6 +1,7 @@
 // Package adminsettingshandlers serves the admin pages for the auth server's settings, under
-// /admin/settings: general, sessions, tokens, email and its test message, the Turnstile challenge,
-// branding, signing keys and their rotation and revocation, and the audit log switches and viewer.
+// /admin/settings: general, sign-in methods, remembered browsers, sessions, tokens, email and its
+// test message, email templates, the Turnstile challenge, branding, signing keys and their rotation
+// and revocation, and the audit log switches and viewer.
 // Every page reads and writes through the auth server's admin API with the administrator's token,
 // gated on the abilities each route declares in server/routes.go (#1127).
 //

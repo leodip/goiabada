@@ -475,9 +475,9 @@ func footerRowsFrom(r *http.Request) [brandFooterRows]BrandFooterLinkRow {
 
 // footerLinks are the links the rows hold, as a create or an update names them, in order: every row
 // that is not empty, a row with a label and no URL, or the reverse, included, for the admin API to
-// refuse at the empty field. nil, sent as null, for none.
+// refuse at the empty field. Non-nil empty slice, sent as [], for none.
 func (f *BrandForm) footerLinks() []api.BrandFooterLink {
-	var links []api.BrandFooterLink
+	links := []api.BrandFooterLink{}
 	for _, row := range f.FooterLinks {
 		if row.empty() {
 			continue

@@ -33,7 +33,7 @@ const ForgotPasswordPath = "/forgot-password"
 // alphabet is entirely RFC 3986 unreserved (#112).
 //
 // ceremonyID is the sign-in the forgot-password page's URL named, through the password
-// page's Forgot password? link, so that resetting in the browser that holds it carries
+// page's Forgot your password? link, so that resetting in the browser that holds it carries
 // that sign-in on into the app, as an activation does (#812 decisions 9 and 10). Empty
 // for a request made on a page naming none, and for the setup link an administrator
 // sends a new user, whose links carry the code alone. The id's alphabet is RFC 3986
@@ -89,7 +89,7 @@ func continuationWithSignIn(path, ceremonyID string) string {
 // codeQuery encodes the one query parameter both links carry.
 //
 // url.Values rather than concatenation, even though it is a no-op for every code
-// GenerateSecurityRandomString can produce: those 65 characters are a strict subset
+// securerandom.String can produce: those 65 characters are a strict subset
 // of RFC 3986 unreserved, so there is nothing to escape today. It is here so that a
 // caller passing a value from anywhere else cannot rebuild #112 by putting a '+'
 // back into a query string. The round-trip test is what keeps that true.

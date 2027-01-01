@@ -38,7 +38,8 @@ other. The two processes talk over HTTP, never by linking each other's code, and
 is an ordinary API client of the auth server — a consumer of its wire contract, not a peer with
 access to its internals.
 
-This much holds today with no exceptions. The rules below are the ones that do not.
+This much holds with no exceptions. The rules below are finer, and any temporary exception to one
+is a row in the exceptions table.
 
 ## Definitions
 
@@ -203,10 +204,10 @@ Notes on rows that are not self-evident:
   imports nothing but the standard library, so `core/metrics` and `core/httpmw` read routes from it.
   It replaced chi, which no module requires any more.
 - `core/phonecountries` is kernel because both applications offer a user the same phone country
-  list: the auth server validates and stores its ids on the user row, and the admin console's two
-  phone pages build their list from it rather than ask the admin API, which refuses a token carrying
-  `authserver:manage-account` alone. It was `authserver/internal/phonecountries` from #344, when no
-  console code read it, until #563 brought it back.
+  list: the auth server validates and stores its ids on the user row and lists them on its account
+  Phone page, and the admin console's user Phone page builds its list from it. It was
+  `authserver/internal/phonecountries` from #344, when no console code read it, until #563 brought
+  it back.
 - `core/adminpassword` is kernel because the auth server's first start and the setup wizard apply
   its one rule, and it is a package of its own rather than a file in `core/inputvalidation` because
   the wizard links whatever its home imports: there, the identifier validator's `core/i18n` import
@@ -275,10 +276,11 @@ Notes on rows that are not self-evident:
   (#550).
 - `core/passwordrules` is kernel because both applications show the stored password policy's
   rules under a new password's field, the auth server on its registration, activation and reset
-  forms and the admin console on its change-password, new user and Authentication tab pages, and
-  both word them through its one function from the rules the public settings carry, so the two
-  cannot word the same rules differently. It is a package of its own rather than part of `core/api`,
-  which declares and does nothing, and of `core/i18n`, which owns no message of a domain (#550).
+  forms and its account Password card, and the admin console on its new user page and
+  Authentication tab, and both word them through its one function from the rules the public
+  settings carry, so the two cannot word the same rules differently. It is a package of its own
+  rather than part of `core/api`, which declares and does nothing, and of `core/i18n`, which owns
+  no message of a domain (#550).
 - `core/personname` is kernel because both applications write a full name and must write the
   same one: the auth server for the `name` claim and the emails' `{{name}}`, the admin console for
   every name it shows, its user search's answer among them. Its one function holds the rule that
@@ -296,7 +298,7 @@ Notes on rows that are not self-evident:
 - `core/palette` is kernel because a brand's colors are checked against one list of contrast pairs
   wherever they are checked: the auth server's tests hold the built-in themes to it, its brand
   answers state a custom palette's warnings from the same check, and the admin console's live
-  preview is to list them from it too, so the preview cannot list a pair the save does not (#815
+  preview lists them from it too, so the preview cannot list a pair the save does not (#815
   decision 6). For the same reason it holds the one derivation of a basic palette's colors, which
   the auth server saves and the preview draws. It also names the 23 color tokens and holds the test
   of a color, the two the auth server holds a stored palette to when it reads or writes a brand. It

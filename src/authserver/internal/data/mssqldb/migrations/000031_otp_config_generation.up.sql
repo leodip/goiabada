@@ -2,8 +2,8 @@
 -- the columns mean, why both clauses of the seed are load-bearing, and why -1 is the seeded value.
 --
 -- The default constraints are NAMED deliberately, for the reason 000024 and 000029 give: SQL Server
--- refuses to drop a column while a default constraint depends on it, so the down migration has to
--- drop the constraint by name first.
+-- refuses to drop a column while a default constraint depends on it, so a later migration dropping
+-- the column needs a known constraint name to drop first.
 ALTER TABLE [users] ADD [otp_config_generation] BIGINT NOT NULL
     CONSTRAINT [df_users_otp_config_generation] DEFAULT 0;
 ALTER TABLE [user_sessions] ADD [otp_config_generation] BIGINT NOT NULL
@@ -24,11 +24,9 @@ EXEC('UPDATE [user_sessions] SET [otp_config_generation] = -1
 
 -- 000001 declares level2_auth_config_has_changed inline as BIT NOT NULL with no named default, so on
 -- a database migrated forward from there this guard finds nothing and the drop proceeds. It exists
--- for the other arrival: a database rolled back to 000030 by a release whose 000031 down LEFT the
--- default constraint it had to create in order to add a NOT NULL column. Every release up to and
--- including the one before #268 did exactly that; the down beside this file now drops it again, so
--- a rollback performed from here leaves nothing for this guard to find either. It stays because a
--- database rolled back by an older binary is still a database this one has to migrate forward.
+-- for the other arrival: a database rolled back to 000030 by an older release whose 000031 down
+-- left behind the default constraint it had to create in order to add a NOT NULL column. The
+-- guard stays because a database rolled back by an older binary still has to migrate forward.
 -- IF OBJECT_ID(...) IS NOT NULL is the idiom 000018 and 000023 already use.
 IF OBJECT_ID('df_user_sessions_level2_auth_config_has_changed', 'D') IS NOT NULL
     ALTER TABLE [user_sessions] DROP CONSTRAINT [df_user_sessions_level2_auth_config_has_changed];

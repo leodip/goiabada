@@ -20,8 +20,7 @@ import (
 // go to (#784).
 //
 // Exported, unlike the per-file ports #386 left in the handler packages, because it is this
-// package's own port and eight consumer ports across handlers and apihandlers embed it to hand
-// the capability on (#387).
+// package's own port, which its callers' ports embed to hand the capability on (#387).
 type Database interface {
 	backchannel.SessionDatabase
 
@@ -58,9 +57,6 @@ type Database interface {
 // no-op, which is what makes concurrent auth-code redemption safe (#77, see
 // RevokeOnAuthCodeReuse). That invariant used to exist only as an unremarked `continue`
 // inside a loop; extracting it is how it gets a name (#106 decision 8).
-//
-// Exported, where it was package-private inside handlers, because the token endpoint's reuse arm
-// calls it directly and now sits one package away (#387).
 //
 // The caller owns the transaction. Passing a nil tx is permitted and means no transaction,
 // following the data layer's convention, but every caller here supplies one.
@@ -164,7 +160,7 @@ type LogoutNotice struct {
 	// Subject is the user's sub, which every logout token names. Empty tells nobody.
 	Subject string
 	// UserWide is an end of every session of the user with none kept: deleting or disabling the user,
-	// a password reset, an administrator setting the password. Each app that was on any of the user's
+	// a password reset, an administrator setting the password, or the recover command. Each app that was on any of the user's
 	// stored sessions, valid or not, or holds one of the user's unrevoked, unexpired refresh tokens,
 	// is sent one token naming sub alone, which asks it to end every session of the user
 	// (Back-Channel Logout 1.0 section 2.4). An app that registered
@@ -1968,7 +1964,7 @@ func LogDisconnectedClient(ctx context.Context, auditLogger AuditLogger, userID 
 		// The unused codes this call TRANSITIONED, for the reason LogRevokedClientGrants gives.
 		"revoked_code_count": result.RevokedCodeCount,
 		// What this call TRANSITIONED, not what the user held. Always a list rather than null:
-		// the success path fills it from RevokeRefreshTokens.
+		// the success path fills it from markRefreshTokensRevoked.
 		"revoked_refresh_token_jtis": result.RevokedRefreshTokenJTIs,
 	})
 }
@@ -1991,13 +1987,13 @@ func LogRevokedSignOutGrants(ctx context.Context, auditLogger AuditLogger, end C
 		"logged_in_user":     "",
 		// What this call TRANSITIONED, for the reason LogRevokedClientGrants gives.
 		"revoked_code_count": end.RevokedCodeCount,
-		// Always a list rather than null: EndClientPartTx fills it from RevokeRefreshTokens.
+		// Always a list rather than null: EndClientPartTx fills it from markRefreshTokensRevoked.
 		"revoked_refresh_token_jtis": end.RevokedRefreshTokenJTIs,
 	})
 }
 
-// LogRevokedUserAuthState emits EventRevokedUserAuthState. One function rather than four
-// literals, so the payload cannot differ between sites and there is a single place to assert
+// LogRevokedUserAuthState emits EventRevokedUserAuthState. One function rather than a literal per
+// site, so the payload cannot differ between sites and there is a single place to assert
 // its shape field by field.
 //
 // Call this only after RevokeUserAuthStateTx returned without error.
@@ -2035,7 +2031,7 @@ func revokedUserAuthStateDetails(userID int64, reason string, loggedInUser strin
 		// both slices, so an action that swept nothing logs [] (finding 8).
 		"terminated_session_identifiers": result.TerminatedSessionIdentifiers,
 		"revoked_refresh_token_jtis":     result.RevokedRefreshTokenJTIs,
-		// "" on the three sites that preserve nothing, never absent.
+		// "" on every site that preserves nothing, never absent.
 		"preserved_session_identifier": result.PreservedSessionIdentifier,
 		"old_generation":               result.OldGeneration,
 		"new_generation":               result.NewGeneration,
@@ -2126,7 +2122,7 @@ func LogRevokedGrant(ctx context.Context, auditLogger AuditLogger, clientID int6
 // LogTokenRevocationRefused emits EventTokenRevocationRefused, the record of a client that sent the
 // revocation endpoint another client's token and was refused (#676 decisions 8 and 11, #949
 // decision 4). Nothing is revoked, so there is no operation to wait for. clientID is the client
-// that called, which client authentication proved; tokenClientID the client the token was issued
+// that called, which a public client names by client_id alone; tokenClientID the client the token was issued
 // to, which the token's signature or row proves; tokenType is TokenTypeAccessToken or
 // TokenTypeRefreshToken.
 //

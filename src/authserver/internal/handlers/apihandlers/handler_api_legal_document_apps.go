@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -50,15 +49,12 @@ func HandleLegalDocumentAppsPut(database legalDocumentAppsDatabase, auditLogger 
 		}
 
 		var req api.UpdateLegalDocumentAppsRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		// The list as the caller loaded it, required as on every list save: absent or null decodes
-		// to nil and is refused, [] means the caller read an empty list (#428).
-		if req.ExpectedClientIDs == nil {
-			writeJSONError(w, "expectedClientIds is required: send the client ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		obj, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedClientIds": validationRequiredField("expectedClientIds", "expectedClientIds is required: send the client ids as you last read them, or [] if there were none."),
+			},
+		})
+		if !ok {
 			return
 		}
 
@@ -73,6 +69,9 @@ func HandleLegalDocumentAppsPut(database legalDocumentAppsDatabase, auditLogger 
 			allApps = true
 		case record.LegalDocumentAppliesToSelectedApps:
 			allApps = false
+			if !requirePutField(w, r, obj, "clientIds", putKindSlice, nil) {
+				return
+			}
 		default:
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeLegalDocumentAppliesToInvalid, nil))
 			return
