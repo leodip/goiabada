@@ -451,7 +451,7 @@ func TestWizard_AsksTheClientCertificateAndTheHostName(t *testing.T) {
 
 // The TLS flags are refused as the auth server refuses the settings they write: half a pair, a
 // pair on SQL Server, whose driver takes none, a pair beside a mode that may send no TLS, and a
-// host name override beside a mode that checks no host name (#546).
+// host name override beside a mode that does not read it (#546).
 func TestWizard_RefusesTheTLSFlagsTheServerRefuses(t *testing.T) {
 	cert, key := testClientPair(t)
 	certPath := writeFile(t, "client-cert.pem", cert)
@@ -506,7 +506,7 @@ func TestWizard_RefusesTheTLSFlagsTheServerRefuses(t *testing.T) {
 			f := native
 			f.DBTLSMode, f.DBTLSServerName = "verify-ca", "db.internal.example.com"
 			return f
-		}(), "while --db-tls-mode is verify-ca, which checks no host name"},
+		}(), "while --db-tls-mode is verify-ca, which does not read it"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, _, out, _ := testWizard(t, &tc.flags, nil)
@@ -740,7 +740,7 @@ func TestCheckDatabase_DialsWithTheClientPairAndTheNamedHost(t *testing.T) {
 					config.DBTLSClientCertFile, config.DBTLSClientKeyFile = "/etc/ssl/client-cert.pem", "/etc/ssl/client-key.pem"
 					config.DBTLSClientCert, config.DBTLSClientKey = cert, key
 				}
-				if checksHostName(mode) {
+				if readsServerName(mode) {
 					config.DBTLSServerName = override
 				}
 				db := &fakeDatabase{counts: map[string]int{e.existenceQuery: 1}}

@@ -20,7 +20,8 @@ const (
 	// checking its certificate.
 	TLSRequire TLSMode = "require"
 	// TLSVerifyCA is TLSRequire, and the server's certificate chain is checked against the CA file
-	// or, with none, the system roots. The host name is not checked.
+	// or, with none, the system roots. The host name is checked only with no CA file, since anyone
+	// can get a certificate the system roots accept for a host of their own.
 	TLSVerifyCA TLSMode = "verify-ca"
 	// TLSVerifyFull is TLSVerifyCA, and the certificate must name the host the auth server dials,
 	// or the name GOIABADA_DB_TLS_SERVER_NAME gives instead.

@@ -368,7 +368,7 @@ func (c *Config) rateLimiterDefault() bool {
 // GOIABADA_DB_TLS_SERVER_NAME's name rather than the host when the file writes one (#546).
 func (c *Config) dbTLSComment() []string {
 	description := tlsModeDescription(c.DBTLSMode, c.Engine.name)
-	if checksHostName(c.DBTLSMode) && c.DBTLSServerName != "" {
+	if readsServerName(c.DBTLSMode) && c.DBTLSServerName != "" {
 		description = verifyFullOverrideDescription
 	}
 	lines := []string{

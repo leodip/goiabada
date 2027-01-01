@@ -48,7 +48,8 @@ func MaintenanceConnConfig(cfg *DatabaseConfig) (*pgx.ConnConfig, error) {
 
 // connConfig reads dsn through pgx and hands a mode that checks the certificate the CA file's
 // authorities, nil leaving the system's roots. pgx's verify-ca check reads the roots off this same
-// configuration when the server's certificate arrives, so setting them here covers both modes. The
+// configuration when the server's certificate arrives, so setting them here covers both modes, and
+// it checks the host name too when it finds none, as data.VerifyCA does for the other engines. The
 // client certificate pair and the host name override reach the handshake here too: the URL blanks
 // sslcert and sslkey, and names no host to check the certificate against, and the load refuses the
 // pair beside disable and prefer and the override beside every mode but verify-full, so both

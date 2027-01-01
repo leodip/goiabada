@@ -92,7 +92,7 @@ func TestMain_RefusesTheConnectionsTLSSettingsBeforeOpeningAnything(t *testing.T
 		{
 			name: "a host name beside a mode that checks none, at the server",
 			env:  []string{"GOIABADA_DB_TLS_MODE=require", "GOIABADA_DB_TLS_SERVER_NAME=db-1.internal.example"},
-			want: `malformed configuration: GOIABADA_DB_TLS_SERVER_NAME (--db-tls-server-name) is "db-1.internal.example" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is require, which checks no host name: only verify-full checks the certificate's host name` + "\n",
+			want: `malformed configuration: GOIABADA_DB_TLS_SERVER_NAME (--db-tls-server-name) is "db-1.internal.example" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is require, which does not read it: only verify-full checks the certificate against that name` + "\n",
 		},
 		{
 			name: "PGSSLCERT, which the client certificate setting replaces",

@@ -36,10 +36,10 @@ The connection to PostgreSQL, MySQL or SQL Server carries the database password 
 | `disable` | Never, even when the server offers TLS. On SQL Server the login travels in plain text too. | No |
 | `prefer`, the default | On PostgreSQL and MySQL, when the server offers TLS, and in plain text when it offers none. On SQL Server, the login, and the whole session when the server forces encryption, as Azure SQL Database does. | No |
 | `require` | Always, the whole session. A server that offers no TLS is refused. | No |
-| `verify-ca` | Always, the whole session. | The certificate must chain to a trusted authority. The host name isn't checked. |
+| `verify-ca` | Always, the whole session. | The certificate must chain to a trusted authority. With no [CA file](#the-ca-file), it must also name `GOIABADA_DB_HOST`; with one, the host name isn't checked. |
 | `verify-full` | Always, the whole session. | The certificate must chain to a trusted authority and name `GOIABADA_DB_TLS_SERVER_NAME` when it's set, or `GOIABADA_DB_HOST` when it isn't. An IP address must be one of the certificate's IP addresses. |
 
-Only `verify-full` makes sure the auth server reached your database and nothing in between, so use it when you can. When the auth server reaches the database by a name its certificate doesn't carry, such as an IP address or a session-mode connection pooler's host name, keep `verify-full` and set [the host name it checks](#the-host-name-verify-full-checks). Use `verify-ca` only when the certificate names no host you can give.
+Only `verify-full` always makes sure the auth server reached your database and nothing in between, so use it when you can. When the auth server reaches the database by a name its certificate doesn't carry, such as an IP address or a session-mode connection pooler's host name, keep `verify-full` and set [the host name it checks](#the-host-name-verify-full-checks). Use `verify-ca` only when the certificate names no host you can give, and set the CA file with it.
 
 <Aside type="danger" title="Three of the modes check no certificate">
 **Never** use `disable`, `prefer` or `require` across a network you don't trust. They check no certificate, so anyone on the path can pose as your database and read or change the traffic.
@@ -55,7 +55,7 @@ If the database's certificate doesn't verify, or the database offers no TLS, the
 
 `GOIABADA_DB_TLS_CA_FILE` names a PEM file of the authorities you trust to sign the database's certificate. The auth server reads it once, at start, and only in `verify-ca` and `verify-full`.
 
-- **Leave it empty** when an authority the system already trusts signed the certificate.
+- **Leave it empty** when an authority the system already trusts signed the certificate. `verify-ca` then checks the host name too, since anyone can get a certificate from a public authority for a host of their own.
 - **Set it** when an authority the system doesn't trust signed it, such as your database provider's own or yours. The auth server then trusts only the authorities in the file, not the system's.
 
 The auth server won't start if the file can't be read, holds no certificate, or is set with `disable`, `prefer` or `require`, which check no certificate. On Kubernetes, the setup wizard puts the file in [a ConfigMap](/deploy/kubernetes/security/#check-the-databases-certificate).

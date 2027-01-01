@@ -146,7 +146,7 @@ type mysqlFields struct {
 }
 
 // tlsFields is what a TLS configuration of the builder's own decides: the host the certificate
-// must name, whether the library's check is off, and whether a check of the chain alone replaces
+// must name, whether the library's check is off, and whether a check of the builder's own replaces
 // it. Roots are not pinned: the case file names no CA file.
 type tlsFields struct {
 	ServerName         string `json:"serverName"`

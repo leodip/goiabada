@@ -845,8 +845,8 @@ func keyIsEncrypted(keyPEM []byte) bool {
 }
 
 // refuseTheServerNameTheModeCannotCheck refuses a host name override beside any mode but
-// verify-full, the only one that checks the certificate against a host name, so an override beside
-// another cannot read as a check the mode does not give (#546). SQLite has no connection to check
+// verify-full, the only one that checks the certificate against it, so an override beside another
+// cannot read as a check the mode does not give (#546). SQLite has no connection to check
 // and reads none of it, and neither does a mode that is itself malformed, which is refused already.
 func refuseTheServerNameTheModeCannotCheck(c *DatabaseConfig, malformed *malformedValues) {
 	if c.TLSServerName == "" {
@@ -865,7 +865,7 @@ func refuseTheServerNameTheModeCannotCheck(c *DatabaseConfig, malformed *malform
 	}
 	malformed.addLine("GOIABADA_DB_TLS_SERVER_NAME (--db-tls-server-name) is " + strconv.Quote(c.TLSServerName) +
 		" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is " + described +
-		", which checks no host name: only verify-full checks the certificate's host name")
+		", which does not read it: only verify-full checks the certificate against that name")
 }
 
 // cannotBeRead is os.ReadFile's error with the path stripped out of it, the path being quoted

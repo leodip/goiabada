@@ -19,8 +19,8 @@ const maintenanceDatabase = "master"
 // as `::1`, the one IPv6 spelling the Sprintf'd form accepted. The credentials and the database
 // were already escaped by url.URL.
 //
-// The URL is not the whole connection: the CA file's authorities, and verify-ca's check of the chain
-// alone, cannot be written into it, so the connection is opened from ConnConfig, which adds them.
+// The URL is not the whole connection: the CA file's authorities, and verify-ca's own check, cannot
+// be written into it, so the connection is opened from ConnConfig, which adds them.
 func DSN(cfg *DatabaseConfig) string {
 	return connectionURL(cfg, cfg.Name)
 }
@@ -46,8 +46,8 @@ func MaintenanceConnConfig(cfg *DatabaseConfig) (msdsn.Config, error) {
 // file's authorities, nil leaving the system's roots. verify-full keeps the driver's own check,
 // which compares the host the URL names with the certificate's names, an IP literal with its IP
 // addresses; the CA file is not given to the driver as its certificate parameter, whose path for a
-// host containing `:` reads only the common name. verify-ca turns the driver's check off and checks
-// the chain alone, since go-mssqldb has no such mode.
+// host containing `:` reads only the common name. verify-ca replaces the driver's check with
+// data.VerifyCA, since go-mssqldb has no such mode.
 func connConfig(cfg *DatabaseConfig, dsn string) (msdsn.Config, error) {
 	c, err := msdsn.Parse(dsn)
 	if err != nil {
@@ -60,7 +60,7 @@ func connConfig(cfg *DatabaseConfig, dsn string) (msdsn.Config, error) {
 	c.TLSConfig.RootCAs = cfg.TLSRoots
 	if mode == data.TLSVerifyCA {
 		c.TLSConfig.InsecureSkipVerify = true //nolint:gosec // G402: VerifyConnection checks the chain against RootCAs
-		c.TLSConfig.VerifyConnection = data.VerifyChainOnly(cfg.TLSRoots)
+		c.TLSConfig.VerifyConnection = data.VerifyCA(cfg.TLSRoots, c.TLSConfig.ServerName)
 	}
 	return c, nil
 }

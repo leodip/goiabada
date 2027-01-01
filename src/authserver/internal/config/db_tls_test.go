@@ -290,7 +290,7 @@ func TestCheckDatabaseFlags_HoldsTheTLSFlagsGivenAfterMigrate(t *testing.T) {
 			args: []string{"-db-type=sqlite"}},
 		{name: "a host name beside the loaded mode, which checks none", base: DatabaseConfig{Type: "postgres", TLSMode: "require"},
 			args: []string{"-db-tls-server-name=db.example.com"},
-			want: `malformed configuration: GOIABADA_DB_TLS_SERVER_NAME (--db-tls-server-name) is "db.example.com" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is require, which checks no host name: only verify-full checks the certificate's host name`},
+			want: `malformed configuration: GOIABADA_DB_TLS_SERVER_NAME (--db-tls-server-name) is "db.example.com" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is require, which does not read it: only verify-full checks the certificate against that name`},
 		{name: "a client certificate beside the loaded mode, which may send no TLS", base: DatabaseConfig{Type: "postgres", TLSMode: "prefer"},
 			args: []string{"-db-tls-client-cert-file=" + good, "-db-tls-client-key-file=" + good},
 			want: `malformed configuration: GOIABADA_DB_TLS_CLIENT_CERT_FILE (--db-tls-client-cert-file) is "` + good +
@@ -586,13 +586,12 @@ func TestLoad_RefusesAClientPairItCannotUse(t *testing.T) {
 }
 
 // TestLoad_RefusesAServerNameTheModeCannotCheck: the host name override is read only beside
-// verify-full, the only mode that checks the certificate against a host name, and SQLite ignores
-// it, as it ignores the CA file (#546).
+// verify-full, the only mode that checks the certificate against it, and SQLite ignores it, as it ignores the CA file (#546).
 func TestLoad_RefusesAServerNameTheModeCannotCheck(t *testing.T) {
 	const setting = "GOIABADA_DB_TLS_SERVER_NAME (--db-tls-server-name) is "
 	beside := func(described string) string {
 		return setting + `"db-1.internal.example" while GOIABADA_DB_TLS_MODE (--db-tls-mode) is ` + described +
-			", which checks no host name: only verify-full checks the certificate's host name"
+			", which does not read it: only verify-full checks the certificate against that name"
 	}
 	tests := []struct {
 		name    string

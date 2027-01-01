@@ -28,7 +28,7 @@ var tlsModes = []tlsMode{
 	{"disable", "never encrypted, even when the database offers TLS; on SQL Server the login travels in the clear too"},
 	{"prefer", "encrypted when the database offers TLS, plain text when it offers none; no certificate is checked"},
 	{"require", "always encrypted, and a database offering no TLS is refused; no certificate is checked"},
-	{"verify-ca", "require, and the certificate must chain to an authority you trust; its host name is not checked"},
+	{"verify-ca", "require, and the certificate must chain to an authority you trust; its host name is checked only when no CA file is set"},
 	{"verify-full", "verify-ca, and the certificate must name the host the auth server connects to"},
 }
 
@@ -151,9 +151,9 @@ func carriesClientCertificate(mode string) bool {
 	return mode == "require" || checksCertificate(mode)
 }
 
-// checksHostName reports whether the mode checks the certificate's host name: verify-full alone.
-// The auth server refuses a host name override beside any other mode (#546).
-func checksHostName(mode string) bool {
+// readsServerName reports whether the mode checks the certificate against the host name override:
+// verify-full alone. The auth server refuses an override beside any other mode (#546).
+func readsServerName(mode string) bool {
 	return mode == "verify-full"
 }
 
@@ -250,12 +250,13 @@ func keyIsEncrypted(keyPEM []byte) bool {
 	}
 }
 
-// verifyChainOnly is the auth server's data.VerifyChainOnly, which this module may not import
-// (ARCHITECTURE.md rule 3): verify-ca's check for a driver that has none of its own. The server's
-// certificate chain must lead to roots, nil meaning the system's roots, and the host name is not
-// checked (#502 decision 2). It is installed as the TLS configuration's VerifyConnection beside
-// InsecureSkipVerify, which turns off the library's own check, host name included.
-func verifyChainOnly(roots *x509.CertPool) func(tls.ConnectionState) error {
+// verifyCA is the auth server's data.VerifyCA, which this module may not import (ARCHITECTURE.md
+// rule 3): verify-ca's check for a driver that has none of its own. The server's certificate chain
+// must lead to roots, and the host name is not checked (#502 decision 2), or with nil to the
+// system's roots, and the host name is checked: the one the handshake asked for, or host when it
+// asked for none, as for an IP address. It is installed as the TLS configuration's VerifyConnection
+// beside InsecureSkipVerify, which turns off the library's own check.
+func verifyCA(roots *x509.CertPool, host string) func(tls.ConnectionState) error {
 	return func(cs tls.ConnectionState) error {
 		if len(cs.PeerCertificates) == 0 {
 			return errs.New("the database server presented no certificate")
@@ -264,10 +265,20 @@ func verifyChainOnly(roots *x509.CertPool) func(tls.ConnectionState) error {
 		for _, cert := range cs.PeerCertificates[1:] {
 			intermediates.AddCert(cert)
 		}
-		// No DNSName, so no host name is checked; KeyUsages left empty means a server certificate.
+		// KeyUsages left empty means a server certificate.
 		_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates})
 		if err != nil {
 			return errs.Wrap(err, "unable to verify the database server's certificate chain")
+		}
+		if roots != nil {
+			return nil
+		}
+		name := cs.ServerName
+		if name == "" {
+			name = host
+		}
+		if err := cs.PeerCertificates[0].VerifyHostname(name); err != nil {
+			return errs.Wrap(err, "unable to verify the database server's host name, which verify-ca checks when no CA file is set")
 		}
 		return nil
 	}

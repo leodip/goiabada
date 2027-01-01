@@ -143,7 +143,7 @@ func New(ctx context.Context, dbConfig *DatabaseConfig, logSQL bool) (*Database,
 }
 
 // open is sql.Open("sqlserver", dsn) for a configuration rather than a string, which is what
-// carries the CA file's authorities and verify-ca's check of the chain alone: the "sqlserver"
+// carries the CA file's authorities and verify-ca's own check: the "sqlserver"
 // driver and NewConnectorConfig build the same connector from what msdsn.Parse reads. Like
 // sql.Open it dials nothing.
 func open(c msdsn.Config, err error) (*sql.DB, error) {

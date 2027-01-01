@@ -29,17 +29,24 @@ type tlsCertificates struct {
 	oursForDB tls.Certificate // ours, naming the host dialled
 	oursOther tls.Certificate // ours, naming another host
 	theirs    tls.Certificate // another authority's, naming the host dialled
+
+	systemForDB tls.Certificate // an authority's the system's roots hold, naming the host dialled
+	systemOther tls.Certificate // an authority's the system's roots hold, naming another host
 }
 
 func newTLSCertificates(t *testing.T) tlsCertificates {
 	t.Helper()
 	ours := tlstest.NewAuthority(t, "ours")
 	theirs := tlstest.NewAuthority(t, "theirs")
+	system := tlstest.SystemAuthority(t)
 	return tlsCertificates{
 		ours:      ours.Pool(),
 		oursForDB: ours.Issue(t, tlsTestHost),
 		oursOther: ours.Issue(t, "other.example.com"),
 		theirs:    theirs.Issue(t, tlsTestHost),
+
+		systemForDB: system.Issue(t, tlsTestHost),
+		systemOther: system.Issue(t, "other.example.com"),
 	}
 }
 
@@ -49,7 +56,8 @@ func newTLSCertificates(t *testing.T) tlsCertificates {
 func assertEveryModeMaps(t *testing.T, certs tlsCertificates) {
 	t.Helper()
 
-	type accepts struct{ oursForDB, oursOther, theirs bool }
+	type accepts struct{ oursForDB, oursOther, theirs, systemForDB, systemOther bool }
+	all := accepts{true, true, true, true, true}
 	tests := []struct {
 		name  string
 		mode  data.TLSMode
@@ -59,16 +67,18 @@ func assertEveryModeMaps(t *testing.T, certs tlsCertificates) {
 		accepts             accepts
 	}{
 		{name: "disable never encrypts", mode: data.TLSDisable},
-		{name: "unset is prefer", mode: "", encrypted: true, fallback: true, accepts: accepts{true, true, true}},
+		{name: "unset is prefer", mode: "", encrypted: true, fallback: true, accepts: all},
 		{name: "prefer encrypts, checks nothing and falls back", mode: data.TLSPrefer, encrypted: true, fallback: true,
-			accepts: accepts{true, true, true}},
-		{name: "require encrypts and checks nothing", mode: data.TLSRequire, encrypted: true, accepts: accepts{true, true, true}},
+			accepts: all},
+		{name: "require encrypts and checks nothing", mode: data.TLSRequire, encrypted: true, accepts: all},
 		{name: "verify-ca checks the chain against the CA file, not the host", mode: data.TLSVerifyCA, roots: certs.ours,
 			encrypted: true, accepts: accepts{oursForDB: true, oursOther: true}},
 		{name: "verify-full checks the chain against the CA file, and the host", mode: data.TLSVerifyFull, roots: certs.ours,
 			encrypted: true, accepts: accepts{oursForDB: true}},
-		{name: "verify-ca with no CA file trusts the system's roots", mode: data.TLSVerifyCA, encrypted: true},
-		{name: "verify-full with no CA file trusts the system's roots", mode: data.TLSVerifyFull, encrypted: true},
+		{name: "verify-ca with no CA file checks the chain against the system's roots, and the host", mode: data.TLSVerifyCA,
+			encrypted: true, accepts: accepts{systemForDB: true}},
+		{name: "verify-full with no CA file trusts the system's roots", mode: data.TLSVerifyFull, encrypted: true,
+			accepts: accepts{systemForDB: true}},
 	}
 	for _, tt := range tests {
 		cfg := &DatabaseConfig{Username: "goiabada", Password: "pw", Host: tlsTestHost, Port: 5432, Name: "goiabada",
@@ -105,6 +115,8 @@ func assertEveryModeMaps(t *testing.T, certs tlsCertificates) {
 					{"our authority's certificate for the host dialled", certs.oursForDB, tt.accepts.oursForDB},
 					{"our authority's certificate for another host", certs.oursOther, tt.accepts.oursOther},
 					{"another authority's certificate for the host dialled", certs.theirs, tt.accepts.theirs},
+					{"a system authority's certificate for the host dialled", certs.systemForDB, tt.accepts.systemForDB},
+					{"a system authority's certificate for another host", certs.systemOther, tt.accepts.systemOther},
 				} {
 					err := tlstest.Handshake(t, parsed.TLSConfig, server.cert)
 					if server.accept {

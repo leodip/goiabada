@@ -33,9 +33,12 @@ func TestConnConfig_EveryModeMaps(t *testing.T) {
 	oursForDB := ours.Issue(t, host)
 	oursOther := ours.Issue(t, "other.example.com")
 	theirsForDB := theirs.Issue(t, host)
+	system := tlstest.SystemAuthority(t)
+	systemForDB := system.Issue(t, host)
+	systemOther := system.Issue(t, "other.example.com")
 
-	type accepts struct{ oursForDB, oursOther, theirs bool }
-	all := accepts{true, true, true}
+	type accepts struct{ oursForDB, oursOther, theirs, systemForDB, systemOther bool }
+	all := accepts{true, true, true, true, true}
 	tests := []struct {
 		name       string
 		mode       data.TLSMode
@@ -53,10 +56,10 @@ func TestConnConfig_EveryModeMaps(t *testing.T) {
 			encryption: msdsn.EncryptionRequired, accepts: accepts{oursForDB: true, oursOther: true}},
 		{name: "verify-full checks the chain against the CA file, and the host", mode: data.TLSVerifyFull, roots: ours.Pool(),
 			encryption: msdsn.EncryptionRequired, accepts: accepts{oursForDB: true}},
-		{name: "verify-ca with no CA file trusts the system's roots", mode: data.TLSVerifyCA,
-			encryption: msdsn.EncryptionRequired},
+		{name: "verify-ca with no CA file checks the chain against the system's roots, and the host", mode: data.TLSVerifyCA,
+			encryption: msdsn.EncryptionRequired, accepts: accepts{systemForDB: true}},
 		{name: "verify-full with no CA file trusts the system's roots", mode: data.TLSVerifyFull,
-			encryption: msdsn.EncryptionRequired},
+			encryption: msdsn.EncryptionRequired, accepts: accepts{systemForDB: true}},
 	}
 	for _, tt := range tests {
 		cfg := &DatabaseConfig{Username: "goiabada", Password: "pw", Host: host, Port: 1433, Name: "goiabada",
@@ -86,6 +89,8 @@ func TestConnConfig_EveryModeMaps(t *testing.T) {
 					{"our authority's certificate for the host dialled", oursForDB, tt.accepts.oursForDB},
 					{"our authority's certificate for another host", oursOther, tt.accepts.oursOther},
 					{"another authority's certificate for the host dialled", theirsForDB, tt.accepts.theirs},
+					{"a system authority's certificate for the host dialled", systemForDB, tt.accepts.systemForDB},
+					{"a system authority's certificate for another host", systemOther, tt.accepts.systemOther},
 				} {
 					err := tlstest.Handshake(t, parsed.TLSConfig, server.cert)
 					if server.accept {
@@ -103,7 +108,7 @@ func TestConnConfig_EveryModeMaps(t *testing.T) {
 // verify-full accepts a certificate naming that address and refuses one naming only a host name,
 // whatever its common name says, as PostgreSQL and MySQL check it. go-mssqldb's own path for a host
 // containing `:` reads only the common name, so an IPv6 literal is the case that shows it is not
-// the path taken. verify-ca, which checks no host name, accepts both (#502).
+// the path taken. verify-ca, which checks no host name with a CA file, accepts both (#502).
 func TestConnConfig_VerifyFullChecksAnIPLiteralAgainstTheIPAddresses(t *testing.T) {
 	ours := tlstest.NewAuthority(t, "ours")
 	for _, tc := range []struct{ host, ip string }{

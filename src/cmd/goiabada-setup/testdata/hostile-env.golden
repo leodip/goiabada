@@ -30,7 +30,7 @@ GOIABADA_DB_PASSWORD="db: \"pw\" #1 \$(id) \`x\` \\n
 {a: [b]} 0123"
 # How the auth server protects its connection to the database: disable, prefer, require,
 # verify-ca or verify-full.
-# verify-ca: require, and the certificate must chain to an authority you trust; its host name is not checked.
+# verify-ca: require, and the certificate must chain to an authority you trust; its host name is checked only when no CA file is set.
 # The certificate is checked against the system's roots; GOIABADA_DB_TLS_CA_FILE names a
 # PEM file of the authorities to trust instead.
 GOIABADA_DB_TLS_MODE="verify-ca"

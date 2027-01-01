@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,12 +10,14 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"encoding/pem"
 	"errors"
 	"io"
 	"math/big"
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,9 +38,12 @@ func TestMysqlConnection_EveryModeChecksWhatItSays(t *testing.T) {
 	oursForDB := ours.issue(t, host)
 	oursOther := ours.issue(t, "other.example.com")
 	theirsForDB := theirs.issue(t, host)
+	system := newSystemAuthority(t)
+	systemForDB := system.issue(t, host)
+	systemOther := system.issue(t, "other.example.com")
 
-	type accepts struct{ oursForDB, oursOther, theirs bool }
-	all := accepts{true, true, true}
+	type accepts struct{ oursForDB, oursOther, theirs, systemForDB, systemOther bool }
+	all := accepts{true, true, true, true, true}
 	tests := []struct {
 		mode      string
 		roots     *x509.CertPool
@@ -51,8 +57,8 @@ func TestMysqlConnection_EveryModeChecksWhatItSays(t *testing.T) {
 		{mode: "require", encrypted: true, accepts: all},
 		{mode: "verify-ca", roots: ours.pool(), encrypted: true, accepts: accepts{oursForDB: true, oursOther: true}},
 		{mode: "verify-full", roots: ours.pool(), encrypted: true, accepts: accepts{oursForDB: true}},
-		{mode: "verify-ca", encrypted: true},
-		{mode: "verify-full", encrypted: true},
+		{mode: "verify-ca", encrypted: true, accepts: accepts{systemForDB: true}},
+		{mode: "verify-full", encrypted: true, accepts: accepts{systemForDB: true}},
 	}
 	for _, tt := range tests {
 		target := dbTarget{Host: host, Port: 3306, Username: "goiabada", Password: "pw", Name: "goiabada",
@@ -86,6 +92,8 @@ func TestMysqlConnection_EveryModeChecksWhatItSays(t *testing.T) {
 					{"our authority's certificate for the host dialled", oursForDB, tt.accepts.oursForDB},
 					{"our authority's certificate for another host", oursOther, tt.accepts.oursOther},
 					{"another authority's certificate for the host dialled", theirsForDB, tt.accepts.theirs},
+					{"a system authority's certificate for the host dialled", systemForDB, tt.accepts.systemForDB},
+					{"a system authority's certificate for another host", systemOther, tt.accepts.systemOther},
 				} {
 					err := testHandshake(t, tlsConfig, server.cert)
 					if server.accept && err != nil {
@@ -100,53 +108,67 @@ func TestMysqlConnection_EveryModeChecksWhatItSays(t *testing.T) {
 	}
 }
 
-// TestVerifyChainOnly_ChecksTheChainAndNotTheHost holds verify-ca's check, the copy of the auth
-// server's data.VerifyChainOnly, to #502 decision 2: the server's certificate chain must lead to
-// the roots, and the host name is not checked.
-func TestVerifyChainOnly_ChecksTheChainAndNotTheHost(t *testing.T) {
+// TestVerifyCA holds verify-ca's check, the copy of the auth server's data.VerifyCA, to what the mode
+// says: the server's certificate chain must lead to the roots, and the host name is checked only
+// against the system's roots, by the name the handshake asked for or, for an IP address, the host
+// configured.
+func TestVerifyCA(t *testing.T) {
 	const host = "db.example.com"
 	ours := newTestAuthority(t, "ours")
 	oursIntermediate := ours.issueIntermediate(t, "ours-intermediate")
 	theirs := newTestAuthority(t, "theirs")
+	system := newSystemAuthority(t)
 
+	const (
+		accept = iota
+		refuseAuthority
+		refuseHostName
+	)
+	const ip = "192.0.2.10"
 	tests := []struct {
-		name   string
-		roots  *x509.CertPool
-		server tls.Certificate
-		accept bool
+		name    string
+		roots   *x509.CertPool
+		server  tls.Certificate
+		want    int
+		dialled string // the host the handshake names and the check is given, host when empty
 	}{
-		{"our authority's certificate for the host dialled", ours.pool(), ours.issue(t, host), true},
-		{"our authority's certificate for another host", ours.pool(), ours.issue(t, "other.example.com"), true},
-		{"our authority's certificate for an IP address", ours.pool(), ours.issue(t, "192.0.2.10"), true},
-		{"our intermediate authority's chain for another host", ours.pool(), oursIntermediate.issueChain(t, "other.example.com"), true},
-		{"another authority's certificate for the host dialled", ours.pool(), theirs.issue(t, host), false},
-		{"our authority's certificate, with the system's roots", nil, ours.issue(t, host), false},
+		{"our authority's certificate for the host dialled", ours.pool(), ours.issue(t, host), accept, ""},
+		{"our authority's certificate for another host", ours.pool(), ours.issue(t, "other.example.com"), accept, ""},
+		{"our authority's certificate for an IP address", ours.pool(), ours.issue(t, ip), accept, ""},
+		{"our intermediate authority's chain for another host", ours.pool(), oursIntermediate.issueChain(t, "other.example.com"), accept, ""},
+		{"another authority's certificate for the host dialled", ours.pool(), theirs.issue(t, host), refuseAuthority, ""},
+		{"our authority's certificate, with the system's roots", nil, ours.issue(t, host), refuseAuthority, ""},
+		{"a system authority's certificate for the host dialled", nil, system.issue(t, host), accept, ""},
+		{"a system authority's certificate for another host", nil, system.issue(t, "other.example.com"), refuseHostName, ""},
+		{"a system authority's certificate for the IP address dialled", nil, system.issue(t, ip), accept, ip},
+		{"a system authority's certificate for a host name, an IP address dialled", nil, system.issue(t, host), refuseHostName, ip},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			dialled := cmp.Or(tt.dialled, host)
 			client := &tls.Config{
-				ServerName: host,
+				ServerName: dialled,
 				MinVersion: tls.VersionTLS12,
 				// The library's own verification off, which the check under test replaces.
 				InsecureSkipVerify: true,
-				VerifyConnection:   verifyChainOnly(tt.roots),
+				VerifyConnection:   verifyCA(tt.roots, dialled),
 			}
 
 			err := testHandshake(t, client, tt.server)
 
-			if tt.accept {
-				if err != nil {
-					t.Fatalf("refused: %v", err)
-				}
-				return
-			}
 			var unknown x509.UnknownAuthorityError
-			if !errors.As(err, &unknown) {
+			var hostname x509.HostnameError
+			switch {
+			case tt.want == accept && err != nil:
+				t.Fatalf("refused: %v", err)
+			case tt.want == refuseAuthority && !errors.As(err, &unknown):
 				t.Fatalf("want the certificate's authority refused, got %v", err)
+			case tt.want == refuseHostName && !errors.As(err, &hostname):
+				t.Fatalf("want the certificate's host name refused, got %v", err)
 			}
 		})
 	}
-	if verifyChainOnly(ours.pool())(tls.ConnectionState{}) == nil {
+	if verifyCA(ours.pool(), host)(tls.ConnectionState{}) == nil {
 		t.Error("a handshake reaching the check with no certificate is accepted")
 	}
 }
@@ -178,6 +200,36 @@ func newTestAuthority(t *testing.T, name string) testAuthority {
 		t.Fatal(err)
 	}
 	return testAuthority{cert: cert, key: key}
+}
+
+var (
+	systemOnce      sync.Once
+	systemAuthority testAuthority
+)
+
+// newSystemAuthority is an authority the system's roots hold, alone, in this test binary, as the auth
+// server's tlstest.SystemAuthority: Go reads the system's roots once, at the first verification
+// against them, so it fails when something read them before it.
+func newSystemAuthority(t *testing.T) testAuthority {
+	t.Helper()
+	systemOnce.Do(func() {
+		a := newTestAuthority(t, "the system's")
+		roots := writeFile(t, "roots.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.cert.Raw})))
+		t.Setenv("SSL_CERT_FILE", roots)
+		t.Setenv("SSL_CERT_DIR", t.TempDir())
+		read, err := x509.SystemCertPool()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !read.Equal(a.pool()) {
+			t.Fatal("the system's roots were read before this test set them")
+		}
+		systemAuthority = a
+	})
+	if systemAuthority.cert == nil {
+		t.Fatal("an earlier test failed to set the system's roots")
+	}
+	return systemAuthority
 }
 
 func (a testAuthority) pool() *x509.CertPool {

@@ -88,7 +88,7 @@ func postgresMaintenanceConnection(t dbTarget) (dbConnection, error) {
 
 // postgresConnectionFor is postgresdb's connConfig: dsn as pgx reads it, and for a mode that checks
 // the certificate the CA file's authorities, nil leaving the system's roots. pgx's verify-ca check
-// reads the roots off this same configuration.
+// reads the roots off this same configuration, and checks the host name too when it finds none.
 func postgresConnectionFor(t dbTarget, dsn string) (dbConnection, error) {
 	c, err := pgx.ParseConfig(dsn)
 	if err != nil {
@@ -134,7 +134,7 @@ func mysqlMaintenanceConnection(t dbTarget) (dbConnection, error) {
 
 // mysqlConfig is mysqldb's driverConfig, and its applyTLS: tls=false for disable, preferred for
 // prefer, skip-verify for require, and for the two verifying modes a TLS configuration carrying
-// the roots, verify-ca's checking the chain alone. Only preferred falls back to plain text, and its
+// the roots, verify-ca's with a check of its own. Only preferred falls back to plain text, and its
 // hook makes the driver hand each connection a copy of the configuration, so a fallback clears the
 // TLS of that connection alone.
 func mysqlConfig(t dbTarget) (*mysqldriver.Config, error) {
@@ -175,7 +175,7 @@ func mysqlConfig(t dbTarget) (*mysqldriver.Config, error) {
 			RootCAs:            t.TLSRoots,
 			MinVersion:         tls.VersionTLS12,
 			InsecureSkipVerify: true, //nolint:gosec // G402: VerifyConnection checks the chain against RootCAs
-			VerifyConnection:   verifyChainOnly(t.TLSRoots),
+			VerifyConnection:   verifyCA(t.TLSRoots, serverName(t)),
 		}
 	case "verify-full":
 		c.TLS = &tls.Config{ServerName: serverName(t), RootCAs: t.TLSRoots, MinVersion: tls.VersionTLS12}
@@ -189,8 +189,8 @@ func mysqlConfig(t dbTarget) (*mysqldriver.Config, error) {
 }
 
 // serverName is who the TLS configuration the builder writes names: the host name the operator
-// gave GOIABADA_DB_TLS_SERVER_NAME or, with none, the host dialed. Only verify-full checks the
-// name; the wizard refuses the override beside any other mode (#546).
+// gave GOIABADA_DB_TLS_SERVER_NAME or, with none, the host dialed. The wizard refuses the override
+// beside any mode but verify-full (#546).
 func serverName(t dbTarget) string {
 	if t.TLSServerName != "" {
 		return t.TLSServerName
@@ -207,8 +207,8 @@ func mssqlDSN(t dbTarget) string { return mssqlURL(t, t.Name) }
 func mssqlMaintenanceDSN(t dbTarget) string { return mssqlURL(t, "master") }
 
 // mssqlTLSQuery is mssqldb's tlsQuery: what each mode adds to the query. The two verifying modes
-// are one string; the CA file and verify-ca's check of the chain alone are added to the
-// configuration the string is parsed into.
+// are one string; the CA file and verify-ca's own check are added to the configuration the string is
+// parsed into.
 var mssqlTLSQuery = map[string]string{
 	"disable":     "&encrypt=disable",
 	"prefer":      "",
@@ -241,7 +241,7 @@ func mssqlURL(t dbTarget, database string) string {
 }
 
 // mssqlConnection is mssqldb.ConnConfig: mssqlDSN through go-mssqldb, with the CA file's
-// authorities, and verify-ca's check of the chain alone, which no string can carry.
+// authorities, and verify-ca's own check, which no string can carry.
 func mssqlConnection(t dbTarget) (dbConnection, error) {
 	return mssqlConnectionFor(t, mssqlDSN(t))
 }
@@ -253,7 +253,7 @@ func mssqlMaintenanceConnection(t dbTarget) (dbConnection, error) {
 
 // mssqlConnectionFor is mssqldb's connConfig: dsn as go-mssqldb reads it, and for a mode that checks
 // the certificate the CA file's authorities, nil leaving the system's roots. verify-full keeps the
-// driver's own check of the host name; verify-ca turns it off and checks the chain alone.
+// driver's own check of the host name; verify-ca replaces it with verifyCA.
 func mssqlConnectionFor(t dbTarget, dsn string) (dbConnection, error) {
 	c, err := msdsn.Parse(dsn)
 	if err != nil {
@@ -263,7 +263,7 @@ func mssqlConnectionFor(t dbTarget, dsn string) (dbConnection, error) {
 		c.TLSConfig.RootCAs = t.TLSRoots
 		if t.TLSMode == "verify-ca" {
 			c.TLSConfig.InsecureSkipVerify = true //nolint:gosec // G402: VerifyConnection checks the chain against RootCAs
-			c.TLSConfig.VerifyConnection = verifyChainOnly(t.TLSRoots)
+			c.TLSConfig.VerifyConnection = verifyCA(t.TLSRoots, c.TLSConfig.ServerName)
 		}
 	}
 	return dbConnection{driver: "sqlserver", dsn: dsn, mssql: &c}, nil

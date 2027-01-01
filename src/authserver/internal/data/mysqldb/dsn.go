@@ -66,8 +66,8 @@ func driverConfig(cfg *DatabaseConfig) (*mysqldriver.Config, error) {
 //   - require: tls=skip-verify, always encrypted, the certificate unchecked.
 //   - verify-ca and verify-full: a TLS configuration of the builder's own carrying the CA file's
 //     authorities, nil leaving the system's roots. verify-full checks the host, an IP literal
-//     against the certificate's IP addresses; verify-ca turns the library's check off and checks
-//     the chain alone, since the driver has no such mode.
+//     against the certificate's IP addresses; verify-ca replaces the library's check with
+//     data.VerifyCA, since the driver has no such mode.
 //
 // Only preferred sets the driver's fallback to plain text; with any other TLS the driver refuses a
 // server offering none.
@@ -105,10 +105,9 @@ func applyTLS(c *mysqldriver.Config, cfg *DatabaseConfig) error {
 			ServerName: serverName(cfg),
 			RootCAs:    cfg.TLSRoots,
 			MinVersion: tls.VersionTLS12,
-			// The library's check compares the host too; VerifyChainOnly replaces it, on every
-			// handshake.
+			// The library's check always compares the host; VerifyCA replaces it, on every handshake.
 			InsecureSkipVerify: true, //nolint:gosec // G402: VerifyConnection checks the chain against RootCAs
-			VerifyConnection:   data.VerifyChainOnly(cfg.TLSRoots),
+			VerifyConnection:   data.VerifyCA(cfg.TLSRoots, serverName(cfg)),
 		}
 	case data.TLSVerifyFull:
 		c.TLS = &tls.Config{
@@ -128,8 +127,8 @@ func applyTLS(c *mysqldriver.Config, cfg *DatabaseConfig) error {
 }
 
 // serverName is who the TLS configuration the builder writes names: the host name the operator
-// gave GOIABADA_DB_TLS_SERVER_NAME or, with none, the host dialed. Only verify-full checks the
-// name; the load refuses the override beside any other mode (#546).
+// gave GOIABADA_DB_TLS_SERVER_NAME or, with none, the host dialed. The load refuses the override
+// beside any mode but verify-full (#546).
 func serverName(cfg *DatabaseConfig) string {
 	if cfg.TLSServerName != "" {
 		return cfg.TLSServerName

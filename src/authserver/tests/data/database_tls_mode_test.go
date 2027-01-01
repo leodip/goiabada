@@ -41,7 +41,8 @@ func requireTestAuthority(t *testing.T) *x509.CertPool {
 // disable connects in plain text and prefer and require encrypted, but for SQL Server's prefer,
 // which encrypts the login alone when the server does not force encryption; verify-ca and verify-full
 // connect with the test authority's CA file and are refused with the system's roots; and dialled by
-// its IP address, verify-ca, which checks no host name, connects where verify-full is refused. Create
+// its IP address, verify-ca, which checks no host name with a CA file, connects where verify-full is
+// refused. Create
 // is on, so the maintenance connection a creating start opens is held to the mode as well, and every
 // refusal names the mode it was made in (#502).
 func TestOpenDatabase_EachTLSModeAgainstTheTestServer(t *testing.T) {

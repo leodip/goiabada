@@ -62,7 +62,7 @@ type mysqlFields struct {
 }
 
 // tlsFields is what a TLS configuration of the builder's own decides: the host the certificate
-// must name, whether the library's check is off, and whether a check of the chain alone replaces
+// must name, whether the library's check is off, and whether a check of the builder's own replaces
 // it. Roots are not pinned: the case file names no CA file.
 type tlsFields struct {
 	ServerName         string `json:"serverName"`
@@ -283,8 +283,8 @@ func checkPostgresTLS(t *testing.T, which string, c connectionStringCase, parsed
 // checkMssqlTLS holds what go-mssqldb reads out of a case's string to the case's mode, as #502
 // decision 2 defines it: whether the login or the whole session is encrypted, with no plain-text
 // fallback outside prefer, and whether the certificate and the host are checked. The two verifying
-// modes are one string: what makes verify-ca check the chain alone, and either of them trust the CA
-// file, is added to the configuration the string is parsed into, which no string can carry. The
+// modes are one string: verify-ca's own check, and what makes either of them trust the CA file, is
+// added to the configuration the string is parsed into, which no string can carry. The
 // host the certificate is checked against is the case's own, hostNameInCertificate's override or
 // the host dialed (#546).
 func checkMssqlTLS(t *testing.T, which string, c connectionStringCase, parsed msdsn.Config) {

@@ -14,6 +14,9 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +35,32 @@ type Authority struct {
 func NewAuthority(t *testing.T, name string) Authority {
 	t.Helper()
 	return newAuthority(t, name, nil)
+}
+
+var (
+	systemOnce      sync.Once
+	systemAuthority Authority
+)
+
+// SystemAuthority is an authority the system's roots hold, alone, in this test binary: what a
+// publicly trusted one is to an operator. Go reads the system's roots once, at the first
+// verification against them, so a test that verifies against them calls this before it does, and
+// fails here when something read them earlier.
+func SystemAuthority(t *testing.T) Authority {
+	t.Helper()
+	systemOnce.Do(func() {
+		a := NewAuthority(t, "the system's")
+		roots := filepath.Join(t.TempDir(), "roots.pem")
+		require.NoError(t, os.WriteFile(roots, a.PEM, 0o600))
+		t.Setenv("SSL_CERT_FILE", roots)
+		t.Setenv("SSL_CERT_DIR", t.TempDir())
+		read, err := x509.SystemCertPool()
+		require.NoError(t, err)
+		require.True(t, read.Equal(a.Pool()), "the system's roots were read before this test set them")
+		systemAuthority = a
+	})
+	require.NotNil(t, systemAuthority.Cert, "an earlier test failed to set the system's roots")
+	return systemAuthority
 }
 
 // Intermediate makes an authority called name that a signs, so a server certificate it issues

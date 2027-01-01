@@ -1407,7 +1407,7 @@ func (w *wizard) databaseTLSFromPrompts() error {
 			offered = number
 		}
 		description := m.describedFor(c.Engine.name)
-		if checksHostName(m.name) {
+		if readsServerName(m.name) {
 			description += verifyFullOverrideMenuNote
 		}
 		w.out.printf("  %s. %s: %s\n", number, m.name, description)
@@ -1446,7 +1446,7 @@ func (w *wizard) databaseTLSFromPrompts() error {
 			return err
 		}
 	}
-	if checksHostName(c.DBTLSMode) {
+	if readsServerName(c.DBTLSMode) {
 		_, err = w.validated("Host name verify-full checks the certificate against when the address dialed is not the name certified, blank for the host dialed", "", "host name",
 			func(name string) error {
 				if refused := checkWritable(name); refused != nil {
@@ -1568,12 +1568,12 @@ func (w *wizard) databaseTLSFromFlags() error {
 		return err
 	}
 	if w.flags.DBTLSServerName != "" {
-		if !checksHostName(mode) {
+		if !readsServerName(mode) {
 			described := mode
 			if w.flags.DBTLSMode == "" {
 				described = "left out, so " + mode
 			}
-			return errs.Errorf("--db-tls-server-name is set while --db-tls-mode is %s, which checks no host name: only verify-full checks the certificate's host name", described)
+			return errs.Errorf("--db-tls-server-name is set while --db-tls-mode is %s, which does not read it: only verify-full checks the certificate against that name", described)
 		}
 		c.DBTLSServerName = w.flags.DBTLSServerName
 		w.out.info("Database certificate host name: %s", w.flags.DBTLSServerName)
