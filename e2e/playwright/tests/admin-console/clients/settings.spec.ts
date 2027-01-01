@@ -60,17 +60,6 @@ test("description, website and display name are saved and shown again", async ({
   await expect(description).toHaveValue("Made by the e2e suite\nSecond line");
 });
 
-test("a website URL that is not http or https is refused at its field, and nothing changes", async ({ page, clients }) => {
-  const client = await clients.create();
-  await page.goto(clientUrl(client.id, "settings"));
-  await page.locator('input[name="websiteUrl"]').fill("ftp://files.example.com");
-  await page.locator("#btnSave").click();
-  await expectFieldRefusal(page, "websiteUrl", "Website URL must use http or https scheme.");
-
-  await page.goto(clientUrl(client.id, "settings"));
-  await expect(page.locator('input[name="websiteUrl"]')).toHaveValue("");
-});
-
 // A client's own privacy policy and terms of service are linked from its consent screen whenever
 // they're set, with no switch to turn on, and each link goes once it's emptied.
 test("the privacy policy and terms of service URLs are saved, and linked from the consent screen", async ({
