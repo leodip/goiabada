@@ -63,11 +63,6 @@ function makeEnv(scriptSource, opts) {
   let lastCanvas = null;
   let lastCImage = null;
   const resizeObservers = [];
-  let resizeDisconnectCount = 0;
-  let resizeTriggerCount = 0;
-  let centerCalls = 0;
-  let centerTranslatable = false;
-  let centerScalable = false;
   const imgWidth = options.naturalWidth || 800;
   const imgHeight = options.naturalHeight || 600;
   let canvasWidth = 200;
@@ -246,12 +241,13 @@ function makeEnv(scriptSource, opts) {
         scalable: false,
         getBoundingClientRect: function () { return imageRect; },
         $center: function (mode) {
-          centerCalls++;
-          centerTranslatable = this.translatable;
-          centerScalable = this.scalable;
-          if (mode === "contain") {
-            imageRect = fittedImageRect();
-          }
+          const size = this.scalable && mode === "contain" ? fittedImageRect() : imageRect;
+          const cx = this.translatable ? canvasWidth / 2 : imageRect.left + imageRect.width / 2;
+          const cy = this.translatable ? canvasHeight / 2 : imageRect.top + imageRect.height / 2;
+          imageRect = {
+            left: cx - size.width / 2, top: cy - size.height / 2,
+            width: size.width, height: size.height
+          };
         },
         $ready: function (cb) {
           const p = Promise.resolve(this);
@@ -318,17 +314,11 @@ function makeEnv(scriptSource, opts) {
 
   function FakeResizeObserver(callback) {
     this.callback = callback;
-    this.targets = [];
-    this.disconnected = false;
+    this.targets = new Set();
     resizeObservers.push(this);
   }
-  FakeResizeObserver.prototype.observe = function (target) { this.targets.push(target); };
-  FakeResizeObserver.prototype.disconnect = function () {
-    if (!this.disconnected) {
-      this.disconnected = true;
-      resizeDisconnectCount++;
-    }
-  };
+  FakeResizeObserver.prototype.observe = function (target) { this.targets.add(target); };
+  FakeResizeObserver.prototype.disconnect = function () { this.targets.clear(); };
 
   const win = {
     setTimeout: function (fn) { fn(); return 1; },
@@ -374,8 +364,7 @@ function makeEnv(scriptSource, opts) {
       canvasWidth = w;
       canvasHeight = h;
       resizeObservers.forEach(function (observer) {
-        if (!observer.disconnected) {
-          resizeTriggerCount++;
+        if (observer.targets.has(lastCanvas)) {
           observer.callback([{ target: lastCanvas }], observer);
         }
       });
@@ -406,15 +395,7 @@ function makeEnv(scriptSource, opts) {
         errorHidden: errorEl.hidden,
         ariaInvalid: fileInput.getAttribute("aria-invalid"),
         activeElementId: doc.activeElement ? doc.activeElement.id : null,
-        resizeObservers: resizeObservers.length,
-        resizeDisconnects: resizeDisconnectCount,
-        resizeTriggers: resizeTriggerCount,
-        resizeObservedCanvas: resizeObservers.some(function (observer) {
-          return observer.targets.indexOf(lastCanvas) !== -1;
-        }),
-        centerCalls: centerCalls,
-        centerTranslatable: centerTranslatable,
-        centerScalable: centerScalable,
+        observingCanvas: resizeObservers.some(function (observer) { return observer.targets.has(lastCanvas); }),
         imageTranslatable: lastCImage ? lastCImage.translatable : false,
         imageScalable: lastCImage ? lastCImage.scalable : false
       };
@@ -516,11 +497,10 @@ process.stdin.on("end", async function () {
     out.oob_after_zero = env.snapshot();
   }
 
-  // 8. Resizing the canvas refits and redraws an edited crop without resetting it;
-  // confirming disconnects the observer and exports the same natural-image region.
+  // 8. Resizing the canvas redraws an edited crop and exports the same natural-image region.
   {
     const env = makeEnv(req.script, { naturalWidth: 1600, naturalHeight: 1200 });
-    env.pickFile("portrait.png");
+    env.pickFile("landscape.png");
     await flushMicrotasks();
     env.setZoomSlider(100);
     env.setXSlider(20);
@@ -541,6 +521,7 @@ process.stdin.on("end", async function () {
 // pressing Escape or clicking Cancel closes the dialog, destroys the cropper and clears
 // #pictureInput, Escape is prevented while exporting/submitting without clearing the cropped JPEG
 // on confirmed close, and export failure clears the input and surfaces the inline error (#1307).
+// Resizing the canvas refits the image and preserves the edited crop through export (#1309).
 func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 	t.Parallel()
 	node, err := exec.LookPath("node")
@@ -582,34 +563,28 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		Height float64 `json:"height"`
 	}
 	type snap struct {
-		DialogOpen           bool              `json:"dialogOpen"`
-		FileValue            string            `json:"fileValue"`
-		FileCount            int               `json:"fileCount"`
-		ConfirmDisabled      bool              `json:"confirmDisabled"`
-		CancelDisabled       bool              `json:"cancelDisabled"`
-		ZoomValue            string            `json:"zoomValue"`
-		XValue               string            `json:"xValue"`
-		YValue               string            `json:"yValue"`
-		CropperConstructed   int               `json:"cropperConstructed"`
-		CropperTemplate      string            `json:"cropperTemplate"`
-		Selection            *selectionBox     `json:"selection"`
-		DestroyCount         int               `json:"destroyCount"`
-		CropAreaChildren     int               `json:"cropAreaChildren"`
-		Submits              [][]submittedFile `json:"submits"`
-		DrawCalls            []drawCall        `json:"drawCalls"`
-		ErrorText            string            `json:"errorText"`
-		ErrorHidden          bool              `json:"errorHidden"`
-		AriaInvalid          *string           `json:"ariaInvalid"`
-		ActiveElementID      *string           `json:"activeElementId"`
-		ResizeObservers      int               `json:"resizeObservers"`
-		ResizeDisconnects    int               `json:"resizeDisconnects"`
-		ResizeTriggers       int               `json:"resizeTriggers"`
-		ResizeObservedCanvas bool              `json:"resizeObservedCanvas"`
-		CenterCalls          int               `json:"centerCalls"`
-		CenterTranslatable   bool              `json:"centerTranslatable"`
-		CenterScalable       bool              `json:"centerScalable"`
-		ImageTranslatable    bool              `json:"imageTranslatable"`
-		ImageScalable        bool              `json:"imageScalable"`
+		DialogOpen         bool              `json:"dialogOpen"`
+		FileValue          string            `json:"fileValue"`
+		FileCount          int               `json:"fileCount"`
+		ConfirmDisabled    bool              `json:"confirmDisabled"`
+		CancelDisabled     bool              `json:"cancelDisabled"`
+		ZoomValue          string            `json:"zoomValue"`
+		XValue             string            `json:"xValue"`
+		YValue             string            `json:"yValue"`
+		CropperConstructed int               `json:"cropperConstructed"`
+		CropperTemplate    string            `json:"cropperTemplate"`
+		Selection          *selectionBox     `json:"selection"`
+		DestroyCount       int               `json:"destroyCount"`
+		CropAreaChildren   int               `json:"cropAreaChildren"`
+		Submits            [][]submittedFile `json:"submits"`
+		DrawCalls          []drawCall        `json:"drawCalls"`
+		ErrorText          string            `json:"errorText"`
+		ErrorHidden        bool              `json:"errorHidden"`
+		AriaInvalid        *string           `json:"ariaInvalid"`
+		ActiveElementID    *string           `json:"activeElementId"`
+		ObservingCanvas    bool              `json:"observingCanvas"`
+		ImageTranslatable  bool              `json:"imageTranslatable"`
+		ImageScalable      bool              `json:"imageScalable"`
 	}
 	var got struct {
 		EscapeOpened          snap `json:"escape_opened"`
@@ -647,7 +622,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Empty(t, got.EscapeClosed.FileValue)
 		assert.Zero(t, got.EscapeClosed.FileCount)
 		assert.Equal(t, 1, got.EscapeClosed.DestroyCount)
-		assert.Equal(t, 1, got.EscapeClosed.ResizeDisconnects)
+		assert.False(t, got.EscapeClosed.ObservingCanvas)
 		assert.Zero(t, got.EscapeClosed.CropAreaChildren)
 		assert.True(t, got.EscapeClosed.ConfirmDisabled)
 	})
@@ -657,7 +632,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Empty(t, got.CancelClosed.FileValue)
 		assert.Zero(t, got.CancelClosed.FileCount)
 		assert.Equal(t, 1, got.CancelClosed.DestroyCount)
-		assert.Equal(t, 1, got.CancelClosed.ResizeDisconnects)
+		assert.False(t, got.CancelClosed.ObservingCanvas)
 		assert.Zero(t, got.CancelClosed.CropAreaChildren)
 	})
 
@@ -674,7 +649,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.Equal(t, 1, got.SubmitAfterResolve.FileCount)
 		require.Len(t, got.SubmitAfterResolve.Submits, 1)
 		assert.Equal(t, []submittedFile{{Name: "picture.jpg", Type: "image/jpeg", Size: 1234}}, got.SubmitAfterResolve.Submits[0])
-		assert.Equal(t, 1, got.SubmitAfterResolve.ResizeDisconnects, "confirmed close must disconnect the resize observer")
+		assert.False(t, got.SubmitAfterResolve.ObservingCanvas)
 	})
 
 	t.Run("export failure clears file input, re-enables cancel, and shows error", func(t *testing.T) {
@@ -739,10 +714,8 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		require.NotNil(t, got.OOBAfterZero.Selection)
 		assert.InDelta(t, 200.0/3.0, got.OOBAfterZero.Selection.Width, 0.5)
 	})
-	t.Run("canvas resize recenters an edited crop and confirmed close disconnects observer", func(t *testing.T) {
-		assert.True(t, got.ResizeBefore.ResizeObservedCanvas)
-		assert.Equal(t, 1, got.ResizeBefore.ResizeObservers)
-		assert.Zero(t, got.ResizeBefore.ResizeDisconnects)
+
+	t.Run("canvas resize refits the image and preserves the edited crop through export", func(t *testing.T) {
 		assert.Equal(t, "100", got.ResizeBefore.ZoomValue)
 		assert.Equal(t, "20", got.ResizeBefore.XValue)
 		require.NotNil(t, got.ResizeBefore.Selection)
@@ -751,11 +724,7 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.InDelta(t, 15, got.ResizeBefore.Selection.Width, 0.5)
 		assert.InDelta(t, 15, got.ResizeBefore.Selection.Height, 0.5)
 
-		assert.Equal(t, 1, got.ResizeAfter.ResizeTriggers)
-		assert.Zero(t, got.ResizeAfter.ResizeDisconnects)
-		assert.Equal(t, 1, got.ResizeAfter.CenterCalls)
-		assert.True(t, got.ResizeAfter.CenterTranslatable)
-		assert.True(t, got.ResizeAfter.CenterScalable)
+		assert.True(t, got.ResizeAfter.ObservingCanvas)
 		assert.False(t, got.ResizeAfter.ImageTranslatable)
 		assert.False(t, got.ResizeAfter.ImageScalable)
 		assert.Equal(t, "100", got.ResizeAfter.ZoomValue)
@@ -767,7 +736,6 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.InDelta(t, 10, got.ResizeAfter.Selection.Width, 0.5)
 		assert.InDelta(t, 10, got.ResizeAfter.Selection.Height, 0.5)
 
-		assert.Equal(t, 1, got.ResizeConfirm.ResizeDisconnects)
 		require.Len(t, got.ResizeConfirm.Submits, 1)
 		require.Len(t, got.ResizeConfirm.DrawCalls, 1)
 		dc := got.ResizeConfirm.DrawCalls[0]
@@ -778,5 +746,4 @@ func TestAccountPictureJS_CropDialogLifecycle(t *testing.T) {
 		assert.InDelta(t, 120, dc.DW, 1)
 		assert.InDelta(t, 120, dc.DH, 1)
 	})
-
 }
