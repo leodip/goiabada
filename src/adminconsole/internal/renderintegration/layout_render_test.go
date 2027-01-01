@@ -2,9 +2,12 @@ package renderintegration
 
 import (
 	"encoding/json"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,6 +75,51 @@ func TestRender_JSBootstrapNoKeyLeak(t *testing.T) {
 	// And a client-side placeholder reaches the browser for tFormat to fill, rather than being
 	// executed as a Go template on the way.
 	assert.Contains(t, kv["js.error.unexpected"], "{{detail}}")
+
+	// The block carries what the console's scripts ask t(), tFormat() and tCount() for, and nothing
+	// else: a key it lacks is drawn as itself, and one no script names is text nobody reads.
+	asked := scriptKeys(t)
+	sent := map[string]bool{}
+	for k := range kv {
+		if i := strings.LastIndex(k, "."); slices.Contains(pluralForms, k[i+1:]) {
+			k = k[:i]
+		}
+		sent[k] = true
+	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(asked)), slices.Collect(maps.Keys(sent)),
+		"jsBootstrapKeys and jsBootstrapCountedKeys hold the keys the scripts name")
+}
+
+// pluralForms are the last segments of a counted phrase's keys, the plural categories of CLDR.
+var pluralForms = []string{"zero", "one", "two", "few", "many", "other"}
+
+// scriptKeyRe matches a catalog key a script names, quoted whole.
+var scriptKeyRe = regexp.MustCompile("[\"'`](js\\.[a-z0-9_.]+)[\"'`]")
+
+// scriptKeys is every catalog key the console's own scripts name, the vendored ones left out.
+func scriptKeys(t *testing.T) map[string]bool {
+	t.Helper()
+	keys := map[string]bool{}
+	require.NoError(t, fs.WalkDir(web.StaticFS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && entry.Name() == "vendor" {
+			return fs.SkipDir
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".js") {
+			return nil
+		}
+		src, err := fs.ReadFile(web.StaticFS(), path)
+		if err != nil {
+			return err
+		}
+		for _, m := range scriptKeyRe.FindAllSubmatch(src, -1) {
+			keys[string(m[1])] = true
+		}
+		return nil
+	}))
+	return keys
 }
 
 // jsI18nBlockRe captures the client-side strings both console layouts write: a JSON data block,

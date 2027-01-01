@@ -183,7 +183,7 @@ process.stdin.on("end", async function () {
         }
       },
       fetch: function (url, opts) {
-        fetches.push({ url: String(url), method: opts && opts.method });
+        fetches.push({ url: String(url), method: opts && opts.method, headers: (opts && opts.headers) || {} });
         const spec = responses[Math.min(fetchIndex, responses.length - 1)];
         fetchIndex++;
         const raw = typeof spec.body === "string" ? spec.body : JSON.stringify(spec.body);
@@ -265,6 +265,7 @@ process.stdin.on("end", async function () {
       }
       results.push({
         name: c.name,
+        fetches: env.fetches,
         navigations: env.navigations,
         notices: env.notices,
         modals: env.modals,
@@ -370,6 +371,7 @@ process.stdin.on("end", async function () {
       }
       results.push({
         name: c.name,
+        fetches: env.fetches,
         navigations: env.navigations,
         notices: env.notices,
         uploadDisabled: uploadBtn.disabled,
@@ -441,6 +443,7 @@ process.stdin.on("end", async function () {
       }
       results.push({
         name: c.name,
+        fetches: env.fetches,
         navigations: env.navigations,
         notices: env.notices,
         heldId: idField.value,
@@ -576,6 +579,7 @@ process.stdin.on("end", async function () {
 
       results.push({
         name: c.name,
+        fetches: env.fetches,
         navigations: env.navigations,
         modals: env.modals,
         notices: env.notices,
@@ -951,21 +955,27 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 		Title   string `json:"title"`
 		Message string `json:"message"`
 	}
+	type fetched struct {
+		URL     string            `json:"url"`
+		Method  string            `json:"method"`
+		Headers map[string]string `json:"headers"`
+	}
 	type caseOut struct {
-		Name            string   `json:"name"`
-		Navigations     []string `json:"navigations"`
-		Notices         []notice `json:"notices"`
-		Modals          []modal  `json:"modals"`
-		CallbackCount   int      `json:"callbackCount"`
-		OnErrorCount    int      `json:"onErrorCount"`
-		FinishedCount   int      `json:"finishedCount"`
-		Loading         string   `json:"loading"`
-		UploadDisabled  bool     `json:"uploadDisabled"`
-		DeleteDisabled  bool     `json:"deleteDisabled"`
-		PreviewChildren int      `json:"previewChildren"`
-		HeldID          string   `json:"heldId"`
-		HeldURL         string   `json:"heldUrl"`
-		SubmitDisabled  bool     `json:"submitDisabled"`
+		Name            string    `json:"name"`
+		Fetches         []fetched `json:"fetches"`
+		Navigations     []string  `json:"navigations"`
+		Notices         []notice  `json:"notices"`
+		Modals          []modal   `json:"modals"`
+		CallbackCount   int       `json:"callbackCount"`
+		OnErrorCount    int       `json:"onErrorCount"`
+		FinishedCount   int       `json:"finishedCount"`
+		Loading         string    `json:"loading"`
+		UploadDisabled  bool      `json:"uploadDisabled"`
+		DeleteDisabled  bool      `json:"deleteDisabled"`
+		PreviewChildren int       `json:"previewChildren"`
+		HeldID          string    `json:"heldId"`
+		HeldURL         string    `json:"heldUrl"`
+		SubmitDisabled  bool      `json:"submitDisabled"`
 		Steps           []struct {
 			Action           string   `json:"action"`
 			Navigations      []string `json:"navigations"`
@@ -984,6 +994,17 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 	for _, r := range got {
 		byName[r.Name] = r
 	}
+
+	// By X-Requested-With the console tells a script's request from a navigation, and answers one
+	// whose sign-in has ended with a refusal the script reads, not a redirect fetch cannot follow.
+	t.Run("every request says it is a script's", func(t *testing.T) {
+		for _, r := range got {
+			require.NotEmpty(t, r.Fetches, r.Name)
+			for _, f := range r.Fetches {
+				assert.Equal(t, "XMLHttpRequest", f.Headers["X-Requested-With"], "%s: %s %s", r.Name, f.Method, f.URL)
+			}
+		}
+	})
 
 	t.Run("ajax statusRegion valid 403 step_up_required", func(t *testing.T) {
 		r := byName["ajax statusRegion valid 403 step_up_required navigates once and suppresses callback"]

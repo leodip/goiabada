@@ -2317,6 +2317,21 @@ func TestWizard_AsksBeforeOverwritingItsOutput(t *testing.T) {
 			t.Errorf("expected warning to name only the secrets file:\n%s", output)
 		}
 	})
+
+	// goiabada.env is the description and the secrets at once.
+	t.Run("without prompts, native binaries' one file is asked about too", func(t *testing.T) {
+		env := filepath.Join(t.TempDir(), "goiabada.env")
+		if err := os.WriteFile(env, []byte(previous), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w, _, out, _ := testWizard(t, flagsFor(deploymentNative, env), nil)
+		err := w.setup()
+		if err == nil || !strings.Contains(err.Error(), "--overwrite") {
+			t.Fatalf("setup answered %v, want a refusal naming --overwrite", err)
+		}
+		warned(t, out.String(), env)
+		unchanged(t, env)
+	})
 }
 
 func TestWizard_UsernameWithoutEmail(t *testing.T) {
