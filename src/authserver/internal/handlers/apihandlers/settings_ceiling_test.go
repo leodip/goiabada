@@ -179,19 +179,26 @@ func TestSettingsCeiling_EveryCallerBelowManageIsRefused(t *testing.T) {
 // out of bounds, is answered as before, and nothing is audited.
 func TestSettingsCeiling_AMalformedRequestIsAnsweredFirst(t *testing.T) {
 	cases := []struct {
-		name string
-		save settingsCeilingSave
-		body string
+		name     string
+		save     settingsCeilingSave
+		body     string
+		wantCode string
 	}{
-		{name: "email settings, a body that does not decode", save: settingsCeilingSaves[0], body: "{"},
+		{name: "email settings, a body that does not decode", save: settingsCeilingSaves[0], body: "{",
+			wantCode: "INVALID_REQUEST_BODY"},
 		{name: "email settings, no host", save: settingsCeilingSaves[0],
-			body: `{"smtpEnabled":true,"smtpHost":"","smtpPort":25,"smtpEncryption":"none","smtpFromEmail":"a@b.test"}`},
+			body: `{"smtpEnabled":true,"smtpHost":"","smtpPort":25,"smtpUsername":"","smtpEncryption":"none","smtpFromName":"",` +
+				`"smtpFromEmail":"a@b.test"}`,
+			wantCode: "handler.settings_email.smtp_host_required"},
 		{name: "email settings, a password together with its removal", save: settingsCeilingSaves[0],
-			body: `{"smtpEnabled":true,"smtpHost":"127.0.0.1","smtpPort":25,"smtpEncryption":"none","smtpFromEmail":"a@b.test",` +
-				`"smtpPassword":"secret","clearSmtpPassword":true}`},
-		{name: "audit-log settings, a body that does not decode", save: settingsCeilingSaves[2], body: "{"},
+			body: `{"smtpEnabled":true,"smtpHost":"127.0.0.1","smtpPort":25,"smtpUsername":"","smtpEncryption":"none","smtpFromName":"",` +
+				`"smtpFromEmail":"a@b.test","smtpPassword":"secret","clearSmtpPassword":true}`,
+			wantCode: "handler.settings_email.smtp_password_and_clear"},
+		{name: "audit-log settings, a body that does not decode", save: settingsCeilingSaves[2], body: "{",
+			wantCode: "INVALID_REQUEST_BODY"},
 		{name: "audit-log settings, negative retention", save: settingsCeilingSaves[2],
-			body: `{"auditLogsInConsoleEnabled":true,"auditLogsInDatabaseEnabled":true,"auditLogRetentionDays":-1}`},
+			body:     `{"auditLogsInConsoleEnabled":true,"auditLogsInDatabaseEnabled":true,"auditLogRetentionDays":-1}`,
+			wantCode: "handler.settings_audit_logs.retention_days_negative"},
 	}
 
 	for _, c := range cases {
@@ -202,6 +209,11 @@ func TestSettingsCeiling_AMalformedRequestIsAnsweredFirst(t *testing.T) {
 			rr := serveSettingsSave(c.save, database, auditLogger, c.body, "authserver:manage-settings")
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var answer struct {
+				ErrorCode string `json:"error_code"`
+			}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
+			assert.Equal(t, c.wantCode, answer.ErrorCode, "the row reaches the check it names")
 			assert.Empty(t, rr.Header().Get("WWW-Authenticate"))
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "UpdateSettings", mock.Anything, mock.Anything, mock.Anything)

@@ -101,7 +101,8 @@ var (
 	charUpdateClientRole = &api.UpdateClientRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
 
 	charCreateBrand = &api.CreateBrandRequest{Name: "Spring", Appearance: "dark", Theme: "plum"}
-	charUpdateBrand = &api.UpdateBrandRequest{Name: "Autumn", Appearance: "light", Theme: "tangerine"}
+	charUpdateBrand = &api.UpdateBrandRequest{Name: "Autumn", Appearance: "light", Theme: "tangerine",
+		FooterLinks: []api.BrandFooterLink{}}
 
 	charCreateLegalDocument = &api.CreateLegalDocumentRequest{Kind: "must_accept", ShortName: "terms", Title: "Terms"}
 	charSaveLegalDocDraft   = &api.SaveLegalDocumentDraftRequest{Title: "Terms", Markdown: "Be kind."}
@@ -253,7 +254,11 @@ func wireCharacterization() []wireCase {
 				return got.Name, nil
 			},
 			verb: "PUT", path: "/api/v1/admin/brands/5", contentType: charJSON,
-			bodyOf:        charUpdateBrand,
+			// The literal, not the struct marshalled: the auth server refuses a body without any one
+			// of these, so an empty field is sent as empty, never left out (#1318).
+			body: `{"name":"Autumn","appearance":"light","theme":"tangerine","corners":"","font":"","backgroundFit":"",` +
+				`"hideAppName":false,"logo":null,"darkLogo":null,"favicon":null,"background":null,"regularFont":null,` +
+				`"boldFont":null,"footerLinks":[],"supportEmail":"","supportUrl":"","supportPhone":"","palette":null,"customCss":""}`,
 			successStatus: 200, reply: `{"brand":{"id":5,"name":"Autumn"}}`, want: "Autumn",
 		},
 		{

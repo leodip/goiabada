@@ -15,12 +15,14 @@ import (
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestHandleSettingsGeneralPut_RefusesOmittedPKCERequired(t *testing.T) {
@@ -36,8 +38,10 @@ func TestHandleSettingsGeneralPut_RefusesOmittedPKCERequired(t *testing.T) {
 		AccountHubEnabled:      true,
 	}
 
-	// Send only the fields from the issue #1318 repro (omitting pkceRequired and other switches).
-	body := `{"appName":"Acme Renamed","issuer":"https://auth.example.com","passwordPolicy":"medium","accountDeletionEnabled":true,"accountHubEnabled":true}`
+	// Every field but pkceRequired, so nothing else can answer for it (#1318).
+	body := `{"appName":"Acme Renamed","issuer":"https://auth.example.com","selfRegistrationEnabled":false,` +
+		`"selfRegistrationRequiresEmailVerification":false,"dynamicClientRegistrationEnabled":false,"passwordPolicy":"medium",` +
+		`"implicitFlowEnabled":false,"resourceOwnerPasswordCredentialsEnabled":false,"accountDeletionEnabled":true,"accountHubEnabled":true}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/general", bytes.NewBufferString(body))
 	req = req.WithContext(reqctx.WithSettings(req.Context(), stored))
 	rr := httptest.NewRecorder()
@@ -48,7 +52,7 @@ func TestHandleSettingsGeneralPut_RefusesOmittedPKCERequired(t *testing.T) {
 	var errResp api.ErrorResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
 	assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
-	assert.Equal(t, "/selfRegistrationEnabled", errResp.ErrorField)
+	assert.Equal(t, "/pkceRequired", errResp.ErrorField)
 	database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
@@ -201,10 +205,10 @@ func TestDecodePutBody_StrictObjectAndEdgeCases(t *testing.T) {
 	})
 }
 
-// TestPutEndpoints_All57RefuseOmittedRequiredFields invokes every PUT handler in the API with an
+// TestPutEndpoints_EachRefusesOmittedRequiredFields invokes every PUT handler in the API with an
 // empty object (or minimal body omitting a required field) and asserts 400 + exact error_code +
 // exact RFC 6901 error_field, with zero database writes and zero audit events (#1318).
-func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
+func TestPutEndpoints_EachRefusesOmittedRequiredFields(t *testing.T) {
 	defaultSettings := func() *record.Settings {
 		return &record.Settings{
 			ID:                     1,
@@ -246,9 +250,9 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 		wantField string
 		serve     func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder
 	}{
-		// 1–10: Settings PUTs
+		// Settings PUTs
 		{
-			name: "1. PUT /api/v1/admin/settings/general", wantCode: i18n.ErrCodeSettingsGeneralAppNameRequired, wantField: "/appName",
+			name: "PUT /api/v1/admin/settings/general", wantCode: i18n.ErrCodeSettingsGeneralAppNameRequired, wantField: "/appName",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsGeneralPut(db, al, "https://auth.example.com").ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/general", `{}`, nil))
@@ -256,7 +260,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "2. PUT /api/v1/admin/settings/email", wantCode: "VALIDATION_ERROR", wantField: "/smtpEnabled",
+			name: "PUT /api/v1/admin/settings/email", wantCode: "VALIDATION_ERROR", wantField: "/smtpEnabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsEmailPut(db, accountvalidation.NewEmailValidator(nil), al, testDataCipher).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/email", `{}`, nil))
@@ -264,7 +268,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "3. PUT /api/v1/admin/settings/sessions", wantCode: "VALIDATION_ERROR", wantField: "/userSessionIdleTimeoutInSeconds",
+			name: "PUT /api/v1/admin/settings/sessions", wantCode: "VALIDATION_ERROR", wantField: "/userSessionIdleTimeoutInSeconds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsSessionsPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/sessions", `{}`, nil))
@@ -272,7 +276,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "4. PUT /api/v1/admin/settings/tokens", wantCode: "VALIDATION_ERROR", wantField: "/tokenExpirationInSeconds",
+			name: "PUT /api/v1/admin/settings/tokens", wantCode: "VALIDATION_ERROR", wantField: "/tokenExpirationInSeconds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsTokensPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/tokens", `{}`, nil))
@@ -280,7 +284,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "5. PUT /api/v1/admin/settings/audit-logs", wantCode: "VALIDATION_ERROR", wantField: "/auditLogsInConsoleEnabled",
+			name: "PUT /api/v1/admin/settings/audit-logs", wantCode: "VALIDATION_ERROR", wantField: "/auditLogsInConsoleEnabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsAuditLogsPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/audit-logs", `{}`, nil))
@@ -288,7 +292,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "6. PUT /api/v1/admin/settings/remember-browser", wantCode: i18n.ErrCodeSettingsRememberBrowserEnabledRequired, wantField: "/enabled",
+			name: "PUT /api/v1/admin/settings/remember-browser", wantCode: i18n.ErrCodeSettingsRememberBrowserEnabledRequired, wantField: "/enabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsRememberBrowserPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/remember-browser", `{}`, nil))
@@ -296,7 +300,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "7. PUT /api/v1/admin/settings/turnstile", wantCode: "VALIDATION_ERROR", wantField: "/turnstileEnabled",
+			name: "PUT /api/v1/admin/settings/turnstile", wantCode: "VALIDATION_ERROR", wantField: "/turnstileEnabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsTurnstilePut(db, al, testDataCipher, nil).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/turnstile", `{}`, nil))
@@ -304,7 +308,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "8. PUT /api/v1/admin/settings/sign-in-methods", wantCode: i18n.ErrCodeSettingsSignInMethodsLevelRequired, wantField: "/level1",
+			name: "PUT /api/v1/admin/settings/sign-in-methods", wantCode: i18n.ErrCodeSettingsSignInMethodsLevelRequired, wantField: "/level1",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsSignInMethodsPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/sign-in-methods", `{}`, nil))
@@ -312,7 +316,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "9. PUT /api/v1/admin/settings/sign-in-identifier", wantCode: "VALIDATION_ERROR", wantField: "/signInIdentifier",
+			name: "PUT /api/v1/admin/settings/sign-in-identifier", wantCode: "VALIDATION_ERROR", wantField: "/signInIdentifier",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsSignInIdentifierPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/sign-in-identifier", `{}`, nil))
@@ -320,7 +324,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "10. PUT /api/v1/admin/settings/new-user-defaults", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
+			name: "PUT /api/v1/admin/settings/new-user-defaults", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleSettingsNewUserDefaultsPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/settings/new-user-defaults", `{}`, nil))
@@ -328,9 +332,9 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 
-		// 11–17: Account PUTs
+		// Account PUTs
 		{
-			name: "11. PUT /api/v1/account/profile", wantCode: "VALIDATION_ERROR", wantField: "/username",
+			name: "PUT /api/v1/account/profile", wantCode: "VALIDATION_ERROR", wantField: "/username",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleAccountProfilePut(db, accountvalidation.NewProfileValidator(db), al).ServeHTTP(rr, makeAccountReq("/api/v1/account/profile", `{}`))
@@ -338,7 +342,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "12. PUT /api/v1/account/address", wantCode: "VALIDATION_ERROR", wantField: "/addressLine1",
+			name: "PUT /api/v1/account/address", wantCode: "VALIDATION_ERROR", wantField: "/addressLine1",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleAccountAddressPut(db, accountvalidation.NewAddressValidator(), al).ServeHTTP(rr, makeAccountReq("/api/v1/account/address", `{}`))
@@ -346,7 +350,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "13. PUT /api/v1/account/phone", wantCode: "VALIDATION_ERROR", wantField: "/phoneCountryUniqueId",
+			name: "PUT /api/v1/account/phone", wantCode: "VALIDATION_ERROR", wantField: "/phoneCountryUniqueId",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleAccountPhonePut(db, accountvalidation.NewPhoneValidator(), al).ServeHTTP(rr, makeAccountReq("/api/v1/account/phone", `{}`))
@@ -354,7 +358,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "14. PUT /api/v1/account/email", wantCode: "validator.email.required", wantField: "/email",
+			name: "PUT /api/v1/account/email", wantCode: "validator.email.required", wantField: "/email",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleAccountEmailPut(handlersmocks.NewPageRenderer(t), db, accountvalidation.NewEmailValidator(db), nil, al, testDataCipher).ServeHTTP(rr, makeAccountReq("/api/v1/account/email", `{}`))
@@ -362,7 +366,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "15. PUT /api/v1/account/password", wantCode: "VALIDATION_ERROR", wantField: "/newPassword",
+			name: "PUT /api/v1/account/password", wantCode: "VALIDATION_ERROR", wantField: "/newPassword",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleAccountPasswordPut(db, accountvalidation.NewPasswordValidator(), al, nil, nil).ServeHTTP(rr, makeAccountReq("/api/v1/account/password", `{}`))
@@ -370,7 +374,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "16. PUT /api/v1/account/otp", wantCode: "VALIDATION_ERROR", wantField: "/enabled",
+			name: "PUT /api/v1/account/otp", wantCode: "VALIDATION_ERROR", wantField: "/enabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleAccountOTPPut(db, al, testDataCipher, nil).ServeHTTP(rr, makeAccountReq("/api/v1/account/otp", `{}`))
@@ -378,7 +382,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "17. PUT /api/v1/account/username", wantCode: "VALIDATION_ERROR", wantField: "/username",
+			name: "PUT /api/v1/account/username", wantCode: "VALIDATION_ERROR", wantField: "/username",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleAccountIdentifierChange(db, al, nil).ServeHTTP(rr, makeAccountReq("/api/v1/account/username", `{}`))
@@ -386,9 +390,9 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 
-		// 18–27: User PUTs
+		// User PUTs
 		{
-			name: "18. PUT /api/v1/admin/users/{id}/profile", wantCode: "VALIDATION_ERROR", wantField: "/username",
+			name: "PUT /api/v1/admin/users/{id}/profile", wantCode: "VALIDATION_ERROR", wantField: "/username",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -397,7 +401,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "19. PUT /api/v1/admin/users/{id}/address", wantCode: "VALIDATION_ERROR", wantField: "/addressLine1",
+			name: "PUT /api/v1/admin/users/{id}/address", wantCode: "VALIDATION_ERROR", wantField: "/addressLine1",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -406,7 +410,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "20. PUT /api/v1/admin/users/{id}/phone", wantCode: "VALIDATION_ERROR", wantField: "/phoneCountryUniqueId",
+			name: "PUT /api/v1/admin/users/{id}/phone", wantCode: "VALIDATION_ERROR", wantField: "/phoneCountryUniqueId",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -415,7 +419,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "21. PUT /api/v1/admin/users/{id}/email", wantCode: "validator.email.required", wantField: "/email",
+			name: "PUT /api/v1/admin/users/{id}/email", wantCode: "validator.email.required", wantField: "/email",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -424,7 +428,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "22. PUT /api/v1/admin/users/{id}/password", wantCode: i18n.ErrCodeUserNewPasswordRequired, wantField: "/newPassword",
+			name: "PUT /api/v1/admin/users/{id}/password", wantCode: i18n.ErrCodeUserNewPasswordRequired, wantField: "/newPassword",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -433,7 +437,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "23. PUT /api/v1/admin/users/{id}/otp", wantCode: "VALIDATION_ERROR", wantField: "/enabled",
+			name: "PUT /api/v1/admin/users/{id}/otp", wantCode: "VALIDATION_ERROR", wantField: "/enabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -442,7 +446,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "24. PUT /api/v1/admin/users/{id}/enabled", wantCode: "VALIDATION_ERROR", wantField: "/enabled",
+			name: "PUT /api/v1/admin/users/{id}/enabled", wantCode: "VALIDATION_ERROR", wantField: "/enabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -451,7 +455,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "25. PUT /api/v1/admin/users/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
+			name: "PUT /api/v1/admin/users/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -460,7 +464,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "26. PUT /api/v1/admin/users/{id}/groups", wantCode: "VALIDATION_ERROR", wantField: "/groupIds",
+			name: "PUT /api/v1/admin/users/{id}/groups", wantCode: "VALIDATION_ERROR", wantField: "/groupIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -469,7 +473,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "27. PUT /api/v1/admin/users/{id}/roles", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
+			name: "PUT /api/v1/admin/users/{id}/roles", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -478,18 +482,18 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "28. PUT /api/v1/admin/user-attributes/{id}", wantCode: i18n.ErrCodeAttributeKeyRequired, wantField: "/key",
+			name: "PUT /api/v1/admin/user-attributes/{id}", wantCode: "VALIDATION_ERROR", wantField: "/value",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.UserAttribute{ID: 5, UserID: 7}, nil).Maybe()
 				rr := httptest.NewRecorder()
-				HandleUserAttributeUpdatePut(db, idVal, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/user-attributes/5", `{}`, map[string]string{"id": "5"}))
+				HandleUserAttributeUpdatePut(db, idVal, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/user-attributes/5", `{"key":"tier"}`, map[string]string{"id": "5"}))
 				return rr
 			},
 		},
 
-		// 29–37: Groups, Resources, Permissions, Roles PUTs
+		// Groups, Resources, Permissions, Roles PUTs
 		{
-			name: "29. PUT /api/v1/admin/groups/{id}", wantCode: i18n.ErrCodeGroupIdentifierRequired, wantField: "/groupIdentifier",
+			name: "PUT /api/v1/admin/groups/{id}", wantCode: i18n.ErrCodeGroupIdentifierRequired, wantField: "/groupIdentifier",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Group{ID: 5, GroupIdentifier: "g"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -498,7 +502,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "30. PUT /api/v1/admin/groups/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
+			name: "PUT /api/v1/admin/groups/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Group{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -507,7 +511,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "31. PUT /api/v1/admin/groups/{id}/roles", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
+			name: "PUT /api/v1/admin/groups/{id}/roles", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Group{ID: 5}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -516,16 +520,16 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "32. PUT /api/v1/admin/group-attributes/{id}", wantCode: i18n.ErrCodeAttributeKeyRequired, wantField: "/key",
+			name: "PUT /api/v1/admin/group-attributes/{id}", wantCode: "VALIDATION_ERROR", wantField: "/value",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.GroupAttribute{ID: 5, GroupID: 9}, nil).Maybe()
 				rr := httptest.NewRecorder()
-				HandleGroupAttributeUpdatePut(db, idVal, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/group-attributes/5", `{}`, map[string]string{"id": "5"}))
+				HandleGroupAttributeUpdatePut(db, idVal, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/group-attributes/5", `{"key":"tier"}`, map[string]string{"id": "5"}))
 				return rr
 			},
 		},
 		{
-			name: "33. PUT /api/v1/admin/resources/{id}", wantCode: i18n.ErrCodeResourceIdentifierRequired, wantField: "/resourceIdentifier",
+			name: "PUT /api/v1/admin/resources/{id}", wantCode: i18n.ErrCodeResourceIdentifierRequired, wantField: "/resourceIdentifier",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Resource{ID: 5, ResourceIdentifier: "res"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -534,7 +538,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "34. PUT /api/v1/admin/resources/{resourceId}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissions",
+			name: "PUT /api/v1/admin/resources/{resourceId}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissions",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Resource{ID: 5, ResourceIdentifier: "res"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -543,7 +547,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "35. PUT /api/v1/admin/roles/{id}", wantCode: i18n.ErrCodeRoleIdentifierRequired, wantField: "/roleIdentifier",
+			name: "PUT /api/v1/admin/roles/{id}", wantCode: i18n.ErrCodeRoleIdentifierRequired, wantField: "/roleIdentifier",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "r"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -552,7 +556,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "36. PUT /api/v1/admin/roles/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
+			name: "PUT /api/v1/admin/roles/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "r"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -561,9 +565,9 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 
-		// 37–40: Legal docs, Brands, Email templates PUTs
+		// Legal docs, Brands, Email templates PUTs
 		{
-			name: "37. PUT /api/v1/admin/legal-documents/{id}/draft", wantCode: i18n.ErrCodeLegalDocumentTitleRequired, wantField: "/title",
+			name: "PUT /api/v1/admin/legal-documents/{id}/draft", wantCode: i18n.ErrCodeLegalDocumentTitleRequired, wantField: "/title",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleLegalDocumentDraftPut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/legal-documents/1/draft", `{}`, map[string]string{"id": "1"}))
@@ -571,7 +575,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "38. PUT /api/v1/admin/legal-documents/{id}/apps", wantCode: "VALIDATION_ERROR", wantField: "/appliesTo",
+			name: "PUT /api/v1/admin/legal-documents/{id}/apps", wantCode: "VALIDATION_ERROR", wantField: "/appliesTo",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetLegalDocumentByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.LegalDocument{ID: 1}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -580,7 +584,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "39. PUT /api/v1/admin/brands/{id}", wantCode: i18n.ErrCodeBrandNameRequired, wantField: "/name",
+			name: "PUT /api/v1/admin/brands/{id}", wantCode: i18n.ErrCodeBrandNameRequired, wantField: "/name",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(storedBrand(5, "Acme", record.BrandAppearanceAuto, "blueberry"), nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -589,7 +593,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "40. PUT /api/v1/admin/email-templates/{email}/{language}", wantCode: i18n.ErrCodeEmailTemplateSubjectRequired, wantField: "/subject",
+			name: "PUT /api/v1/admin/email-templates/{email}/{language}", wantCode: i18n.ErrCodeEmailTemplateSubjectRequired, wantField: "/subject",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				HandleEmailTemplatePut(db, al).ServeHTTP(rr, makeAdminReq("/api/v1/admin/email-templates/password_reset_link/en", `{}`, map[string]string{"email": "password_reset_link", "language": "en"}))
@@ -597,9 +601,9 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 
-		// 41–57: Client PUTs (17 endpoints)
+		// Client PUTs (17 endpoints)
 		{
-			name: "41. PUT /api/v1/admin/clients/{id}", wantCode: i18n.ErrCodeClientIdentifierRequired, wantField: "/clientIdentifier",
+			name: "PUT /api/v1/admin/clients/{id}", wantCode: i18n.ErrCodeClientIdentifierRequired, wantField: "/clientIdentifier",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -608,7 +612,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "42. PUT /api/v1/admin/clients/{id}/authentication", wantCode: "VALIDATION_ERROR", wantField: "/isPublic",
+			name: "PUT /api/v1/admin/clients/{id}/authentication", wantCode: "VALIDATION_ERROR", wantField: "/isPublic",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -617,7 +621,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "43. PUT /api/v1/admin/clients/{id}/oauth2-flows", wantCode: "VALIDATION_ERROR", wantField: "/authorizationCodeEnabled",
+			name: "PUT /api/v1/admin/clients/{id}/oauth2-flows", wantCode: "VALIDATION_ERROR", wantField: "/authorizationCodeEnabled",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -626,7 +630,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "44. PUT /api/v1/admin/clients/{id}/redirect-uris", wantCode: "VALIDATION_ERROR", wantField: "/redirectURIs",
+			name: "PUT /api/v1/admin/clients/{id}/redirect-uris", wantCode: "VALIDATION_ERROR", wantField: "/redirectURIs",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app", AuthorizationCodeEnabled: true}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -635,7 +639,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "45. PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris", wantCode: "VALIDATION_ERROR", wantField: "/postLogoutRedirectURIs",
+			name: "PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris", wantCode: "VALIDATION_ERROR", wantField: "/postLogoutRedirectURIs",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app", AuthorizationCodeEnabled: true}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -644,7 +648,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "46. PUT /api/v1/admin/clients/{id}/account-return-uris", wantCode: "VALIDATION_ERROR", wantField: "/accountReturnURIs",
+			name: "PUT /api/v1/admin/clients/{id}/account-return-uris", wantCode: "VALIDATION_ERROR", wantField: "/accountReturnURIs",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app", AuthorizationCodeEnabled: true}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -653,7 +657,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "47. PUT /api/v1/admin/clients/{id}/web-origins", wantCode: "VALIDATION_ERROR", wantField: "/webOrigins",
+			name: "PUT /api/v1/admin/clients/{id}/web-origins", wantCode: "VALIDATION_ERROR", wantField: "/webOrigins",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -662,7 +666,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "48. PUT /api/v1/admin/clients/{id}/tokens", wantCode: "VALIDATION_ERROR", wantField: "/tokenExpirationInSeconds",
+			name: "PUT /api/v1/admin/clients/{id}/tokens", wantCode: "VALIDATION_ERROR", wantField: "/tokenExpirationInSeconds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -671,7 +675,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "49. PUT /api/v1/admin/clients/{id}/dpop", wantCode: i18n.ErrCodeClientDPoPBoundAccessTokensRequired, wantField: "/dpopBoundAccessTokens",
+			name: "PUT /api/v1/admin/clients/{id}/dpop", wantCode: i18n.ErrCodeClientDPoPBoundAccessTokensRequired, wantField: "/dpopBoundAccessTokens",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -680,7 +684,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "50. PUT /api/v1/admin/clients/{id}/backchannel-logout", wantCode: i18n.ErrCodeClientBackchannelLogoutSessionRequiredRequired, wantField: "/backchannelLogoutSessionRequired",
+			name: "PUT /api/v1/admin/clients/{id}/backchannel-logout", wantCode: i18n.ErrCodeClientBackchannelLogoutSessionRequiredRequired, wantField: "/backchannelLogoutSessionRequired",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -689,7 +693,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "51. PUT /api/v1/admin/clients/{id}/administrative-scopes", wantCode: i18n.ErrCodeClientAdministrativeScopesAllowedRequired, wantField: "/allowed",
+			name: "PUT /api/v1/admin/clients/{id}/administrative-scopes", wantCode: i18n.ErrCodeClientAdministrativeScopesAllowedRequired, wantField: "/allowed",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -698,7 +702,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "52. PUT /api/v1/admin/clients/{id}/trusted-first-party", wantCode: i18n.ErrCodeClientTrustedFirstPartyRequired, wantField: "/trustedFirstParty",
+			name: "PUT /api/v1/admin/clients/{id}/trusted-first-party", wantCode: i18n.ErrCodeClientTrustedFirstPartyRequired, wantField: "/trustedFirstParty",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -707,7 +711,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "53. PUT /api/v1/admin/clients/{id}/brand", wantCode: i18n.ErrCodeClientBrandIDRequired, wantField: "/brandId",
+			name: "PUT /api/v1/admin/clients/{id}/brand", wantCode: i18n.ErrCodeClientBrandIDRequired, wantField: "/brandId",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -716,7 +720,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "54. PUT /api/v1/admin/clients/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
+			name: "PUT /api/v1/admin/clients/{id}/permissions", wantCode: "VALIDATION_ERROR", wantField: "/permissionIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -725,7 +729,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "55. PUT /api/v1/admin/clients/{id}/groups", wantCode: "VALIDATION_ERROR", wantField: "/groupIds",
+			name: "PUT /api/v1/admin/clients/{id}/groups", wantCode: "VALIDATION_ERROR", wantField: "/groupIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -734,7 +738,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "56. PUT /api/v1/admin/clients/{id}/roles", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
+			name: "PUT /api/v1/admin/clients/{id}/roles", wantCode: "VALIDATION_ERROR", wantField: "/roleIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -743,7 +747,7 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 			},
 		},
 		{
-			name: "57. PUT /api/v1/admin/clients/{id}/introspection-resources", wantCode: "VALIDATION_ERROR", wantField: "/resourceIds",
+			name: "PUT /api/v1/admin/clients/{id}/introspection-resources", wantCode: "VALIDATION_ERROR", wantField: "/resourceIds",
 			serve: func(t *testing.T, db *datamocks.Database, al *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "app"}, nil).Maybe()
 				rr := httptest.NewRecorder()
@@ -753,7 +757,22 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 		},
 	}
 
-	require.Len(t, cases, 57, "table must cover all 57 PUT endpoints")
+	// Every PUT the spec documents, and so every one the router serves, has its row: an endpoint
+	// added without one could decode its body some other way and reset what a caller leaves out.
+	var spec struct {
+		Paths map[string]map[string]yaml.Node `yaml:"paths"`
+	}
+	require.NoError(t, yaml.Unmarshal(web.OpenAPISpec(), &spec))
+	var documented, covered []string
+	for path, operations := range spec.Paths {
+		if _, ok := operations["put"]; ok {
+			documented = append(documented, "PUT "+path)
+		}
+	}
+	for _, tc := range cases {
+		covered = append(covered, tc.name)
+	}
+	require.ElementsMatch(t, documented, covered, "the table holds each PUT operation of openapi.yaml, once")
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -772,9 +791,9 @@ func TestPutEndpoints_All57RefuseOmittedRequiredFields(t *testing.T) {
 	}
 }
 
-// TestPutNullableFields_All11RequirePresenceAndAcceptNull checks all 11 put:"nullable" fields:
+// TestPutNullableFields_RequirePresenceAndAcceptNull checks every put:"nullable" field:
 // omitting any one is refused 400 with its JSON Pointer; explicit null is accepted.
-func TestPutNullableFields_All11RequirePresenceAndAcceptNull(t *testing.T) {
+func TestPutNullableFields_RequirePresenceAndAcceptNull(t *testing.T) {
 	t.Run("oauth2-flows 3 nullable fields refuse omission and accept null", func(t *testing.T) {
 		for _, field := range []string{"pkceRequired", "implicitGrantEnabled", "resourceOwnerPasswordCredentialsEnabled"} {
 			t.Run("omitted "+field, func(t *testing.T) {
