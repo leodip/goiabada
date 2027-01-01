@@ -28,10 +28,9 @@
 #                           module tiers, setup, data and integration
 #                           (e.g. TestTemp_AccessTokenHasSidClaim or 'TestToken_.*Reuse')
 #   -n, --no-build          Skip the build step at the top of the run. Useful in
-#                           CI, where one job invokes this script several times
-#                           and only the first needs to build. Integration tests
-#                           require a prior build, and this refuses to run them
-#                           without one.
+#                           CI, where each job builds what it needs in a step of
+#                           its own. Integration tests require a prior build, and
+#                           this refuses to run them without one.
 #   -R, --race              Run the module tiers (internal, core, adminconsole)
 #                           and the setup tier under Go's race detector. Needs
 #                           a C toolchain, since `go test -race` requires cgo:
@@ -115,7 +114,7 @@
 #     anywhere in the run fails it, rather than passing a tier that ran nothing.
 #   * `integration` requires a running authserver; this script starts/stops it
 #     automatically per DB.
-#   * --race covers the module tiers only. The integration tier exercises the
+#   * --race covers the module tiers and the setup tier only. The integration tier exercises the
 #     binary build.sh produced, which the detector cannot be attached to from
 #     here, and the data tier would need it per database; neither is wired up.
 #     Under --race each module leg runs with CGO_ENABLED=1 for itself, so the
@@ -137,7 +136,7 @@
 #     dev container, SQLite's shared databases and the data tier's per-test
 #     temporary directories live in memory under /sqlite-tmp (the per-test ones
 #     under /sqlite-tmp/tests, leaving Go's build on disk); where /sqlite-tmp is
-#     absent (CI, or a dev container not rebuilt since this change), the shared
+#     absent (CI, or a container built without the /sqlite-tmp mount), the shared
 #     databases stay under /tmp and tests use Go's inherited temporary directory.
 #   * One data or integration run per container at a time. Those tiers kill whatever
 #     listens on 19090, 19091 and 19190 and remove the SQLite test files
@@ -276,12 +275,12 @@ if [ "$COVER" = true ]; then
     fi
 fi
 
-# --race applies to the module legs, so a run with none of them is a mistake
-# rather than a no-op to let through silently.
+# --race applies to the module legs and the setup tier, so a run with none of
+# them is a mistake rather than a no-op to let through silently.
 if [ "$RACE" = true ]; then
     case "$TYPE" in
         data|integration|lint)
-            echo "--race covers the module tiers only; it does nothing for --type '$TYPE'."
+            echo "--race covers the module tiers and the setup tier only; it does nothing for --type '$TYPE'."
             exit 2 ;;
     esac
 fi
@@ -938,8 +937,8 @@ fi
 # Where SQLite test databases live (#672). The dev container mounts an in-memory
 # tmpfs at /sqlite-tmp so WAL writes do not wait on disk. Both the tiers' shared
 # databases and the parent directory handed to the SQLite data tier's test binary
-# live there. Where the directory is absent (CI job containers, a dev container
-# not rebuilt since this change), the shared databases stay under /tmp and the
+# live there. Where the directory is absent (CI job containers, or a container
+# built without the /sqlite-tmp mount), the shared databases stay under /tmp and the
 # data tier's test binary keeps Go's inherited temporary directory.
 # TEST_SQLITE_TMPFS_DIR and TEST_SQLITE_FALLBACK_DIR override the two paths for
 # run-tests.sh's own tests so they never touch /sqlite-tmp or /tmp.
@@ -1353,7 +1352,9 @@ stop_coverage_server() {
         local stop_start=$SECONDS
         local timed_out=false
         while kill -0 "$pid" 2>/dev/null; do
-            if [ $((SECONDS - stop_start)) -ge "$stop_timeout" ]; then
+            # SECONDS ticks once a second, so reaching the timeout can take almost a second
+            # less than it says. Passing it always gives the server the whole time.
+            if [ $((SECONDS - stop_start)) -gt "$stop_timeout" ]; then
                 timed_out=true
                 break
             fi

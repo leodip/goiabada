@@ -20,8 +20,8 @@ export const rateLimiterScript = path.resolve(here, "../../infra/rate-limiter.sh
 // of the switch (tests/admin-console/branding/safe-mode-switch.system.ts).
 export const safeModeScript = path.resolve(here, "../../infra/safe-mode.sh");
 
-// Registers the admin console's configured redirect URI and sign-out redirect URI on
-// admin-console-client, for the redirect-URI recovery system test
+// Registers the admin console's configured redirect URI, sign-out redirect URI and account return
+// URI on admin-console-client, for the redirect-URI recovery system test
 // (tests/admin-console/clients/recover-redirect-uris.system.ts).
 export const registerAdminConsoleUrisScript = path.resolve(here, "../../infra/register-admin-console-uris.sh");
 

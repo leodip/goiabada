@@ -7,5 +7,6 @@
 // reaches the driver (#386). Database is composition-only: nothing above this layer takes the whole
 // interface, each caller declaring a port of the operations it calls beside the function that calls
 // them (#386). A transaction is opened through RunInTransaction, which reruns the body when the
-// engine picks it as a deadlock victim, so no caller imposes a lock order of its own (#301).
+// engine picks it as a deadlock victim; beyond the lock orders docs/development/data.md states, no
+// additional global lock order is imposed (#301).
 package data

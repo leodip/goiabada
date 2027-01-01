@@ -35,11 +35,6 @@
 -- there, and with the field gone and the column kept every insert omits a NOT NULL column with no
 -- default on three engines. Nothing indexes or constrains the column on any engine, which is
 -- SQLite's requirement before DROP COLUMN.
---
--- The down migration restores level2_auth_config_has_changed NOT NULL DEFAULT 0, where the original
--- had no default on three engines, because existing rows need a value. It does not restore which
--- sessions were flagged: only the -1 seed is recoverable and the rest is not. 000023's down
--- recreates http_sessions without its rows for the same reason.
 ALTER TABLE users ADD COLUMN otp_config_generation INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE user_sessions ADD COLUMN otp_config_generation INTEGER NOT NULL DEFAULT 0;
 

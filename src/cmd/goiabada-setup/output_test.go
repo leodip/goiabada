@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// Every file the wizard writes carries the admin password, the session keys and the AES key, and
-// each was written 0644 (#426). The existing-file case is the one os.WriteFile alone gets wrong: it
-// applies its mode only when it creates the file, so a re-run over an earlier 0644 output would
-// leave the new secrets world-readable. The file staged beside the destination must not outlive
-// the write either, since it holds the same secrets.
+// The files holding secrets carry the admin password, the session keys and the AES key, and each
+// was written 0644 (#426); every generated file goes through writePrivateFile. The existing-file
+// case is the one os.WriteFile alone gets wrong: it applies its mode only when it creates the file,
+// so a re-run over an earlier 0644 output would leave the new secrets world-readable. The file
+// staged beside the destination must not outlive the write either, since it holds the same secrets.
 func TestWritePrivateFile_LeavesTheFileReadableByItsOwnerAlone(t *testing.T) {
 	testCases := []struct {
 		name         string
@@ -40,13 +40,7 @@ func TestWritePrivateFile_LeavesTheFileReadableByItsOwnerAlone(t *testing.T) {
 				t.Fatalf("writePrivateFile: %v", err)
 			}
 
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := info.Mode().Perm(); got != 0600 {
-				t.Errorf("mode is %v, want -rw-------", got)
-			}
+			assertOwnerOnly(t, path)
 			contents, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

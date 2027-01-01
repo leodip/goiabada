@@ -75,7 +75,8 @@ func TestEveryAskingOutput_WritesTheRateLimiterExplicitly(t *testing.T) {
 	}
 }
 
-// Every comment above the switch names the limits per user and email that apply either way (#503).
+// Every comment above the switch names the limits per user, per sign-in name, and on registration
+// that apply either way (#503, #1320).
 // Under the gateway's Cluster traffic policy, it also explains per-replica IP limits for clients
 // sharing a node's or a proxying load balancer's address and the separate rate limit that counts
 // failed sign-ins per sign-in name and network across replicas on server databases.
@@ -94,8 +95,8 @@ func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *test
 				}
 				comment := proseOf(commentAbove(lines, i))
 				for _, said := range []string{
-					"wrong one-time codes",
-					"per sign-in name (wrong passwords, password-reset mails and registration notices) apply either way",
+					"wrong one-time codes and recovery codes",
+					"per sign-in name (wrong passwords and password-reset mails), and per email address or username on registration apply either way",
 				} {
 					if !strings.Contains(comment, said) {
 						t.Errorf("the comment above %s does not say %q: %q", rateLimiterVariable, said, comment)

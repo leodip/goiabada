@@ -40,9 +40,8 @@ type LogoutTokenSender interface {
 	Send(ctx context.Context, issuer string, deliveries []backchannel.Delivery)
 }
 
-// CredentialFailureRecorder records one failed non-password credential check
-// (such as an email verification code, deletion OTP code, or deletion recovery
-// code) against the caller's rate-limit reservation.
+// CredentialFailureRecorder records one wrong email verification code against
+// the caller's rate-limit reservation.
 type CredentialFailureRecorder interface {
 	RecordCredentialFailure()
 }

@@ -53,7 +53,12 @@ func checkNativeInternalURL(t *testing.T, lines []string, config *Config) {
 	t.Helper()
 	want, above := `GOIABADA_AUTHSERVER_INTERNALBASEURL="http://127.0.0.1:9090"`, "plain HTTP that never leaves"
 	if !config.LocalProxy {
-		want, above = "GOIABADA_AUTHSERVER_INTERNALBASEURL="+envQuote(config.AuthServerURL), "until the auth server serves HTTPS there."
+		want = "GOIABADA_AUTHSERVER_INTERNALBASEURL=" + envQuote(config.AuthServerURL)
+		if isHTTPSURL(config.AuthServerURL) {
+			above = "until the auth server serves HTTPS there."
+		} else {
+			above = "until the auth server answers there."
+		}
 	}
 	found := 0
 	for i, line := range lines {
@@ -73,6 +78,22 @@ func checkNativeInternalURL(t *testing.T, lines []string, config *Config) {
 	}
 	if found != 1 {
 		t.Errorf("found the internal URL %d times, want 1", found)
+	}
+}
+
+func TestNativeEnvFile_InternalURLCommentMatchesScheme(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		url  string
+	}{
+		{"https", "https://auth.example.com"},
+		{"http", "http://localhost:9090"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := nativeDirectConfig(tc.url, "http://localhost:9091")
+			desc, _ := generatedConfiguration(cfg)
+			checkNativeInternalURL(t, strings.Split(desc.content, "\n"), cfg)
+		})
 	}
 }
 

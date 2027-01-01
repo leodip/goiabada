@@ -20,12 +20,12 @@ The `devcontainer` service also mounts an in-memory directory at `/sqlite-tmp` (
 places the data and integration tiers' SQLite databases there — both each tier's shared database
 and the parent directory (`/sqlite-tmp/tests`) handed to the SQLite data tier's test binary as
 its temporary root, leaving Go's build on disk — so SQLite WAL writes do not wait on disk. Where
-`/sqlite-tmp` is absent (CI job containers or a container not rebuilt since this change),
+`/sqlite-tmp` is absent (CI job containers or a container built without the `/sqlite-tmp` mount),
 `run-tests.sh` keeps the shared databases under `/tmp` and leaves the data tier's temporary
 directories in Go's inherited environment.
 
-A stack created before this change leaves its old `goiabada_mysql-data` volume on disk, unused.
-Once the stack has been recreated without it, remove it on the host with:
+If `docker volume ls` still lists `goiabada_mysql-data`, it is unused once the stack has been
+recreated without it; remove it on the host with:
 
 ```sh
 docker volume rm goiabada_mysql-data
@@ -81,13 +81,13 @@ database and the devcontainer mount that volume at `/db-tls`, and `run-tests.sh`
 tier `/db-tls/ca.crt`. The script keeps a set that still verifies, so starting the stack again
 changes nothing, and `down -v` takes the authority with the volume. CI's database jobs generate
 theirs with the same script after checkout and restart their database container to serve it,
-through `.github/actions/serve-db-tls`. A stack created before this needs `docker compose up` once
+through `.github/actions/serve-db-tls`. A stack with no `db-tls` volume needs `docker compose up` once
 to recreate its databases with it.
 
 ## A second stack beside it
 
 `docker-compose.worktree.yml` is an override for **automated** stacks: independent copies of the
-same five services, one per git worktree, so a test run in one worktree cannot touch another's
+same services, one per git worktree, so a test run in one worktree cannot touch another's
 files or databases, and a rebuild or reopen of the human container in VS Code cannot kill a run
 in flight. It sets `ports: !reset []` on the four services that publish a fixed host port. That is
 the only thing that stops a plain `docker compose up` with a new project name from starting next to
@@ -104,6 +104,11 @@ collide; `docker compose port devcontainer 19290` tells which one it picked.
 And it caps the devcontainer's memory at 16 GB, swap included, so a test that runs away is
 killed inside its own stack instead of starving the machine and every other stack on it. The
 human container has no cap.
+
+The devcontainer mounts the tree these files are in. `scripts/stack.sh` can mount another one, named
+by `GOIABADA_WORKTREE`, and still read the files here when `GOIABADA_STACK_SETUP` names this tree.
+[Review a contributor's pull request](../../docs/development/issue-work.md#review-a-contributors-pull-request)
+says when that matters.
 
 ### Start
 

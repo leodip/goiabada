@@ -192,13 +192,13 @@ func TestSettingsSessionsPut_RefusesAMissingOrOutOfRangeCap(t *testing.T) {
 		},
 		{
 			name:    "below 0",
-			body:    `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":-1,"keepSignedIn":"ask"}`,
+			body:    `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":-1,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`,
 			code:    "handler.settings_sessions.max_sessions_per_user_out_of_range",
 			message: "The maximum sessions per user must be between 0 and 1000.",
 		},
 		{
 			name:    "above 1000",
-			body:    `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":1001,"keepSignedIn":"ask"}`,
+			body:    `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":1001,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`,
 			code:    "handler.settings_sessions.max_sessions_per_user_out_of_range",
 			message: "The maximum sessions per user must be between 0 and 1000.",
 		},
@@ -315,7 +315,7 @@ func TestSettingsSessionsPut_TheEventRecordsTheCallerAndEachValueBeforeAndAfter(
 // value are refused, nothing saved and nothing audited: a caller that does not know the field must
 // not choose for the deployment by omission (#743 decision 4). The strict mocks are the assertion.
 func TestSettingsSessionsPut_RefusesAMissingOrUnknownKeepSignedIn(t *testing.T) {
-	const lifetimesAndCap = `"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":20`
+	const lifetimesAndCap = `"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":20,"keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000`
 	required := struct{ code, message string }{
 		"handler.settings_sessions.keep_signed_in_required",
 		"Choose whether users stay signed in after the browser closes.",

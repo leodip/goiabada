@@ -8,6 +8,5 @@
 -- /clients/{id}/dpop or by dynamic client registration, and no whole-row client save writes it.
 --
 -- Every existing client starts off through the column's default, so nothing changes for any client
--- until it is set: there is nothing to backfill. The down migration drops the column, and every
--- setting made since with it.
+-- until it is set: there is nothing to backfill.
 ALTER TABLE clients ADD COLUMN dpop_bound_access_tokens numeric NOT NULL DEFAULT 0;

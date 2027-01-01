@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -97,23 +96,18 @@ func HandleSettingsNewUserDefaultsPut(database settingsNewUserDefaultsDatabase, 
 		}
 
 		var request api.UpdateSettingsNewUserDefaultsRequest
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedRoleIds":  validationRequiredField("expectedRoleIds", "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none."),
+				"expectedGroupIds": validationRequiredField("expectedGroupIds", "expectedGroupIds is required: send the group ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 
 		// Refused on the body alone, before deduplication or any query, matching PUT /users/{id}/groups.
 		if len(request.GroupIDs) > maxGroupIDsPerRequest {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeNewUserDefaultsGroupsTooMany, nil))
-			return
-		}
-
-		if request.ExpectedRoleIDs == nil {
-			writeJSONError(w, "expectedRoleIds is required: send the role ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
-			return
-		}
-		if request.ExpectedGroupIDs == nil {
-			writeJSONError(w, "expectedGroupIds is required: send the group ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
 			return
 		}
 

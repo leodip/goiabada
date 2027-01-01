@@ -80,7 +80,7 @@
 "common.password_toggle.hide_password_confirmation" = "비밀번호 확인 숨기기"
 
 # The password rules a form that sets a password shows under its field, on the auth server's registration,
-# activation and reset forms and the admin console's change-password, new user and Authentication tab pages.
+# activation, reset and Password card forms and the admin console's new user and Authentication tab pages.
 # passwordrules.Describe builds the sentence from the rules the password validator applies, as the public
 # settings carry them, so these pieces change with them.
 "password_rules.length" = "{{.min}}자 이상이어야 합니다."
@@ -477,9 +477,6 @@
 "adminconsole.account_launch_form_post.message" = "아무 일도 일어나지 않으면 ‘계속’을 선택하세요."
 "adminconsole.account_launch_form_post.button" = "계속"
 
-# --- Adminconsole account-side drawer ---------------------------------------
-
-
 # --- Adminconsole admin-side drawer -----------------------------------------
 
 "adminconsole.admin_menu.clients" = "클라이언트"
@@ -821,37 +818,16 @@
 "adminconsole.welcome.api_card_title" = "REST API"
 "adminconsole.welcome.api_card_body" = "endpoint를 살펴보거나 클라이언트 라이브러리를 생성할 수 있는 OpenAPI 사양."
 
-# === Adminconsole — account self-service =====================================
-
-# --- Account profile --------------------------------------------------------
-
-
-# --- Account address --------------------------------------------------------
-
+# === Adminconsole — shared account labels ====================================
 
 # --- Account email ----------------------------------------------------------
 
 "adminconsole.account.email.field.email" = "이메일 주소"
 
-# --- Account email verification ---------------------------------------------
-
-
-# --- Account phone ----------------------------------------------------------
-
-
-# --- Account phone verification ---------------------------------------------
-
-
-# --- Account change password ------------------------------------------------
-
-
 # --- Account OTP ------------------------------------------------------------
 
 "adminconsole.account.otp.enabled_status" = "2단계 인증이 켜져 있습니다."
 "adminconsole.account.otp.disabled_status" = "2단계 인증이 꺼져 있습니다."
-
-# --- Account applications ---------------------------------------------------
-
 
 # --- Account profile picture ------------------------------------------------
 
@@ -864,12 +840,6 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.col_actions" = "작업"
-
-# --- Account deletion (#783) ------------------------------------------------
-
-
-# --- Your data (#782) -------------------------------------------------------
-
 
 # === Adminconsole — admin clients =============================================
 
@@ -3274,8 +3244,8 @@
 # --- JS bootstrap ------------------------------------------------------------
 #
 # Strings consumed by client-side JS. The JSBootstrap template helper renders
-# this set into a window.i18n object on every page that loads utils.js;
-# utils.js's t() / tFormat() helpers read from there. Substitution
+# this set into the JSON data block #js-i18n, which both console layouts write
+# and utils.js reads on first use. Substitution
 # placeholders use the {{name}} form (tFormat does plain string-replace —
 # values are NOT HTML-escaped, so don't put untrusted data in them).
 
@@ -3304,7 +3274,6 @@
 "js.duration.no_unit_fit_inherit" = "이 단위에서는 허용 범위 내의 양의 정수를 입력할 수 없습니다(최댓값: {{exactMax}}). 더 작은 단위를 선택하거나 전역 설정을 사용하려면 0을 입력하세요."
 "js.duration.cannot_convert" = "{{value}} 값을 {{toUnit}} 단위로 정확히 변환할 수 없습니다. 입력값을 지우고 {{toUnit}} 단위를 선택한 뒤 새 숫자를 입력하세요."
 "js.duration.converted" = "{{value}} 값으로 변환되었습니다."
-"js.email_verification.wait" = "{{wait}} 후에 코드를 다시 요청하세요."
 "js.combobox.results.other" = "일치하는 항목 {{count}}개"
 "js.row_description.show_more" = "더 보기"
 "js.row_description.show_less" = "접기"

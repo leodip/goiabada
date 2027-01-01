@@ -5,9 +5,9 @@ import { signingKeys, webConfig } from "@/lib/oidc";
 import { endSignIns, recordLogoutToken } from "@/lib/session";
 
 // Sign users out, "Get told when a session ends": the client's back-channel logout URI. The auth
-// server POSTs a logout token here, server to server, when a session the app was on ends. Step 1:
-// read logout_token from the form body. Step 2: check it (src/lib/logout-token.ts). Step 3: end the
-// app's sessions it names, by sid when it has one, else every session of its sub. Step 4: answer 200,
+// server POSTs a logout token here, server to server, when a session the app was on ends. Step 2:
+// read logout_token from the form body. Step 3: check it (src/lib/logout-token.ts). Step 4: end the
+// app's sessions it names, by sid when it has one, else every session of its sub. Step 5: answer 200,
 // or 400 for a token that fails a check, both with Cache-Control: no-store.
 export async function POST(request: Request, ctx: RouteContext<"/[client]/backchannel-logout">) {
   const { client: key } = await ctx.params;

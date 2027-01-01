@@ -3,8 +3,8 @@
 --
 -- The default constraints are NAMED deliberately. SQL Server refuses to drop a
 -- column while a default constraint depends on it ("ALTER TABLE DROP COLUMN failed
--- because one or more objects access this column"), so the down migration has to drop
--- the constraint by name first. Naming them here is what makes that possible.
+-- because one or more objects access this column"), so a later migration dropping the
+-- column needs a known constraint name to drop first.
 ALTER TABLE [users] ADD [auth_state_generation] BIGINT NOT NULL
     CONSTRAINT [df_users_auth_state_generation] DEFAULT 0;
 ALTER TABLE [user_sessions] ADD [auth_state_generation] BIGINT NOT NULL

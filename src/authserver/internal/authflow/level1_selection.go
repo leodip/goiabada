@@ -9,7 +9,7 @@ import (
 )
 
 // Level1Selection is GET /auth/level1, the choice of level 1 method for a ceremony in
-// requires_level_1 under the client-narrowed policy. Holdings and account needs are not checked
+// requires_level_1 or level1_choice under the client-narrowed policy. Holdings and account needs are not checked
 // here because the account is unknown at selection; the selected method's submission step checks
 // them (#1109, #1110 decisions 1 to 3).
 type Level1Selection struct {

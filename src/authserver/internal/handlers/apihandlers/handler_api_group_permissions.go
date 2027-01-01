@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -128,15 +127,11 @@ func HandleGroupPermissionsPut(
 		}
 
 		var request api.UpdateGroupPermissionsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&request); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		// The set as the caller loaded it, required as it is on every list save: absent or null
-		// decodes to nil and is refused, [] means the caller read no grants (#428).
-		if request.ExpectedPermissionIDs == nil {
-			writeJSONError(w, "expectedPermissionIds is required: send the permission ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &request, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedPermissionIds": validationRequiredField("expectedPermissionIds", "expectedPermissionIds is required: send the permission ids as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 

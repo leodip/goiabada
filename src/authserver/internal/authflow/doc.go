@@ -4,12 +4,13 @@
 //
 // The operations and the routes they serve:
 //
-//   - Authorization, GET /auth/authorize: swaps in a request a POST parked (ResolveParked), then
-//     creates the ceremony, the one place an AuthContext is created and a request field written,
+//   - Authorization, GET /auth/authorize: swaps in a request a POST parked (ResolveParked),
 //     refuses on the page a request no answer can be addressed to, validates the rest, fixes the
-//     target ACR, and routes the ceremony (decideAuthorizeRoute): the error answered to the client
+//     target ACR, routes the ceremony (decideAuthorizeRoute): the error answered to the client
 //     now or parked behind a login (#213), /auth/level1, the session's SSO shortcut to
-//     /auth/level1completed, or SilentAuthentication.
+//     /auth/level1completed, or SilentAuthentication, and creates the ceremony the route starts.
+//     AccountCeremony is the only other place an AuthContext is created.
+//   - AccountCeremony: internal step-up ceremony used by the auth server's account cards.
 //   - AuthorizationParking, POST /auth/authorize: refuses what the GET would refuse on the page, and
 //     parks the rest under a one-time handle for the GET the handler redirects to (#246).
 //   - Level1Selection, GET /auth/level1: chooses the level 1 method from the sign-in method
@@ -40,6 +41,10 @@
 //     /auth/recovery-codes: both check first that the sign-in's level 1 proof still stands
 //     (checkStepProof); GET then takes the enrolment's recovery codes off the ceremony to show
 //     once, and POST moves the ceremony on to authentication_completed.
+//   - KeepSignedInPrompt, GET /auth/keep-signed-in, and KeepSignedInSubmission, POST
+//     /auth/keep-signed-in: check first that the sign-in's level 1 proof still stands
+//     (checkStepProof); GET renders the Stay signed in question, and POST records the answer and
+//     returns the ceremony to /auth/completed.
 //   - Completion, GET /auth/completed: decides on the user (decideBeforeBinding, including the
 //     30-minute level-1 proof cap for fresh level-1 sign-ins), binds the ceremony
 //     to a user session by reusing the browser's or creating one, or restarts it at level 1
@@ -69,7 +74,8 @@
 //     the authorization response are response writers and stay in internal/handlers.
 //
 // getClientDisplayInfo is the client block every sign-in screen shows, and loadClientDisplay reads it
-// for the ceremony's client when a password or OTP form is about to be rendered. The consent screen
+// for the ceremony's client when the recovery-codes page or the keep-signed-in question is about to
+// be rendered. The consent screen
 // names the client by record.Client's NameForUsers instead.
 //
 // Rules every operation keeps:
@@ -91,7 +97,7 @@
 //
 // The orderings the steps here keep:
 //
-//   - Authorization creates the ceremony before it judges the request and saves it only once a
+//   - Authorization creates the ceremony only once the request is settled, and saves it only once a
 //     route has given it a state, so a request refused on the page writes nothing (#436). It
 //     loads the client before every answer that can redirect (#108), asks the responder's emission
 //     gate before the session and the session before the validations, and reads the session only
@@ -124,8 +130,8 @@
 //   - ConsentSubmission narrows the ticked scopes to what the user holds before it reads or writes a
 //     consent, so a selection the narrowing empties writes nothing (#241). Its refusals read the
 //     client's provenance before the clear, and the clear comes before the answer (#141).
-//   - SilentAuthentication reads nothing past the check that refused, and its refusal writes nothing
-//     but the discard of the ceremony, which comes before the answer (#141). It refuses a session
+//   - SilentAuthentication reads nothing past the check that refused, and its refusal writes nothing:
+//     the ceremony was never stored (#141). It refuses a session
 //     with no auth time before it bumps the session or saves the ceremony, and records
 //     bumped_user_session after the bump.
 //   - Issuance clears the ceremony only after the code or the tokens are committed and audited, and

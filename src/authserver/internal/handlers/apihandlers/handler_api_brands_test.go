@@ -110,8 +110,27 @@ func brandAt(v any, keys ...string) any {
 }
 
 func validBrandBody() map[string]any {
-	return map[string]any{"name": "Acme", "appearance": "dark", "theme": "plum",
-		"corners": "pill", "font": "serif", "backgroundFit": "contain"}
+	return map[string]any{
+		"name":          "Acme",
+		"appearance":    "dark",
+		"theme":         "plum",
+		"corners":       "pill",
+		"font":          "serif",
+		"backgroundFit": "contain",
+		"hideAppName":   false,
+		"logo":          nil,
+		"darkLogo":      nil,
+		"favicon":       nil,
+		"background":    nil,
+		"regularFont":   nil,
+		"boldFont":      nil,
+		"footerLinks":   []any{},
+		"supportEmail":  "",
+		"supportUrl":    "",
+		"supportPhone":  "",
+		"palette":       nil,
+		"customCss":     "",
+	}
 }
 
 // brandFieldRefusals are the refusals a create and an update share, each decided on the request
@@ -467,7 +486,15 @@ func TestBrandUpdate_Refusals(t *testing.T) {
 				brandRequest(t, http.MethodPut, body, "id", "3"))
 
 			assert.Equal(t, http.StatusBadRequest, status)
-			assert.Equal(t, c.code, errorCode(answer))
+			wantCode := c.code
+			for _, field := range []string{"appearance", "theme", "corners", "font", "backgroundFit"} {
+				if _, present := body[field]; !present {
+					wantCode = "VALIDATION_ERROR"
+					assert.Equal(t, "/"+field, answer["error_field"])
+					break
+				}
+			}
+			assert.Equal(t, wantCode, errorCode(answer))
 			database.AssertNotCalled(t, "UpdateBrand", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
@@ -520,9 +547,12 @@ func TestBrandUpdate_ANameAnotherBrandHoldsIsRefused(t *testing.T) {
 	database.On("GetBrandByID", mock.Anything, (*sql.Tx)(nil), int64(3)).Return(stored, nil).Once()
 	expectBrandUpdateTx(database, stored, nil, errs.Wrap(data.ErrUniqueViolation, "unable to update brand"))
 
+	nameInUseBody := validBrandBody()
+	nameInUseBody["name"] = "Default"
+	nameInUseBody["appearance"] = "dark"
+	nameInUseBody["theme"] = "plum"
 	status, answer := serveBrand(HandleBrandUpdatePut(database, handlersmocks.NewAuditLogger(t), brandBaseURL),
-		brandRequest(t, http.MethodPut, map[string]any{"name": "Default", "appearance": "dark", "theme": "plum",
-			"corners": "rounded", "font": "system-ui", "backgroundFit": "cover"}, "id", "3"))
+		brandRequest(t, http.MethodPut, nameInUseBody, "id", "3"))
 
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "handler.brand.name_in_use", errorCode(answer))
@@ -545,10 +575,17 @@ func TestBrandUpdate_ReplacesEveryFieldAndAudits(t *testing.T) {
 		"logged_in_user": brandCaller,
 	}).Once()
 
-	// hideAppName is left out, so the stored true becomes false: an update is a full replace.
+	// hideAppName is sent explicitly as false, replacing the stored true (#1318).
+	replaceBody := validBrandBody()
+	replaceBody["name"] = " House "
+	replaceBody["appearance"] = "light"
+	replaceBody["theme"] = "guava"
+	replaceBody["corners"] = "pill"
+	replaceBody["font"] = "humanist"
+	replaceBody["backgroundFit"] = "contain"
+	replaceBody["hideAppName"] = false
 	status, body := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
-		brandRequest(t, http.MethodPut, map[string]any{"name": " House ", "appearance": "light", "theme": "guava",
-			"corners": "pill", "font": "humanist", "backgroundFit": "contain"}, "id", "1"))
+		brandRequest(t, http.MethodPut, replaceBody, "id", "1"))
 
 	require.Equal(t, http.StatusOK, status)
 	assert.Equal(t, record.Brand{
@@ -600,10 +637,19 @@ func TestBrandUpdate_ReplacesTheSlots(t *testing.T) {
 		"logged_in_user": brandCaller,
 	}).Once()
 
+	slotsBody := validBrandBody()
+	slotsBody["name"] = "Acme"
+	slotsBody["appearance"] = "light"
+	slotsBody["theme"] = "guava"
+	slotsBody["corners"] = "square"
+	slotsBody["font"] = "serif"
+	slotsBody["backgroundFit"] = "cover"
+	slotsBody["hideAppName"] = true
+	slotsBody["logo"] = map[string]any{"id": 21}
+	slotsBody["darkLogo"] = nil
+	slotsBody["background"] = map[string]any{"id": 23}
 	status, body := serveBrand(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
-		brandRequest(t, http.MethodPut, map[string]any{"name": "Acme", "appearance": "light", "theme": "guava",
-			"corners": "square", "font": "serif", "backgroundFit": "cover", "hideAppName": true,
-			"logo": map[string]any{"id": 21}, "darkLogo": nil, "background": map[string]any{"id": 23}}, "id", "4"))
+		brandRequest(t, http.MethodPut, slotsBody, "id", "4"))
 
 	require.Equal(t, http.StatusOK, status, "%v", body)
 	assert.Equal(t, []sql.NullInt64{{Int64: 21, Valid: true}, {}, {}, {Int64: 23, Valid: true}, {}, {}},

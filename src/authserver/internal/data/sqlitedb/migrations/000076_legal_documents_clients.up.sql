@@ -3,7 +3,7 @@
 -- selected apps. A document set to selected apps with no app left in its list applies to nobody: it
 -- never falls back to all apps, so deleting its last app cannot widen it to every user.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) No string column, so no
+-- The six questions (docs/development/data.md): (1) all four engines. (2) No string column, so no
 -- collation is pinned on a column. (3) The lookups compare ids. (4) A document lists an app once:
 -- the pair is unique, and a list save that overlaps another meets the key as the 409 every list
 -- save answers. (5) Every existing document keeps applying to all apps, which is what it did before

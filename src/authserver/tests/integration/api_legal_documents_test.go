@@ -291,7 +291,7 @@ func TestAPILegalDocuments_NotFoundAndBadIDs(t *testing.T) {
 		assert.Equalf(t, http.StatusNotFound, status, "%s %s", c.method, c.path)
 		assert.Equalf(t, "NOT_FOUND", body["error_code"], "%s %s", c.method, c.path)
 	}
-	status, _, _ := legalCall(t, accessToken, http.MethodPut, legalPath(999999999, "/draft"), map[string]any{"title": "x"})
+	status, _, _ := legalCall(t, accessToken, http.MethodPut, legalPath(999999999, "/draft"), map[string]any{"title": "x", "markdown": "body"})
 	assert.Equal(t, http.StatusNotFound, status)
 
 	status, body, _ := legalCall(t, accessToken, http.MethodGet, legalDocumentsPath+"/abc", nil)

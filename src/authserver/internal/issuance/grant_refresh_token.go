@@ -71,9 +71,9 @@ var (
 	ErrRefreshTokenNotClaimed = errors.New("the refresh token was no longer live when it was claimed")
 
 	// ErrRefreshFamilyRevoked is a refresh whose family was recorded as revoked between the
-	// validator's read and the rotation's own transaction: a containment or a client made public
-	// committed in that gap. The rotation rolls back, so the claim on the presented token is undone
-	// and no child is inserted (#132, #259).
+	// validator's read and the rotation's own transaction: a revocation that ends a family
+	// (package revocation) or replay containment committed in that gap. The rotation rolls back,
+	// so the claim on the presented token is undone and no child is inserted (#132, #259).
 	ErrRefreshFamilyRevoked = errors.New("the refresh token's family was revoked before its rotation committed")
 
 	// ErrRefreshTokenBindingMismatch is a refresh of a token bound to a DPoP key whose request did
@@ -209,9 +209,10 @@ func (t *TokenIssuer) IssueRefreshTokenGrant(ctx context.Context, settings *reco
 		}
 
 		// The family's record, read on the rotation's own transaction and BELOW the claim. The
-		// validator asked the same question at presentation, but a containment or a client made
-		// public can commit between that read and this claim, and the live-row sweep it ran found no
-		// child to revoke, because this rotation had not inserted one yet. The record is what that
+		// validator asked the same question at presentation, but a revocation that ends a family
+		// (package revocation) or replay containment can commit between that read and this claim,
+		// and the live-row sweep it ran found no child to revoke, because this rotation had not
+		// inserted one yet. The record is what that
 		// sweep left behind for this check to find. Without it the rotation goes on to insert a live
 		// child into a family the operator believes is revoked, and nothing but a record refuses it
 		// (#132, #259). A revocation that commits after this read and before the insert leaves the

@@ -33,12 +33,10 @@ import "net/http"
 //     `no-cache` is strictly weaker and `must-revalidate` governs reuse of a
 //     stored response, which cannot arise when nothing may be stored.
 //
-//   - A middleware rather than a header written inside the JSON encoder. The
-//     API writes bodies two ways, and 47 of its EncodeJSON call sites commit
-//     the status with w.WriteHeader before encoding. A header set after the
-//     status is committed is silently dropped, so an encoder-level write would
-//     be lost in those 47 places while every test still passed. Running before
-//     the handler is what makes this immune.
+//   - A middleware rather than a header written inside the JSON encoder: a
+//     guard's refusal and a fault in front of the groups never reach the
+//     handler's writer, and a header set after the status is committed is
+//     silently dropped. Running before the handler is what makes this immune.
 //
 // Mount it FIRST on the branch, ahead of the settings read and of every group's
 // debug middleware and auth guards. That is a requirement rather than a

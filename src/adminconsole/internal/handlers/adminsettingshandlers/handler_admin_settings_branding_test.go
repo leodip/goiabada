@@ -273,7 +273,8 @@ func TestHandleBrandNewPost_CreatesTheBrandAndGoesBackToTheList(t *testing.T) {
 
 	// The kit's four choices are sent as the form holds them (#813 decision 10), the switch on.
 	assert.Equal(t, &api.CreateBrandRequest{Name: "Spring", Appearance: "dark", Theme: "plum",
-		Corners: "pill", Font: "neo-grotesque", BackgroundFit: "contain", HideAppName: true}, apiClient.created)
+		Corners: "pill", Font: "neo-grotesque", BackgroundFit: "contain", HideAppName: true,
+		FooterLinks: []api.BrandFooterLink{}}, apiClient.created)
 	assert.Equal(t, http.StatusFound, w.Code)
 	assert.Equal(t, "https://console.example.test/admin/settings/branding", w.Header().Get("Location"))
 	assert.Equal(t, 1, cache.invalidations)
@@ -293,7 +294,8 @@ func TestHandleBrandNewPost_SendsTheSwitchOffWhenTheFormLeavesItOut(t *testing.T
 				"corners": {"square"}, "font": {"Serif"}, "backgroundFit": {"tile"}})))
 
 	assert.Equal(t, &api.CreateBrandRequest{Name: "Spring", Appearance: "auto", Theme: "plum",
-		Corners: "square", Font: "Serif", BackgroundFit: "tile", HideAppName: false}, apiClient.created)
+		Corners: "square", Font: "Serif", BackgroundFit: "tile", HideAppName: false,
+		FooterLinks: []api.BrandFooterLink{}}, apiClient.created)
 }
 
 // Every refusal the admin API answers a brand's save with, and the field the form marks for it:
@@ -452,7 +454,8 @@ func TestHandleBrandNewPost_AttachesTheUploadedFiles(t *testing.T) {
 	assert.Equal(t, &api.CreateBrandRequest{Name: "Spring", Appearance: "auto", Theme: "plum",
 		Corners: "rounded", Font: "uploaded", BackgroundFit: "cover",
 		Logo: &api.BrandAssetRef{ID: 21}, DarkLogo: &api.BrandAssetRef{ID: 22}, Favicon: &api.BrandAssetRef{ID: 23},
-		RegularFont: &api.BrandAssetRef{ID: 25}, BoldFont: &api.BrandAssetRef{ID: 26}}, apiClient.created)
+		RegularFont: &api.BrandAssetRef{ID: 25}, BoldFont: &api.BrandAssetRef{ID: 26},
+		FooterLinks: []api.BrandFooterLink{}}, apiClient.created)
 }
 
 // A slot holding no number, which the editor never sends, is sent as an asset no store holds, for the

@@ -20,13 +20,21 @@ import (
 	"github.com/leodip/goiabada/core/oauth"
 )
 
+// tokenEndpointDatabase is what HandleTokenPost needs: revoking a reused authorization code's
+// grant and recording fresh admin sign-in verification during a pending admin-console-client
+// secret rotation (#1033).
+type tokenEndpointDatabase interface {
+	revocation.Database
+	RecordAdminConsoleSecretRotationUsage(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time) (bool, error)
+}
+
 // HandleTokenPost is the token endpoint, RFC 6749 section 3.2. It parses the request, has the
 // validator turn it into one typed grant, and hands that grant to its own responder in
 // handler_token_<grant>.go, which redeems it through the issuer, audits it and answers. A refusal
 // is audited and answered here, whatever the grant (#437).
 //
-// database is the revocation port alone, because the one write this file makes is revoking the
-// grant descended from a reused authorization code; every other write of a grant is its issuer's.
+// database is the revocation port plus the record of a fresh admin sign-in during a staged
+// admin-console secret rotation (#1033).
 //
 // tokenMetrics counts every token response by its grant and every refusal this endpoint answers by
 // the grant asked for and the error code answered (#400 decision 5). The grant a refusal is counted
@@ -44,14 +52,6 @@ import (
 // every grant to its key (decision 2), and a public client's refresh token too; a refresh token
 // bound to a key is refused without a proof by it (decision 11). A request without the header is
 // answered as before, but for a bound refresh token.
-// tokenEndpointDatabase is what HandleTokenPost needs: revoking a reused authorization code's
-// grant and recording fresh admin sign-in verification during a pending admin-console-client
-// secret rotation (#1033).
-type tokenEndpointDatabase interface {
-	revocation.Database
-	RecordAdminConsoleSecretRotationUsage(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time) (bool, error)
-}
-
 func HandleTokenPost(
 	jsonWriter JSONWriter,
 	database tokenEndpointDatabase,
@@ -278,10 +278,10 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 	// wrong guess and the right password's refusals alike, which is the set EventROPCAuthFailed is
 	// documented to mean. The validator's other password-grant failures are unauthorized_client
 	// (the grant is switched off, or the client's default ACR level is one it cannot meet),
-	// invalid_request (a missing username or password) and invalid_client (client
-	// authentication, or a disabled client, #437), none of which compared a credential against an
-	// account, so recording them would fill the audit log with rows naming a username nothing
-	// checked.
+	// invalid_request (a missing username or password), invalid_client (client authentication, or a
+	// disabled client, #437) and invalid_dpop_proof (a client that requires DPoP), none of which
+	// compared a credential against an account, and invalid_scope, which comes after a right
+	// password and is audited as token_scope_denied instead.
 	var errDetail *oauth.ErrorDetail
 	if errors.As(err, &errDetail) &&
 		input.GrantType == oidc.GrantTypePassword && errDetail.Code() == "invalid_grant" {

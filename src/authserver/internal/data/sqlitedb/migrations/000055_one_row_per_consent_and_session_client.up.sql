@@ -30,10 +30,10 @@
 -- row's columns are times the next bump overwrites, so nothing distinguishes them that is worth
 -- choosing by; the oldest is the one other rows may already have been written against.
 --
--- The six questions (reference/migrations.md 6): (1) all four engines. (2) No new column: both
+-- The six questions (docs/development/data.md): (1) all four engines. (2) No new column: both
 -- keys are integer ids. (3) No new lookup compares a string with =: the pairs are matched on
 -- integers. (4) Uniqueness is added over integer ids only, after the sweep, so it cannot fail on
--- existing data; the down migration drops both indexes and cannot restore a row the sweep deleted.
+-- existing data.
 -- (5) An existing duplicate is deleted as described above, and nothing else: today the consent that
 -- governs is whichever row the engine returns, so keeping the last saved makes it deterministic,
 -- and no row an operator can sign in as is touched. (6) Each schema.golden gains the two unique

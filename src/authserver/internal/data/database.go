@@ -36,9 +36,9 @@ type Database interface {
 	// back when it does not, returning fn's error unchanged. When the engine aborts the
 	// transaction as a deadlock victim, inside fn or at the commit, the whole body is rerun,
 	// bounded, and only the last such error surfaces. It is how every transaction owner opens
-	// its transaction: the repository imposes no order in which transactions take their rows,
-	// so a deadlock between two transactions on the same account is answered here, by rerunning
-	// the victim, rather than prevented by a rule every site has to remember (#301). fn must keep its effects inside the
+	// its transaction: beyond the lock orders docs/development/data.md states, no additional global
+	// lock order is imposed, so a deadlock between two transactions on the same account is answered
+	// here, by rerunning the victim (#301). fn must keep its effects inside the
 	// transaction and write any audit event after this returns, so a rerun is a first run.
 	//
 	// A cancelled ctx stops the helper before it starts another attempt and interrupts the
@@ -244,9 +244,10 @@ type Database interface {
 	// forgot-password code in the same statement. Narrow rather than a full-row
 	// update, so a concurrent admin disable cannot be undone by it (#106).
 	SetUserPasswordHash(ctx context.Context, tx *sql.Tx, userID int64, passwordHash string) error
-	// SetUserProfile writes the user's eleven profile columns (username, the four names,
-	// website, gender, birth date, the zone's country and zone, and locale) from user, the page
-	// language too when withPageLanguage is set, and updated_at, and no other column; it sets
+	// SetUserProfile writes the user's profile columns (username, the username_key derived from it,
+	// the four names, website, gender, birth date, the zone's country and zone, and locale) from
+	// user, the page language too when withPageLanguage is set, and updated_at, and no other
+	// column; it sets
 	// user.UpdatedAt to what it stored. A save whose request left the optional page language
 	// out passes false, so the column keeps what the row holds then (#631 decision 8). SetUserAddress
 	// does the same for the six address columns, and SetUserPhone for the phone's country,
@@ -344,8 +345,8 @@ type Database interface {
 	// requests both believe they completed the reset.
 	//
 	// Separate from SetUserPasswordHash rather than a fourth parameter on it, because
-	// its other two callers (admin user create, account password change) hold no
-	// outstanding code and would have to pass a meaningless predicate. An empty codeHash
+	// its callers (the administrator's password change, the account password change, `recover`) hold
+	// no outstanding code and would have to pass a meaningless predicate. An empty codeHash
 	// or a zero userID is an error rather than a false: '' is the dormant value on every
 	// row with no code outstanding, so an empty predicate would claim one of them (#112).
 	// It claims nothing on a disabled account, so a reset never sets a password there (#404).
@@ -678,13 +679,15 @@ type Database interface {
 	// non-zero userID.
 	ApplyNewUserDefaults(ctx context.Context, tx *sql.Tx, userID int64) (record.NewUserDefaults, error)
 
-	// Brands (#810). A brand is a name, an appearance, a theme and a kit (#813); one is the default,
+	// Brands (#810). A brand is a name, an appearance, a theme, a kit (#813), its support contact
+	// and footer links, its palette and its custom CSS; one is the default,
 	// the brand the settings row's DefaultBrandID points at. CreateBrand and UpdateBrand refuse a
 	// name another brand holds with ErrUniqueViolation, and the engine refuses a slot naming no
 	// brand asset with its foreign key.
 	CreateBrand(ctx context.Context, tx *sql.Tx, brand *record.Brand) error
-	// UpdateBrand writes the whole brand but its created_at: its name, appearance and theme, the
-	// four choices of its kit and its six slots. An asset a slot named before and names no longer
+	// UpdateBrand writes the whole brand but its created_at: its name, appearance and theme, its
+	// kit and slots, its support contact and footer links, its palette and its custom CSS. An asset
+	// a slot named before and names no longer
 	// is left as it is, unattached unless another slot names it.
 	UpdateBrand(ctx context.Context, tx *sql.Tx, brand *record.Brand) error
 	GetBrandByID(ctx context.Context, tx *sql.Tx, brandID int64) (*record.Brand, error)
@@ -929,7 +932,7 @@ type Database interface {
 	//
 	// What it buys is an order between two transactions that would otherwise not have
 	// one: a ceremony inserting an authorization code and a termination sweeping that
-	// session's grants both write this row before touching anything else, so one waits
+	// session's grants both write this row before the session's grants, so one waits
 	// for the other. Whichever waits then learns its answer after the wait rather than
 	// from a snapshot taken before it (#139).
 	//

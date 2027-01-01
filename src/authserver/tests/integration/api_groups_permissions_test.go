@@ -546,8 +546,8 @@ func TestAPIGroupPermissionsPut_TheLoadedListIsRequired(t *testing.T) {
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(group.ID, 10) + "/permissions"
 
 	bodies := map[string]interface{}{
-		"absent": map[string]interface{}{"permissionIDs": []int64{perm.ID}},
-		"null":   map[string]interface{}{"permissionIDs": []int64{perm.ID}, "expectedPermissionIds": nil},
+		"absent": map[string]interface{}{"permissionIds": []int64{perm.ID}},
+		"null":   map[string]interface{}{"permissionIds": []int64{perm.ID}, "expectedPermissionIds": nil},
 	}
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {

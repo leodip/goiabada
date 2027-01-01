@@ -258,12 +258,17 @@ func (w *wizard) chooseDeployment() error {
 	return nil
 }
 
-// confirmOverwrite stops before any other question when a file this run would write already exists.
-// Each holds the secrets of whatever deployment was set up from it, the AES key among them, and a
-// run writes newly generated ones over them: with no other copy of the old AES key, the data it
-// encrypts can never be read again, and new secrets applied to a running deployment break it at its
-// next restart, which on Kubernetes passes its health checks first (#542). So it warns in bold, and
-// an interactive run asks, defaulting to no; a run without prompts needs --overwrite.
+// confirmOverwrite stops before any other question when the description or secrets file this run
+// would write already exists (skipped under --keep-secrets, and excluding the answers file, which
+// a run overwrites without asking).
+// The secrets file (or goiabada.env for native binaries) holds the secrets of whatever deployment
+// was set up from it, the AES key among them, and a run writes newly generated ones over it: with
+// no other copy of the old AES key, the data it encrypts can never be read again, and new secrets
+// applied to a running deployment break it at its next restart, which on Kubernetes passes its
+// health checks first (#542). A description file written beside a separate secrets file holds none,
+// though an existing description file alone may still come from an older single-file release that
+// embedded secrets, so the warning never promises an existing file holds no secrets (#1320). An
+// interactive run asks, defaulting to no; a run without prompts needs --overwrite.
 func (w *wizard) confirmOverwrite() error {
 	if w.config.KeepSecrets {
 		// The secrets file is never written, and the description and the answers file hold no secret:
@@ -271,23 +276,45 @@ func (w *wizard) confirmOverwrite() error {
 		return nil
 	}
 	var existing []string
+	secretsExists := false
 	for _, path := range w.paths.files() {
 		if _, err := os.Lstat(path); err == nil { //nolint:gosec // G703: the paths are the ones this run writes, under the --output the operator chose, on their own machine
 			existing = append(existing, path)
+			if path == w.paths.secrets {
+				secretsExists = true
+			}
 		}
 	}
 	if len(existing) == 0 {
 		return nil
 	}
 	w.out.println()
-	w.out.printf("%s%s⚠️  THESE FILES ALREADY EXIST, AND THIS RUN OVERWRITES THEM:%s\n", w.out.bold, w.out.red, w.out.reset)
+	if len(existing) == 1 {
+		w.out.printf("%s%s⚠️  THIS FILE ALREADY EXISTS, AND THIS RUN OVERWRITES IT:%s\n", w.out.bold, w.out.red, w.out.reset)
+	} else {
+		w.out.printf("%s%s⚠️  THESE FILES ALREADY EXIST, AND THIS RUN OVERWRITES THEM:%s\n", w.out.bold, w.out.red, w.out.reset)
+	}
 	for _, path := range existing {
 		w.out.printf("%s%s     %s%s\n", w.out.bold, w.out.red, path, w.out.reset)
 	}
-	w.out.printf("%s   They hold the secrets of any deployment set up from them, its AES key among them,%s\n", w.out.bold, w.out.reset)
-	w.out.printf("%s   and this run writes newly generated ones. Without another copy of the old AES key,%s\n", w.out.bold, w.out.reset)
-	w.out.printf("%s   the data it encrypts can never be read again. Back the files up first, or write%s\n", w.out.bold, w.out.reset)
-	w.out.printf("%s   elsewhere with --output, and never apply the new secrets to a running deployment.%s\n", w.out.bold, w.out.reset)
+	switch {
+	case secretsExists && len(existing) > 1:
+		w.out.printf("%s   %s holds the secrets of any deployment set up from it, its AES key among them,%s\n", w.out.bold, filepath.Base(w.paths.secrets), w.out.reset)
+		w.out.printf("%s   and this run writes newly generated ones. Without another copy of the old AES key,%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   the data it encrypts can never be read again. Back the files up first, or write%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   elsewhere with --output, and never apply the new secrets to a running deployment.%s\n", w.out.bold, w.out.reset)
+	case secretsExists:
+		w.out.printf("%s   It holds the secrets of any deployment set up from it, its AES key among them,%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   and this run writes newly generated ones. Without another copy of the old AES key,%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   the data it encrypts can never be read again. Back it up first, or write%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   elsewhere with --output, and never apply the new secrets to a running deployment.%s\n", w.out.bold, w.out.reset)
+	default:
+		w.out.printf("%s   This run writes a fresh description file and newly generated secrets in %s.%s\n", w.out.bold, filepath.Base(w.paths.secrets), w.out.reset)
+		w.out.printf("%s   If the existing file came from an older single-file setup, it may hold your%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   deployment's secrets, its AES key among them: without another copy of the old%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   AES key, the data it encrypts can never be read again. Back it up first, or write%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   elsewhere with --output, and never apply the new secrets to a running deployment.%s\n", w.out.bold, w.out.reset)
+	}
 	w.out.println()
 	if !w.interactive {
 		if w.flags.Overwrite {
@@ -318,7 +345,7 @@ func (w *wizard) chooseEngine() error {
 		w.out.println()
 		if target.kind == deploymentKubernetes {
 			w.out.println("Note: For Kubernetes, you'll need to provide your own database.")
-			w.out.println("      SQLite is not recommended for Kubernetes deployments.")
+			w.out.println("      SQLite is not supported for Kubernetes deployments.")
 			w.out.println()
 		}
 		choice, err := w.choice(fmt.Sprintf("Select database [1-%d]", len(choices)), choices)
@@ -1275,8 +1302,8 @@ func (w *wizard) askDatabaseConnection() error {
 	w.out.println()
 	if c.Deployment.kind == deploymentKubernetes {
 		w.out.printf("%sTip:%s If using a managed database service (Supabase, PlanetScale, Neon, etc.),\n", w.out.yellow, w.out.reset)
-		w.out.println("     use the connection pooler endpoint for better compatibility.")
-		w.out.println("     Direct connections may use IPv6 which some clusters don't support.")
+		w.out.println("     connect to the direct endpoint or a session-mode pooler — never a transaction-mode pooler.")
+		w.out.println("     Some direct endpoints use IPv6 only; if your cluster needs IPv4, use a session-mode pooler.")
 		w.out.println()
 	}
 
@@ -1730,7 +1757,7 @@ func (w *wizard) givenPassword(value, fileFlag, file string) (string, error) {
 
 // reportPassword says whether a password was generated or set, and where it is stored, and never
 // what it is: the terminal's output reaches scrollback, recordings and the log of every CI job that
-// runs the wizard, and every secret is in a file written 0600 (#396 decision 17).
+// runs the wizard, and every secret is in a private file (#396 decision 17).
 func (w *wizard) reportPassword(what string, generated bool) {
 	how := "set"
 	if generated {
@@ -1794,9 +1821,8 @@ func (w *wizard) confirm() error {
 	return nil
 }
 
-// writeConfiguration writes the description and, beside it, the secrets file, each 0600 through
-// writePrivateFile whatever it holds, so no file's mode depends on its content and a later change
-// that moves a secret back into the description cannot leak it (#426, #396 decision 14).
+// writeConfiguration restricts every file to its owner, including the description and answers.
+// Moving a secret between files must never expose it (#426, #396 decision 14).
 func (w *wizard) writeConfiguration() error {
 	description, secrets := writtenConfiguration(w.config, w.paths)
 	files := []struct{ path, content string }{{w.paths.description, description.content}}

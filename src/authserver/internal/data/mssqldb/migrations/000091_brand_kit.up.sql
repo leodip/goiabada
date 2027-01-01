@@ -5,8 +5,8 @@
 -- is (#283). content is VARBINARY(MAX), as a client logo's is.
 --
 -- The default constraints are NAMED for the reason 000031 gives: SQL Server refuses to drop a
--- column while a default constraint depends on it, so the down migration drops each constraint by
--- name first. The foreign keys are named for the same reason.
+-- column while a default constraint depends on it, so a later migration needs known names to drop
+-- first. The foreign keys are named for the same reason.
 CREATE TABLE [brand_assets] (
     [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
     [created_at] DATETIME2(6) NOT NULL,

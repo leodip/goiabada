@@ -151,7 +151,19 @@ var userTargetCeilingWrites = []targetCeilingWrite{
 		name: "PUT users profile", method: http.MethodPut, route: "/api/v1/admin/users/{id}/profile", kind: "user",
 		prepare: noPrepare,
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
-			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/profile", f.userID), map[string]any{"givenName": "Changed"})
+			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/profile", f.userID), map[string]any{
+				"username":            "",
+				"givenName":           "Changed",
+				"middleName":          "",
+				"familyName":          "",
+				"nickname":            "",
+				"website":             "",
+				"gender":              "",
+				"dateOfBirth":         "",
+				"zoneInfoCountryName": "",
+				"zoneInfo":            "",
+				"locale":              "",
+			})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool { return storedUser(t, f.userID).GivenName == "Changed" },
 	},
@@ -159,7 +171,14 @@ var userTargetCeilingWrites = []targetCeilingWrite{
 		name: "PUT users address", method: http.MethodPut, route: "/api/v1/admin/users/{id}/address", kind: "user",
 		prepare: noPrepare,
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
-			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/address", f.userID), map[string]any{"addressLine1": "1 Long Road"})
+			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/address", f.userID), map[string]any{
+				"addressLine1":      "1 Long Road",
+				"addressLine2":      "",
+				"addressLocality":   "",
+				"addressRegion":     "",
+				"addressPostalCode": "",
+				"addressCountry":    "",
+			})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool {
 			return storedUser(t, f.userID).AddressLine1 == "1 Long Road"
@@ -191,7 +210,7 @@ var userTargetCeilingWrites = []targetCeilingWrite{
 		},
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/phone", f.userID),
-				map[string]any{"phoneCountryUniqueId": "", "phoneNumber": ""})
+				map[string]any{"phoneCountryUniqueId": "", "phoneNumber": "", "phoneNumberVerified": false})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool { return storedUser(t, f.userID).PhoneNumber == "" },
 	},
@@ -273,7 +292,7 @@ var userTargetCeilingWrites = []targetCeilingWrite{
 		},
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/user-attributes/%d", f.rowID),
-				map[string]any{"key": "tier", "value": "platinum"})
+				map[string]any{"key": "tier", "value": "platinum", "includeInIdToken": false, "includeInAccessToken": false})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool {
 			attribute, err := database.GetUserAttributeByID(context.Background(), nil, f.rowID)
@@ -376,7 +395,7 @@ var userTargetCeilingWrites = []targetCeilingWrite{
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
 			current := userPermissionIDs(t, f.userID)
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/permissions", f.userID),
-				map[string]any{"permissionIDs": append(append([]int64{}, current...), f.ordinaryPermissionID), "expectedPermissionIds": current})
+				map[string]any{"permissionIds": append(append([]int64{}, current...), f.ordinaryPermissionID), "expectedPermissionIds": current})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool {
 			for _, id := range userPermissionIDs(t, f.userID) {
@@ -456,7 +475,7 @@ var groupTargetCeilingWrites = []targetCeilingWrite{
 		},
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/group-attributes/%d", f.rowID),
-				map[string]any{"key": "tier", "value": "platinum"})
+				map[string]any{"key": "tier", "value": "platinum", "includeInIdToken": false, "includeInAccessToken": false})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool {
 			attribute, err := database.GetGroupAttributeByID(context.Background(), nil, f.rowID)
@@ -485,7 +504,7 @@ var groupTargetCeilingWrites = []targetCeilingWrite{
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
 			current := groupPermissionIDs(t, f.groupID)
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/groups/%d/permissions", f.groupID),
-				map[string]any{"permissionIDs": append(append([]int64{}, current...), f.ordinaryPermissionID), "expectedPermissionIds": current})
+				map[string]any{"permissionIds": append(append([]int64{}, current...), f.ordinaryPermissionID), "expectedPermissionIds": current})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool {
 			for _, id := range groupPermissionIDs(t, f.groupID) {

@@ -37,10 +37,6 @@
 -- on the other three, which is how it would reach a release. Without any escape at
 -- all, `_` is a single-character wildcard and LIKE 'dcr_%' also matches "dcrX9999"
 -- on all four engines. Both confirmed by running them on all four.
---
--- The down migration drops the column and leaves consent_required as this backfill
--- set it. The reverse direction is "make these clients silently grantable again",
--- which is the defect, so the loss is accepted rather than worked around.
 ALTER TABLE clients ADD COLUMN created_via_dcr numeric NOT NULL DEFAULT 0;
 
 UPDATE clients SET created_via_dcr = 1, consent_required = 1

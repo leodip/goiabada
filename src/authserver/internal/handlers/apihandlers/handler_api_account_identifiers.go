@@ -32,11 +32,7 @@ func HandleAccountIdentifierChange(db identifierWriter, logger AuditLogger, noti
 			}
 		} else {
 			var req api.ChangeUsernameRequest
-			if !decodeAccountMutationBody(w, r, &req, false, false) {
-				return
-			}
-			if req.Username == nil {
-				writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+			if _, ok := decodeAccountPutBody(w, r, &req, false, nil); !ok {
 				return
 			}
 			username = *req.Username

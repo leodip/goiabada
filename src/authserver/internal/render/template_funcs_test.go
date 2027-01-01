@@ -60,14 +60,13 @@ func TestVersionCommentFuncMap(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsSeven pins the split #385 made. The one map in core held
-// twenty-two entries and both binaries parsed every template with all of them; these are what
-// src/authserver/web/template actually calls. A new entry here means an auth server template calls
-// it, and one the admin console alone calls belongs in the console's copy of this file. Dir came in
-// #936, the direction the layouts write beside lang, and Isolate with it, a value isolated where
-// markup cannot go. SentenceSeparator came in #931, what the page's language writes after a
-// sentence or a colon-ended label before text or a link on the same line.
-func TestTemplateFuncMap_IsThisApplicationsSeven(t *testing.T) {
+// TestTemplateFuncMap_IsWhatThisApplicationsTemplatesCall pins the split #385 made. These are the
+// template functions src/authserver/web/template calls. A new entry here means an auth server
+// template calls it, and one the admin console alone calls belongs in the console's copy of this
+// file. Dir came in #936, the direction the layouts write beside lang, and Isolate with it, a value
+// isolated where markup cannot go. SentenceSeparator came in #931, what the page's language writes
+// after a sentence or a colon-ended label before text or a link on the same line.
+func TestTemplateFuncMap_IsWhatThisApplicationsTemplatesCall(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)

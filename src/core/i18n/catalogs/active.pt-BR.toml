@@ -41,7 +41,7 @@
 "common.password_toggle.hide_password_confirmation" = "Ocultar confirmação da senha"
 
 # As regras de senha que um formulário que define uma senha mostra sob o campo, nos formulários de cadastro,
-# ativação e redefinição do servidor de autenticação e nas páginas de alteração de senha, novo usuário e aba
+# ativação, redefinição e cartão de Senha do servidor de autenticação e nas páginas de novo usuário e aba
 # Autenticação do console de administração. passwordrules.Describe monta a frase a partir das regras que o
 # validador de senha aplica, como as configurações públicas as levam, então estas partes mudam com elas.
 "password_rules.length" = "Pelo menos {{.min}} caracteres."
@@ -432,9 +432,6 @@
 "adminconsole.account_launch_form_post.message" = "Se nada acontecer, selecione Continuar."
 "adminconsole.account_launch_form_post.button" = "Continuar"
 
-# --- Drawer do lado da conta ------------------------------------------------
-
-
 # --- Drawer do lado admin ---------------------------------------------------
 
 "adminconsole.admin_menu.clients" = "Clientes"
@@ -766,37 +763,16 @@
 "adminconsole.welcome.api_card_title" = "API REST"
 "adminconsole.welcome.api_card_body" = "A especificação OpenAPI, para explorar os endpoints ou gerar uma biblioteca cliente."
 
-# === Adminconsole — autoatendimento da conta =================================
-
-# --- Perfil da conta --------------------------------------------------------
-
-
-# --- Endereço da conta ------------------------------------------------------
-
+# === Adminconsole — rótulos compartilhados de conta ==========================
 
 # --- E-mail da conta --------------------------------------------------------
 
 "adminconsole.account.email.field.email" = "E-mail"
 
-# --- Verificação de e-mail da conta -----------------------------------------
-
-
-# --- Telefone da conta ------------------------------------------------------
-
-
-# --- Verificação de telefone da conta ---------------------------------------
-
-
-# --- Alteração de senha da conta --------------------------------------------
-
-
 # --- OTP da conta -----------------------------------------------------------
 
 "adminconsole.account.otp.enabled_status" = "A autenticação de dois fatores está ativada."
 "adminconsole.account.otp.disabled_status" = "A autenticação de dois fatores está desativada."
-
-# --- Aplicativos da conta --------------------------------------------------
-
 
 # --- Foto de perfil da conta ------------------------------------------------
 
@@ -809,12 +785,6 @@
 # --- Sessões de usuário da conta --------------------------------------------
 
 "adminconsole.account.sessions.col_actions" = "Ações"
-
-# --- Account deletion (#783) ------------------------------------------------
-
-
-# --- Your data (#782) -------------------------------------------------------
-
 
 # === Adminconsole — clientes admin ===========================================
 
@@ -3185,7 +3155,6 @@
 "js.duration.no_unit_fit_inherit" = "Nenhum número inteiro positivo cabe nesta unidade (máximo: {{exactMax}}). Escolha uma unidade menor ou informe 0 para usar a configuração global."
 "js.duration.cannot_convert" = "{{value}} não pode ser convertido para {{toUnit}}. Limpe o valor, escolha {{toUnit}} e informe um novo número."
 "js.duration.converted" = "Convertido para {{value}}."
-"js.email_verification.wait" = "Aguarde {{wait}} antes de pedir outro código."
 "js.combobox.results.one" = "{{count}} resultado"
 "js.combobox.results.other" = "{{count}} resultados"
 "js.row_description.show_more" = "Mostrar mais"

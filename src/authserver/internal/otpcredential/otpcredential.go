@@ -16,11 +16,12 @@
 // EventOTPCodeReplayDetected. That is what VerifyResult reports an outcome for instead of deciding
 // anything itself.
 //
-// Deliberately outside it (#387 decision 4), the account API's pending-enrolment mint, its
-// compare-and-set install and its expiry read stay in apihandlers: one caller, one storage shape,
-// and a capability carrying an operation only one caller can ever reach is not one cohesive
-// responsibility. The browser ceremony's seed, which lives on AuthContext rather than on the
-// users table, and its regenerate-on-unparseable arm stay in handlers for the same reason.
+// Deliberately outside it (#387 decision 4), the account enrolment operations (pending-enrolment
+// mint, compare-and-set install and expiry read) live in accountops, serving both the Account API
+// and the account card: one owner, one storage shape, and a capability carrying an operation that
+// belongs to account management stays there. The browser ceremony's seed, which lives on
+// AuthContext rather than on the users table, and its regenerate-on-unparseable arm live in
+// authflow.OTPPrompt for the same reason.
 //
 // internal/otp is the stateless TOTP primitive below this one -- key URL generation,
 // SecretFromKeyURL, RenderQRCodeImage, MatchStep. This package sits above it and owns the stored
@@ -186,10 +187,10 @@ type EstablishResult struct {
 // enable write precisely so a failed enable cannot leave OTP switched on, so a rolled back or lost
 // establish behaves exactly as a failed write always has and the user types the next code.
 //
-// Shared by the two enable sites decision 2 names, authflow.OTPSubmission's enrollment branch and
-// HandleAccountOTPPut's enable branch. There is no third. The encryption and the two field
-// writes were the caller's before #387 and are folded in here, so a site that establishes an
-// authenticator cannot store the seed without moving the counter.
+// Shared by authflow.OTPSubmission's enrollment branch and accountops.EnableOTP (serving both the
+// Account API and the account card). The encryption and the two field writes were the caller's
+// before #387 and are folded in here, so a site that establishes an authenticator cannot store the
+// seed without moving the counter.
 //
 // The browser caller needs the returned generation: it captured the pre-enrollment generation at
 // /auth/level2, and promoting that at /auth/completed would leave a session that just enrolled
@@ -359,8 +360,8 @@ type RemoveResult struct {
 // gone, and so did every token issued from it by SSO: a level 1 or level 2 client was told acr
 // level 3 and amr ["pwd","otp"] for an authenticator an administrator had just turned off, usually
 // because the device was lost. Nobody is signed out. In the same transaction, so no committed state
-// in the same transaction, and in one statement, which reads each row as it writes it
-// (data.Database.LowerUserSessions). What this cannot reach is what was already issued: a token,
+// has the authenticator gone and the sessions still raised, and in one statement, which reads each
+// row as it writes it (data.Database.LowerUserSessions). What this cannot reach is what was already issued: a token,
 // and a refresh token, carry the claims of the code they came from. Ending the user's sessions
 // revokes those, which is what the two-factor guide tells an administrator to do for a lost device.
 //
@@ -370,8 +371,8 @@ type RemoveResult struct {
 // commits before this removal, which then lowers what it wrote, or reads the user after it and
 // starts over from level 1.
 //
-// Shared by the two sites decision 4 names, HandleAccountOTPPut's disable branch and
-// HandleUserOTPPut. There is no third: the browser flow enrolls but never disables.
+// Called from accountops.DisableOTP (serving both the Account API and the account card),
+// HandleUserOTPPut, and recovery.Run: the browser sign-in flow enrolls but never disables.
 func Remove(ctx context.Context, db Database, user *record.User) (RemoveResult, error) {
 	// Opened through RunInTransaction, so a deadlock reruns the writes together (#301).
 	// Safe to rerun: the generation compared is the request's read, and result is reset on every

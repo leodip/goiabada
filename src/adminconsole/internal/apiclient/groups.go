@@ -74,9 +74,10 @@ func (c *AuthServerClient) GetGroupHoldings(ctx context.Context, accessToken str
 	})
 }
 
-// The member count used to be a second return value, because the record.Group this rebuilt did
-// not carry one. api.GroupResponse does, filled by the same handler from the same query, so the
-// delete page reads it off the response like every other field (#350).
+// GetGroupByID returns the group by ID. The member count used to be a second return value, because
+// the record.Group this rebuilt did not carry one. api.GroupResponse does, filled by the same
+// handler from the same query, so the delete page reads it off the response like every other field
+// (#350).
 func (c *AuthServerClient) GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error) {
 	response, err := c.GetGroup(ctx, accessToken, groupID)
 	if err != nil {

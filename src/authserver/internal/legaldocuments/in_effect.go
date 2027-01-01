@@ -75,8 +75,8 @@ func (r *Reader) forClientRecord(ctx context.Context, client *record.Client) ([]
 // Owed answers the documents a user owes the acceptance step on a sign-in to client, in id order:
 // each must-accept document in effect for it, applying to all apps or listing it, whose current
 // version the user has not accepted. A document accepted once counts for every app it covers, and
-// a new version is owed again. The admin console's own client owes nothing and reads nothing: it
-// also serves My Account, which a user reaches without accepting anything (#622).
+// a new version is owed again. The admin console's own client owes nothing and reads nothing so
+// administrators can always reach the console (#622).
 func (r *Reader) Owed(ctx context.Context, client *record.Client, userID int64) ([]InEffect, error) {
 	if client.ClientIdentifier == builtin.AdminConsoleClientIdentifier {
 		return nil, nil

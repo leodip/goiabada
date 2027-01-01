@@ -1,5 +1,5 @@
 // Command goiabada-adminconsole is the Goiabada admin console: the web UI an administrator manages
-// users, groups, clients, resources and settings with, and a user manages their own account with.
+// users, groups, clients, resources and settings with.
 //
 //	goiabada-adminconsole [flags]           start the admin console
 //	goiabada-adminconsole healthcheck       check the running console's /health (#808)

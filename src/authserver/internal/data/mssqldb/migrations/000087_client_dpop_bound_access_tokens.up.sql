@@ -2,7 +2,6 @@
 -- same number for what the column holds and why nothing is backfilled.
 --
 -- The default constraint is NAMED for the reason 000031 gives: SQL Server refuses to drop a column
--- while a default constraint depends on it, so the down migration drops the constraint by name
--- first.
+-- while a default constraint depends on it, so a later migration needs a known name to drop first.
 ALTER TABLE [clients] ADD [dpop_bound_access_tokens] BIT NOT NULL
     CONSTRAINT [df_clients_dpop_bound_access_tokens] DEFAULT 0;

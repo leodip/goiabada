@@ -10,7 +10,7 @@ type ResourceResponse struct {
 	// the resource handlers refuse a rename and a delete on a system-level resource, and the admin
 	// console disables those controls to match. It is on the wire rather than recomputed by each
 	// consumer, the way IsSystemLevelClient already is, because a local copy of the rule can
-	// disagree with the server's and offer a control the API then answers 403 to (#350).
+	// disagree with the server's and offer a control the API then refuses (#350).
 	IsSystemLevelResource bool `json:"isSystemLevelResource"`
 }
 
@@ -47,9 +47,9 @@ type ExpectedResourceSettings struct {
 // Validation (required fields, identifier format, uniqueness, description length)
 // is performed by the authserver.
 type UpdateResourceRequest struct {
-	ResourceIdentifier string                    `json:"resourceIdentifier"`
-	Description        string                    `json:"description"`
-	ExpectedSettings   *ExpectedResourceSettings `json:"expectedSettings,omitempty"`
+	ResourceIdentifier string                    `json:"resourceIdentifier" put:"required"`
+	Description        string                    `json:"description" put:"required"`
+	ExpectedSettings   *ExpectedResourceSettings `json:"expectedSettings,omitempty" put:"required"`
 }
 
 // UpdateResourceResponse returns the updated resource
@@ -88,8 +88,8 @@ type GetPermissionsByResourceResponse struct {
 // UpdateUserPermissionsRequest: absent or null is refused, [] means the caller read none, and a
 // stored list that differs answers 409 CONCURRENT_UPDATE (#428).
 type UpdateResourcePermissionsRequest struct {
-	Permissions         []ResourcePermissionUpsert `json:"permissions"`
-	ExpectedPermissions []ResourcePermissionUpsert `json:"expectedPermissions"`
+	Permissions         []ResourcePermissionUpsert `json:"permissions" put:"required"`
+	ExpectedPermissions []ResourcePermissionUpsert `json:"expectedPermissions" put:"required"`
 }
 
 // ResourcePermissionUpsert represents a permission to create or update.

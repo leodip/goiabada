@@ -1236,7 +1236,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 					a.Level1AuthTime != nil && a.Level1AuthTime.Equal(pwdAuthTime)
 			}), true, (*int64)(nil), "").Return(&replaced, nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
-		// The password was entered with no Keep me signed in box, so the session is left with no
+		// The ceremony carried no Stay signed in answer, so the session is left with no
 		// answer (#743).
 		ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, ceremony.KeepSignedIn{}).Return(nil).Once()
 

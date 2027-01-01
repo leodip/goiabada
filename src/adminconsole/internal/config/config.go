@@ -112,7 +112,8 @@ func (c *AuthServerConfig) GetEffectiveBaseURL() string {
 	return c.BaseURL
 }
 
-// The HTTP and HTTPS listeners' defaults, for a variable unset or empty. The healthcheck command
+// The HTTP and HTTPS listeners' defaults: a host's for a variable that is unset (an empty one
+// turns the listener off), a port's for one unset or empty. The healthcheck command
 // reads the same variables without loading the configuration, from these same defaults, so the
 // listener it asks is the one the console listens on (#808).
 const (
@@ -287,7 +288,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs
 
 	// Auth server: the two endpoints this process talks to, and nothing else. A flag the binary
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
-	// something -- so -db-type, -admin-email and the twenty-six others beside them are not
+	// something -- so the auth server's other flags, -db-type and -admin-email among them, are not
 	// registered here, and this binary now refuses them instead of ignoring them (#351).
 	fs.StringVar(&baseURLs.authServerBaseURL, "authserver-baseurl", defaultAuthServerBaseURL, "Goiabada auth server base URL")
 	fs.StringVar(&baseURLs.authServerInternalBaseURL, "authserver-internalbaseurl", "", "Goiabada auth server internal base URL")

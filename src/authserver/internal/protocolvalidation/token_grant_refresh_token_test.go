@@ -36,7 +36,7 @@ func TestValidateTokenRequest_RefreshToken_AuthCodeDisabled(t *testing.T) {
 		// gate to this arm fails this case, which is the only thing stopping a later reader
 		// from quietly suppressing containment for a stolen token again (#250).
 		//
-		// The refusal itself is owned by TestHandleTokenPost_Refresh_FlowGate in
+		// The refusal itself is owned by TestHandleTokenPost_Refresh_FlowDisabledAnswer in
 		// authserver/internal/handlers/handler_token_test.go, which holds the whole truth
 		// table. Kept under this name because it is the case a git log -S on the deleted
 		// gate's sentence lands on.

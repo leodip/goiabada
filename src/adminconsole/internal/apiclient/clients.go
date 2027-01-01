@@ -9,7 +9,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// The ten methods below accept the whole 2xx range rather than one status, which is how they were
+// The methods below accept the whole 2xx range rather than one status, which is how they were
 // written and what their characterization rows record. The rest of the client names the single
 // status it expects; these keep the range because narrowing one would refuse an answer the auth
 // server is free to give today.

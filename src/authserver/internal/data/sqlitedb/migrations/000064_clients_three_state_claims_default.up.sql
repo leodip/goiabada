@@ -10,9 +10,6 @@
 -- Every value other than on, off and default becomes default, in either column, compared exactly:
 -- issuance applies a client's choice only when it is exactly on or off, and reads anything else as
 -- the global setting, so no token changes.
---
--- The down migration changes nothing: once applied, a default written here can't be told from one
--- an administrator saved since.
 UPDATE clients SET include_open_id_connect_claims_in_access_token = 'default'
  WHERE include_open_id_connect_claims_in_access_token NOT IN ('on', 'off', 'default');
 

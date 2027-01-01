@@ -1,7 +1,6 @@
 package apihandlers
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -63,14 +62,24 @@ func HandleSettingsGeneralPut(
 		}
 
 		var req api.UpdateSettingsGeneralRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"appName":                localizedRequiredField(i18n.ErrCodeSettingsGeneralAppNameRequired, "appName"),
+				"accountDeletionEnabled": localizedRequiredField(i18n.ErrCodeSettingsGeneralAccountDeletionEnabledRequired, "accountDeletionEnabled"),
+				"accountHubEnabled":      localizedRequiredField(i18n.ErrCodeSettingsGeneralAccountHubEnabledRequired, "accountHubEnabled"),
+			},
+		}); !ok {
 			return
 		}
 
 		// Validation: AppName, the rule the first start holds GOIABADA_APPNAME to (#646)
 		appName, err := accountvalidation.ValidateAppName(req.AppName)
 		if err != nil {
+			var localizedErr *i18n.LocalizedError
+			if errors.As(err, &localizedErr) && localizedErr.Code == i18n.ErrCodeSettingsGeneralAppNameRequired {
+				writeValidationError(w, r, refusalAt(localizedErr, "appName"))
+				return
+			}
 			writeValidationError(w, r, err)
 			return
 		}
@@ -115,17 +124,7 @@ func HandleSettingsGeneralPut(
 			return
 		}
 
-		// The account deletion choice is required: a PUT replaces the whole section, and an absent or
-		// null value read as false would turn deletion off for a caller that does not know the field
-		// (#783 decision 5).
-		if req.AccountDeletionEnabled == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralAccountDeletionEnabledRequired, nil))
-			return
-		}
-		if req.AccountHubEnabled == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsGeneralAccountHubEnabledRequired, nil))
-			return
-		}
+		// accountDeletionEnabled and accountHubEnabled were verified present and non-null by decodePutBody.
 
 		// Apply updates, onto the row as stored when the save runs (#407). When this save relies
 		// on the unchanged-issuer exception, confirm on the locked row that it still holds that

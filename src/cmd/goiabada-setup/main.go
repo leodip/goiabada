@@ -6,7 +6,7 @@
 //	goiabada-setup             ask for every answer
 //	goiabada-setup --type ...  take every answer from flags, asking for none
 //
-// Every secret it generates is drawn from crypto/rand, and the file holding them is written 0600,
+// It draws secrets from crypto/rand and writes them to a file readable only by its owner,
 // through a temporary file renamed over the destination (#426). Every value the operator answers
 // is quoted for the format it lands in, so no answer can change the file's meaning (#430). It may
 // not import the auth server (ARCHITECTURE.md rule 3), so the database connection it tests for a

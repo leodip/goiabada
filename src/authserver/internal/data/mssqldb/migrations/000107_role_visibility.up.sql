@@ -1,6 +1,6 @@
 -- Role visibility by client (#1119 decisions 9 and 11). See the sqlite migration of the same
 -- number for the visibility rule, why roles_visible_clients is separate from clients_roles, and
--- why this migration is the rollback floor.
+-- why no .down.sql is kept.
 --
 -- The default carries a named constraint, and roles and clients do not reach one another, so SQL
 -- Server sees no cycle and no second cascade path to roles_visible_clients.

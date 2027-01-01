@@ -877,14 +877,6 @@ func TestRequireValidSession(t *testing.T) {
 	})
 }
 
-// TestRequireUserBoundToken covers the second vulnerability in #104: /userinfo and the
-// Account API resolve the acting user from `sub`, which is the CLIENT identifier on a
-// client_credentials token, and neither existing guard rejects that token type.
-//
-// The asymmetry this guard rests on is that every user access token carries auth_time
-// (set unconditionally by generateAccessTokenCore) and the client_credentials claim set
-// never does. That asymmetry is asserted end to end by the integration tests; these cases
-// assert the guard's own contract.
 // TestRequireValidSession_Table is the exhaustive owner of the middleware decision table
 // for #106. The hand-written subtests above cover the pre-existing session behaviour; this
 // covers the full matrix once the Enabled and generation checks are in play.
@@ -1300,6 +1292,14 @@ func assertBearerRejectionsAreWarnings(t *testing.T, logs *logtest.SlogCapture, 
 	}
 }
 
+// TestRequireUserBoundToken covers the second vulnerability in #104: /userinfo and the
+// Account API resolve the acting user from `sub`, which is the CLIENT identifier on a
+// client_credentials token, and neither existing guard rejects that token type.
+//
+// The asymmetry this guard rests on is that every user access token carries auth_time
+// (set unconditionally by generateAccessTokenCore) and the client_credentials claim set
+// never does. That asymmetry is asserted end to end by the integration tests; these cases
+// assert the guard's own contract.
 func TestRequireUserBoundToken(t *testing.T) {
 	// Assert the ErrorCode and not merely the status, since all three failure modes here
 	// would otherwise be indistinguishable to a caller.

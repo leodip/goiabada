@@ -57,7 +57,7 @@
 "common.password_toggle.hide_password_confirmation" = "Ukryj potwierdzenie hasła"
 
 # The password rules a form that sets a password shows under its field, on the auth server's registration,
-# activation and reset forms and the admin console's change-password, new user and Authentication tab pages.
+# activation, reset and Password card forms and the admin console's new user and Authentication tab pages.
 # passwordrules.Describe builds the sentence from the rules the password validator applies, as the public
 # settings carry them, so these pieces change with them.
 "password_rules.length" = "Liczba znaków: co najmniej {{.min}}."
@@ -481,9 +481,6 @@
 "adminconsole.account_launch_form_post.message" = "Jeśli nic się nie dzieje, wybierz Kontynuuj."
 "adminconsole.account_launch_form_post.button" = "Kontynuuj"
 
-# --- Adminconsole account-side drawer ---------------------------------------
-
-
 # --- Adminconsole admin-side drawer -----------------------------------------
 
 "adminconsole.admin_menu.clients" = "Klienci"
@@ -825,37 +822,16 @@
 "adminconsole.welcome.api_card_title" = "REST API"
 "adminconsole.welcome.api_card_body" = "Specyfikacja OpenAPI do przeglądania endpointów lub generowania biblioteki klienckiej."
 
-# === Adminconsole — account self-service =====================================
-
-# --- Account profile --------------------------------------------------------
-
-
-# --- Account address --------------------------------------------------------
-
+# === Adminconsole — shared account labels ====================================
 
 # --- Account email ----------------------------------------------------------
 
 "adminconsole.account.email.field.email" = "Adres e-mail"
 
-# --- Account email verification ---------------------------------------------
-
-
-# --- Account phone ----------------------------------------------------------
-
-
-# --- Account phone verification ---------------------------------------------
-
-
-# --- Account change password ------------------------------------------------
-
-
 # --- Account OTP ------------------------------------------------------------
 
 "adminconsole.account.otp.enabled_status" = "Uwierzytelnianie dwuskładnikowe jest włączone."
 "adminconsole.account.otp.disabled_status" = "Uwierzytelnianie dwuskładnikowe jest wyłączone."
-
-# --- Account applications ---------------------------------------------------
-
 
 # --- Account profile picture ------------------------------------------------
 
@@ -868,12 +844,6 @@
 # --- Account user sessions --------------------------------------------------
 
 "adminconsole.account.sessions.col_actions" = "Działania"
-
-# --- Account deletion (#783) ------------------------------------------------
-
-
-# --- Your data (#782) -------------------------------------------------------
-
 
 # === Adminconsole — admin clients =============================================
 
@@ -3335,8 +3305,8 @@
 # --- JS bootstrap ------------------------------------------------------------
 #
 # Strings consumed by client-side JS. The JSBootstrap template helper renders
-# this set into a window.i18n object on every page that loads utils.js;
-# utils.js's t() / tFormat() helpers read from there. Substitution
+# this set into the JSON data block #js-i18n, which both console layouts write
+# and utils.js reads on first use. Substitution
 # placeholders use the {{name}} form (tFormat does plain string-replace —
 # values are NOT HTML-escaped, so don't put untrusted data in them).
 
@@ -3365,7 +3335,6 @@
 "js.duration.no_unit_fit_inherit" = "Żadna dodatnia liczba całkowita nie mieści się w tej jednostce (maksimum: {{exactMax}}). Wybierz mniejszą jednostkę albo wpisz 0, aby użyć ustawienia globalnego."
 "js.duration.cannot_convert" = "Nie można przeliczyć wartości {{value}} na jednostkę {{toUnit}}. Wyczyść pole, wybierz {{toUnit}} i wpisz nową liczbę."
 "js.duration.converted" = "Przeliczono na: {{value}}."
-"js.email_verification.wait" = "Czas do wysłania kolejnego kodu: {{wait}}."
 "js.combobox.results.one" = "{{count}} wynik"
 "js.combobox.results.few" = "{{count}} wyniki"
 "js.combobox.results.many" = "{{count}} wyników"

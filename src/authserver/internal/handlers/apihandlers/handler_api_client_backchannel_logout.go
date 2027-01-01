@@ -2,7 +2,6 @@ package apihandlers
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -101,19 +100,15 @@ func HandleClientBackchannelLogoutPut(
 		}
 
 		var req api.UpdateClientBackchannelLogoutRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		obj, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"backchannelLogoutSessionRequired": localizedRequiredField(i18n.ErrCodeClientBackchannelLogoutSessionRequiredRequired, "backchannelLogoutSessionRequired"),
+			},
+		})
+		if !ok {
 			return
 		}
-		// Absent or null is refused rather than read as empty or false: a body that leaves a field
-		// out must not clear it, unless keepBackchannelLogoutUri asks to keep the stored address
-		// (#1127 decision 16).
-		if !req.KeepBackchannelLogoutURI && req.BackchannelLogoutURI == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIRequired, nil))
-			return
-		}
-		if req.BackchannelLogoutSessionRequired == nil {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutSessionRequiredRequired, nil))
+		if !req.KeepBackchannelLogoutURI && !requirePutField(w, r, obj, "backchannelLogoutUri", putKindString, localizedRequiredField(i18n.ErrCodeClientBackchannelLogoutURIRequired, "backchannelLogoutUri")) {
 			return
 		}
 		var rawURI, uri string

@@ -25,7 +25,23 @@ import (
 // page language it answered with, and its error description on a refusal.
 func putPageLanguageProfile(t *testing.T, putURL, accessToken string, body map[string]any) (int, string, string) {
 	t.Helper()
-	resp := makeAPIRequest(t, "PUT", putURL, accessToken, body)
+	full := map[string]any{
+		"username":            "",
+		"givenName":           "",
+		"middleName":          "",
+		"familyName":          "",
+		"nickname":            "",
+		"website":             "",
+		"gender":              "",
+		"dateOfBirth":         "",
+		"zoneInfoCountryName": "",
+		"zoneInfo":            "",
+		"locale":              "",
+	}
+	for k, v := range body {
+		full[k] = v
+	}
+	resp := makeAPIRequest(t, "PUT", putURL, accessToken, full)
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

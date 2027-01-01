@@ -18,7 +18,7 @@
 -- deleted brand, are simply named by no slot any more.
 --
 -- The previous release never reads brands, so a replica of it still serving during a rolling
--- upgrade keeps working. The down migration drops the kit, and every asset and choice with it.
+-- upgrade keeps working.
 CREATE TABLE brand_assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at DATETIME NOT NULL,

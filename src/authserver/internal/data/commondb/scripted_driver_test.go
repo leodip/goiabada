@@ -170,8 +170,8 @@ func (c *scriptedConn) Begin() (driver.Tx, error) {
 //
 // database/sql refuses an ALREADY cancelled context before it touches the driver, whatever the
 // driver implements. What it cannot do for a driver implementing only Conn.Begin, Stmt.Exec and
-// Stmt.Query is interrupt a call already in progress: probe/driverfallback measured a 100ms
-// deadline against a 700ms legacy Exec returning after 700ms with a NIL error. Every case in
+// Stmt.Query is interrupt a call already in progress: a legacy driver ignores a 100ms
+// deadline against a 700ms Exec and returns after 700ms with a NIL error. Every case in
 // run_in_transaction_test.go about a cancellation arriving mid-call would therefore pass on a
 // helper that ignored the context entirely.
 //

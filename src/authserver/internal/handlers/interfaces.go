@@ -69,8 +69,8 @@ type CeremonyStore interface {
 	RegenerateSession(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64) error
 	// RegenerateSessionAndBind is RegenerateSession for /auth/completed's create arm, which also
 	// writes the new user session's identifier into the browser session as it rotates it (#266),
-	// on the same condition (#579 decision 4), and records the password entry's Keep me signed in
-	// answer and never-outlives mark (#743, #778, #1107 decision 7).
+	// on the same condition (#579 decision 4), and records the Stay signed in answer and
+	// never-outlives mark (#743, #778, #1107 decision 7).
 	RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64,
 		userSessionIdentifier string, keepSignedIn ceremony.KeepSignedIn) error
 	// RecordKeepSignedIn records that answer and never-outlives mark in the browser session for

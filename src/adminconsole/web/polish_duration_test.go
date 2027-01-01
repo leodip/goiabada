@@ -13,11 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The console's duration hints and the verification wait read Polish for a page asking for pl-PL:
+// The console's duration hints and the token tab's hint read Polish for a page asking for pl-PL:
 // the browser writes each unit in the nominative, by the count's category (1 sekunda, 2 sekundy, 5
-// sekund, 22 sekundy), and the one sentence that embeds a duration puts it after a colon (#665
-// decision 3).
-func TestPolish_DurationHintsAndVerificationWait(t *testing.T) {
+// sekund, 22 sekundy) (#665 decision 3).
+func TestPolish_DurationHints(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "pl-PL")
 	messages, err := json.Marshal(map[string]string{
@@ -58,6 +57,4 @@ func TestPolish_DurationHintsAndVerificationWait(t *testing.T) {
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
-	assert.Equal(t, "Czas do wysłania kolejnego kodu: 1 minuta.",
-		waitIn(t, ctx, answer.Answers[8].Value))
 }

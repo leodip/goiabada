@@ -311,8 +311,8 @@ func TestPromptNone_ConsentRequired_ReturnsConsentRequired(t *testing.T) {
 // =============================================================================
 // prompt=none for self-registered (DCR) clients
 //
-// These two are deliberately thin. TestPromptNone_ConsentRequired_ReturnsConsentRequired and
-// TestPromptNone_ConsentExists_Success above already own how prompt=none behaves for a client
+// These two are deliberately thin. TestPromptNone_ConsentRequired_ReturnsConsentRequired and the
+// prompt=none unit tests already own how prompt=none behaves for a client
 // that requires consent. What is new is what changes for a client which registered itself through
 // /connect/register, and it is the visible consequence of this change for an operator running
 // silent renewal: the first silent request after registration no longer completes, and no longer

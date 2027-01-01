@@ -280,57 +280,57 @@ type ExpectedClientSettings struct {
 }
 
 type UpdateClientSettingsRequest struct {
-	ClientIdentifier string `json:"clientIdentifier"`
-	Description      string `json:"description"`
-	WebsiteURL       string `json:"websiteUrl"`
-	// PrivacyPolicyURL and TermsOfServiceURL are optional, and validated like WebsiteURL: http or
-	// https, at most 256 characters. Empty removes the link.
-	PrivacyPolicyURL  string `json:"privacyPolicyUrl"`
-	TermsOfServiceURL string `json:"termsOfServiceUrl"`
-	DisplayName       string `json:"displayName"`
-	Enabled           bool   `json:"enabled"`
-	ConsentRequired   bool   `json:"consentRequired"`
+	ClientIdentifier string `json:"clientIdentifier" put:"required"`
+	Description      string `json:"description" put:"required"`
+	WebsiteURL       string `json:"websiteUrl" put:"required"`
+	// PrivacyPolicyURL and TermsOfServiceURL are validated like WebsiteURL: http or https, at most
+	// 256 characters. Send "" to remove the link.
+	PrivacyPolicyURL  string `json:"privacyPolicyUrl" put:"required"`
+	TermsOfServiceURL string `json:"termsOfServiceUrl" put:"required"`
+	DisplayName       string `json:"displayName" put:"required"`
+	Enabled           bool   `json:"enabled" put:"required"`
+	ConsentRequired   bool   `json:"consentRequired" put:"required"`
 	// RememberConsent is optional: nil, or absent from the JSON, keeps the stored value, so a script
 	// that saves settings without it changes nothing. A value is applied to a public client, and a
 	// confidential client is stored and answered as on whatever is sent (#711 decisions 4 to 6).
-	RememberConsent *bool  `json:"rememberConsent,omitempty"`
-	ShowLogo        bool   `json:"showLogo"`
-	ShowDisplayName bool   `json:"showDisplayName"`
-	ShowDescription bool   `json:"showDescription"`
-	ShowWebsiteURL  bool   `json:"showWebsiteUrl"`
-	DefaultACRLevel string `json:"defaultAcrLevel,omitempty"`
+	RememberConsent *bool  `json:"rememberConsent,omitempty" put:"optional"`
+	ShowLogo        bool   `json:"showLogo" put:"required"`
+	ShowDisplayName bool   `json:"showDisplayName" put:"required"`
+	ShowDescription bool   `json:"showDescription" put:"required"`
+	ShowWebsiteURL  bool   `json:"showWebsiteUrl" put:"required"`
+	DefaultACRLevel string `json:"defaultAcrLevel,omitempty" put:"optional"`
 	// AllowRememberedBrowser is optional: nil or absent preserves the stored value; explicit true
 	// or false updates it (#1168 decision 4).
-	AllowRememberedBrowser *bool `json:"allowRememberedBrowser,omitempty"`
-	// Omitting the list keeps the current exclusions. An empty list restores inheritance.
-	DisabledSignInMethods *[]string `json:"disabledSignInMethods,omitempty"`
+	AllowRememberedBrowser *bool `json:"allowRememberedBrowser,omitempty" put:"optional"`
+	// Omitting the list or sending null keeps the current exclusions. An empty list restores inheritance.
+	DisabledSignInMethods *[]string `json:"disabledSignInMethods,omitempty" put:"optional"`
 	// ExpectedSettings is the client's settings and controlling mode/flow flags as read from
 	// GET /api/v1/admin/clients/{id}; required on every update (#1202 decision 6).
-	ExpectedSettings *ExpectedClientSettings `json:"expectedSettings,omitempty"`
+	ExpectedSettings *ExpectedClientSettings `json:"expectedSettings,omitempty" put:"required"`
 }
 
 // UpdateClientAuthenticationRequest is used to change a client's
 // public/confidential mode and (for confidential) its client secret.
 // Validation and encryption are handled by the auth server.
 type UpdateClientAuthenticationRequest struct {
-	IsPublic     bool   `json:"isPublic"`
-	ClientSecret string `json:"clientSecret,omitempty"`
+	IsPublic     bool   `json:"isPublic" put:"required"`
+	ClientSecret string `json:"clientSecret,omitempty" put:"conditional"`
 }
 
 // UpdateClientOAuth2FlowsRequest is used to change which OAuth2 flows
 // are enabled for a client. Validation and security are handled by the auth server.
 type UpdateClientOAuth2FlowsRequest struct {
-	AuthorizationCodeEnabled bool `json:"authorizationCodeEnabled"`
-	ClientCredentialsEnabled bool `json:"clientCredentialsEnabled"`
+	AuthorizationCodeEnabled bool `json:"authorizationCodeEnabled" put:"required"`
+	ClientCredentialsEnabled bool `json:"clientCredentialsEnabled" put:"required"`
 	// PKCERequired: nil = use global setting, true = required, false = optional
-	PKCERequired *bool `json:"pkceRequired"`
+	PKCERequired *bool `json:"pkceRequired" put:"nullable"`
 	// ImplicitGrantEnabled: nil = use global setting, true = enabled, false = disabled
 	// SECURITY NOTE: Implicit flow is deprecated in OAuth 2.1
-	ImplicitGrantEnabled *bool `json:"implicitGrantEnabled"`
+	ImplicitGrantEnabled *bool `json:"implicitGrantEnabled" put:"nullable"`
 	// ResourceOwnerPasswordCredentialsEnabled: nil = use global setting, true = enabled, false = disabled
 	// RFC 6749 Section 4.3
 	// SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks
-	ResourceOwnerPasswordCredentialsEnabled *bool `json:"resourceOwnerPasswordCredentialsEnabled"`
+	ResourceOwnerPasswordCredentialsEnabled *bool `json:"resourceOwnerPasswordCredentialsEnabled" put:"nullable"`
 }
 
 // UpdateClientRedirectURIsRequest is used to replace the full set of
@@ -342,8 +342,8 @@ type UpdateClientOAuth2FlowsRequest struct {
 // the stored list differs from it, so a save from an outdated page cannot undo another's change.
 // No omitempty, so an empty list still puts the key on the wire (#428).
 type UpdateClientRedirectURIsRequest struct {
-	RedirectURIs         []string `json:"redirectURIs"`
-	ExpectedRedirectURIs []string `json:"expectedRedirectURIs"`
+	RedirectURIs         []string `json:"redirectURIs" put:"required"`
+	ExpectedRedirectURIs []string `json:"expectedRedirectURIs" put:"required"`
 }
 
 // UpdateClientPostLogoutRedirectURIsRequest replaces the full set of a client's sign-out redirect
@@ -353,8 +353,8 @@ type UpdateClientRedirectURIsRequest struct {
 // ExpectedRedirectURIs is: absent or null is refused, [] means the caller read an empty list, and
 // the save answers 409 CONCURRENT_UPDATE when the stored list differs from it (#147).
 type UpdateClientPostLogoutRedirectURIsRequest struct {
-	PostLogoutRedirectURIs         []string `json:"postLogoutRedirectURIs"`
-	ExpectedPostLogoutRedirectURIs []string `json:"expectedPostLogoutRedirectURIs"`
+	PostLogoutRedirectURIs         []string `json:"postLogoutRedirectURIs" put:"required"`
+	ExpectedPostLogoutRedirectURIs []string `json:"expectedPostLogoutRedirectURIs" put:"required"`
 }
 
 // UpdateClientAccountReturnURIsRequest replaces the full set of a client's Account return URIs, on
@@ -364,8 +364,8 @@ type UpdateClientPostLogoutRedirectURIsRequest struct {
 // ExpectedPostLogoutRedirectURIs is: absent or null is refused, [] means the caller read an empty
 // list, and the save answers 409 CONCURRENT_UPDATE when the stored list differs from it.
 type UpdateClientAccountReturnURIsRequest struct {
-	AccountReturnURIs         []string `json:"accountReturnURIs"`
-	ExpectedAccountReturnURIs []string `json:"expectedAccountReturnURIs"`
+	AccountReturnURIs         []string `json:"accountReturnURIs" put:"required"`
+	ExpectedAccountReturnURIs []string `json:"expectedAccountReturnURIs" put:"required"`
 }
 
 // UpdateClientBackchannelLogoutRequest sets a client's back-channel logout settings, on PUT
@@ -378,9 +378,9 @@ type UpdateClientAccountReturnURIsRequest struct {
 // the URI takes authserver:manage; clearing it, keeping it, or changing the flag alone takes either
 // clients scope (#784 decision 15).
 type UpdateClientBackchannelLogoutRequest struct {
-	BackchannelLogoutURI             *string `json:"backchannelLogoutUri,omitempty"`
-	KeepBackchannelLogoutURI         bool    `json:"keepBackchannelLogoutUri,omitempty"`
-	BackchannelLogoutSessionRequired *bool   `json:"backchannelLogoutSessionRequired"`
+	BackchannelLogoutURI             *string `json:"backchannelLogoutUri,omitempty" put:"conditional"`
+	KeepBackchannelLogoutURI         bool    `json:"keepBackchannelLogoutUri,omitempty" put:"optional"`
+	BackchannelLogoutSessionRequired *bool   `json:"backchannelLogoutSessionRequired" put:"required"`
 }
 
 // UpdateClientWebOriginsRequest is used to replace the full set of
@@ -390,19 +390,19 @@ type UpdateClientBackchannelLogoutRequest struct {
 // ExpectedWebOrigins is the list as the caller last read it, required as ExpectedRedirectURIs is
 // and compared the same way, each value in its canonical form (#428).
 type UpdateClientWebOriginsRequest struct {
-	WebOrigins         []string `json:"webOrigins"`
-	ExpectedWebOrigins []string `json:"expectedWebOrigins"`
+	WebOrigins         []string `json:"webOrigins" put:"required"`
+	ExpectedWebOrigins []string `json:"expectedWebOrigins" put:"required"`
 }
 
 // UpdateClientTokensRequest is used to change token-related settings for a client.
 // The auth server validates bounds and business rules, persists the changes,
 // and performs auditing.
 type UpdateClientTokensRequest struct {
-	TokenExpirationInSeconds                int    `json:"tokenExpirationInSeconds"`
-	RefreshTokenOfflineIdleTimeoutInSeconds int    `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
-	RefreshTokenOfflineMaxLifetimeInSeconds int    `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
-	IncludeOpenIDConnectClaimsInAccessToken string `json:"includeOpenIDConnectClaimsInAccessToken"`
-	IncludeOpenIDConnectClaimsInIDToken     string `json:"includeOpenIDConnectClaimsInIdToken"`
+	TokenExpirationInSeconds                int    `json:"tokenExpirationInSeconds" put:"required"`
+	RefreshTokenOfflineIdleTimeoutInSeconds int    `json:"refreshTokenOfflineIdleTimeoutInSeconds" put:"required"`
+	RefreshTokenOfflineMaxLifetimeInSeconds int    `json:"refreshTokenOfflineMaxLifetimeInSeconds" put:"required"`
+	IncludeOpenIDConnectClaimsInAccessToken string `json:"includeOpenIDConnectClaimsInAccessToken" put:"required"`
+	IncludeOpenIDConnectClaimsInIDToken     string `json:"includeOpenIDConnectClaimsInIdToken" put:"required"`
 }
 
 // UpdateClientAdministrativeScopesRequest switches whether a client may request the administrative
@@ -410,7 +410,7 @@ type UpdateClientTokensRequest struct {
 // without it, or with null, is refused rather than read as switching the allowance off (#499
 // decision 5).
 type UpdateClientAdministrativeScopesRequest struct {
-	Allowed *bool `json:"allowed"`
+	Allowed *bool `json:"allowed" put:"required"`
 }
 
 // UpdateClientTrustedFirstPartyRequest switches whether a client is a Trusted First-Party client
@@ -418,7 +418,7 @@ type UpdateClientAdministrativeScopesRequest struct {
 // PUT /clients/{id}/trusted-first-party (#1278). TrustedFirstParty is a pointer so that a body
 // without it, or with null, is refused rather than read as switching it off.
 type UpdateClientTrustedFirstPartyRequest struct {
-	TrustedFirstParty *bool `json:"trustedFirstParty"`
+	TrustedFirstParty *bool `json:"trustedFirstParty" put:"required"`
 }
 
 // UpdateClientDPoPRequest sets a client's "Require DPoP for token requests", on PUT
@@ -426,7 +426,7 @@ type UpdateClientTrustedFirstPartyRequest struct {
 // it, or with null, is refused rather than read as switching the requirement off. The admin
 // console's own client is refused it on.
 type UpdateClientDPoPRequest struct {
-	DPoPBoundAccessTokens *bool `json:"dpopBoundAccessTokens"`
+	DPoPBoundAccessTokens *bool `json:"dpopBoundAccessTokens" put:"required"`
 }
 
 // UpdateClientBrandRequest gives a client a brand of its own, on PUT /clients/{id}/brand (#812
@@ -434,7 +434,7 @@ type UpdateClientDPoPRequest struct {
 // then follows when the default changes. The member is required: the auth server refuses a body
 // without it rather than read it as null, so it sees the raw body to tell the two apart.
 type UpdateClientBrandRequest struct {
-	BrandID *int64 `json:"brandId"`
+	BrandID *int64 `json:"brandId" put:"nullable"`
 }
 
 type UpdateClientResponse struct {
@@ -446,8 +446,8 @@ type UpdateClientResponse struct {
 // of permissions, enforces client constraints, applies add/remove ops,
 // and performs auditing. ExpectedPermissionIDs is as on UpdateUserPermissionsRequest (#428).
 type UpdateClientPermissionsRequest struct {
-	PermissionIDs         []int64 `json:"permissionIds"`
-	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds"`
+	PermissionIDs         []int64 `json:"permissionIds" put:"required"`
+	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds" put:"required"`
 }
 
 type GetClientPermissionsResponse struct {
@@ -459,8 +459,8 @@ type GetClientPermissionsResponse struct {
 // client may introspect (#676 decision 14). ExpectedResourceIDs is the list as the caller last read
 // it, required as on every list save: [] when it was empty (#428).
 type UpdateClientIntrospectionResourcesRequest struct {
-	ResourceIDs         []int64 `json:"resourceIds"`
-	ExpectedResourceIDs []int64 `json:"expectedResourceIds"`
+	ResourceIDs         []int64 `json:"resourceIds" put:"required"`
+	ExpectedResourceIDs []int64 `json:"expectedResourceIds" put:"required"`
 }
 
 // GetClientIntrospectionResourcesResponse is a client and the resources whose tokens it may
@@ -482,6 +482,6 @@ type GetClientGroupsResponse struct {
 // caller last read it, required as on every list save: absent or null is refused, [] means the
 // caller read no memberships.
 type UpdateClientGroupsRequest struct {
-	GroupIDs         []int64 `json:"groupIds"`
-	ExpectedGroupIDs []int64 `json:"expectedGroupIds"`
+	GroupIDs         []int64 `json:"groupIds" put:"required"`
+	ExpectedGroupIDs []int64 `json:"expectedGroupIds" put:"required"`
 }

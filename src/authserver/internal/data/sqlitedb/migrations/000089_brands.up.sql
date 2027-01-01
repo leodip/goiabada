@@ -17,8 +17,7 @@
 --
 -- ui_theme is left as it is, and nothing from this release reads it. The previous release names it
 -- in every read of the settings row, so a replica of it still serving during a rolling upgrade
--- keeps working and keeps the theme it drew (decision 2). The down migration writes the default
--- brand's appearance back into it.
+-- keeps working and keeps the theme it drew (decision 2).
 CREATE TABLE brands (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at DATETIME,

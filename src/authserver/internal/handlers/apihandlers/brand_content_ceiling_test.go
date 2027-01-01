@@ -258,17 +258,6 @@ func TestBrandContentCeiling_UpdateRefusesAnyChangeOrClearingWithoutManage(t *te
 			forbidden: []string{"https://acme.example/privacy", "Privacy"},
 		},
 		{
-			name:   "clearing footer links by omitting",
-			stored: storedBrandWithContent,
-			body: func() map[string]any {
-				b := matchingContentBody()
-				delete(b, "footerLinks")
-				return b
-			},
-			fields:    []string{"footer_links"},
-			forbidden: []string{"https://acme.example/privacy"},
-		},
-		{
 			name:   "clearing footer links with empty slice",
 			stored: storedBrandWithContent,
 			body: func() map[string]any {
@@ -401,7 +390,7 @@ func TestBrandContentCeiling_UpdateRefusesAnyChangeOrClearingWithoutManage(t *te
 			stored: storedBrandWithContent,
 			body: func() map[string]any {
 				b := matchingContentBody()
-				delete(b, "supportUrl")
+				b["supportUrl"] = ""
 				return b
 			},
 			fields:    []string{"support_contact"},
@@ -439,17 +428,6 @@ func TestBrandContentCeiling_UpdateRefusesAnyChangeOrClearingWithoutManage(t *te
 			},
 			fields:    []string{"custom_css"},
 			forbidden: []string{"border-width: 9px"},
-		},
-		{
-			name:   "clearing custom CSS by omitting",
-			stored: storedBrandWithContent,
-			body: func() map[string]any {
-				b := matchingContentBody()
-				delete(b, "customCss")
-				return b
-			},
-			fields:    []string{"custom_css"},
-			forbidden: []string{"var(--color-brand)"},
 		},
 		{
 			name:   "clearing custom CSS with blank text",
@@ -707,22 +685,21 @@ func TestBrandContentCeiling_UpdateAllowsNormalizedCarryBackWithoutManage(t *tes
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	records := recordLoggedEvents(auditLogger)
 
-	body := map[string]any{
-		"name":          "Acme Renamed",
-		"appearance":    "light",
-		"theme":         "guava",
-		"corners":       "square",
-		"font":          "humanist",
-		"backgroundFit": "tile",
-		"footerLinks": []any{
-			footerLink(" https://acme.example/privacy ", " Privacy ", map[string]any{"pt-BR": " Privacidade ", "de": " Datenschutz ", "fr": "   "}),
-			footerLink(" https://status.acme.example ", " Status ", map[string]any{"es": ""}),
-		},
-		"supportEmail": " help@acme.example ",
-		"supportUrl":   " https://help.acme.example ",
-		"supportPhone": "+44 (20) 7946-0958",
-		"customCss":    ".auth-card {\r\n  border: 2px solid var(--color-brand);\r\n}",
+	body := validBrandBody()
+	body["name"] = "Acme Renamed"
+	body["appearance"] = "light"
+	body["theme"] = "guava"
+	body["corners"] = "square"
+	body["font"] = "humanist"
+	body["backgroundFit"] = "tile"
+	body["footerLinks"] = []any{
+		footerLink(" https://acme.example/privacy ", " Privacy ", map[string]any{"pt-BR": " Privacidade ", "de": " Datenschutz ", "fr": "   "}),
+		footerLink(" https://status.acme.example ", " Status ", map[string]any{"es": ""}),
 	}
+	body["supportEmail"] = " help@acme.example "
+	body["supportUrl"] = " https://help.acme.example "
+	body["supportPhone"] = "+44 (20) 7946-0958"
+	body["customCss"] = ".auth-card {\r\n  border: 2px solid var(--color-brand);\r\n}"
 
 	rr := serveBrandRaw(HandleBrandUpdatePut(database, auditLogger, brandBaseURL),
 		brandScopedRequest(t, "authserver:manage-settings", http.MethodPut, body, "id", "5"))

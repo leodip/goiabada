@@ -228,7 +228,7 @@ func TestRegistrationContinuesSignIn_ActivatingInAnotherBrowserActivatesAndSends
 	assert.Contains(t, page.Find(".auth-status").Text(), returnToAppText)
 	assert.Equal(t, email, page.Find("code.auth-address").Text())
 	myAccount := page.Find(`.auth-status a[href="` + appConfig.AuthServer.BaseURL + `/account"]`)
-	require.Equal(t, 1, myAccount.Length(), "My Account is linked")
+	require.Equal(t, 1, myAccount.Length(), "the Account Hub is linked")
 	assert.Equal(t, "Sign in to your account", strings.TrimSpace(myAccount.Text()))
 	assert.False(t, myAccount.HasClass("button-primary"), "as a secondary link")
 }

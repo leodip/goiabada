@@ -854,7 +854,7 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 		assert.True(t, entryAfterOlder.LastUsedAt.Time.Equal(firstUsedAt))
 
 		// After remote forget, a late PublishSkipLastUse does not resurrect the row.
-		forgetRes, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, mgmtID)
+		forgetRes, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: mgmtID})
 		require.NoError(t, err)
 		assert.True(t, forgetRes.Changed)
 
@@ -956,7 +956,7 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 		sec, ref, _ := seedEntryAndSelect(t, owner, client, settings, now, pwdAt, mgmtID)
 
 		// Revoke between selection and bind.
-		forgetRes, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, mgmtID)
+		forgetRes, err := forgetRememberedBrowserOn(ctx, database, rememberedbrowser.ForgetRequest{UserID: owner.ID, ManagementID: mgmtID})
 		require.NoError(t, err)
 		assert.True(t, forgetRes.Changed)
 

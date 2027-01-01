@@ -20,7 +20,7 @@ var ErrNoAuthContext = oauth.NewErrorDetail("no_auth_context", "no auth context 
 // (MaxHeldCeremonies), or the session is gone. Nothing was written, so the sign-ins the browser holds
 // carry on (#579, #246).
 //
-// A sentinel on stdlib errors.New, for the reason pattern 7 gives.
+// A sentinel on stdlib errors.New, per docs/development/conventions.md.
 var ErrCeremonyReplaced = errors.New("the browser session no longer holds this ceremony")
 
 // ErrCeremonyNotHeld is GetAuthContext's answer when the browser session holds a ceremony but not the
@@ -28,5 +28,5 @@ var ErrCeremonyReplaced = errors.New("the browser session no longer holds this c
 // the "no longer active" page and the ceremony mismatch audit event, apart from a session holding no
 // ceremony at all, ErrNoAuthContext, which is sent to the account page.
 //
-// A sentinel on stdlib errors.New, for the reason pattern 7 gives.
+// A sentinel on stdlib errors.New, per docs/development/conventions.md.
 var ErrCeremonyNotHeld = errors.New("the browser session does not hold the ceremony the request names")

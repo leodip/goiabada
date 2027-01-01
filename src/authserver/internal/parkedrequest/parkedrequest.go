@@ -1,6 +1,6 @@
 // Package parkedrequest holds a request between the POST that received it and the GET it is
-// answered with: two operations, Park, which a POST to /auth/authorize or /auth/logout calls, and
-// Consume, which the GET carrying ?request_handle=<handle> calls (#246, #437, #948).
+// answered with: two operations, Park, which a POST to /auth/authorize, /auth/logout or
+// /account/launch/{card} calls, and Consume, which the GET carrying ?request_handle=<handle> calls (#246, #437, #948).
 //
 // A cross-site POST arrives without the browser's SameSite=Lax session cookie, so the POST cannot
 // see whose browser it is and must not touch the browser's own session. The POST therefore parks

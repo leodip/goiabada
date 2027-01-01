@@ -1029,9 +1029,8 @@ func checkMSSQLContent(files []migrationFile, cutoffs migrationCutoffs) []migrat
 // ---------------------------------------------------------------------------
 
 // mssqlDeclKind is what a declaration's type is, as far as the collation rules care. Every value
-// here was measured against a live SQL Server rather than recalled, by
-// probe/mssql_string_type_forms.sh: each spelling was declared with no COLLATE and its resolved
-// type and collation read back out of sys.columns.
+// here was measured against a live SQL Server rather than recalled: each spelling was declared
+// with no COLLATE and its resolved type and collation read back out of sys.columns.
 type mssqlDeclKind int
 
 const (
@@ -2279,7 +2278,7 @@ func TestMigrationContentRules_BindToOneColumnOrOneTable(t *testing.T) {
 
 		{
 			// A BRACKETED TYPE. SQL Server Management Studio generates exactly this shape, and
-			// probe/mssql_string_type_forms.sh shows the engine resolving it to an nvarchar
+			// live SQL Server resolves it to an nvarchar
 			// column under the folding server default. The mask cannot tell [NVARCHAR] from a
 			// column name, so the type has to be read by position and unmasked there.
 			name: "a bracketed type is still a string column",

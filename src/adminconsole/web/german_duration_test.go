@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGerman_DurationHintsAndVerificationWait(t *testing.T) {
+func TestGerman_DurationHints(t *testing.T) {
 	t.Parallel()
 	ctx := i18n.WithLocale(context.Background(), true, "de-AT")
 	messages, err := json.Marshal(map[string]string{
@@ -52,6 +52,4 @@ func TestGerman_DurationHintsAndVerificationWait(t *testing.T) {
 		assert.Equal(t, "string", answer.Answers[i].Type, tc.Call)
 		assert.Equal(t, tc.want, answer.Answers[i].Value, tc.Call)
 	}
-	assert.Equal(t, "Warten Sie 1 Minute, bevor Sie einen neuen Code anfordern.",
-		waitIn(t, ctx, answer.Answers[6].Value))
 }

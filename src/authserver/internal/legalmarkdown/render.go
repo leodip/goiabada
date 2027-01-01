@@ -1,8 +1,8 @@
 // Package legalmarkdown renders the Markdown of a legal document to HTML, for the admin API's
 // preview and the document's public pages alike, so an administrator previews exactly what users
-// will read (#622 decision 4). It is the one place in the auth server that turns text into markup a
-// page shows as markup: its output is the one template.HTML value the server builds from data, and
-// trusted_html_lint_test.go refuses any other.
+// will read (#622 decision 4). Its output is one of the two template.HTML values the server builds
+// from data, beside an email's body (emailtemplate), and trusted_html_lint_test.go refuses any
+// other.
 //
 // The text is written by an administrator, so the renderer is not a defence against a hostile
 // author holding the admin console; it keeps a document from doing what a document should not do

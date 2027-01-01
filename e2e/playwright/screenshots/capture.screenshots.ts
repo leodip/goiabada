@@ -2,19 +2,21 @@
 // started on a new database, into SCREENSHOTS_OUT, under the names images.json lists, which the script
 // then writes over site/src/assets.
 //
-// A set-up session signs the administrator in and sets the instance up through the console's forms:
-// email sending and self-registration, the administrator's name, username and phone number, and the
-// sample users (sample.ts). The images come from a browser context of their own with no session,
-// since a browser that has one never sees the password page: opening the console there lands on it,
-// and it is captured before any credentials are submitted. The same context then signs in, so the
-// console's header draws the name the set-up session gave the administrator, and captures the users
-// list and the account Phone page (#534 decision 8).
+// A set-up session signs the administrator in and sets the instance up: email sending and
+// self-registration through the console's forms, the administrator's name, username and phone
+// number on the auth server's account pages, and the sample users (sample.ts). The images come
+// from a browser context of their own with no session, since a browser that has one never sees the
+// password page: opening the console there lands on it, and it is captured before any credentials
+// are submitted. The same context then signs in, so the console's header draws the name the set-up
+// session gave the administrator, and captures the console's users list and the auth server's
+// account Phone card (#534 decision 8).
 //
-// Each image has a fixed width and a height measured from the page (decision 9): the sign-in page is
-// 960 pixels wide, as tall as its card plus 86 pixels above and below; the card image is the same
-// capture cropped to the card with 30 pixels around it, its corners square. The two console pages are
-// 1440 pixels wide, as tall as the smallest viewport that shows the whole page with nothing
-// scrolling. All but the card image have their corners transparent and rounded to 12 pixels.
+// Each image has a fixed width and a height measured from the page (decision 9): the sign-in page
+// and the account Phone card are 960 pixels wide (the sign-in page as tall as its card plus 86
+// pixels above and below); the card image is the same capture cropped to the card with 30 pixels
+// around it, its corners square. The console's users list is 1440 pixels wide, as tall as the
+// smallest viewport that shows the whole page with nothing scrolling. All but the card image have
+// their corners transparent and rounded to 12 pixels.
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

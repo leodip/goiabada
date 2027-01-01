@@ -29,7 +29,7 @@ import (
 // named no port these did not already declare.
 //
 // Per-file database ports stay per-file, beside the function taking them: the database is the
-// dependency that genuinely varies from handler to handler, and these six do not.
+// dependency that genuinely varies from handler to handler, and these do not.
 
 // linkMarkerSessionStore is the browser session store the two emailed-link flows keep their marker
 // in: the request's session, and the conditional write the marker's save and clear are made with,
@@ -89,8 +89,7 @@ type AccountNotifier interface {
 	Send(r *http.Request, notice accountnotice.Notice, to accountnotice.Recipient)
 }
 
-// EmailValidator is the address check alone, which is the only validation self-registration
-// performs through a port.
+// EmailValidator is the address check alone.
 type EmailValidator interface {
 	ValidateEmailAddress(emailAddress string) error
 }

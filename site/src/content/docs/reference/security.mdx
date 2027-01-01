@@ -109,7 +109,7 @@ The protocol endpoints are called from other sites by design, so the auth server
 | `/connect/register` | It creates a client and acts on no signed-in user. It's off by default. |
 | `/auth/logout` | Only a POST carrying an `id_token_hint`, which [RP-initiated logout](/reference/endpoints/logout/) requires. The POST ends nothing and changes no session: it parks a valid hint under a one-time handle and answers `303 See Other` to a GET. When the POST was a top-level form submission, the browser sends its `SameSite=Lax` cookie on that GET so the auth server can compare the hint with the browser's session; without a cookie, the sign-out leaves the browser's session alone. A POST without a hint is checked. |
 | `/account/launch/{card}` | Each of the 13 [account card](/guides/let-users-manage-their-account/#available-cards) launch paths accepts a cross-site POST from a client app. The POST reads no browser session and changes no account data: it validates and parks only the five launch parameters and answers `303 See Other` to a GET. Every card page and form under `/account/{card}` stays checked. |
-| `/api/` and everything under it | Every API route takes an access token, never a cookie. |
+| `/api/` and everything under it | No API route reads a cookie. Each takes an access token, except the public settings, which are read-only. |
 | `/static/` and everything under it | Images, styles and scripts, read with a GET, which the check never applies to. |
 
 The admin console leaves out only `/auth/callback`, its sign-in callback, which the OAuth `state` parameter protects, and `/static/`.

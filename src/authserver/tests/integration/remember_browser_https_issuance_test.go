@@ -314,7 +314,7 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 				assert.Equal(t, "pwd otp", stepped.AuthMethods)
 				assert.False(t, stepped.RememberedBrowserManagementID.Valid)
 
-				fRes, err := rememberedbrowser.ForgetOne(ctx, database, user.ID, entry.ManagementID)
+				fRes, err := forgetRememberedBrowserForIntegration(ctx, user.ID, entry.ManagementID)
 				require.NoError(t, err)
 				require.True(t, fRes.Changed)
 
@@ -368,7 +368,7 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 			browser := seedMarkedHTTPSBrowserState(t, fx, user, sess, ac, rawSecret)
 
 			// Forget entry before /auth/issue runs.
-			fRes, err := rememberedbrowser.ForgetOne(ctx, database, user.ID, entry.ManagementID)
+			fRes, err := forgetRememberedBrowserForIntegration(ctx, user.ID, entry.ManagementID)
 			require.NoError(t, err)
 			require.True(t, fRes.Changed)
 
@@ -392,7 +392,7 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 				oauth.GeneratePKCECodeChallenge(testCodeVerifier+"-late-sil"), "none", user, sess)
 			browser := seedMarkedHTTPSBrowserState(t, fx, user, sess, ac, rawSecret)
 
-			fRes, err := rememberedbrowser.ForgetOne(ctx, database, user.ID, entry.ManagementID)
+			fRes, err := forgetRememberedBrowserForIntegration(ctx, user.ID, entry.ManagementID)
 			require.NoError(t, err)
 			require.True(t, fRes.Changed)
 
@@ -496,4 +496,28 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 		assert.True(t, afterSess.RememberedBrowserManagementID.Valid)
 		assert.Equal(t, danglingMgmtID, afterSess.RememberedBrowserManagementID.String)
 	})
+}
+
+func forgetRememberedBrowserForIntegration(ctx context.Context, userID int64, managementID string) (rememberedbrowser.ForgetResult, error) {
+	var committed rememberedbrowser.ForgetResult
+	err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		committed = rememberedbrowser.ForgetResult{}
+		locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, database, tx, rememberedbrowser.LockRequest{UserIDs: []int64{userID}})
+		if lockErr != nil {
+			return lockErr
+		}
+		res, forgetErr := rememberedbrowser.ForgetTx(ctx, database, tx, locks, rememberedbrowser.ForgetRequest{
+			UserID:       userID,
+			ManagementID: managementID,
+		})
+		if forgetErr != nil {
+			return forgetErr
+		}
+		committed = res
+		return nil
+	})
+	if err != nil {
+		return rememberedbrowser.ForgetResult{}, err
+	}
+	return committed, nil
 }

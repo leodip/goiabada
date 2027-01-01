@@ -93,10 +93,12 @@ func TestAPISettingsSessionsPut_ValidationErrors(t *testing.T) {
 
 	// idle <= 0
 	resp1 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: 0,
-		UserSessionMaxLifetimeInSeconds: 10,
-		MaxUserSessionsPerUser:          sessionCapOf(20),
-		KeepSignedIn:                    "ask",
+		UserSessionIdleTimeoutInSeconds:  0,
+		UserSessionMaxLifetimeInSeconds:  10,
+		MaxUserSessionsPerUser:           sessionCapOf(20),
+		KeepSignedIn:                     "ask",
+		KeepSignedInIdleTimeoutInSeconds: intPtr(604800),
+		KeepSignedInMaxLifetimeInSeconds: intPtr(2592000),
 	})
 	defer func() { _ = resp1.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp1.StatusCode)
@@ -106,10 +108,12 @@ func TestAPISettingsSessionsPut_ValidationErrors(t *testing.T) {
 
 	// max <= 0
 	resp2 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: 10,
-		UserSessionMaxLifetimeInSeconds: 0,
-		MaxUserSessionsPerUser:          sessionCapOf(20),
-		KeepSignedIn:                    "ask",
+		UserSessionIdleTimeoutInSeconds:  10,
+		UserSessionMaxLifetimeInSeconds:  0,
+		MaxUserSessionsPerUser:           sessionCapOf(20),
+		KeepSignedIn:                     "ask",
+		KeepSignedInIdleTimeoutInSeconds: intPtr(604800),
+		KeepSignedInMaxLifetimeInSeconds: intPtr(2592000),
 	})
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp2.StatusCode)
@@ -119,10 +123,12 @@ func TestAPISettingsSessionsPut_ValidationErrors(t *testing.T) {
 
 	// idle > max
 	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: 11,
-		UserSessionMaxLifetimeInSeconds: 10,
-		MaxUserSessionsPerUser:          sessionCapOf(20),
-		KeepSignedIn:                    "ask",
+		UserSessionIdleTimeoutInSeconds:  11,
+		UserSessionMaxLifetimeInSeconds:  10,
+		MaxUserSessionsPerUser:           sessionCapOf(20),
+		KeepSignedIn:                     "ask",
+		KeepSignedInIdleTimeoutInSeconds: intPtr(604800),
+		KeepSignedInMaxLifetimeInSeconds: intPtr(2592000),
 	})
 	defer func() { _ = resp3.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp3.StatusCode)
@@ -132,10 +138,12 @@ func TestAPISettingsSessionsPut_ValidationErrors(t *testing.T) {
 
 	// idle > max allowed
 	resp4 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: 160000001,
-		UserSessionMaxLifetimeInSeconds: 160000001,
-		MaxUserSessionsPerUser:          sessionCapOf(20),
-		KeepSignedIn:                    "ask",
+		UserSessionIdleTimeoutInSeconds:  160000001,
+		UserSessionMaxLifetimeInSeconds:  160000001,
+		MaxUserSessionsPerUser:           sessionCapOf(20),
+		KeepSignedIn:                     "ask",
+		KeepSignedInIdleTimeoutInSeconds: intPtr(604800),
+		KeepSignedInMaxLifetimeInSeconds: intPtr(2592000),
 	})
 	defer func() { _ = resp4.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp4.StatusCode)
@@ -145,10 +153,12 @@ func TestAPISettingsSessionsPut_ValidationErrors(t *testing.T) {
 
 	// max > max allowed
 	resp5 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: 10,
-		UserSessionMaxLifetimeInSeconds: 160000001,
-		MaxUserSessionsPerUser:          sessionCapOf(20),
-		KeepSignedIn:                    "ask",
+		UserSessionIdleTimeoutInSeconds:  10,
+		UserSessionMaxLifetimeInSeconds:  160000001,
+		MaxUserSessionsPerUser:           sessionCapOf(20),
+		KeepSignedIn:                     "ask",
+		KeepSignedInIdleTimeoutInSeconds: intPtr(604800),
+		KeepSignedInMaxLifetimeInSeconds: intPtr(2592000),
 	})
 	defer func() { _ = resp5.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp5.StatusCode)
@@ -241,13 +251,13 @@ func TestAPISettingsSessionsPut_TheCapIsRequiredAndBounded(t *testing.T) {
 		code    string
 		message string
 	}{
-		{"absent", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"keepSignedIn":"ask"}`,
+		{"absent", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`,
 			"handler.settings_sessions.max_sessions_per_user_required", "Enter the maximum sessions per user."},
-		{"null", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":null,"keepSignedIn":"ask"}`,
+		{"null", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":null,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`,
 			"handler.settings_sessions.max_sessions_per_user_required", "Enter the maximum sessions per user."},
-		{"below 0", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":-1,"keepSignedIn":"ask"}`,
+		{"below 0", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":-1,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`,
 			"handler.settings_sessions.max_sessions_per_user_out_of_range", "The maximum sessions per user must be between 0 and 1000."},
-		{"above 1000", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":1001,"keepSignedIn":"ask"}`,
+		{"above 1000", `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":1001,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`,
 			"handler.settings_sessions.max_sessions_per_user_out_of_range", "The maximum sessions per user must be between 0 and 1000."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -343,7 +353,7 @@ func TestAPISettingsSessionsPut_KeepSignedInIsRequiredAndOneOfThreeModes(t *test
 	before := changeSettings(t, func(settings *record.Settings) { settings.KeepSignedIn = record.KeepSignedInAsk })
 	accessToken, _ := createAdminClientWithToken(t)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/sessions"
-	const lifetimesAndCap = `"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":20`
+	const lifetimesAndCap = `"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":20,"keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000`
 
 	for _, tc := range []struct {
 		name    string

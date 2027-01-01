@@ -586,7 +586,7 @@ func (k KeepSignedIn) SessionKept() bool {
 // session, so no identifier that existed before the sign-in names the session it produced, and the
 // sign-in reaches the browser as one Set-Cookie. A planted identifier would otherwise name the row
 // the victim's sign-in fills in (session fixation, #266). The same write records keepSignedIn, the
-// password entry's Keep me signed in answer and never-outlives mark (putKeepSignedIn), so that one
+// password entry's Stay signed in answer and never-outlives mark (putKeepSignedIn), so that one
 // Set-Cookie already carries the lifetime they ask for (#743 decisions 2 and 5, #778, #1107
 // decision 7). The record is stamped with the instant the held ceremony verified the password,
 // which RecordKeepSignedIn orders a later entry against: the session this rotation binds was
@@ -620,7 +620,7 @@ func (s *Store) RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request,
 	}))
 }
 
-// RecordKeepSignedIn records keepSignedIn, the Keep me signed in answer and never-outlives mark of
+// RecordKeepSignedIn records keepSignedIn, the Stay signed in answer and never-outlives mark of
 // the ceremony named's password entry, in the browser session, only while the session still holds
 // that ceremony, as a step's write does (#579): /auth/completed's reuse arm, once a ceremony that
 // entered the password has bound the session the browser arrived with (prompt=login, max_age). The
@@ -686,7 +686,7 @@ func heldCeremony(values map[string]any, ceremonyID string) (*AuthContext, error
 	return &ceremonies[i], nil
 }
 
-// putKeepSignedIn writes the password entry's Keep me signed in answer and never-outlives mark into
+// putKeepSignedIn writes the password entry's Stay signed in answer and never-outlives mark into
 // the browser session's values, where the auth server's Keep users signed in rule reads them
 // (#743 decision 5, #778, #1107 decision 7):
 //

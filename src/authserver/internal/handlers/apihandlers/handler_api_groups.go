@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -264,9 +265,14 @@ func HandleGroupUpdatePut(
 			api.UpdateGroupRequest
 			ExpectedSettings json.RawMessage `json:"expectedSettings"`
 		}
-		rootObj, err := decodeStrictJSONBody(r, &rawReq)
-		if err != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		rootObj, ok := decodePutBody(w, r, &rawReq, putDecodeOptions{
+			schemaType: reflect.TypeOf(api.UpdateGroupRequest{}),
+			skipFields: map[string]bool{"expectedSettings": true},
+			missingRefusals: map[string]putFieldRefusal{
+				"groupIdentifier": localizedRequiredField(i18n.ErrCodeGroupIdentifierRequired, "groupIdentifier"),
+			},
+		})
+		if !ok {
 			return
 		}
 		updateReq := rawReq.UpdateGroupRequest
@@ -279,7 +285,7 @@ func HandleGroupUpdatePut(
 
 		// Validate group identifier
 		if strings.TrimSpace(updateReq.GroupIdentifier) == "" {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupIdentifierRequired, nil))
+			writeValidationError(w, r, refusalAt(i18n.NewLocalizedError(i18n.ErrCodeGroupIdentifierRequired, nil), "groupIdentifier"))
 			return
 		}
 

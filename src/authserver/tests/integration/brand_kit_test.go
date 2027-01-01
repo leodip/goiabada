@@ -92,9 +92,21 @@ func TestAPIBrands_SlotsNameUploadedAssetsAndReadBackUnchanged(t *testing.T) {
 	rewritten.UpdatedAt = stored.UpdatedAt
 	assert.Equal(t, stored, rewritten)
 
-	// An update is a full replace: the slots it leaves out are emptied, and the font goes back to a
+	// Leaving an asset slot out on PUT is refused and empties nothing (#1318).
+	partialUpdate := brandPutBody(map[string]any{"name": brandName("Kit"), "appearance": "auto", "theme": "plum",
+		"logo": map[string]any{"id": kit.logo.ID}})
+	delete(partialUpdate, "darkLogo")
+	status, answer, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""), partialUpdate)
+	require.Equal(t, http.StatusBadRequest, status, "%v", answer)
+	assert.Equal(t, "VALIDATION_ERROR", answer["error_code"])
+	assert.Equal(t, "/darkLogo", answer["error_field"])
+	stillFilled, err := database.GetBrandByID(context.Background(), nil, id)
+	require.NoError(t, err)
+	assert.True(t, stillFilled.DarkLogoAssetID.Valid, "refused PUT cleared no slot")
+
+	// Sending explicit null for the other slots empties them, and the font goes back to a
 	// system family, as the uploaded font needs its regular file.
-	update := brandBody(map[string]any{"name": brandName("Kit"), "appearance": "auto", "theme": "plum",
+	update := brandPutBody(map[string]any{"name": brandName("Kit"), "appearance": "auto", "theme": "plum",
 		"logo": map[string]any{"id": kit.logo.ID}})
 	status, answer, _ = brandCall(t, accessToken, http.MethodPut, brandPath(id, ""), update)
 	require.Equal(t, http.StatusOK, status, "%v", answer)
@@ -133,21 +145,21 @@ func TestAPIBrands_SlotRefusals(t *testing.T) {
 			"handler.brand.dark_logo_logo_required", "Upload a logo to use a dark logo."},
 	}
 	for _, c := range refusals {
-		body := func() map[string]any {
-			body := brandBody(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "avocado"})
+		body := func(base func(map[string]any) map[string]any) map[string]any {
+			b := base(map[string]any{"name": brandName("New"), "appearance": "auto", "theme": "avocado"})
 			for key, value := range c.slots {
-				body[key] = value
+				b[key] = value
 			}
-			return body
+			return b
 		}
 		t.Run("create: "+c.name, func(t *testing.T) {
-			status, answer, _ := brandCall(t, accessToken, http.MethodPost, brandsPath, body())
+			status, answer, _ := brandCall(t, accessToken, http.MethodPost, brandsPath, body(brandBody))
 			assert.Equal(t, http.StatusBadRequest, status)
 			assert.Equal(t, c.code, answer["error_code"])
 			assert.Equal(t, c.text, answer["error_description"])
 		})
 		t.Run("update: "+c.name, func(t *testing.T) {
-			status, answer, _ := brandCall(t, accessToken, http.MethodPut, brandPath(other, ""), body())
+			status, answer, _ := brandCall(t, accessToken, http.MethodPut, brandPath(other, ""), body(brandPutBody))
 			assert.Equal(t, http.StatusBadRequest, status)
 			assert.Equal(t, c.code, answer["error_code"])
 		})

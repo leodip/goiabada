@@ -6,7 +6,7 @@
 #
 # Runs from your machine and reaches the VPS over SSH as E2E_VPS_USER@E2E_VPS_HOST (see
 # e2e/.env.example). It replaces whatever environment ran before: see remote-prepare.sh.
-# Leaves e2e/.state/environment.env (URLs, tag, admin email, rate limiter) and
+# Leaves e2e/.state/environment.env (URLs, tag, when it was prepared, admin email) and
 # e2e/.state/admin-password for the steps after it. Then sets up the test app with testapp.sh, which
 # adds e2e/.state/testapp.env.
 set -euo pipefail

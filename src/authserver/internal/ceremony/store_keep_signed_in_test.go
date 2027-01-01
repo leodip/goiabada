@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// /auth/completed records the answer the password page's Keep me signed in box was given in the
+// /auth/completed records the Stay signed in answer in the
 // browser session, where the auth server's Keep users signed in rule reads it on every cookie write
-// (#743 decisions 2 and 5): true ticked, false unticked, and no key at all when the password was
-// entered with no box.
+// (#743 decisions 2 and 5): true for Yes, false for No, and no key at all when the question was
+// not answered.
 
 // signedInStep is a browser session holding ceremony A beside the answer an earlier sign-in of the
 // browser recorded (none when earlier is zero), and a step's request of ceremony A that has read it.

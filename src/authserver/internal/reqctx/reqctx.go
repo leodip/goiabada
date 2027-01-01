@@ -2,7 +2,9 @@
 // session identifier and that session's user, the bearer token read off the request, the token a
 // scope guard validated, the credential reservation a failures-only rate-limit tier holds
 // (#439), the user whose token the session guard found live (#780), the client whose token the
-// session guard found live (#1119), the DPoP proof the token
+// session guard found live (#1119), whether that validated client is trusted first-party, whether
+// the acting user is an administrator, the acting user's OTP state, the password-reset allowance,
+// the Account card subject, the DPoP proof the token
 // was presented with (#42), the client a page is drawn for (#812), and the operator's brand
 // safe-mode switch (#816). Each is written by middleware and read back through a typed accessor,
 // over an unexported key, so nothing outside this package can write one or read it under the

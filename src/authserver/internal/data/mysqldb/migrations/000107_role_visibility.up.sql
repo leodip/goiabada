@@ -1,6 +1,6 @@
 -- Role visibility by client (#1119 decisions 9 and 11). See the sqlite migration of the same
 -- number for the visibility rule, why roles_visible_clients is separate from clients_roles, and
--- why this migration is the rollback floor.
+-- why no .down.sql is kept.
 --
 -- The table holds no string column and is pinned to utf8mb4_0900_as_cs (#283) so any string
 -- column added later starts there. InnoDB reuses idx_roles_visible_clients_role_id_client_id for

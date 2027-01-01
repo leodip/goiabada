@@ -443,8 +443,8 @@ func TestBrowserSession_ExpiredRowIsAbsentAndCannotBeRevived(t *testing.T) {
 	assert.Nil(t, stillExpired, "the refused writes must not have moved expires_at forward")
 }
 
-// TestBrowserSession_StorageFailuresAreErrors is testing.md section 4's first question,
-// for each of the six: a statement that could not execute must come back as an error and
+// TestBrowserSession_StorageFailuresAreErrors checks the first data-tier contract in
+// docs/development/testing.md for each of the six: a statement that could not execute must come back as an error and
 // with the safe zero value beside it, never as a benign "no such session" or "nothing
 // transitioned".
 //
@@ -556,8 +556,8 @@ func TestBrowserSession_EmptyKeyPartsAreRefused(t *testing.T) {
 	assert.Error(t, database.DeleteBrowserSession(context.Background(), nil, ownerAuthServer, ""))
 }
 
-// TestBrowserSession_EnlistsInTheCallersTransaction is testing.md section 4's second
-// question, and it cannot be written at any other tier: "was handed a *sql.Tx" is not the
+// TestBrowserSession_EnlistsInTheCallersTransaction checks the transaction-enlistment contract in
+// docs/development/testing.md, and it cannot be written at any other tier: "was handed a *sql.Tx" is not the
 // same claim as "used it", and a method that ignored its argument and ran on the pool
 // would satisfy every mock in the tree.
 //

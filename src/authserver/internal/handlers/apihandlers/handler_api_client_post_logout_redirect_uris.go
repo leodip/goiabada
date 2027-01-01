@@ -2,7 +2,6 @@ package apihandlers
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -69,15 +68,11 @@ func HandleClientPostLogoutRedirectURIsPut(
 		}
 
 		var req api.UpdateClientPostLogoutRedirectURIsRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-			return
-		}
-
-		// The list as the caller loaded it, required: absent or null decodes to nil and is
-		// refused, [] means the caller read an empty list (#428).
-		if req.ExpectedPostLogoutRedirectURIs == nil {
-			writeJSONError(w, "expectedPostLogoutRedirectURIs is required: send the sign-out redirect URIs as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		if _, ok := decodePutBody(w, r, &req, putDecodeOptions{
+			missingRefusals: map[string]putFieldRefusal{
+				"expectedPostLogoutRedirectURIs": validationRequiredField("expectedPostLogoutRedirectURIs", "expectedPostLogoutRedirectURIs is required: send the sign-out redirect URIs as you last read them, or [] if there were none."),
+			},
+		}); !ok {
 			return
 		}
 		expected := expectedURIList(req.ExpectedPostLogoutRedirectURIs)

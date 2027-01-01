@@ -65,18 +65,18 @@ type GetRoleResponse struct {
 }
 
 type UpdateRoleRequest struct {
-	RoleIdentifier               string   `json:"roleIdentifier"`
-	ExpectedRoleIdentifier       string   `json:"expectedRoleIdentifier"`
-	Description                  *string  `json:"description,omitempty"`
-	ExpectedDescription          *string  `json:"expectedDescription,omitempty"`
-	IncludeInIDToken             *bool    `json:"includeInIdToken,omitempty"`
-	ExpectedIncludeInIDToken     *bool    `json:"expectedIncludeInIdToken,omitempty"`
-	IncludeInAccessToken         *bool    `json:"includeInAccessToken,omitempty"`
-	ExpectedIncludeInAccessToken *bool    `json:"expectedIncludeInAccessToken,omitempty"`
-	VisibleToAllClients          *bool    `json:"visibleToAllClients,omitempty"`
-	ClientIDs                    *[]int64 `json:"clientIds,omitempty"`
-	ExpectedVisibleToAllClients  *bool    `json:"expectedVisibleToAllClients,omitempty"`
-	ExpectedClientIDs            *[]int64 `json:"expectedClientIds,omitempty"`
+	RoleIdentifier               string   `json:"roleIdentifier" put:"required"`
+	ExpectedRoleIdentifier       string   `json:"expectedRoleIdentifier" put:"required"`
+	Description                  *string  `json:"description,omitempty" put:"optional"`
+	ExpectedDescription          *string  `json:"expectedDescription,omitempty" put:"conditional"`
+	IncludeInIDToken             *bool    `json:"includeInIdToken,omitempty" put:"optional"`
+	ExpectedIncludeInIDToken     *bool    `json:"expectedIncludeInIdToken,omitempty" put:"conditional"`
+	IncludeInAccessToken         *bool    `json:"includeInAccessToken,omitempty" put:"optional"`
+	ExpectedIncludeInAccessToken *bool    `json:"expectedIncludeInAccessToken,omitempty" put:"conditional"`
+	VisibleToAllClients          *bool    `json:"visibleToAllClients,omitempty" put:"optional"`
+	ClientIDs                    *[]int64 `json:"clientIds,omitempty" put:"conditional"`
+	ExpectedVisibleToAllClients  *bool    `json:"expectedVisibleToAllClients,omitempty" put:"conditional"`
+	ExpectedClientIDs            *[]int64 `json:"expectedClientIds,omitempty" put:"conditional"`
 }
 
 type UpdateRoleResponse struct {
@@ -94,12 +94,12 @@ type GetRolePermissionsResponse struct {
 // (#1116 decision 17). ExpectedReachFingerprint is required when adding an administrative
 // permission and ignored otherwise (#1116 decision 18).
 type UpdateRolePermissionsRequest struct {
-	PermissionIDs            []int64 `json:"permissionIds"`
-	ExpectedPermissionIDs    []int64 `json:"expectedPermissionIds"`
-	ExpectedUserCount        *int    `json:"expectedUserCount"`
-	ExpectedGroupCount       *int    `json:"expectedGroupCount"`
-	ExpectedClientCount      *int    `json:"expectedClientCount"`
-	ExpectedReachFingerprint string  `json:"expectedReachFingerprint"`
+	PermissionIDs            []int64 `json:"permissionIds" put:"required"`
+	ExpectedPermissionIDs    []int64 `json:"expectedPermissionIds" put:"required"`
+	ExpectedUserCount        *int    `json:"expectedUserCount" put:"required"`
+	ExpectedGroupCount       *int    `json:"expectedGroupCount" put:"required"`
+	ExpectedClientCount      *int    `json:"expectedClientCount" put:"required"`
+	ExpectedReachFingerprint string  `json:"expectedReachFingerprint" put:"conditional"`
 }
 
 type RoleReachUserResponse struct {
@@ -137,8 +137,8 @@ type GetUserRolesResponse struct {
 // UpdateUserRolesRequest replaces the whole set of roles assigned directly to a user.
 // ExpectedRoleIDs is required as on every list save (#428, #1116 decision 16).
 type UpdateUserRolesRequest struct {
-	RoleIDs         []int64 `json:"roleIds"`
-	ExpectedRoleIDs []int64 `json:"expectedRoleIds"`
+	RoleIDs         []int64 `json:"roleIds" put:"required"`
+	ExpectedRoleIDs []int64 `json:"expectedRoleIds" put:"required"`
 }
 
 type GetGroupRolesResponse struct {
@@ -149,8 +149,8 @@ type GetGroupRolesResponse struct {
 // UpdateGroupRolesRequest replaces the whole set of roles assigned directly to a group.
 // ExpectedRoleIDs is required as on every list save (#428, #1116 decision 16).
 type UpdateGroupRolesRequest struct {
-	RoleIDs         []int64 `json:"roleIds"`
-	ExpectedRoleIDs []int64 `json:"expectedRoleIds"`
+	RoleIDs         []int64 `json:"roleIds" put:"required"`
+	ExpectedRoleIDs []int64 `json:"expectedRoleIds" put:"required"`
 }
 
 type GetClientRolesResponse struct {
@@ -161,8 +161,8 @@ type GetClientRolesResponse struct {
 // UpdateClientRolesRequest replaces the whole set of roles assigned directly to a client.
 // ExpectedRoleIDs is required as on every list save (#428, #1116 decision 16).
 type UpdateClientRolesRequest struct {
-	RoleIDs         []int64 `json:"roleIds"`
-	ExpectedRoleIDs []int64 `json:"expectedRoleIds"`
+	RoleIDs         []int64 `json:"roleIds" put:"required"`
+	ExpectedRoleIDs []int64 `json:"expectedRoleIds" put:"required"`
 }
 
 type GetRoleUsersResponse struct {

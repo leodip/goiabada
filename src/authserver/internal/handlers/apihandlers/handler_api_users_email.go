@@ -3,7 +3,6 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -69,9 +68,17 @@ func HandleUserEmailPut(
 
 		// Parse request body
 		var req api.UpdateUserEmailRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
-			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+		obj, ok := decodePutBody(w, r, &req)
+		if !ok {
 			return
+		}
+		if !req.Remove {
+			if !requirePutField(w, r, obj, "email", putKindString, localizedRequiredField(i18n.ErrCodeEmailRequired, "email")) {
+				return
+			}
+			if !requirePutField(w, r, obj, "emailVerified", putKindBool, nil) {
+				return
+			}
 		}
 
 		// Get user from database

@@ -19,9 +19,9 @@ var errNoChange = errors.New("no change")
 // onto whatever the operation returned, so an Up() with nothing to do on a database whose
 // migration lock did not come back answers errors.Join(errNoChange, unlockErr). errors.Is finds
 // the sentinel inside that and reports the start as successful, discarding the one error saying
-// every other migrator on this database is now blocked, on PostgreSQL and SQL Server for as long
-// as the process lives. The runner returns the sentinel bare when it means it, so identity is the
-// whole test (#268).
+// every other migrator on this database is now blocked, on all three server engines, for as long
+// as the session holding it lives. The runner returns the sentinel bare when it means it, so
+// identity is the whole test (#268).
 func IsNoChange(err error) bool {
 	return err == errNoChange //nolint:errorlint // identity is the test, as above (#268)
 }
@@ -38,6 +38,15 @@ var errNilVersion = errors.New("no migration has been applied to this database")
 func IsNilVersion(err error) bool {
 	return err == errNilVersion //nolint:errorlint // identity is the test, as above (#268)
 }
+
+// ErrMigrationLockNotHeld says the database connection did not keep the session-scoped migration
+// lock: either the session already held it when the runner went to take it, the lock disappeared
+// before a step or at release, or the recorded schema version moved between steps (#1319).
+//
+//nolint:staticcheck // ST1005: multi-sentence operator message specified in #1319
+var ErrMigrationLockNotHeld = errors.New(
+	"this database connection doesn't keep the migration lock. " +
+		"A connection pooler in transaction mode does this: connect directly, or use a pooler in session mode.")
 
 // NilVersion is the version of a database with no row in schema_migrations. It is -1 rather than
 // 0 because 0 is a number a migration set could legitimately carry, and it is the same value
@@ -68,8 +77,8 @@ type DirtyError struct {
 	Applied int
 	// Below is the highest version the SOURCE carries beneath Version, or NilVersion when there
 	// is none. It is carried rather than derived because Version minus one is not a version: the
-	// four migration sets have gaps (PostgreSQL has no 000002, three engines have no 000015,
-	// 000036 to 000043 are each on one or two engines), so an up to 000005 interrupted on a
+	// four migration sets have gaps (PostgreSQL and SQL Server have no 000002, only SQL Server
+	// has 000015, and most of 000036 to 000043 are on one or two engines), so an up to 000005 interrupted on a
 	// database last at 000002 would name 000004, which this binary carries no file for and
 	// refuses on the next start. Beneath the first migration there is nothing, which is the
 	// unmigrated database rather than version 000000.
@@ -188,9 +197,9 @@ func (e StoppedError) Unwrap() error { return e.Cause }
 type UnknownVersionError struct {
 	// Version is the version that is not in the source.
 	Version int
-	// Engine names the engine whose migration set was searched, since the four sets differ: three
-	// engines have no 000015, PostgreSQL has no 000002, and 000036 to 000043 are each on one or
-	// two engines.
+	// Engine names the engine whose migration set was searched, since the four sets differ:
+	// PostgreSQL and SQL Server have no 000002, only SQL Server has 000015, and most of 000036 to
+	// 000043 are on one or two engines.
 	Engine string
 	// Head is the highest version this binary carries for that engine.
 	Head int

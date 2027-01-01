@@ -91,7 +91,7 @@ The implicit flow goes through the same [authorization endpoint](/reference/endp
 ## Why it's deprecated
 
 <Aside type="danger" title="The tokens travel in the address">
-The tokens are part of the address the browser lands on, so they can stay in the browser's history, leak to other sites through the `Referer` header, or be carried to an attacker through an open redirect on your site, since browsers keep the `#` part across a redirect ([RFC 9700 sections 4.1 to 4.3](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.1)). **Never** use the implicit flow on a page that loads scripts or images from other sites.
+The tokens are part of the address the browser lands on, so they can stay in the browser's history, be read by any script on the page, or be carried to an attacker through an open redirect on your site, since browsers keep the `#` part across a redirect ([RFC 9700 sections 4.1 to 4.3](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.1)). **Never** use the implicit flow on a page that loads scripts from other sites.
 </Aside>
 
 <Aside type="danger" title="An access token can be swapped in">
