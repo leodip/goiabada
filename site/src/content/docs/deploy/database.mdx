@@ -64,7 +64,7 @@ The auth server won't start if the file can't be read, holds no certificate, or 
 
 Connect the auth server directly to the database or through a **session-mode** connection pooler. **Never** use a transaction-mode pooler (such as PgBouncer with `pool_mode=transaction`).
 
-The auth server holds a session-scoped migration lock while it runs schema migrations. A transaction-mode pooler can run statements from one connection on different database sessions, so the lock doesn't hold and the auth server stops with a lock error.
+A transaction-mode pooler can run one connection's statements on different database sessions, so the lock that keeps two auth servers from migrating at once doesn't hold. A start can then stop with an error, or get stuck waiting for the lock.
 
 ### The host name verify-full checks
 

@@ -1896,9 +1896,10 @@ paths:
 
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
-        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid group ID or a missing,
-        `null`, wrong-type, repeated, ambiguously spelled, incomplete, or unsupported
-        `expectedSettings` member (with `error_field` pointing to that member). Invalid desired
+        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid group ID, or, with
+        `error_field` pointing to the member, for a missing or `null` `description`,
+        `includeInIdToken` or `includeInAccessToken`, or a missing, `null`, wrong-type, repeated,
+        ambiguously spelled, incomplete, or unsupported `expectedSettings` member. Invalid desired
         `groupIdentifier` or `description` values return their catalog keys; when all checked
         expectations match and another group already uses the desired `groupIdentifier`,
         `error_code` is `handler.group.identifier_in_use`.
@@ -2171,9 +2172,9 @@ paths:
       description: |
         Add a client to a group. Any client may join a group, including a public client or one with
         the client credentials flow off; its group permissions and group roles count toward its own
-        tokens only while it is confidential with that flow on. Adding an administrator client, or
-        adding any client to a group holding an administrative permission (directly or through a
-        role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
+        tokens only while it is confidential with that flow on. Adding an administrator or Trusted
+        First-Party client, or adding any client to a group holding an administrative permission
+        (directly or through a role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -2211,9 +2212,9 @@ paths:
       tags: [Group Members]
       summary: Remove group client member
       description: |
-        Remove a client from a group. Removing an administrator client, or removing any client from
-        a group holding an administrative permission (directly or through a role), requires
-        `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
+        Remove a client from a group. Removing an administrator or Trusted First-Party client, or
+        removing any client from a group holding an administrative permission (directly or through
+        a role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -2612,12 +2613,13 @@ paths:
 
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
-        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid resource ID or a missing,
+        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid resource ID, or, with
+        `error_field` pointing to the member, for a missing or `null` `description`, or a missing,
         `null`, wrong-type, repeated, ambiguously spelled, incomplete, or unsupported
-        `expectedSettings` member (with `error_field` pointing to that member). Invalid desired
-        `resourceIdentifier` or `description` values and attempts to rename a system-level resource
-        return their catalog keys; when all checked expectations match and another resource or
-        client already uses a new `resourceIdentifier`, `error_code` is
+        `expectedSettings` member. Invalid desired `resourceIdentifier` or `description` values and
+        attempts to rename a system-level resource return their catalog keys; when all
+        checked expectations match and another resource or client already uses a new
+        `resourceIdentifier`, `error_code` is
         `handler.resource.identifier_in_use` or `handler.resource.identifier_names_client`.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
@@ -3096,16 +3098,14 @@ paths:
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong non-null JSON
         types on desired fields and existing identifier, description, or visibility expectations.
-        `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
-        invalid `expectedRoleIdentifier`, an invalid `expectedDescription` or an incomplete
-        `description`/`expectedDescription` pair (when one half is non-null and the other is
-        omitted or `null`), a wrong-type token-switch expectation or an incomplete, repeated, or
-        differently cased token-switch or token-switch expectation key, or an incomplete or
-        inconsistent visibility group (when any member is non-null and another is omitted or `null`),
-        with `error_field` set to the JSON Pointer of the offending member. A missing, `null`, or
-        invalid desired `roleIdentifier` returns its catalog key; when both `description` and
-        `expectedDescription` are strings, a `description` failing length or angle-bracket
-        validation also returns its catalog key.
+        `error_code` is `VALIDATION_ERROR` for an invalid role ID, `expectedRoleIdentifier` or
+        `expectedDescription`, and for inconsistent visibility fields, such as a non-empty
+        `clientIds` with `visibleToAllClients: true`. It is also `VALIDATION_ERROR`, with
+        `error_field` naming the member, for a missing or `null` `expectedRoleIdentifier`, an
+        incomplete `description` or token-switch pair, an incomplete visibility group, a
+        wrong-type token-switch expectation, and a repeated or differently cased key. A `null`
+        member counts as omitted. A missing, `null`, or invalid desired `roleIdentifier` returns
+        its catalog key, and so does a `description` failing length or angle-bracket validation.
         When all checked expectations match and another role already uses the desired
         `roleIdentifier`, `error_code` is `handler.role.identifier_in_use`.
 
@@ -3605,9 +3605,9 @@ paths:
       description: |
         Replace all groups a client belongs to atomically and return the updated narrow group list.
         Any client may belong to groups, including a public client or one with the client
-        credentials flow off. Changing an administrator client's groups, or joining or leaving any
-        group holding an administrative permission (directly or through a role), requires
-        `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
+        credentials flow off. Changing an administrator or Trusted First-Party client's groups, or
+        joining or leaving any group holding an administrative permission (directly or through a
+        role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
         Selective verification requires a sign-in within the last 30 minutes and a code
         if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
@@ -3686,7 +3686,7 @@ paths:
       description: |
         Replace all roles assigned directly to a client. Only `authserver:manage` may give or
         take a role containing an administrative permission, or change any role on an
-        administrator client.
+        administrator or Trusted First-Party client.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential. Saving roles is still allowed when the flow is off or the
@@ -4011,8 +4011,8 @@ paths:
       summary: Give a role to a client
       description: |
         Assign a role directly to one client. Only `authserver:manage` may give a role containing
-        an administrative permission, or give any role to an administrator client. Returns `400`
-        if the client already holds the role directly.
+        an administrative permission, or give any role to an administrator or Trusted First-Party
+        client. Returns `400` if the client already holds the role directly.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential; assigning a role is still allowed when the flow is off or
@@ -4056,8 +4056,8 @@ paths:
       summary: Take a role from a client
       description: |
         Remove a direct role assignment from one client. Only `authserver:manage` may take a role
-        containing an administrative permission, or take any role from an administrator client.
-        Returns `400` if the client does not hold the role directly.
+        containing an administrative permission, or take any role from an administrator or Trusted
+        First-Party client. Returns `400` if the client does not hold the role directly.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential.
@@ -4630,9 +4630,9 @@ paths:
       description: |
         Replace a brand's name, appearance, theme, kit choices, asset slots, footer links,
         support contact, palette and custom CSS. Every field is required: omitting any field is
-        refused with `400` naming that field in `error_field`. Send `null` for an empty asset slot
-        or no custom palette (a built-in theme also drops any palette), `[]` for no footer links,
-        and `""` for no support contact or custom CSS. A brand read and sent back is unchanged.
+        refused with `400` naming that field in `error_field`. Send `null` for an empty asset
+        slot, and for `palette` with a built-in theme, `[]` for no footer links, and `""` for no
+        support contact or custom CSS. A brand read and sent back is unchanged.
 
         Changing or clearing the footer links, the support contact or the custom CSS needs
         `authserver:manage`: a token without `authserver:manage` is refused with 403
@@ -4660,8 +4660,9 @@ paths:
                 $ref: '#/components/schemas/UpdateBrandResponse'
         '400':
           description: |
-            error_code is VALIDATION_ERROR for a malformed ID, INVALID_REQUEST_BODY for a body
-            that is not JSON, or one of the refusals createBrand lists.
+            error_code is VALIDATION_ERROR for a malformed ID or a missing required field,
+            INVALID_REQUEST_BODY for a body that is not JSON, or one of the refusals createBrand
+            lists.
           content:
             application/json:
               schema:
@@ -5461,9 +5462,10 @@ paths:
         '400':
           description: |
             error_code is INVALID_REQUEST_BODY for malformed JSON, a non-object body, or wrong JSON
-            types on desired fields; VALIDATION_ERROR for a malformed client ID or a missing, null,
-            wrong-type, repeated, ambiguously spelled, incomplete, or unsupported expectedSettings
-            member (with error_field pointing to that member); or a catalog key for a rejected field
+            types on desired fields; VALIDATION_ERROR for a malformed client ID, or, with error_field
+            pointing to the member, for a missing or null required field other than
+            `clientIdentifier`, or a missing, null, wrong-type, repeated, ambiguously spelled,
+            incomplete, or unsupported expectedSettings member; or a catalog key for a rejected field
             or protected setting. Sending a nonblank `defaultAcrLevel` while the authorization code
             flow is off is refused with `handler.client.default_acr_not_applicable`. Disabling the
             admin console's own client (`enabled: false`) is refused with
@@ -5596,10 +5598,10 @@ paths:
         Saving as confidential (`isPublic: false`) stores the new secret, turns `rememberConsent`
         on, keeps the client's current OAuth2 flows, and revokes nothing.
 
-        Only `authserver:manage` writes to an administrator client, or sets the secret of a client
-        listed for the `authserver` resource among its introspection resources: whoever holds that
-        secret can introspect access tokens from every app. `authserver:manage-clients` is refused
-        with `MANAGE_SCOPE_REQUIRED`. It can
+        Only `authserver:manage` writes to an administrator or Trusted First-Party client, or sets
+        the secret of a client listed for the `authserver` resource among its introspection
+        resources: whoever holds that secret can introspect access tokens from every app.
+        `authserver:manage-clients` is refused with `MANAGE_SCOPE_REQUIRED`. It can
         still make such a client public, which empties its introspection resources, and it sets
         the secret of a client listed only for other resources.
 
@@ -5625,13 +5627,14 @@ paths:
                 $ref: '#/components/schemas/UpdateClientResponse'
         '400':
           description: |
-            error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
-            body that will not parse, `handler.client_authentication.admin_console_public_not_allowed`
+            error_code is VALIDATION_ERROR for a malformed client ID or a missing `isPublic`,
+            INVALID_REQUEST_BODY for a body that will not parse,
+            `handler.client_authentication.admin_console_public_not_allowed`
             when making the admin console's own client public (`isPublic: true`),
             `handler.client_authentication.admin_console_secret_rotation_required` when replacing
             the admin console's own client secret directly (`isPublic: false`), or
-            `handler.client.secret_invalid` for a confidential client secret outside the length or
-            character rules.
+            `handler.client.secret_invalid` for a confidential client secret that is missing or outside
+            the length or character rules.
           content:
             application/json:
               schema:
@@ -5684,8 +5687,8 @@ paths:
                 $ref: '#/components/schemas/UpdateClientResponse'
         '400':
           description: |
-            error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
-            body that will not parse,
+            error_code is VALIDATION_ERROR for a malformed client ID or a missing field,
+            INVALID_REQUEST_BODY for a body that will not parse,
             `handler.client_oauth2_flows.admin_console_authorization_code_required` when turning off
             the authorization code flow on the admin console's own client, or
             `handler.client_oauth2_flows.admin_console_client_credentials_required` when turning off
@@ -6112,7 +6115,7 @@ paths:
                 $ref: '#/components/schemas/SuccessResponse'
         '400':
           description: |
-            error_code is VALIDATION_ERROR for a malformed client ID or a missing
+            error_code is VALIDATION_ERROR for a malformed client ID or a missing `permissionIds` or
             `expectedPermissionIds`, INVALID_REQUEST_BODY for a body that will not parse, or
             `handler.client_permissions.admin_console_browser_sessions_required` when the
             permission set leaves the admin console's own client without
@@ -7212,8 +7215,10 @@ paths:
                 $ref: '#/components/schemas/SettingsEmailResponse'
         '400':
           description: |
-            error_code is INVALID_REQUEST_BODY for a body that will not parse; a refused field
-            answers its catalog key, such as handler.settings_email.smtp_host_required or
+            error_code is INVALID_REQUEST_BODY for a body that will not parse; VALIDATION_ERROR for a
+            missing `smtpEnabled` or, with SMTP on, a missing `smtpUsername`, `smtpEncryption` or
+            `smtpFromName`; any other refused field answers its catalog key, such as
+            handler.settings_email.smtp_host_required or
             validator.email.invalid_format; and a connection that fails answers the key of its
             cause, such as handler.settings_email.connect_failed_refused. Nothing is written.
 
@@ -9532,7 +9537,8 @@ paths:
         sign-out operation, as either a self-submitting form's parameters or a URL to follow.
 
         `401 INVALID_SESSION`: the token carries no session id (`sid`), its session is gone, or
-        the token's client isn't part of that session.
+        the client that `clientIdentifier` or `postLogoutRedirectUri` names isn't part of that
+        session.
 
       operationId: requestAccountLogout
       requestBody:
@@ -10327,8 +10333,8 @@ components:
         error_code:
           type: string
           description: |
-            Stable identifier for the failure. UPPER_SNAKE for legacy codes
-            (e.g. VALIDATION_ERROR), dotted lowercase for codes named after the
+            Stable identifier for the failure. UPPER_SNAKE
+            (e.g. VALIDATION_ERROR), or dotted lowercase for codes named after the
             sentence's catalog key (e.g. validator.email.required). Never
             translated, whatever the request's language.
         error_description:
@@ -10343,7 +10349,8 @@ components:
           description: |
             A JSON Pointer (RFC 6901) to the member of the request body the refusal is about,
             such as `/footerLinks/1/url`, `/footerLinks/0/labels/pt-BR` or `/palette/light/brand`.
-            Left out when the refusal names no member. The operations that set it say so.
+            Left out when the refusal names no member. A `PUT` sets it for a missing or `null` required
+            field, and some other refusals set it too.
         userCount:
           type: integer
           description: Set on `409 ROLE_HOLDERS_CHANGED` to the role's current direct user holder count.
@@ -10787,11 +10794,11 @@ components:
           type: string
           nullable: true
           format: email
-          description: Required unless remove is true; may be omitted or null when removing the address.
+          description: Required unless remove is true. Omit it or send null when removing the address.
         emailVerified:
           type: boolean
           nullable: true
-          description: Required unless remove is true; may be omitted or null when removing the address.
+          description: Required unless remove is true. Omit it or send null when removing the address.
 
     UpdateUserPhoneRequest:
       type: object
@@ -14504,7 +14511,7 @@ components:
       properties:
         resourceIds:
           type: array
-          description: The whole new list. Absent or null saves an empty list.
+          description: The whole new list; [] for none.
           items:
             type: integer
             format: int64
@@ -16048,7 +16055,6 @@ components:
           enum: [cover, contain, tile]
         hideAppName:
           type: boolean
-          default: false
         logo:
           type: object
           description: A stored asset of kind logo. Required; send null for none.

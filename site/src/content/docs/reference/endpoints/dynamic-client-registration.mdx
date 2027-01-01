@@ -153,7 +153,7 @@ Cache-Control: no-store
 | `error` | Status | Why |
 |---|---|---|
 | `access_denied` | 403 | DCR is off: "Dynamic client registration is not enabled" |
-| `invalid_client_metadata` | 400 | The body isn't JSON or exceeds 64 KiB, or any field other than `redirect_uris` breaks the rules above (`post_logout_redirect_uris` and `backchannel_logout_uri` included). |
+| `invalid_client_metadata` | 400 | The body isn't JSON or exceeds 64 KiB, or any field other than `redirect_uris`, `policy_uri` and `tos_uri` breaks the rules above (`post_logout_redirect_uris` and `backchannel_logout_uri` included). |
 | `invalid_redirect_uri` | 400 | `redirect_uris` is missing for `authorization_code`, or an entry breaks the [redirect URI rules](#redirect-uris). |
 | `server_error` | 500 | The auth server couldn't save the client. Nothing was registered. |
 

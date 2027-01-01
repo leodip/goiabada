@@ -20,7 +20,7 @@ With `GOIABADA_DB_TYPE=postgres`, the auth server won't start while one of these
 
 1. Unset each variable the line names, wherever the auth server's environment comes from: the Compose file, `goiabada.env`, or the auth server's ConfigMap.
 
-2. Set `GOIABADA_DB_TLS_MODE` to the protection your database needs. [Where the database sits](/deploy/database/#where-the-database-sits) explains the five modes. Only `verify-full` checks the database's certificate and host name.
+2. Set `GOIABADA_DB_TLS_MODE` to the protection your database needs. [Where the database sits](/deploy/database/#where-the-database-sits) explains the five modes.
 
 3. For `verify-ca` or `verify-full`, set `GOIABADA_DB_TLS_CA_FILE` if the certificate's signing authority isn't in the system's roots.
 

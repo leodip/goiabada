@@ -11,8 +11,8 @@ Every error comes back as a JSON body with `error_code` and `error_description`:
 
 ```json
 {
-  "error_code": "handler.settings_email.smtp_host_required",
-  "error_description": "SMTP host is required."
+  "error_code": "handler.client.identifier_in_use",
+  "error_description": "The client identifier is already in use."
 }
 ```
 
@@ -22,15 +22,15 @@ Decide what to do from the HTTP status first: a `4xx` is something your request 
 
 - **`error_code`** is a stable identifier for the failure, and it's never translated. It's either an `UPPER_SNAKE` code from the table below, or the key of the refusal's sentence in the auth server's text catalogs, in dotted lowercase, such as `validator.email.invalid_format`. The operations on clients, users, groups, roles, resources, legal documents and settings answer a refused value with its key, such as `handler.client.identifier_in_use` or `handler.settings_general.issuer_uri_invalid`, so you can tell which field to fix. A few refusals keep a code of their own from the table, such as `EMAIL_TOO_LONG`, `VALUE_TOO_LONG` and `EMAIL_ALREADY_EXISTS`.
 - **`error_description`** is a sentence for people. Don't match on it: the wording and the language can change, the code won't.
-- **`error_field`**, on a refusal of one member of the request body—such as a missing required field on a `PUT`, or a member of a brand, email template, sign-in policy, or expected-settings check—is a JSON Pointer to it, such as `/pkceRequired`, `/palette/light/brand`, `/footerLinks/1/url`, `/level1`, or `/expectedSettings/description`. List indices count from 0, while sentences count from 1. It's left out otherwise.
+- **`error_field`** is a JSON Pointer to the member of the request body that was refused, such as `/pkceRequired`, `/palette/light/brand` or `/footerLinks/1/url`. A missing required field on a `PUT` always has one; other refusals may leave it out. List indices count from 0, while sentences count from 1.
 - **`userCount`**, **`groupCount`** and **`clientCount`**, on `409 ROLE_HOLDERS_CHANGED`, carry the role's current direct holder counts. They're left out otherwise.
 
-A refusal of a value you sent, a `400` or `409` such as `VALIDATION_ERROR`, and the `403 INSUFFICIENT_SCOPE` refusal when changing holdings on or deleting a group with client members without `authserver:manage-clients`, come in the request's language: the `ui_locales` query parameter, or else the `Accept-Language` header, when the auth server has the sentence in that language. The rest—including `WWW-Authenticate` headers—are in English: a refused access token, a body that doesn't parse, a malformed id, and every other status. The refusal at the top of this page, sent with `Accept-Language: pt-BR`:
+A refusal of a value you sent, a `400` or `409` such as `VALIDATION_ERROR`, and the `403 INSUFFICIENT_SCOPE` refusal when changing holdings on or deleting a group with client members without `authserver:manage-clients`, come in the request's language: the `ui_locales` query parameter, or else the `Accept-Language` header, when the auth server has the sentence in that language. The rest—including `WWW-Authenticate` headers—are in English: a refused access token, a body that doesn't parse, most missing required fields, a malformed id, and every other status. The refusal at the top of this page, sent with `Accept-Language: pt-BR`:
 
 ```json
 {
-  "error_code": "handler.settings_email.smtp_host_required",
-  "error_description": "O host SMTP é obrigatório."
+  "error_code": "handler.client.identifier_in_use",
+  "error_description": "O identificador do cliente já está em uso."
 }
 ```
 
@@ -44,7 +44,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 |---|---|---|
 | `USERNAME_REQUIRED` | `400` | Supply a username when creating a user on a site that requires one. |
 | `USERNAME_INVALID` | `400` | Use the [username format](/concepts/users-and-groups/#sign-in-names). |
-| `VALIDATION_ERROR` | `400` | A value was refused. `error_description` says which and why. |
+| `VALIDATION_ERROR` | `400` | A value was refused, or a required field is missing. `error_description` says which and why. |
 | `INVALID_REQUEST_BODY` | `400` | The body isn't the JSON the operation expects. |
 | `INVALID_REQUEST` | `400` | The `Authorization` header or the `access_token` parameter was sent twice, the token was sent two ways at once, or a form body doesn't parse. |
 | `EMAIL_TOO_LONG` | `400` | The new user's email address is longer than 254 characters. |
@@ -68,7 +68,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `INVALID_TOKEN` | `401` | The token is malformed, expired, revoked, not an access token for `authserver`, from another issuer, its grant was revoked, its client, user or session is gone or disabled, or the [flow](/concepts/clients/#flows) that issued it is off for its client. Its user or client lacks a permission the token carries, or, for a user's token carrying an [administrative scope](/concepts/clients/#administrative-scopes), its client isn't allowed to request administrative scopes. Or a [DPoP](/concepts/dpop/)-bound token was sent as `Bearer`, a token bound to no key was sent with `DPoP`, or its proof is signed by another key. |
 | `INVALID_DPOP_PROOF` | `401` | The token was sent with the `DPoP` scheme, and its proof is missing, sent twice, fails a [check](/concepts/dpop/#what-a-proof-must-say) or was already used. Make a new proof and retry. |
 | `INSUFFICIENT_USER_AUTHENTICATION` | `401` | The token's sign-in is too old, below the level the operation needs, lacks a required authentication method (such as `pwd`, `otp` or `recovery_code`), is marked `remembered_browser` in `amr`, or carries a malformed `amr` claim. Obtain a new authorization grant (refreshing the original grant doesn't satisfy the challenge) and ask the user to confirm the action again. See [Authentication](/reference/api/authentication/#a-recent-sign-in). |
-| `INVALID_SESSION` | `401` | On `POST /api/v1/account/logout-request`: the token carries no session id (`sid`), its session is gone, or the token's client isn't part of that session. |
+| `INVALID_SESSION` | `401` | On `POST /api/v1/account/logout-request`: the token carries no session id (`sid`), its session is gone, or the client that `clientIdentifier` or `postLogoutRedirectUri` names isn't part of that session. |
 | `INSUFFICIENT_SCOPE` | `403` | The token holds no complete alternative of the scopes the operation accepts (for example, only one half of a required pair), or lacks a scope the request itself needs (such as annotating a user search, or `authserver:manage-clients` when changing permissions or roles on, or deleting, an ordinary group with client members). The `WWW-Authenticate` header says `error="insufficient_scope"` (and names `scope="authserver:manage-clients"` for the client-members requirement). |
 | `USER_CONTEXT_REQUIRED` | `403` | An Account API call was made with a token that wasn't issued for a user, such as one from the client credentials flow, carrying `authserver:manage-account`. Without it, the answer is `INSUFFICIENT_SCOPE`. |
 | `CLIENT_NOT_ALLOWED` | `403` | The token was issued to a client that isn't marked **Trusted first-party client**, for a Tier 2 Account API call. The `WWW-Authenticate` header says `error="insufficient_scope"`. |

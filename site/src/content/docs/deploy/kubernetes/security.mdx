@@ -114,7 +114,7 @@ The policies state no egress rules, so they restrict nothing the servers connect
 
 A rule written for today's addresses would cut email, the logout tokens or the database when one moved.
 
-If you restrict outbound traffic, allow the admin console to reach `api.github.com` on port 443 for the [release check](/reference/environment-variables/#release-check). If it uses `HTTPS_PROXY` for that request, allow access to the proxy instead. You can also turn the check off. With the [Turnstile challenge](/guides/require-a-turnstile-challenge/) on, allow the auth server to reach `challenges.cloudflare.com` on port 443.
+If you restrict outbound traffic, allow the admin console to reach `api.github.com` on port 443 for the [release check](/reference/environment-variables/#release-check), or turn the check off. For the [Turnstile challenge](/guides/require-a-turnstile-challenge/), allow the auth server to reach `challenges.cloudflare.com` on port 443: while it's blocked, the forms work as they do with the challenge off. A server that uses `HTTPS_PROXY` for these requests needs to reach the proxy instead.
 
 To see what the policies admit:
 

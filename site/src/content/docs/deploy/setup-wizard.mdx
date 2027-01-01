@@ -89,7 +89,7 @@ The wizard warns you whenever the mode it writes checks no certificate.
 
 ## The rate limiter on Kubernetes
 
-The auth server's limits counted by a user or a sign-in name apply whether the rate limiter is on or off: wrong one-time codes, wrong passwords per account, and password-reset mails and registration notices per sign-in name among them. The rate limiter adds the limits counted by an IP address.
+The auth server's limits counted by a user or a sign-in name apply whether the rate limiter is on or off. The rate limiter adds the limits counted by an IP address.
 
 Under Envoy Gateway's Cluster policy, Goiabada typically sees a node's address or a proxying load balancer's address for each client. On each auth server replica, clients sharing an observed address count toward the same per-IP limits. This can throttle sign-ins on a busy site, so the rate limiter is off by default there.
 
@@ -293,7 +293,7 @@ Production Compose and Kubernetes save `internal-transport` with the answers. Wi
 | `--local-proxy` | Native: `true` when a reverse proxy on the same machine forwards to Goiabada. Default: `true`. |
 | `--output`, `-o` | Where to write the files: a directory, or the name of the main file. Default: the current directory. |
 | `--no-color` | Turns off colored output. |
-| `--overwrite` | Without prompts: writes over output files that already exist, and the secrets in them. Without it, the wizard stops. |
+| `--overwrite` | Without prompts: writes over output files that already exist, and the secrets in them. Without it, the wizard stops, unless you pass `--keep-secrets`. |
 | `--answers` | Kubernetes, `local` and `production`: reads the answers from an [answers file](#run-it-again-on-a-deployment) instead of asking. A flag given beside it replaces the answer of its name. |
 | `--keep-secrets` | Kubernetes, `local` and `production`: writes every file but the secrets file, which it leaves as it is, and generates no secret. |
 | `--version`, `-v` | Prints the wizard's version. |

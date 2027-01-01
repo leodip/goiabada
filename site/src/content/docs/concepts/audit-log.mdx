@@ -379,9 +379,9 @@ Remembered-browser events record committed changes without storing browser manag
 |---|---|
 | `requested_registration` | Someone sent the registration form while email verification is required. `outcome` says whether an activation link, a notice that the account exists, or nothing was sent. |
 | `activated_account` | Someone followed their activation link and chose a password, which created their account. |
-| `failed_account_activation_code` | An activation link was refused, because it was unknown, expired or already used, or its address already has an account. |
+| `failed_account_activation_code` | An activation link was refused. `reason` says why: `address_taken` when its address already has an account, and otherwise as for a [reset link](/troubleshooting/a-user-cannot-reset-their-password/#the-link-cant-be-used). |
 | `requested_password_reset` | Someone sent the forgot-password form. `outcome` says whether a reset link was sent, or why not. |
-| `failed_reset_password_code` | A password reset link was refused, because it was unknown, expired or already used, or no longer valid for its account. |
+| `failed_reset_password_code` | A password reset link was refused. `reason` says why: see [The link can't be used](/troubleshooting/a-user-cannot-reset-their-password/#the-link-cant-be-used). |
 
 ### A user's own account
 

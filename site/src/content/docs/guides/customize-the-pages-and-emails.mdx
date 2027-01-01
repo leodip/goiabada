@@ -106,7 +106,7 @@ The admin console and its sign-in page are drawn in [the admin console's client'
 
 ### Custom palettes through the Admin API
 
-A custom palette is the theme `custom` with a `palette` member, in [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/) and [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/). `palette` holds `mode`, `basic` or `advanced`, and `light` and `dark`, each a map from a color's [token](#custom-palettes) to its value:
+A custom palette is the theme `custom` with a `palette` member, in [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/) and [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/). `palette` holds `mode`, `basic` or `advanced`, and `light` and `dark`, each a map from a color's [token](#custom-palettes) to its value. A `PUT` [replaces the whole brand](#brands-and-themes), so send its other settings back too:
 
 ```bash
 curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
@@ -210,7 +210,7 @@ The Admin API sets the kit in two steps.
      -F "file=@logo.png"
    ```
 
-2. Name the asset by its `id` in a slot of the brand, with [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/) or [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/). The slots are `logo`, `darkLogo`, `favicon`, `background`, `regularFont` and `boldFont`:
+2. Name the asset by its `id` in a slot of the brand, with [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/) or [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/). The slots are `logo`, `darkLogo`, `favicon`, `background`, `regularFont` and `boldFont`. A `PUT` [replaces the whole brand](#brands-and-themes), so send its other settings back too:
 
    ```bash
    curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
@@ -285,7 +285,7 @@ The footer's contact line reads "Need help?", followed by each value you set: th
 
 ### The footer through the Admin API
 
-A brand carries the footer in four members, in [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/), [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) and every brand they answer: `footerLinks`, the links in the order they're drawn, and `supportEmail`, `supportUrl` and `supportPhone`. A link is an object with `url`, `label` and, optionally, `labels`, a label for each language by its tag, such as `"pt-BR"`:
+A brand carries the footer in four members, in [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/), [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) and every brand they answer: `footerLinks`, the links in the order they're drawn, and `supportEmail`, `supportUrl` and `supportPhone`. A link is an object with `url`, `label` and, optionally, `labels`, a label for each language by its tag, such as `"pt-BR"`. A `PUT` [replaces the whole brand](#brands-and-themes), so send its other settings back too:
 
 ```bash
 curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \
@@ -355,7 +355,7 @@ Custom CSS can't make a browser load anything, so it can't send a visitor's data
 
 ### Custom CSS through the Admin API
 
-A brand carries its custom CSS as one string, `customCss`, in [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/), [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) and every brand they answer:
+A brand carries its custom CSS as one string, `customCss`, in [`POST /api/v1/admin/brands`](/reference/api/admin/operations/createbrand/), [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) and every brand they answer. A `PUT` [replaces the whole brand](#brands-and-themes), so send its other settings back too:
 
 ```bash
 curl -X PUT https://auth.example.com/api/v1/admin/brands/3 \

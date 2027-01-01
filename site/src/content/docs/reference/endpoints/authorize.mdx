@@ -131,7 +131,7 @@ error=invalid_scope
 error_description=The client is not allowed to request the administrative scope 'authserver:manage'.
 ```
 
-It's delivered as every other refusal above is, in the response mode the request asked for, the implicit flow's fragment included. When the browser has a valid session, the refusal also leaves an `administrative_scope_refused` entry in the [audit log](/concepts/audit-log/#events-to-alert-on). Without one, it leaves a log record but no audit entry, since anyone can reach this endpoint.
+It's delivered as every other refusal above is, in the response mode the request asked for, the implicit flow's fragment included. When the browser has a valid session, the refusal also leaves an `administrative_scope_refused` entry in the [audit log](/concepts/audit-log/#events-to-alert-on). Without one, or when the error is held until after the password, it leaves a log record but no audit entry, since anyone can reach this endpoint.
 
 The allowance is read again just before the code or the implicit flow's tokens are issued, so a sign-in under way when an operator switches a client's allowance off ends with the same answer.
 
