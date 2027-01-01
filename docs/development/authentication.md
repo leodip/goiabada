@@ -653,9 +653,9 @@ client's back-channel logout URI (#784).
   MySQL's snapshot is not fixed before the wait), and for callers below `authserver:manage`
   re-checks the owning user's target ceiling before reading recipients or deleting and sweeping,
   still holding no users row: the subject is read before the transaction (#1135 decision 6). A
-  sign-in takes each session it removes after its own writes, and after the user's
-  row when it rechecks an OTP claim. A user-wide end and a credential change take the
-  user's row first (the generation increment, or `GetUserByIDForUpdate` for a deletion and the
+  sign-in takes the user's row first, then the session it replaces, if any, and after its own
+  writes each other session it removes. A user-wide end and a credential change take the user's
+  row first (the generation increment, or `GetUserByIDForUpdate` for a deletion and the
   administrator's disable), then each of the user's sessions in id order, as the
   [data guide](data.md#transactions) sets out. On MySQL, where at REPEATABLE READ a transaction's
   first ordinary read fixes the snapshot every later one answers, a deletion and the disable make
@@ -2002,11 +2002,11 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     ordinary unmarked merges, SSO reuse (e.g. level 1 target), and `BumpUserSession` (refresh)
     preserve a marked session's proof and association untouched.
 - **How #1172 composes participating `StartNewUserSession` and `bindUserSession` attempts**:
-  Ordinary unmarked `StartNewUserSession` attempts start with `Level2Evidence.Recheck` (locking one
-  user only when `Level2Evidence.Claimed` is true), while owned replacing and real-second-factor
-  `bindUserSession` attempts already lock the owning user via `AcquireLocksTx` before
-  `AcquireUserSessionRow` so obsolete session associations can be cleared in lock order. For
-  participating opt-in and skip attempts in both paths (#1169 decisions 7 and 10), #1172 begins
+  Ordinary unmarked `StartNewUserSession` attempts start by locking the signing-in user, through
+  `Level2Evidence.Recheck` when `Level2Evidence.Claimed` is true and `AcquireUserRow` when it is
+  false, while owned replacing and real-second-factor `bindUserSession` attempts already lock the
+  owning user via `AcquireLocksTx` before `AcquireUserSessionRow` so obsolete session associations
+  can be cleared in lock order. For participating opt-in and skip attempts in both paths (#1169 decisions 7 and 10), #1172 begins
   the attempt — before any ordinary read or `AcquireUserSessionRow` — with:
   1. `rememberedbrowser.AcquireLocksTx` locking the signing-in user (`GetUserByIDForUpdate`) even
      when `Level2Evidence.Claimed` is false (or both involved owners in ascending ID order for

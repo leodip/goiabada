@@ -273,8 +273,8 @@ deadlock on MySQL, PostgreSQL or SQL Server; the loser rolls back and is retried
 forces a suspected deadlock and proves the retry resolves it, rather than changing the locking
 policy to hide it (#301). A change is justified only when a test shows the retry does not resolve
 it — exhaustion, callers losing all three attempts, where each rerun victim rejoins the same
-cycle. A deadlock the retry resolves is not that evidence. Two cases have shown that exhaustion,
-both on SQL Server:
+cycle. A deadlock the retry resolves is not that evidence. These cases have shown that exhaustion,
+all on SQL Server:
 
 - **Lock order on parked requests (#890):** `GetParkedRequestByEndpointAndHandleHash` carries
   `WITH (UPDLOCK, ROWLOCK)` on SQL Server because competing consumers of one handle otherwise hold
@@ -309,6 +309,18 @@ both on SQL Server:
   session each finish before a short deadline in one transaction attempt, and
   `GetUserSessionClientsByUserSessionIDs` returns the apps of distinct committed sessions before
   the deadline.
+- **Lock order on one user's sign-ins:** the index access path above keeps different users apart,
+  but one user's sign-ins still met: each wrote its session and then read all of the user's,
+  waiting on the others' uncommitted rows, and the victims rejoined the cycle on retry (28 of 32
+  sign-ins failed in bursts of 8, and 4 of 6 in bursts of 3). `startNewUserSession` takes the
+  user's row before it writes, on every engine and whatever the sign-in proved, so one user's
+  sign-ins take turns, in the `users` → `user_sessions` order credential changes use, and each
+  counts the sessions committed before it against the cap. #301 had removed that lock as one that
+  only prevented rare deadlocks. Reading the sessions before the insert instead, with no lock, is
+  not enough: a sign-in replacing the browser's own session holds that row when it reads, and 12 of
+  16 such sign-ins still failed. `session_concurrent_reads_test.go`'s
+  `TestSignIn_OneUsersConcurrentSignInsTakeTurns` shows the second sign-in waiting before it writes
+  and both committing in one transaction attempt.
 
 SQLite's pool has one connection and cannot deadlock this way.
 

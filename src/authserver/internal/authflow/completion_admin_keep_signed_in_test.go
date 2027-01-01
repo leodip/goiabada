@@ -362,6 +362,7 @@ func TestCompletion_AdministratorPasswordEntryOnNewSessionIsNeverKeptSignedIn(t 
 				&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil)
 			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).
 				Return(tc.heldScopes, nil).Once()
+			database.On("AcquireUserRow", mock.Anything, tx, int64(10)).Return(nil).Once()
 			database.On("CreateUserSession", mock.Anything, tx, mock.Anything).Return(nil).
 				Run(func(args mock.Arguments) {
 					us := args.Get(2).(*record.UserSession)

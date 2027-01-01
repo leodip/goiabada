@@ -205,7 +205,8 @@ type Database interface {
 	// that transaction ends, the third of its kind beside AcquireUserSessionRow and
 	// AcquireClientRow. A refresh rotation takes it first, and a credential change takes the same
 	// row first through its write and IncrementUserAuthStateGeneration, so the two serialize and a
-	// child token is never stamped from a parent a revocation has already moved past (#131).
+	// child token is never stamped from a parent a revocation has already moved past (#131). A
+	// sign-in takes it first too, so one user's concurrent sign-ins take turns.
 	//
 	// It assigns auth_state_generation to itself and leaves updated_at alone, because the admin
 	// console shows that column as "Last updated at" and a refresh is not an edit of the account.

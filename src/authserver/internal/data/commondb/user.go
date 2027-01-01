@@ -869,7 +869,8 @@ func (d *Database) DeleteUser(ctx context.Context, tx *sql.Tx, userID int64) err
 // second waits, so a rotation's child is stamped from a token row no revocation can move before the
 // child commits, and a revocation's sweep sees every child a rotation committed. Without it the two
 // touch no common row until the child's insert, and a child can be inserted under a generation the
-// revocation has already left behind.
+// revocation has already left behind. A sign-in takes it first as well, so one user's concurrent
+// sign-ins take turns (usersession's startNewUserSession).
 //
 // It assigns auth_state_generation to itself and never touches updated_at, unlike its two
 // siblings: the admin console shows users.updated_at as "Last updated at", and a refresh is not an

@@ -237,9 +237,11 @@ type Device struct {
 // (#252 decision 8). Started and LastAccessed stay on now: they measure the session's own life.
 // Nil or zero is refused before anything is written, never replaced by now. So is a nil or zero
 // authentication.Level1AuthTime, what a removal of the level-2 method lowers auth_time to (#542).
-// authentication.Level2Evidence is checked on the user under the user's row lock, first in the
-// transaction, so a session is never created claiming a level-2 proof from a credential a removal
-// took away meanwhile (signinmethods.Level2Evidence.Recheck).
+// The transaction takes the user's row first, whatever the sign-in proved, so one user's concurrent
+// sign-ins take turns: without it they deadlock on SQL Server, each waiting to read the session the
+// other just wrote. authentication.Level2Evidence is checked on the user under that lock, so a
+// session is never created claiming a level-2 proof from a credential a removal took away meanwhile
+// (signinmethods.Level2Evidence.Recheck).
 //
 // device is the browser, recorded on the session by its identifier's digest and its labels, and
 // refused when it has no identifier, whose digest every such browser would share. ipAddress is the
@@ -464,6 +466,14 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			if lockErr != nil {
 				return lockErr
 			}
+		case !authentication.Level2Evidence.Claimed:
+			// The other arms take the user's row with what they check under it. Nothing is checked
+			// here, and the row is still taken first, so the user's concurrent sign-ins take turns:
+			// each one writes its session and then reads all of the user's, and on SQL Server those
+			// reads wait on each other's uncommitted rows until the reruns run out.
+			if acquireErr := u.database.AcquireUserRow(ctx, tx, userID); acquireErr != nil {
+				return acquireErr
+			}
 		default:
 			if authentication.Level2Evidence.Claimed && authentication.Level2Evidence.Policy == nil && settings != nil {
 				resolvedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
@@ -647,10 +657,8 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 // recently accessed alone could end a session in use and keep a dead one, since a session past its
 // max lifetime can have been used more recently than a valid one.
 //
-// No lock is taken for it: two sign-ins of one user committing at once can each count the other's
-// session as not yet there, and leave the user one over the cap until their next sign-in. The cap
-// is a housekeeping bound, and taking the user's row on every sign-in to make it exact buys nothing
-// a user would notice.
+// others is complete: a sign-in holds the user's row from its start (startNewUserSession), so it
+// counts the session of every sign-in of that user that committed before it.
 func sessionsOverCap(others []record.UserSession, now time.Time, settings *record.Settings) []record.UserSession {
 	if settings == nil || settings.MaxUserSessionsPerUser <= 0 {
 		return nil

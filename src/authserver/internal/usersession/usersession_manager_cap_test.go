@@ -241,6 +241,7 @@ func TestStartNewUserSession_TheCapNeverEndsTheNewSession(t *testing.T) {
 	m := newStartSessionMocks(t)
 	var created *record.UserSession
 	datamocks.ExpectRunInTransaction(m.db, txSentinel)
+	m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 	m.db.On("CreateUserSession", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		created = args.Get(2).(*record.UserSession)
 		created.ID = 99
@@ -271,6 +272,7 @@ func TestStartNewUserSession_ARerunReportsTheCommittedAttemptsCapRemovalsOnce(t 
 	m := newStartSessionMocks(t)
 
 	datamocks.ExpectRunInTransactionRerun(m.db, txSentinel)
+	m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Twice()
 	m.db.On("CreateUserSession", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		args.Get(2).(*record.UserSession).ID = 99
 	}).Return(nil).Twice()

@@ -103,6 +103,7 @@ func (m *startSessionMocks) expectPersistThroughCommit(userID int64, existingSes
 	captured := new(*record.UserSession)
 
 	datamocks.ExpectRunInTransaction(m.db, txSentinel)
+	m.db.On("AcquireUserRow", mock.Anything, txSentinel, userID).Return(nil).Once()
 	m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		created := args.Get(2).(*record.UserSession)
 		created.ID = 99 // stand in for the generated primary key
@@ -203,6 +204,7 @@ func TestStartNewUserSession_RecordsTheClient(t *testing.T) {
 	m := newStartSessionMocks(t)
 	var capturedClient *record.UserSessionClient
 	datamocks.ExpectRunInTransaction(m.db, txSentinel)
+	m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 	m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		args.Get(2).(*record.UserSession).ID = 99
 	}).Return(nil).Once()
@@ -371,6 +373,7 @@ func TestStartNewUserSession_DoesNotDeleteTheSessionItJustCreated(t *testing.T) 
 
 	var newIdentifier string
 	datamocks.ExpectRunInTransaction(m.db, txSentinel)
+	m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 	m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		created := args.Get(2).(*record.UserSession)
 		created.ID = 99
@@ -559,6 +562,7 @@ func TestStartNewUserSession_RefusesStaleReplacementBeforeWriting(t *testing.T) 
 			committed.AuthTime = newerPwdAt
 			committed.Level1AuthTime = newerPwdAt
 
+			db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 			db.On("AcquireUserSessionRow", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(true, nil).Once()
 			db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(&committed, nil).Once()
 
@@ -619,6 +623,7 @@ func TestStartNewUserSession_ARerunReportsTheCommittedAttemptsRemovalsOnce(t *te
 	}
 
 	datamocks.ExpectRunInTransactionRerun(m.db, txSentinel)
+	m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Twice()
 	m.db.On("CreateUserSession", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		args.Get(2).(*record.UserSession).ID = 99
 	}).Return(nil).Twice()
@@ -650,6 +655,7 @@ func TestStartNewUserSession_AnUncommittedTransactionReportsNoRemovals(t *testin
 	t.Run("a later delete fails and the body rolls back", func(t *testing.T) {
 		m := newStartSessionMocks(t)
 		stub := datamocks.ExpectRunInTransaction(m.db, txSentinel)
+		m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 		m.db.On("CreateUserSession", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 		m.db.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 		m.db.On("GetUserSessionsByUserID", mock.Anything, txSentinel, int64(123)).Return(sweep, nil).Once()
@@ -668,6 +674,7 @@ func TestStartNewUserSession_AnUncommittedTransactionReportsNoRemovals(t *testin
 	t.Run("the commit is refused", func(t *testing.T) {
 		m := newStartSessionMocks(t)
 		datamocks.ExpectRunInTransactionThenFail(m.db, txSentinel, dbErr)
+		m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 		m.db.On("CreateUserSession", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 		m.db.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 		m.db.On("GetUserSessionsByUserID", mock.Anything, txSentinel, int64(123)).Return(sweep, nil).Once()
@@ -708,9 +715,18 @@ func TestStartNewUserSession_ErrorsPropagate(t *testing.T) {
 			},
 		},
 		{
+			name: "the user's row cannot be locked",
+			setup: func(m *startSessionMocks) func(*testing.T) {
+				datamocks.ExpectRunInTransaction(m.db, txSentinel)
+				m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(dbErr).Once()
+				return nil
+			},
+		},
+		{
 			name: "CreateUserSession fails",
 			setup: func(m *startSessionMocks) func(*testing.T) {
 				datamocks.ExpectRunInTransaction(m.db, txSentinel)
+				m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 				m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Return(dbErr).Once()
 				return nil
 			},
@@ -719,6 +735,7 @@ func TestStartNewUserSession_ErrorsPropagate(t *testing.T) {
 			name: "CreateUserSessionClient fails",
 			setup: func(m *startSessionMocks) func(*testing.T) {
 				datamocks.ExpectRunInTransaction(m.db, txSentinel)
+				m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 				m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 				m.db.On("CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything).Return(dbErr).Once()
 				return nil
@@ -728,6 +745,7 @@ func TestStartNewUserSession_ErrorsPropagate(t *testing.T) {
 			name: "the commit fails",
 			setup: func(m *startSessionMocks) func(*testing.T) {
 				datamocks.ExpectRunInTransactionThenFail(m.db, txSentinel, dbErr)
+				m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 				m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 				m.db.On("CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 				m.db.On("GetUserSessionsByUserID", mock.Anything, txSentinel, int64(123)).Return(nil, nil).Once()
@@ -742,6 +760,7 @@ func TestStartNewUserSession_ErrorsPropagate(t *testing.T) {
 			name: "the sibling read fails inside the transaction",
 			setup: func(m *startSessionMocks) func(*testing.T) {
 				stub := datamocks.ExpectRunInTransaction(m.db, txSentinel)
+				m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 				m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 				m.db.On("CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 				m.db.On("GetUserSessionsByUserID", mock.Anything, txSentinel, int64(123)).Return(nil, dbErr).Once()
@@ -758,6 +777,7 @@ func TestStartNewUserSession_ErrorsPropagate(t *testing.T) {
 			name: "a sibling delete fails inside the transaction",
 			setup: func(m *startSessionMocks) func(*testing.T) {
 				stub := datamocks.ExpectRunInTransaction(m.db, txSentinel)
+				m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
 				m.db.On("CreateUserSession", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 				m.db.On("CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 				m.db.On("GetUserSessionsByUserID", mock.Anything, txSentinel, int64(123)).Return([]record.UserSession{{

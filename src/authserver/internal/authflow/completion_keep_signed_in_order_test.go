@@ -579,8 +579,8 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(nil, nil)
 
 			database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(user, nil)
+			database.On("AcquireUserRow", mock.Anything, tx, int64(10)).Return(nil).Once()
 			if tc.secondFactorMethod != "" {
-				database.On("AcquireUserRow", mock.Anything, tx, int64(10)).Return(nil).Once()
 				database.On("GetUserByID", mock.Anything, tx, int64(10)).Return(user, nil).Once()
 			}
 			database.On("AcquireUserSessionRow", mock.Anything, tx, row.SessionIdentifier).Return(true, nil)

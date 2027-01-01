@@ -31,10 +31,12 @@ import (
 
 // holdAfterSignInInsertsDatabase counts a sign-in's transaction attempts and holds the transaction
 // open after its new session's app association has been inserted (so both the user_sessions row and
-// the user_session_clients row are uncommitted) until release is closed or ctx is cancelled.
+// the user_session_clients row are uncommitted) until release is closed or ctx is cancelled. heldTx
+// is that transaction, set before held is closed.
 type holdAfterSignInInsertsDatabase struct {
 	data.Database
 	attempts atomic.Int64
+	heldTx   *sql.Tx
 	held     chan struct{}
 	heldOnce sync.Once
 	release  chan struct{}
@@ -52,6 +54,7 @@ func (d *holdAfterSignInInsertsDatabase) CreateUserSessionClient(ctx context.Con
 		return err
 	}
 	d.heldOnce.Do(func() {
+		d.heldTx = tx
 		close(d.held)
 		select {
 		case <-d.release:
@@ -199,4 +202,98 @@ func TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn(t *testing.T) {
 	<-heldFinished
 	require.NoError(t, heldErr, "the held sign-in must commit once released")
 	require.Equal(t, int64(1), heldDB.attempts.Load(), "the held sign-in must finish in one transaction attempt")
+}
+
+// sessionWriteRecorder is txAttemptCounter that also records whether the sign-in wrote its session.
+type sessionWriteRecorder struct {
+	txAttemptCounter
+	wrote atomic.Bool
+}
+
+func (d *sessionWriteRecorder) CreateUserSession(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error {
+	d.wrote.Store(true)
+	return d.txAttemptCounter.CreateUserSession(ctx, tx, userSession)
+}
+
+// TestSignIn_OneUsersConcurrentSignInsTakeTurns holds one password sign-in open after its inserts
+// and starts another of the same user. The second waits for the user's row before it writes, both
+// commit in one transaction attempt, and the second counts the first's session against the cap.
+//
+// Without that wait each inserted its session and then read the user's sessions. On SQL Server under
+// its default locking READ COMMITTED each read waited on the other's uncommitted row, and sign-ins of
+// one user at the same moment rejoined the cycle on every rerun until their attempts ran out. On
+// PostgreSQL and MySQL neither saw the other, and the user kept one session over the cap.
+//
+// SQLite's one connection cannot overlap two transactions. Serial, for the shared database handles.
+func TestSignIn_OneUsersConcurrentSignInsTakeTurns(t *testing.T) {
+	if dbType() == data.SQLite {
+		t.Skip("SQLite runs on one connection, so two sign-ins cannot overlap")
+	}
+	other := secondDatabase(t) // before anything is held: see secondDatabase for why
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	settings := &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 86400,
+		MaxUserSessionsPerUser:          1,
+	}
+	now := time.Now().UTC()
+	user := createTestUser(t)
+	client := createTestClient(t)
+
+	type signInOut struct {
+		session *record.UserSession
+		removed []usersession.Removal
+		err     error
+	}
+	signIn := func(db data.Database) signInOut {
+		session, removed, err := usersession.NewManager(db).StartNewUserSession(ctx, client.ID, usersession.Authentication{
+			UserID: user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+			AuthTime: &now, Level1AuthTime: &now,
+		}, user.AuthStateGeneration, nil, usersession.Device{Identifier: "same-user-sign-in-" + fake.UUID(), New: true}, "127.0.0.1", nil, settings)
+		return signInOut{session: session, removed: removed, err: err}
+	}
+
+	firstDB := &holdAfterSignInInsertsDatabase{
+		Database: database,
+		held:     make(chan struct{}),
+		release:  make(chan struct{}),
+	}
+	releaseFirst := sync.OnceFunc(func() { close(firstDB.release) })
+	firstDone := make(chan signInOut, 1)
+	go func() { firstDone <- signIn(firstDB) }()
+	defer releaseFirst()
+
+	select {
+	case <-firstDB.held:
+	case out := <-firstDone:
+		t.Fatalf("the first sign-in returned before inserting its session and app: %v", out.err)
+	case <-ctx.Done():
+		t.Fatal("the first sign-in never reached its hold point")
+	}
+
+	// On SQL Server the sign-in's read of the user, before its transaction, is what waits: it meets
+	// the same row lock.
+	secondDB := &sessionWriteRecorder{txAttemptCounter: txAttemptCounter{Database: other}}
+	second := goBlocked(t, "the same user's second sign-in", firstDB.heldTx, func(reached func()) signInOut {
+		reached()
+		return signIn(secondDB)
+	})
+	second.requireBlocked(t)
+	require.False(t, secondDB.wrote.Load(), "the second sign-in must wait before it writes its session")
+
+	releaseFirst()
+	first := <-firstDone
+	require.NoError(t, first.err)
+	require.Empty(t, first.removed)
+	require.Equal(t, int64(1), firstDB.attempts.Load(), "the first sign-in must finish in one transaction attempt")
+
+	out := second.await(t)
+	require.NoError(t, out.err)
+	require.Equal(t, int64(1), secondDB.attempts.Load(), "the second sign-in must finish in one transaction attempt")
+	require.Len(t, out.removed, 1, "the second sign-in must count the session the first committed")
+	require.Equal(t, first.session.ID, out.removed[0].Session.ID)
+	require.Equal(t, audit.DeletedUserSessionSessionCap, out.removed[0].Reason)
 }

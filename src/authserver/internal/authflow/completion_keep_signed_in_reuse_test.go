@@ -415,6 +415,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 				database.On("AcquireUserSessionRow", mock.Anything, tx, existingRow.SessionIdentifier).Return(true, nil).Once()
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, existingRow.SessionIdentifier).
 					Return(func(context.Context, *sql.Tx, string) *record.UserSession { c := existingRow; return &c }, nil).Once()
+				database.On("AcquireUserRow", mock.Anything, tx, int64(10)).Return(nil).Once()
 				database.On("CreateUserSession", mock.Anything, tx, mock.Anything).Return(nil).Once().
 					Run(func(args mock.Arguments) {
 						us := args.Get(2).(*record.UserSession)

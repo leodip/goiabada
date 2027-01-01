@@ -29,6 +29,7 @@ func TestStartNewUserSession_InternalAccountZeroClientIDWritesNoSessionClient(t 
 		Return(&record.User{ID: 42, Subject: "sub-42", Enabled: true}, nil).Once()
 	datamocks.ExpectRunInTransaction(db, tx)
 	db.On("GetUserSessionsByUserID", mock.Anything, tx, int64(42)).Return([]record.UserSession{}, nil).Once()
+	db.On("AcquireUserRow", mock.Anything, tx, int64(42)).Return(nil).Once()
 	db.On("CreateUserSession", mock.Anything, tx, mock.Anything).
 		Run(func(args mock.Arguments) {
 			us := args.Get(2).(*record.UserSession)
