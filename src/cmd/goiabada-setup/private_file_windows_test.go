@@ -41,8 +41,8 @@ func assertOwnerOnly(t *testing.T, path string) {
 		t.Fatalf("DACL has %d ACEs, want exactly one owner entry", dacl.AceCount)
 	}
 	var ace *windows.ACCESS_ALLOWED_ACE
-	if err = windows.GetAce(dacl, 0, &ace); err != nil {
-		t.Fatalf("GetAce: %v", err)
+	if aceErr := windows.GetAce(dacl, 0, &ace); aceErr != nil {
+		t.Fatalf("GetAce: %v", aceErr)
 	}
 	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 		t.Fatalf("ACE type = %d, want access allowed", ace.Header.AceType)

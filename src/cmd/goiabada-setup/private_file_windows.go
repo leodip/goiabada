@@ -86,7 +86,7 @@ func createPrivateFileWithVolumeFlags(dir, pattern string, query func(windows.Ha
 			_ = windows.CloseHandle(handle)
 			_ = os.Remove(path)
 			if queryErr != nil {
-				return nil, errs.Wrap(queryErr, "cannot verify access control support on the output volume")
+				return nil, errs.Wrap(queryErr, "cannot verify access control support on the output volume. Try a local NTFS volume")
 			}
 			return nil, errs.New("choose an output volume that enforces file access control lists, such as NTFS")
 		}
@@ -96,9 +96,9 @@ func createPrivateFileWithVolumeFlags(dir, pattern string, query func(windows.Ha
 }
 
 // extendedWindowsPath returns an absolute extended-length path (\\?\ or
-// \\?\UNC\) for CreateFile, which otherwise applies the legacy MAX_PATH
-// limit. The os.File keeps the original path so later os operations can apply
-// Go's own long-path handling.
+// \\?\UNC\) for CreateFile, on older Windows systems that still enforce
+// MAX_PATH. The os.File keeps the original path so later os operations can
+// apply Go's own long-path handling.
 func extendedWindowsPath(path string) (string, error) {
 	if hasWindowsNamespacePrefix(path) {
 		return path, nil
