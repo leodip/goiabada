@@ -32,9 +32,9 @@ import (
 // fails a start or a release that works.
 const migrationLockAnswerBudget = 20 * time.Second
 
-// migrationLockPastTheOldGiveUp is how long a start queued behind the migration lock is held
-// there by TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo. MySQL's
-// GET_LOCK used to wait ten seconds and then give up, so the queued process wrote an Error
+// migrationLockPastTheOldGiveUp is how long a runner and a start queued behind the migration lock
+// are held there by TestMigrationLock_ARunnerWaitsForTheResourceAndGivesItBack. MySQL's GET_LOCK
+// used to wait ten seconds and then give up, so the queued process wrote an Error
 // record, exited 1 and crash-looped; it waits indefinitely now, as PostgreSQL's and SQL Server's
 // locks always did (#390 decision 6). Two seconds past the old limit, so a runner that still gave
 // up would have done so with time to spare for the assertion to see it.
@@ -71,11 +71,17 @@ const migrationLockFinishBudget = 3 * time.Minute
 // SESSION on all three engines, and a session is all these locks are scoped to. Two processes
 // are not needed, and could not be observed from inside one test anyway.
 //
+// A whole start, datafactory.NewDatabase as the auth server's main calls it, queues beside the
+// runner, and both are held past the ten seconds after which MySQL's lock used to give up and the
+// pod crash-looped (#390 decision 6). The runner is there as well because a start takes the same
+// lock for its schema_migrations pre-create on PostgreSQL and SQL Server, and would wait there
+// even if the runner had stopped locking.
+//
 // SQLite is skipped: it has no session-scoped lock statement to contend on, and the runner
 // excludes itself there with a process-wide mutex instead.
 //
-// Takes about 1-2 s on MySQL and SQL Server because it creates an isolated database and migrates
-// the full chain once the lock is released.
+// Takes about 13 s on every server engine, 12 of them that hold, which is the behavior under test;
+// it runs beside the other parallel tests, so it must capture no log.
 //
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_ARunnerWaitsForTheResourceAndGivesItBack(t *testing.T) {
@@ -93,12 +99,33 @@ func TestMigrationLock_ARunnerWaitsForTheResourceAndGivesItBack(t *testing.T) {
 
 	awaitMigrationLockWaiter(t, waiters, done)
 
-	release()
+	started := startInBackground(t, h.Name)
+	const gaveUp = "%s ended while the migration lock was still held on %s (it answered %v). It must wait for " +
+		"the lock rather than give up and be restarted (#390 decision 6)"
 	select {
 	case err := <-done:
-		require.NoErrorf(t, err, "the chain must run once the lock is released on %s", dbType())
-	case <-time.After(migrationLockFinishBudget):
+		t.Fatalf(gaveUp, "Up()", dbType(), err)
+	case res := <-started:
+		t.Fatalf(gaveUp, "the start", dbType(), res.err)
+	case <-time.After(migrationLockPastTheOldGiveUp):
+	}
+
+	release()
+	finish := time.After(migrationLockFinishBudget)
+	select {
+	case err := <-done:
+		if !migrator.IsNoChange(err) { // the start had the lock first, and migrated
+			require.NoErrorf(t, err, "the chain must run once the lock is released on %s", dbType())
+		}
+	case <-finish:
 		t.Fatalf("Up() did not finish within %s after the migration lock was released on %s",
+			migrationLockFinishBudget, dbType())
+	}
+	select {
+	case res := <-started:
+		require.NoErrorf(t, res.err, "the start must carry on once the lock is released on %s", dbType())
+	case <-finish:
+		t.Fatalf("the start did not finish within %s after the migration lock was released on %s",
 			migrationLockFinishBudget, dbType())
 	}
 
@@ -378,27 +405,25 @@ func tableExistsOnEngine(t *testing.T, h *isolatedDB, table string) bool {
 	return count > 0
 }
 
-// TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo is #390 decisions 6
-// and 7 on the real engines, through the start itself: datafactory.NewDatabase, the call the
-// auth server's main makes, against a database whose migration lock another session holds.
+// TestMigrationLock_AStartQueuedBehindTheLockSaysSoThenMigrates is #390 decision 7 on the real
+// engines, through the start itself: datafactory.NewDatabase, the call the auth server's main
+// makes, against a database whose migration lock another session holds.
 //
-// Two things a pod queued behind another pod's migration used to get wrong. On MySQL it gave up
-// after ten seconds and crash-looped, the one engine-specific route into CrashLoopBackOff; on
-// every engine it wrote nothing while it waited, so it could not be told from a hung one. So the
-// start must say it is waiting, once, before it waits; still be waiting well past the old ten
-// seconds; and then migrate, saying so, once the lock comes back.
+// A pod queued behind another pod's migration used to write nothing while it waited, so it could
+// not be told from a hung one. So the start must say it is waiting, once, before it waits, and
+// then migrate, saying so, once the lock comes back. That it goes on waiting, however long, is
+// TestMigrationLock_ARunnerWaitsForTheResourceAndGivesItBack's.
 //
 // The hold is a second session out of the isolated database's own pool, as in the tests above,
 // on the resource the production engine names. Holding the wrong resource would let a start that
 // never reached for the lock pass the wait half, and fail only the record half, for the wrong
 // reason.
 //
-// Stays serial (captures the global logger through logtest.CaptureSlog and asserts the 12 s wait)
-// and takes ~12-14 s on MySQL, PostgreSQL and SQL Server because holding the lock for 12 s past
-// MySQL's old 10 s give-up is the behavior under test.
+// Stays serial (captures the global logger through logtest.CaptureSlog) and takes ~1-1.5 s on
+// MySQL and SQL Server to create and migrate its isolated database from empty.
 //
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
-func TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo(t *testing.T) {
+func TestMigrationLock_AStartQueuedBehindTheLockSaysSoThenMigrates(t *testing.T) {
 	if !hasSessionMigrationLock() {
 		t.Skipf("%s has no session-scoped migration lock: its exclusion is a process-wide mutex", dbType())
 	}
@@ -411,13 +436,6 @@ func TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo(t *
 	done := startInBackground(t, h.Name)
 
 	awaitRecord(t, capture, done, "waiting for the migration lock")
-	select {
-	case res := <-done:
-		t.Fatalf("the start ended within %s of saying it was waiting, while the migration lock was still held (it answered %v). "+
-			"A queued start must wait for the lock rather than give up and be restarted (#390 decision 6)",
-			migrationLockPastTheOldGiveUp, res.err)
-	case <-time.After(migrationLockPastTheOldGiveUp):
-	}
 	assert.Empty(t, recordsNamed(capture, "migrating the database"),
 		"nothing may migrate while another session holds the lock")
 
@@ -445,73 +463,6 @@ func TestMigrationLock_AStartQueuedBehindTheLockWaitsPastTenSecondsAndSaysSo(t *
 	assert.Equal(t, int64(0), migrating[0].Attrs["from_version"], "the isolated database was never migrated")
 
 	requireMigrationLockIsFree(t, h, eng, "after a start that waited for it")
-}
-
-// TestMigrationLock_AStartQueuedBehindAnotherPodsMigrationSaysSoTwice is decision 7's own example:
-// the queued start waits, and when the lock comes back the other process has already migrated, so
-// it writes the wait record and then "no need to migrate the database".
-//
-// Stays serial (captures the global logger through logtest.CaptureSlog) and takes ~1-1.5 s on
-// MySQL and SQL Server to create and migrate its isolated database to head before starting the
-// queued replica.
-//
-// Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
-func TestMigrationLock_AStartQueuedBehindAnotherPodsMigrationSaysSoTwice(t *testing.T) {
-	if !hasSessionMigrationLock() {
-		t.Skipf("%s has no session-scoped migration lock: its exclusion is a process-wide mutex", dbType())
-	}
-
-	h := newIsolatedDB(t)
-	eng := migrationLockEngine(t, h.Name)
-	require.NoErrorf(t, h.Migrator.Up(context.Background()), "the other pod's migration, already done, on %s", dbType())
-
-	release := holdMigrationLock(t, h, eng)
-	capture := logtest.CaptureSlog(t)
-	done := startInBackground(t, h.Name)
-
-	awaitRecord(t, capture, done, "waiting for the migration lock")
-	release()
-	select {
-	case res := <-done:
-		require.NoErrorf(t, res.err, "the start must carry on once the lock is released on %s", dbType())
-	case <-time.After(migrationLockFinishBudget):
-		t.Fatalf("the start did not finish within %s after the migration lock was released on %s",
-			migrationLockFinishBudget, dbType())
-	}
-
-	assert.Equal(t,
-		[]string{"waiting for the migration lock", "no need to migrate the database"},
-		messageOrder(capture, "waiting for the migration lock", "migrating the database",
-			"database migrated", "no need to migrate the database"))
-}
-
-// TestMigrationLock_AStartWithTheLockFreeSaysNothingAboutWaiting is the other half of the wait
-// record: the start tries the lock without waiting first, and only a held lock is a wait to
-// report. A start that wrote it every time would tell an operator nothing.
-//
-// Stays serial (captures the global logger through logtest.CaptureSlog) and takes ~1-1.5 s on
-// MySQL and SQL Server to create and migrate its isolated database from empty.
-//
-// Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
-func TestMigrationLock_AStartWithTheLockFreeSaysNothingAboutWaiting(t *testing.T) {
-	if !hasSessionMigrationLock() {
-		t.Skipf("%s has no session-scoped migration lock: its exclusion is a process-wide mutex", dbType())
-	}
-
-	h := newIsolatedDB(t)
-	eng := migrationLockEngine(t, h.Name)
-
-	capture := logtest.CaptureSlog(t)
-	res := <-startInBackground(t, h.Name)
-	require.NoErrorf(t, res.err, "the start must migrate a database nobody else is migrating on %s", dbType())
-
-	assert.Equal(t,
-		[]string{"migrating the database", "database migrated"},
-		messageOrder(capture, "waiting for the migration lock", "migrating the database",
-			"database migrated", "no need to migrate the database"),
-		"a free lock is taken at once, so there was no wait to say")
-
-	requireMigrationLockIsFree(t, h, eng, "after a start that took it at once")
 }
 
 // TestMigrationLock_AStopWhileQueuedEndsTheWait is #390 decision 9 for the one wait decision 6
@@ -555,6 +506,8 @@ func TestMigrationLock_AStopWhileQueuedEndsTheWait(t *testing.T) {
 // releases the migration lock itself, as a finished one does, whatever became of its context. The
 // stop arrives as the start says it is migrating, after the lock and before the first file, so it
 // lands between files on every engine; the runner's own tests hold a stop landing inside a file.
+// Nobody else holds the lock, so the start says nothing about waiting: a record written every time
+// would tell an operator nothing (#390 decision 7).
 //
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_AStopDuringTheMigrationsGivesTheLockBack(t *testing.T) {
@@ -584,6 +537,7 @@ func TestMigrationLock_AStopDuringTheMigrationsGivesTheLockBack(t *testing.T) {
 	assert.NotContainsf(t, res.err.Error(), "migration lock",
 		"the release ran whatever became of the start's context, so nothing about the lock joins the stop on %s", dbType())
 	require.Len(t, recordsNamed(capture, "database migration stopped"), 1)
+	assert.Empty(t, recordsNamed(capture, "waiting for the migration lock"), "a free lock is taken at once, so there was no wait to say")
 
 	_, dirty, err := h.Migrator.Version(context.Background())
 	assert.Truef(t, migrator.IsNilVersion(err), "nothing ran, so nothing is recorded on %s: %v", dbType(), err)
