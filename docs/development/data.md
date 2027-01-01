@@ -38,14 +38,14 @@ method on their own receiver.
   per engine by each `NewMigrator()`. On PostgreSQL (`stepTx`), each migration step runs in one
   transaction covering the lock-ownership check, version recheck, migration file, and clean
   `schema_migrations` update, so a failed PostgreSQL migration rolls back whole and leaves the
-  database clean at the prior version rather than marked dirty; PostgreSQL migration files must
-  not open their own `BEGIN`/`COMMIT` transactions (#1319). SQLite wraps each file in a
-  transaction around separate dirty/clean markers, while MySQL and SQL Server run files bare and
-  check lock ownership before marking dirty. All three server engines refuse re-entrant migration
-  lock acquisition with `migrator.ErrMigrationLockNotHeld` in the same statement that takes the
-  lock. On MySQL and SQL Server, the pre-step lock check and the bare migration file can still run
-  on different sessions behind a transaction-mode pooler, so transaction-mode poolers remain
-  unsupported.
+  database clean at the prior version rather than marked dirty; PostgreSQL migration files must not
+  open their own `BEGIN`/`COMMIT` transactions (#1319), and `migration_rules_test.go` refuses one
+  that does. SQLite wraps each file in a transaction around separate dirty/clean markers, while
+  MySQL and SQL Server run files bare and check lock ownership before marking dirty. All three
+  server engines refuse re-entrant migration lock acquisition with
+  `migrator.ErrMigrationLockNotHeld` in the same statement that takes the lock. On MySQL and SQL
+  Server, the pre-step lock check and the bare migration file can still run on different sessions
+  behind a transaction-mode pooler, so transaction-mode poolers remain unsupported.
 
 **Supported**: SQLite, MySQL, PostgreSQL, SQL Server
 

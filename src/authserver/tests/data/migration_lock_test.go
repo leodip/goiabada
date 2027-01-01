@@ -160,7 +160,8 @@ func TestMigrationLock_AFailedMigrationStillGivesTheResourceBack(t *testing.T) {
 // TestMigrationLock_RefusesReacquiringLockAlreadyHeldBySession holds #1319's re-entrant refusal on
 // all three server engines: taking the migration lock on a session that already holds it fails in
 // the same statement with ErrMigrationLockNotHeld without incrementing the re-entrant lock count,
-// so a single Unlock still releases the resource for another session.
+// so a single Unlock still releases the resource for another session. A second Unlock is refused:
+// a start with nothing to migrate learns only there that the lock was not its own any more.
 //
 // Run via: ./run-tests.sh --type data --db <mysql|postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_RefusesReacquiringLockAlreadyHeldBySession(t *testing.T) {
@@ -193,6 +194,12 @@ func TestMigrationLock_RefusesReacquiringLockAlreadyHeldBySession(t *testing.T) 
 
 	require.NoErrorf(t, eng.Unlock(ctx, conn), "one unlock must release the single held lock on %s", dbType())
 	unlocked = true
+
+	again := eng.Unlock(ctx, conn)
+	require.Errorf(t, again, "releasing a lock the session no longer holds must be reported on %s", dbType())
+	if dbType() != data.MSSQL { // where sp_releaseapplock raises an error of its own
+		require.ErrorIsf(t, again, migrator.ErrMigrationLockNotHeld, "on %s", dbType())
+	}
 
 	// If either refused acquisition incremented the re-entrant lock count, the session still holds
 	// the lock and a fresh pool cannot take it.

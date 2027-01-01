@@ -572,6 +572,7 @@ func checkMigrationSourceWith(tree migrationTree, cutoffs migrationCutoffs, roll
 	findings = append(findings, checkReversibility(files)...)
 	findings = append(findings, checkMSSQLContent(files, cutoffs)...)
 	findings = append(findings, checkMySQLContent(files, cutoffs)...)
+	findings = append(findings, checkPostgresTransactions(files)...)
 	return findings
 }
 
@@ -887,7 +888,9 @@ func checkReversibility(files []migrationFile) []migrationFinding {
 //
 // They read .up.sql ONLY, and that is not an oversight. A down migration restores the shape that
 // was there before, which may be the exact legacy shape these forward rules reject. Holding a
-// down to the forward rules would make reversible schema cleanups unwritable.
+// down to the forward rules would make reversible schema cleanups unwritable. The one rule that
+// reads both halves is checkPostgresTransactions, which is about how the runner runs a file rather
+// than the shape it leaves.
 
 // The two collation pins. Both are decisions with reasoning attached rather than preferences:
 // the MySQL one is #283 goal item 1, and the SQL Server one is its migration 000040, which
@@ -1217,6 +1220,33 @@ func checkMySQLContent(files []migrationFile, cutoffs migrationCutoffs) []migrat
 					"creates a table without spelling its collation in its table options, so its " +
 						"columns inherit the database default; write ) ENGINE=InnoDB DEFAULT " +
 						"CHARSET=utf8mb4 COLLATE=" + migrationMySQLCollation})
+			}
+		}
+	}
+	return out
+}
+
+// postgresTransactionRe is a statement that opens or ends a transaction. END is COMMIT's other
+// spelling and ABORT is ROLLBACK's; a CASE expression's END never starts a statement.
+var postgresTransactionRe = regexp.MustCompile(`(?is)^\s*(begin|start\s+transaction|commit|end|rollback|abort)\b`)
+
+// checkPostgresTransactions refuses a PostgreSQL file, up or down, that opens or ends a transaction
+// of its own. The runner runs each one in a transaction with its version row, so that a step is
+// applied and recorded together or not at all (#1319). A COMMIT in the file ends that transaction
+// early and nothing reports it: the version is then cleared and written in two commits, and a
+// server stopped between them leaves a database that reads as never migrated. SQL Server's and
+// MySQL's files do write their own, so one is easily copied across.
+func checkPostgresTransactions(files []migrationFile) []migrationFinding {
+	var out []migrationFinding
+	for _, f := range files {
+		if f.Dialect != data.Postgres || f.ScanErr != nil {
+			continue
+		}
+		for _, s := range f.Statements {
+			if postgresTransactionRe.MatchString(s.Match) {
+				out = append(out, migrationFinding{"postgres/transaction", at(f, s.Line),
+					"opens or ends a transaction of its own, which breaks the one the runner runs " +
+						"the file and its version in; remove it: " + shorten(s.Text)})
 			}
 		}
 	}
@@ -2132,7 +2162,7 @@ func greenMySQLGadgets() string {
 
 // migrationContentFixture is the green tree plus one migration at `num` on all four engines, so
 // the number is complete and coverage stays quiet whatever a content case does to the text.
-// PostgreSQL and SQLite carry no content rule and get the plain body.
+// PostgreSQL and SQLite carry no rule about a declaration and get the plain body.
 func migrationContentFixture(num int) migrationTree {
 	tree := migrationTreeFixture()
 	stem := fmt.Sprintf("%06d_add_gadgets", num)
@@ -2584,7 +2614,32 @@ func TestMigrationContentRules_BindToOneColumnOrOneTable(t *testing.T) {
 			},
 		},
 
-		// the down halves are never judged by a content rule
+		// postgres/transaction, the one rule that reads the down halves too
+		{
+			name: "a COMMIT in a PostgreSQL migration is refused",
+			breaks: func(tr migrationTree) {
+				editUp(tr, data.Postgres, 50, ");\n", ");\nCOMMIT;\n")
+			},
+			wantRule: "postgres/transaction",
+			wantSay:  "opens or ends a transaction of its own",
+		},
+		{
+			name: "a transaction opened in a PostgreSQL down migration is refused",
+			breaks: func(tr migrationTree) {
+				tr[data.Postgres]["000050_add_gadgets.down.sql"] = "start transaction;\nDROP TABLE gadgets;\n"
+			},
+			wantRule: "postgres/transaction",
+			wantSay:  "opens or ends a transaction of its own",
+		},
+		{
+			name: "a CASE expression's END ends no transaction",
+			breaks: func(tr migrationTree) {
+				editUp(tr, data.Postgres, 50, ");\n",
+					");\nUPDATE gadgets SET id = CASE\n  WHEN id > 0 THEN id\n  ELSE 0\nEND;\n")
+			},
+		},
+
+		// the down halves are never judged by a rule about a declaration
 		{
 			name: "a down migration restoring the rejected shape is not a violation",
 			breaks: func(tr migrationTree) {
