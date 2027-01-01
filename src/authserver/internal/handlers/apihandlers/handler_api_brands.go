@@ -91,10 +91,10 @@ func slotOf(ref *api.BrandAssetRef) sql.NullInt64 {
 // record.BrandNameMaxLength characters and without angle brackets; the appearance, the theme, the
 // corners, the font and the background fit each one of their keys, exactly. A missing choice is
 // refused as an unknown one, so a misspelt field name is reported and never becomes a default. The
-// hide-app-name switch is taken as sent, false when absent. The theme may also be custom, whose
-// palette validateBrandPalette holds to #815 decision 2 and works out. Then the footer links and the
-// support contact are held to validateBrandFooter's rules (#814), and the custom CSS to
-// validateBrandCustomCSS's (#816 decision 4).
+// hide-app-name switch is taken as sent, false when a create leaves it out. The theme may also
+// be custom, whose palette validateBrandPalette holds to #815 decision 2 and works out. Then the
+// footer links and the support contact are held to validateBrandFooter's rules (#814), and the
+// custom CSS to validateBrandCustomCSS's (#816 decision 4).
 func validateBrand(fields brandFields) (record.Brand, error) {
 	name := strings.TrimSpace(fields.name)
 	if name == "" {

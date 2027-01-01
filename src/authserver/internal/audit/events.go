@@ -762,8 +762,8 @@ const (
 	// token and password grants once the client has authenticated, and at /auth/authorize when the
 	// browser holds a valid session, prompt=none included, which is the crafted link reaching a
 	// signed-in user. A refusal at /auth/authorize with no valid session, or parked behind the
-	// sign-in, writes a Warn record instead, because that endpoint is unauthenticated and not rate
-	// limited.
+	// sign-in, writes a Warn record instead, because that endpoint is unauthenticated and its
+	// per-address limit applies only while the rate limiter switch is on.
 	//
 	// Payload: client_id and client_identifier, the client refused; scopes, the administrative scopes
 	// it asked for, as resource:permission; checkpoint, authorize, issue, authorization_code,

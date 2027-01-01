@@ -36,7 +36,7 @@ names)
 ## Permissions model
 
 Resources contain permissions, and roles collect them. Users, groups and clients can hold
-permissions directly or through roles; a user also gets those of their groups.
+permissions directly or through roles; a user or client also gets those of its groups.
 
 ## Credential form fields
 

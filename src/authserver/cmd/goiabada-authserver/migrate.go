@@ -533,7 +533,7 @@ var migrateStopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGH
 // second, which the rule leaves doing nothing, like a command that no longer responds. The first
 // line is written the moment the signal arrives, before the file it waits for ends, and every
 // further one with what it changes, which is nothing: ending the process mid-file would leave the
-// schema dirty.
+// schema dirty on every engine but PostgreSQL.
 //
 // The goroutine that writes the acknowledgement is the one that ends ctx, and only after the
 // write, as the start's watchStartup writes its record before it ends the startup context: every

@@ -162,8 +162,9 @@ func (e DirtyError) Error() string {
 // StoppedError says the operation's context ended while the schema was being stepped, and the
 // runner stopped between two files: the file running when it ended ran to its end and was recorded
 // clean, and no further file started (#390 decision 9). The schema is clean at Reached, which the
-// next operation carries on from. Cutting the running file short instead would leave it dirty, and
-// on MySQL and SQL Server partly applied, which no start can carry on from without an operator.
+// next operation carries on from. Cutting the running file short instead would roll it back on
+// PostgreSQL and leave it dirty on the other engines, on MySQL and SQL Server partly applied, which
+// no start can carry on from without an operator.
 //
 // It unwraps to the context's error, so a caller that stopped the operation can tell the stop from
 // a failure with errors.Is.

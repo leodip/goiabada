@@ -258,10 +258,9 @@ func (u *baseURLFlags) applyVisited(fs *flag.FlagSet, c *Config) {
 // issuer allows, or, for a server start, an admin console URL that is plain http off loopback.
 // A flag given for the same setting does not rescue a malformed numeric or boolean variable,
 // because the value the operator wrote is wrong whichever of the two wins, and a setting only the
-// server reads is refused before `migrate`, `recover` and `reencrypt` as well, as its flag already
-// is (#434, #713). The plain-http check on the admin console URL is the exception: a start refuses
-// it, `migrate` does not since it never reads it, and `recover` checks it only when
-// `--register-admin-console-uris` is given (#590, #738).
+// server reads is refused before a subcommand as well, as its flag already is (#434, #713). The
+// plain-http check on the admin console URL is the exception: a start refuses it, `recover` checks
+// it only when `--register-admin-console-uris` is given, and no other subcommand does (#590, #738).
 func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 	var malformed malformedValues
 	authServerBaseURL := getEnv("GOIABADA_AUTHSERVER_BASEURL", defaultAuthServerBaseURL)
@@ -581,9 +580,9 @@ func (f optionalIntFlag) Set(s string) error {
 }
 
 // CheckDatabaseFlags refuses what the pool flags given on fs leave out of range and a malformed TLS
-// mode given on fs, in the one malformed-configuration line Load answers with. The `migrate` and
-// `recover` subcommands call it after their own parse of the --db-* flags, so a flag given after
-// the subcommand is held to the rules one given before it is (#394 decision 5, #498, #502).
+// mode given on fs, in the one malformed-configuration line Load answers with. Each subcommand
+// calls it after its own parse of the --db-* flags, so a flag given after the subcommand is held to
+// the rules one given before it is (#394 decision 5, #498, #502).
 func CheckDatabaseFlags(fs *flag.FlagSet, c *DatabaseConfig) error {
 	var malformed malformedValues
 	checkDatabaseFlags(fs, c, &malformed)
@@ -593,9 +592,9 @@ func CheckDatabaseFlags(fs *flag.FlagSet, c *DatabaseConfig) error {
 // CheckDatabaseTLS refuses a CA file, a client certificate pair and a host name override the
 // connection cannot use, and on PostgreSQL libpq's TLS variables, in the one malformed-configuration
 // line Load answers with, and reads the CA file into c.TLSRoots and the pair into
-// c.TLSClientCertificate. Load leaves all of it to the `migrate` and `recover` subcommands, which
-// call this once their --db-* flags are applied, so they are checked against the configuration
-// they run with (#498, #502, #546).
+// c.TLSClientCertificate. Load leaves all of it to the subcommands, which call this once
+// their --db-* flags are applied, so they are checked against the configuration they run with
+// (#498, #502, #546).
 func CheckDatabaseTLS(c *DatabaseConfig) error {
 	var malformed malformedValues
 	checkDatabaseTLS(c, &malformed)

@@ -364,8 +364,8 @@ var libpqTLSRefusals = map[string]string{
 
 // TestLoad_RefusesLibpqsTLSVariablesOnPostgres: on PostgreSQL, any of the PGSSL* variables
 // set and non-empty stops the start with one line naming it and its replacement, whatever its value,
-// because Goiabada's two settings are the whole of the connection's TLS and an operator who followed
-// the old PGSSLMODE advice must not drop to prefer in silence (#502 decision 5).
+// because Goiabada's own TLS settings are the whole of the connection's TLS and an operator
+// who followed the old PGSSLMODE advice must not drop to prefer in silence (#502 decision 5).
 func TestLoad_RefusesLibpqsTLSVariablesOnPostgres(t *testing.T) {
 	for name, refusal := range libpqTLSRefusals {
 		t.Run(name, func(t *testing.T) {

@@ -177,7 +177,7 @@ func (k countedBy) String() string {
 	return "no kind (" + strconv.Itoa(int(k)) + ")"
 }
 
-// perEmailMaxKeysPerWindow caps the distinct email addresses forgot_pwd_email and
+// perEmailMaxKeysPerWindow caps the distinct email addresses or usernames forgot_pwd_email and
 // register_email track in one 5-minute window on each auth server instance (#950
 // decisions 3 and 4).
 const perEmailMaxKeysPerWindow = 100_000
@@ -642,8 +642,8 @@ func newRateLimiter(ceremonyStore authContextGetter, renderer errorRenderer, jso
 		// it a notice, so without this tier one host could mail any account holder 20 notices
 		// every 5 minutes, and many hosts without bound. It used to be argued unneeded, when a
 		// second submission for an address stopped at "already registered" before any mail; the
-		// notice ended that (#207 decision 5). Capped at 100,000 distinct addresses per window
-		// so a flood of made-up addresses cannot grow process memory without bound (#950
+		// notice ended that (#207 decision 5). Capped at 100,000 distinct addresses or usernames per
+		// window so a flood of made-up ones cannot grow process memory without bound (#950
 		// decisions 3 and 4).
 		registerEmail: capKeys(request("register_email", countedByAccount, "", 5, 5*time.Minute), perEmailMaxKeysPerWindow),
 		// per-IP: 10 reset operations per 5 minutes, at the three requests a reset now
