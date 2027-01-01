@@ -1082,6 +1082,15 @@ func TestToClientResponse_CreatedViaDCRIsCopiedNotAssumed(t *testing.T) {
 	assert.False(t, resp.CreatedViaDCR)
 }
 
+// TestToClientResponse_ReportsNoProblemForALinkThatIsNotSet: most clients set none of the three, and
+// an empty link is not one to fix. The lists are empty rather than null, which a caller can walk.
+func TestToClientResponse_ReportsNoProblemForALinkThatIsNotSet(t *testing.T) {
+	resp := ToClientResponse(context.Background(), &record.Client{ClientIdentifier: "web-app"})
+	assert.Equal(t, []api.URIProblemResponse{}, resp.WebsiteURLProblems)
+	assert.Equal(t, []api.URIProblemResponse{}, resp.PrivacyPolicyURLProblems)
+	assert.Equal(t, []api.URIProblemResponse{}, resp.TermsOfServiceURLProblems)
+}
+
 // TestToClientResponse_TokenEndpointAuthMethodIsTheStoredOne pins the read-only method to the
 // client's stored one: a self-registered confidential client's registered method, each of the two,
 // and the empty string for a client not held to one method, so the console shows the method the

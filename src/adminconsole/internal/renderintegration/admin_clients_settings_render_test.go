@@ -548,7 +548,14 @@ func TestRender_AdminClientSettings_OnlyWarnsAboutLinksStillShown(t *testing.T) 
 	assert.NotContains(t, out, "privacyPolicyUrl-problems")
 
 	readOnly := renderClientSettingsWithScope(t, stored, nil, "openid authserver:read-clients")
-	assert.Contains(t, readOnly, "Check privacy.")
+	for field, problem := range map[string]string{
+		"websiteUrl": "Check the website.", "privacyPolicyUrl": "Check privacy.", "termsOfServiceUrl": "Check terms.",
+	} {
+		_, shown, found := strings.Cut(readOnly, `id="`+field+`-problems"`)
+		require.True(t, found, "the read-only page warns about "+field)
+		shown, _, _ = strings.Cut(shown, "</dd>")
+		assert.Contains(t, shown, problem, "the warning is the link's own")
+	}
 	assert.NotContains(t, readOnly, `id="formClientSettings"`)
 }
 

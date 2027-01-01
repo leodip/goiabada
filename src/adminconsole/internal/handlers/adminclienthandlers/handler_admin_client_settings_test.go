@@ -403,15 +403,18 @@ func TestHandleSettingsPost_WithoutManageTheAllowanceStands(t *testing.T) {
 	}
 }
 
-// The tab shows the client's own privacy policy and terms of service URLs as the auth server
-// answers them (#622 decision 12).
+// The tab shows the client's own website, privacy policy and terms of service URLs as the auth server
+// answers them, each with its own problems (#622 decision 12).
 func TestHandleSettingsGet_BindsTheClientsDocumentURLs(t *testing.T) {
 	httpHelper := &stubHTTPHelper{}
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/settings",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
 	client := &api.ClientResponse{ID: 7, ClientIdentifier: "portal",
-		PrivacyPolicyURL: "https://portal.example.com/privacy[1]", TermsOfServiceURL: "https://portal.example.com/terms",
-		PrivacyPolicyURLProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Check the privacy URL."}}}
+		WebsiteURL: "https:///portal", PrivacyPolicyURL: "https://portal.example.com/privacy[1]",
+		TermsOfServiceURL:         "https://portal.example.com/terms[1]",
+		WebsiteURLProblems:        []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Check the website URL."}},
+		PrivacyPolicyURLProblems:  []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Check the privacy URL."}},
+		TermsOfServiceURLProblems: []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Check the terms URL."}}}
 
 	HandleSettingsGet(httpHelper, newTestSessionStore(), &stubAdministrativeScopesAPIClient{client: client}).
 		ServeHTTP(httptest.NewRecorder(), req)
@@ -419,9 +422,12 @@ func TestHandleSettingsGet_BindsTheClientsDocumentURLs(t *testing.T) {
 	require.NoError(t, httpHelper.err)
 	require.NotNil(t, httpHelper.bind, "the handler rendered nothing")
 	bound := httpHelper.bind["storedClient"].(ClientSettings)
+	assert.Equal(t, "https:///portal", bound.WebsiteURL)
+	assert.Equal(t, client.WebsiteURLProblems, bound.WebsiteURLProblems)
 	assert.Equal(t, "https://portal.example.com/privacy[1]", bound.PrivacyPolicyURL)
 	assert.Equal(t, client.PrivacyPolicyURLProblems, bound.PrivacyPolicyURLProblems)
-	assert.Equal(t, "https://portal.example.com/terms", bound.TermsOfServiceURL)
+	assert.Equal(t, "https://portal.example.com/terms[1]", bound.TermsOfServiceURL)
+	assert.Equal(t, client.TermsOfServiceURLProblems, bound.TermsOfServiceURLProblems)
 }
 
 // A save sends the URLs as typed, and an emptied field as empty, which clears it; a
