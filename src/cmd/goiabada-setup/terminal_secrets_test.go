@@ -7,7 +7,7 @@ import (
 )
 
 // terminalSecrets is every secret a run put in its Config, by what it is: the wizard prints none of
-// them, since each is in a file written 0600 and a terminal's output reaches scrollback, recordings
+// them, since each is in a private file and a terminal's output reaches scrollback, recordings
 // and the log of every CI job that runs it (#396 decision 17).
 func terminalSecrets(c *Config) map[string]string {
 	secrets := map[string]string{

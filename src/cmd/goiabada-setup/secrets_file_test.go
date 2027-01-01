@@ -411,7 +411,7 @@ func flagsFor(kind deploymentType, output string) *CLIFlags {
 	}
 }
 
-// The wizard writes both files of a configuration, each 0600 whatever it holds, so no mode depends
+// The wizard restricts each file to its owner so no permission depends
 // on content and a later change that moves a value back cannot leak it (#426). Under their default
 // names in the directory --output names; when --output names a file, the description takes that
 // name and the secrets file is named from it: Kubernetes' with -secrets before its extension, and
@@ -457,16 +457,12 @@ func TestWizard_WritesTheSecretsFileBesideTheDescription(t *testing.T) {
 			if got := entryNames(entries); !slices.Equal(got, want) {
 				t.Fatalf("the directory holds %v, want %v", got, want)
 			}
+			for _, name := range want {
+				assertOwnerOnly(t, filepath.Join(dir, name))
+			}
 			description, secrets := writtenConfiguration(w.config, w.paths)
 			for name, want := range map[string]string{tc.description: description.content, tc.secrets: secrets.content} {
 				path := filepath.Join(dir, name)
-				info, err := os.Stat(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got := info.Mode().Perm(); got != 0600 {
-					t.Errorf("%s is %v, want -rw-------", name, got)
-				}
 				written, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)

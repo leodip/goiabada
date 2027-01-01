@@ -1757,7 +1757,7 @@ func (w *wizard) givenPassword(value, fileFlag, file string) (string, error) {
 
 // reportPassword says whether a password was generated or set, and where it is stored, and never
 // what it is: the terminal's output reaches scrollback, recordings and the log of every CI job that
-// runs the wizard, and every secret is in a file written 0600 (#396 decision 17).
+// runs the wizard, and every secret is in a private file (#396 decision 17).
 func (w *wizard) reportPassword(what string, generated bool) {
 	how := "set"
 	if generated {
@@ -1821,9 +1821,8 @@ func (w *wizard) confirm() error {
 	return nil
 }
 
-// writeConfiguration writes the description and, beside it, the secrets file, each 0600 through
-// writePrivateFile whatever it holds, so no file's mode depends on its content and a later change
-// that moves a secret back into the description cannot leak it (#426, #396 decision 14).
+// writeConfiguration restricts every file to its owner, including the description and answers.
+// Moving a secret between files must never expose it (#426, #396 decision 14).
 func (w *wizard) writeConfiguration() error {
 	description, secrets := writtenConfiguration(w.config, w.paths)
 	files := []struct{ path, content string }{{w.paths.description, description.content}}

@@ -123,17 +123,17 @@ func gitignorePattern(root, path string) string {
 	return "/" + trimmed + strings.Repeat(`\ `, len(pattern)-len(trimmed))
 }
 
-// writePrivateFile writes a generated file readable by its owner alone. The files holding secrets
-// carry the admin password, the session keys and the AES key, and each was written 0644, readable
-// by every account on the host (#426). Every generated file goes through here. The content goes into
-// a new file that os.CreateTemp creates 0600 beside the destination, and that file is renamed over
-// it, so the secrets are never in a file anyone else could open. Writing into the existing file and
-// narrowing it afterwards is not enough on a re-run: an account that opened an earlier run's 0644
-// output keeps its descriptor through a chmod and would read the new secrets through it, and the old
-// inode is what that descriptor names. Staging in the same directory keeps the rename on one
-// filesystem.
+// writePrivateFile writes each generated file for its owner alone. The files holding secrets
+// carry the admin password, the session keys and the AES key. They used to be written 0644,
+// readable by every account on the host (#426). Stage a new file beside the destination so
+// the rename stays on one filesystem. On Unix os.CreateTemp creates it with mode 0600.
+// On Windows Go applies only the write bit of the mode, so createPrivateFile sets a protected
+// owner-only DACL at creation to prevent inheriting the directory ACL (#952).
+// Writing into the existing file and narrowing it afterwards is not enough on a re-run.
+// An account that opened an earlier run's 0644 output keeps its descriptor through a chmod
+// and would read the new secrets through it. After a rename it still sees the old inode.
 func writePrivateFile(path, content string) error {
-	staged, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	staged, err := createPrivateFile(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
