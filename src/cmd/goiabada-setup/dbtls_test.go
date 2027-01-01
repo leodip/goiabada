@@ -126,22 +126,32 @@ func TestVerifyCA(t *testing.T) {
 	)
 	const ip = "192.0.2.10"
 	tests := []struct {
-		name    string
-		roots   *x509.CertPool
-		server  tls.Certificate
-		want    int
-		dialled string // the host the handshake names and the check is given, host when empty
+		name   string
+		roots  *x509.CertPool
+		server tls.Certificate
+		want   int
+		// dialled is the host the handshake names, host itself when empty: another one is a driver
+		// following the server's redirect.
+		dialled string
+		// configured is the host the check is given, host itself when empty.
+		configured string
 	}{
-		{"our authority's certificate for the host dialled", ours.pool(), ours.issue(t, host), accept, ""},
-		{"our authority's certificate for another host", ours.pool(), ours.issue(t, "other.example.com"), accept, ""},
-		{"our authority's certificate for an IP address", ours.pool(), ours.issue(t, ip), accept, ""},
-		{"our intermediate authority's chain for another host", ours.pool(), oursIntermediate.issueChain(t, "other.example.com"), accept, ""},
-		{"another authority's certificate for the host dialled", ours.pool(), theirs.issue(t, host), refuseAuthority, ""},
-		{"our authority's certificate, with the system's roots", nil, ours.issue(t, host), refuseAuthority, ""},
-		{"a system authority's certificate for the host dialled", nil, system.issue(t, host), accept, ""},
-		{"a system authority's certificate for another host", nil, system.issue(t, "other.example.com"), refuseHostName, ""},
-		{"a system authority's certificate for the IP address dialled", nil, system.issue(t, ip), accept, ip},
-		{"a system authority's certificate for a host name, an IP address dialled", nil, system.issue(t, host), refuseHostName, ip},
+		{name: "our authority's certificate for the host dialled", roots: ours.pool(), server: ours.issue(t, host), want: accept},
+		{name: "our authority's certificate for another host", roots: ours.pool(), server: ours.issue(t, "other.example.com"), want: accept},
+		{name: "our authority's certificate for an IP address", roots: ours.pool(), server: ours.issue(t, ip), want: accept},
+		{name: "our intermediate authority's chain for another host", roots: ours.pool(), server: oursIntermediate.issueChain(t, "other.example.com"), want: accept},
+		{name: "another authority's certificate for the host dialled", roots: ours.pool(), server: theirs.issue(t, host), want: refuseAuthority},
+		{name: "our authority's certificate, with the system's roots", server: ours.issue(t, host), want: refuseAuthority},
+		{name: "a system authority's certificate for the host dialled", server: system.issue(t, host), want: accept},
+		{name: "a system authority's certificate for another host", server: system.issue(t, "other.example.com"), want: refuseHostName},
+		{name: "a system authority's certificate for the IP address dialled", server: system.issue(t, ip), want: accept,
+			dialled: ip, configured: ip},
+		{name: "a system authority's certificate for a host name, an IP address dialled", server: system.issue(t, host), want: refuseHostName,
+			dialled: ip, configured: ip},
+		{name: "a system authority's certificate for the host redirected to", server: system.issue(t, "node-1.example.com"), want: accept,
+			dialled: "node-1.example.com"},
+		{name: "a system authority's certificate for the host configured, redirected to another", server: system.issue(t, host), want: refuseHostName,
+			dialled: "node-1.example.com"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -151,7 +161,7 @@ func TestVerifyCA(t *testing.T) {
 				MinVersion: tls.VersionTLS12,
 				// The library's own verification off, which the check under test replaces.
 				InsecureSkipVerify: true,
-				VerifyConnection:   verifyCA(tt.roots, dialled),
+				VerifyConnection:   verifyCA(tt.roots, cmp.Or(tt.configured, host)),
 			}
 
 			err := testHandshake(t, client, tt.server)

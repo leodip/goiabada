@@ -108,22 +108,33 @@ func TestConnConfig_EveryModeMaps(t *testing.T) {
 // verify-full accepts a certificate naming that address and refuses one naming only a host name,
 // whatever its common name says, as PostgreSQL and MySQL check it. go-mssqldb's own path for a host
 // containing `:` reads only the common name, so an IPv6 literal is the case that shows it is not
-// the path taken. verify-ca, which checks no host name with a CA file, accepts both (#502).
+// the path taken. verify-ca, which checks no host name with a CA file, accepts both (#502), and
+// with none checks the address as verify-full does, a handshake naming no IP address it could read.
 func TestConnConfig_VerifyFullChecksAnIPLiteralAgainstTheIPAddresses(t *testing.T) {
 	ours := tlstest.NewAuthority(t, "ours")
+	system := tlstest.SystemAuthority(t)
 	for _, tc := range []struct{ host, ip string }{
 		{"192.0.2.10", "192.0.2.10"},
 		{"::1", "::1"},
 		{"[::1]", "::1"},
 	} {
-		forIP := ours.Issue(t, tc.ip)
-		forName := ours.Issue(t, "db.example.com")
-		commonNameOnly := ours.IssueWithCommonName(t, tc.ip, "db.example.com")
-
-		for _, mode := range []data.TLSMode{data.TLSVerifyCA, data.TLSVerifyFull} {
-			t.Run(string(mode)+" "+tc.host, func(t *testing.T) {
+		for _, tt := range []struct {
+			name       string
+			mode       data.TLSMode
+			authority  tlstest.Authority
+			roots      *x509.CertPool
+			checksHost bool
+		}{
+			{name: "verify-ca", mode: data.TLSVerifyCA, authority: ours, roots: ours.Pool()},
+			{name: "verify-full", mode: data.TLSVerifyFull, authority: ours, roots: ours.Pool(), checksHost: true},
+			{name: "verify-ca with no CA file", mode: data.TLSVerifyCA, authority: system, checksHost: true},
+		} {
+			t.Run(tt.name+" "+tc.host, func(t *testing.T) {
+				forIP := tt.authority.Issue(t, tc.ip)
+				forName := tt.authority.Issue(t, "db.example.com")
+				commonNameOnly := tt.authority.IssueWithCommonName(t, tc.ip, "db.example.com")
 				cfg := &DatabaseConfig{Username: "goiabada", Password: "pw", Host: tc.host, Port: 1433, Name: "goiabada",
-					TLSMode: mode, TLSRoots: ours.Pool()}
+					TLSMode: tt.mode, TLSRoots: tt.roots}
 				parsed, err := ConnConfig(cfg)
 				require.NoError(t, err)
 				require.NotNil(t, parsed.TLSConfig)
@@ -137,12 +148,12 @@ func TestConnConfig_VerifyFullChecksAnIPLiteralAgainstTheIPAddresses(t *testing.
 					{"a certificate whose common name alone is the address", commonNameOnly},
 				} {
 					err := tlstest.Handshake(t, parsed.TLSConfig, other.cert)
-					if mode == data.TLSVerifyCA {
-						require.NoErrorf(t, err, "verify-ca accepts %s", other.name)
+					if !tt.checksHost {
+						require.NoErrorf(t, err, "%s accepts %s", tt.name, other.name)
 						continue
 					}
 					var hostname x509.HostnameError
-					require.ErrorAsf(t, err, &hostname, "verify-full refuses %s", other.name)
+					require.ErrorAsf(t, err, &hostname, "%s refuses %s", tt.name, other.name)
 				}
 			})
 		}

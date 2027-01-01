@@ -640,47 +640,72 @@ func TestKubernetesManifest_CarriesTheDatabaseCA(t *testing.T) {
 }
 
 // The check dials each of its two connections with the mode and the CA file's authorities, as the
-// auth server's builders do, on every server engine: the roots handed to the driver, and on
-// verify-ca the chain alone checked (#502 decision 7).
+// auth server's builders do, on every server engine. What each connection accepts is observed as a
+// TLS handshake: with a CA file, verify-ca checks the chain alone and verify-full the host name too;
+// with none, both check the chain against the system's roots and the host name, since those roots
+// vouch for anyone's server (#502 decision 7).
 func TestCheckDatabase_DialsWithTheModeAndTheCA(t *testing.T) {
-	ca := readTestCA(t)
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM([]byte(ca)) {
-		t.Fatal("the test CA holds no certificate")
+	const host = "db.example.com"
+	system := newSystemAuthority(t)
+	ours := newTestAuthority(t, "ours")
+	oursPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ours.cert.Raw}))
+	const (
+		oursForHost   = "the CA file's authority's certificate for the host dialled"
+		oursOther     = "the CA file's authority's certificate for another host"
+		systemForHost = "a system authority's certificate for the host dialled"
+		systemOther   = "a system authority's certificate for another host"
+	)
+	servers := map[string]tls.Certificate{
+		oursForHost:   ours.issue(t, host),
+		oursOther:     ours.issue(t, "other.example.com"),
+		systemForHost: system.issue(t, host),
+		systemOther:   system.issue(t, "other.example.com"),
 	}
+
 	for _, name := range []string{"mysql", "postgres", "mssql"} {
-		for _, mode := range []string{"verify-ca", "verify-full"} {
-			t.Run(name+"/"+mode, func(t *testing.T) {
+		for _, tt := range []struct {
+			mode, ca string
+			accepts  []string
+		}{
+			{"verify-ca", oursPEM, []string{oursForHost, oursOther}},
+			{"verify-full", oursPEM, []string{oursForHost}},
+			{"verify-ca", "", []string{systemForHost}},
+			{"verify-full", "", []string{systemForHost}},
+		} {
+			title := name + "/" + tt.mode
+			if tt.ca == "" {
+				title += " with no CA file"
+			}
+			t.Run(title, func(t *testing.T) {
 				config := goldenConfig(deploymentNative, name)
-				config.DBHost = "db.example.com"
-				config.DBTLSMode, config.DBTLSCAFile, config.DBTLSCA = mode, "/etc/ssl/db-ca.pem", ca
+				config.DBHost, config.DBTLSMode, config.DBTLSCA = host, tt.mode, tt.ca
+				if tt.ca != "" {
+					config.DBTLSCAFile = "/etc/ssl/db-ca.pem"
+				}
+				db := &fakeDatabase{counts: map[string]int{testEngine(name).existenceQuery: 1}}
 				var opened []dbConnection
 				open := func(c dbConnection) (dbConn, error) {
 					opened = append(opened, c)
-					return &fakeConn{db: &fakeDatabase{}, dsn: connectionKey(c)}, nil
+					return &fakeConn{db: db, dsn: connectionKey(c)}, nil
 				}
 				var out strings.Builder
 				checkConfiguredDatabase(&console{w: &out}, open, config)
-				if len(opened) == 0 {
-					t.Fatalf("nothing was opened:\n%s", out.String())
+				if len(opened) != 2 {
+					t.Fatalf("opened %d connections, want the maintenance one and the application database's:\n%s", len(opened), out.String())
 				}
 				for i, c := range opened {
 					tlsConfig := connectionTLS(t, c)
 					if tlsConfig == nil {
 						t.Fatalf("connection %d has no TLS configuration", i)
 					}
-					if tlsConfig.RootCAs == nil || !tlsConfig.RootCAs.Equal(roots) {
-						t.Errorf("connection %d trusts other roots than the CA file's", i)
-					}
-					if tlsConfig.ServerName != "db.example.com" {
+					if tlsConfig.ServerName != host {
 						t.Errorf("connection %d names server %q", i, tlsConfig.ServerName)
 					}
-					chainOnly := tlsConfig.InsecureSkipVerify && (tlsConfig.VerifyConnection != nil || tlsConfig.VerifyPeerCertificate != nil)
-					if chainOnly != (mode == "verify-ca") {
-						t.Errorf("connection %d checks the chain alone: %v, under %s", i, chainOnly, mode)
-					}
-					if tlsConfig.InsecureSkipVerify && !chainOnly {
-						t.Errorf("connection %d checks nothing under %s", i, mode)
+					for server, cert := range servers {
+						err := testHandshake(t, tlsConfig, cert)
+						if want := slices.Contains(tt.accepts, server); (err == nil) != want {
+							t.Errorf("connection %d accepts %s: %v, want %v (%v)", i, server, err == nil, want, err)
+						}
 					}
 				}
 			})
