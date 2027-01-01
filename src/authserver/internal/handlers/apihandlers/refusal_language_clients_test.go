@@ -234,8 +234,8 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			serve:      update(stored(), `{"clientIdentifier":"a-client","websiteUrl":"https:///website"}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.client.website_url_invalid",
-			english:    "Invalid website URL. Use http or https with a host and no user name or password. Percent-encode spaces, non-ASCII text and brackets outside IPv6 addresses.",
-			portuguese: "URL do site inválida. Use http ou https com um host, sem nome de usuário nem senha. Codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de endereços IPv6.",
+			english:    "Invalid website URL. Use http or https with a valid host and no user name or password. Percent-encode spaces, non-ASCII text, brackets and other invalid characters in the path, query or fragment.",
+			portuguese: "URL do site inválida. Use http ou https com um host válido, sem nome de usuário nem senha. No caminho, na consulta ou no fragmento, codifique por porcentagem espaços, caracteres não ASCII, colchetes e outros caracteres inválidos.",
 		},
 		{
 			name:       "a website URL with another scheme",
@@ -258,8 +258,8 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			serve:      update(stored(), `{"clientIdentifier":"a-client","privacyPolicyUrl":"https://app.example/privacy[1]"}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.client.privacy_policy_url_invalid",
-			english:    "Invalid privacy policy URL. Use http or https with a host and no user name or password. Percent-encode spaces, non-ASCII text and brackets outside IPv6 addresses.",
-			portuguese: "URL da política de privacidade inválida. Use http ou https com um host, sem nome de usuário nem senha. Codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de endereços IPv6.",
+			english:    "Invalid privacy policy URL. Use http or https with a valid host and no user name or password. Percent-encode spaces, non-ASCII text, brackets and other invalid characters in the path, query or fragment.",
+			portuguese: "URL da política de privacidade inválida. Use http ou https com um host válido, sem nome de usuário nem senha. No caminho, na consulta ou no fragmento, codifique por porcentagem espaços, caracteres não ASCII, colchetes e outros caracteres inválidos.",
 		},
 		{
 			name:       "a privacy policy URL with another scheme",
@@ -282,8 +282,8 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			serve:      update(stored(), `{"clientIdentifier":"a-client","termsOfServiceUrl":"https://user:pw@app.example/terms"}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.client.terms_of_service_url_invalid",
-			english:    "Invalid terms of service URL. Use http or https with a host and no user name or password. Percent-encode spaces, non-ASCII text and brackets outside IPv6 addresses.",
-			portuguese: "URL dos termos de serviço inválida. Use http ou https com um host, sem nome de usuário nem senha. Codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de endereços IPv6.",
+			english:    "Invalid terms of service URL. Use http or https with a valid host and no user name or password. Percent-encode spaces, non-ASCII text, brackets and other invalid characters in the path, query or fragment.",
+			portuguese: "URL dos termos de serviço inválida. Use http ou https com um host válido, sem nome de usuário nem senha. No caminho, na consulta ou no fragmento, codifique por porcentagem espaços, caracteres não ASCII, colchetes e outros caracteres inválidos.",
 		},
 		{
 			name:       "a terms of service URL with another scheme",

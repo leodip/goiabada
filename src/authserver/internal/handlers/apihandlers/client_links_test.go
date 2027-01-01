@@ -69,7 +69,7 @@ func TestHandleClientUpdatePut_KeepsAnUnchangedLegacyLink(t *testing.T) {
 	assert.Equal(t, privacy, response.Client.PrivacyPolicyURL)
 	assert.Equal(t, terms, response.Client.TermsOfServiceURL)
 
-	const guidance = " Use http or https with a host and no user name or password. Percent-encode spaces, non-ASCII text and brackets outside IPv6 addresses."
+	const guidance = " Use http or https with a valid host and no user name or password. Percent-encode spaces, non-ASCII text, brackets and other invalid characters in the path, query or fragment."
 	assert.Equal(t, []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Invalid website URL." + guidance}}, response.Client.WebsiteURLProblems)
 	assert.Equal(t, []api.URIProblemResponse{{Rule: "invalid_syntax", Message: "Invalid privacy policy URL." + guidance}}, response.Client.PrivacyPolicyURLProblems)
 	assert.Equal(t, []api.URIProblemResponse{{Rule: "userinfo", Message: "Invalid terms of service URL." + guidance}}, response.Client.TermsOfServiceURLProblems)
