@@ -13,7 +13,7 @@
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.5.1",
     "@astrojs/starlight": "^0.43.4",
-    "astro": "^7.5.4",
+    "astro": "^7.5.5",
     "hast-util-from-html": "^2.1.0",
     "hast-util-select": "^7.0.0",
     "hast-util-to-mdast": "^10.1.4",
