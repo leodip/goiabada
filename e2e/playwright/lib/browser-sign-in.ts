@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { env } from "./environment";
+import { waitForAutofocus } from "./focus";
 
 // The redirect URI the tests register on their clients. Nothing answers there (nginx says 404), which
 // is all a test needs: the code arrives in the address.
@@ -54,6 +55,8 @@ export async function openSignIn(
 
 // Fills and submits the auth server's password form.
 export async function submitPassword(page: Page, email: string, password: string) {
+  await expect(page.locator('input[name="email"]')).toBeVisible();
+  await waitForAutofocus(page);
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();

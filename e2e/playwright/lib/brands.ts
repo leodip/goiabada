@@ -7,6 +7,7 @@
 import { type APIRequestContext, expect, type Locator, type Page } from "@playwright/test";
 import { confirmDialog, grantClientPermission, readClientSecret } from "./admin-console";
 import { env } from "./environment";
+import { waitForAutofocus } from "./focus";
 import { solidPng } from "./images";
 import type { TestClient } from "./fixtures";
 import { clientCredentialsToken, errorCodeOr } from "./oauth";
@@ -81,6 +82,12 @@ export async function brandIdFromList(page: Page, name: string): Promise<number>
   const brand = (await listBrands(page)).find((listed) => listed.name === name);
   if (!brand) throw new Error(`no brand named ${name} on the list`);
   return brand.id;
+}
+
+// Opens the New brand page, in the given language if there is one, ready to type in.
+export async function openNewBrandPage(page: Page, locale?: string) {
+  await page.goto(locale ? `${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}` : newBrandUrl);
+  await waitForAutofocus(page);
 }
 
 // Fills the brand form on the page as it stands, the new one or a brand's own.
@@ -229,7 +236,7 @@ export function appearanceSwatchFills(page: Page): Promise<Record<string, { canv
 
 // Fills and submits the new brand form, leaving the page wherever the console answers.
 export async function submitNewBrand(page: Page, values: BrandValues) {
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await fillBrandForm(page, values);
   await page.locator("#btnCreate").click();
 }
@@ -973,7 +980,7 @@ export async function withCustomBrand(
   body: (brand: { id: number; name: string }) => Promise<void>,
 ) {
   const name = uniqueIdentifier("brand");
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await fillBrandForm(page, { name });
   await fillPalette(page, palette);
   await fillBrandForm(page, { appearance });

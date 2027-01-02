@@ -43,7 +43,8 @@ export class CspViolationWatcher {
   // have queued, as settle() does: a closed page's queued violation is lost. What a page reports
   // after that, while the context closes, is not counted: under the suite's screenshot option
   // Playwright then screenshots each page, and in WebKit that adds a <style> element to the page
-  // (to restart its animations), which the servers' style-src refuses.
+  // (to restart its animations), which the servers' style-src refuses. The pages still open when a
+  // test fails are screenshotted at once, before their context closes: see expectNone.
   //
   // javaScriptEnabled: as the context was made. A context that runs no script runs no listener and
   // refuses no script, so it has nothing to report, and its pages never answer an evaluate: it is
@@ -101,8 +102,13 @@ export class CspViolationWatcher {
     await settlePages([...this.watched].flatMap((context) => context.pages()));
   }
 
-  expectNone(): void {
-    expect(this.found, "pages of the auth server or the admin console reported Content-Security-Policy violations").toEqual([]);
+  // screenshotInWebKit: whether Playwright has just screenshotted the pages still open in WebKit, as it
+  // does when a test fails. The <style> element that adds (see watch) is reported exactly as one the
+  // server sent would be, so neither counts then: a page's own still fails in Chromium, which runs
+  // every spec, and in a test that passes.
+  expectNone({ screenshotInWebKit = false } = {}): void {
+    const found = screenshotInWebKit ? this.found.filter((line) => !line.endsWith(": style-src-elem blocked inline")) : this.found;
+    expect(found, "pages of the auth server or the admin console reported Content-Security-Policy violations").toEqual([]);
   }
 }
 
@@ -142,7 +148,7 @@ export const test = base.extend<{ cspWatcher: CspViolationWatcher }, { cspWatche
   // The origins whose pages must report no violation: none unless a test object says.
   cspWatchedOrigins: [[], { option: true, scope: "worker" }],
   cspWatcher: [
-    async ({ browser, cspWatchedOrigins, javaScriptEnabled }, use) => {
+    async ({ browser, browserName, cspWatchedOrigins, javaScriptEnabled }, use, testInfo) => {
       const watcher = new CspViolationWatcher(cspWatchedOrigins);
       const stop = watchNewContexts(browser, watcher, javaScriptEnabled);
       try {
@@ -152,7 +158,7 @@ export const test = base.extend<{ cspWatcher: CspViolationWatcher }, { cspWatche
       }
       // The contexts a test made and left open.
       await watcher.settle();
-      watcher.expectNone();
+      watcher.expectNone({ screenshotInWebKit: browserName === "webkit" && testInfo.status !== testInfo.expectedStatus });
     },
     { auto: true },
   ],

@@ -11,7 +11,7 @@
 // the auth server's origin, are font.system.ts's.
 import type { Browser, Page } from "@playwright/test";
 import { setClientBrand } from "../../../lib/admin-console";
-import { type BrandSlot, brandIdFromList, deleteBrand, fillBrandForm, kitFiles, listBrands, newBrandUrl, uploadInEditor } from "../../../lib/brands";
+import { type BrandSlot, brandIdFromList, deleteBrand, fillBrandForm, kitFiles, listBrands, openNewBrandPage, uploadInEditor } from "../../../lib/brands";
 import { openSignIn } from "../../../lib/browser-sign-in";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
 import { browserSignInClient } from "../../../lib/test-clients";
@@ -34,7 +34,7 @@ async function openPasswordStep(browser: Browser, client: TestClient) {
 // Creates a brand in the editor with these files uploaded at their fields and the font uploaded,
 // gives it to client, and answers its id.
 async function brandWith(page: Page, client: TestClient, name: string, files: BrandSlot[]) {
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await fillBrandForm(page, { name, appearance: "auto", theme: "plum", font: "uploaded" });
   const urls: Record<string, string> = {};
   for (const slot of files) {

@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import "./lane-names";
 
 const stateDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.state");
 const fromProcess = process.env.E2E_ENVIRONMENT === "process";

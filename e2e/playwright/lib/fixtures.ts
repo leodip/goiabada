@@ -35,7 +35,7 @@ import {
 import { CspViolationWatcher, expect, test as base } from "./csp-violations";
 import { env } from "./environment";
 import { adminStorageState } from "./paths";
-import { uniqueIdentifier } from "./unique";
+import { testPrefix, uniqueIdentifier } from "./unique";
 
 export interface TestClient {
   id: number;
@@ -104,8 +104,10 @@ interface Fixtures {
   };
   users: {
     // Creates a user with a password set now, so no link is mailed: a random one unless given; with the
-    // email verified when asked, which mail such as a password reset is only ever sent to.
-    create(options?: { emailVerified?: boolean; password?: string }): Promise<TestUser>;
+    // email verified when asked, which mail such as a password reset is only ever sent to. The address
+    // is a fresh one unless given, which a test that searches for several users by a part they share
+    // does, starting it with uniqueIdentifier() as every test's names do.
+    create(options?: { email?: string; emailVerified?: boolean; password?: string }): Promise<TestUser>;
   };
 }
 
@@ -257,8 +259,12 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     const page = await context.newPage();
 
     await use({
-      async create({ emailVerified = false, password = randomBytes(18).toString("base64url") } = {}) {
-        const email = `${uniqueIdentifier("u")}@example.com`;
+      async create({
+        email = `${uniqueIdentifier("u")}@example.com`,
+        emailVerified = false,
+        password = randomBytes(18).toString("base64url"),
+      } = {}) {
+        if (!email.startsWith(testPrefix)) throw new Error(`${email} must start with ${testPrefix}, which the sweep finds leftovers by`);
         await submitNewUser(page, { email, givenName: "Playwright", familyName: "Tester", password, emailVerified });
         await expect(page).toHaveURL(/\/admin\/users\/\d+\/details/);
         const id = Number(page.url().match(/\/admin\/users\/(\d+)\/details/)![1]);

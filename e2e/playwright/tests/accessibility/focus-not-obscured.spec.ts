@@ -12,7 +12,7 @@
 // in part, with the focus on its neighbour, then moves the focus onto it by keyboard.
 import type { Locator, Page } from "@playwright/test";
 import { clientUrl, userUrl } from "../../lib/admin-console";
-import { newBrandUrl } from "../../lib/brands";
+import { openNewBrandPage } from "../../lib/brands";
 import { expect, test } from "../../lib/fixtures";
 import { expectFocused, expectWhollyBelowHeader, expectWhollyInView } from "../../lib/focus";
 import { uniqueIdentifier } from "../../lib/unique";
@@ -113,7 +113,7 @@ test("on a client's settings, a long form, Shift+Tab and Tab onto a field under 
 });
 
 test("on a refused long form, a one-line field and its message come back wholly in view", async ({ page }) => {
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await page.locator("#name").fill(uniqueIdentifier("brand"));
   await page.locator("#supportEmail").fill("not an address");
   await page.locator("#btnCreate").click();

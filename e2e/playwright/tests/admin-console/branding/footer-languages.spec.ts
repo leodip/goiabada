@@ -20,6 +20,7 @@ import {
   footerLanguageStatus,
   footerLanguagesGroup,
   newBrandUrl,
+  openNewBrandPage,
   shownFooterLanguages,
 } from "../../../lib/brands";
 import { expect, test } from "../../../lib/fixtures";
@@ -29,7 +30,7 @@ import { uniqueIdentifier } from "../../../lib/unique";
 test("adding from the picker shows only the chosen rows in built-in order, refuses an empty Add, and hides the picker once every language is shown", async ({
   page,
 }) => {
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await expect(page.locator(".brand-editor > form details")).toHaveCount(0);
 
   const select = footerLanguageSelect(page, 0);
@@ -110,7 +111,7 @@ test("adding from the picker shows only the chosen rows in built-in order, refus
 test("focus lands on the new input after Add and moves to the next, previous or picker control after Remove, announcing the removal", async ({
   page,
 }) => {
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   const status = footerLanguageStatus(page, 0);
 
   for (const [tag, value] of [["de", "Datenschutz"], ["fr", "Confidentialité"], ["pt-BR", "Privacidade"]] as const) {
@@ -159,7 +160,7 @@ test("focus lands on the new input after Add and moves to the next, previous or 
 });
 
 test("the whole per-language label control works by keyboard alone", async ({ page }) => {
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   const select = footerLanguageSelect(page, 0);
   const addBtn = footerLanguageAddButton(page, 0);
   const error = page.locator("#footerLinks-0-addLanguage-error");
@@ -239,7 +240,7 @@ test("the whole per-language label control works by keyboard alone", async ({ pa
 
 test("removing a refused language row clears its refusal, keeps the hint, and lets it be added back clean", async ({ page }) => {
   const name = uniqueIdentifier("brand");
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await fillBrandForm(page, { name });
   await fillBrandFooter(page, {
     footerLinks: [
@@ -293,7 +294,7 @@ test("removing a refused language row clears its refusal, keeps the hint, and le
 test("after leaving the page and coming Back, each language a label was restored into is shown again and has left the picker", async ({
   page,
 }) => {
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await addFooterLanguage(page, 0, "de");
   await page.locator("#footerLinks-0-labels-de").fill("Datenschutz");
   await addFooterLanguage(page, 0, "pt-BR");
@@ -355,7 +356,7 @@ test("when the browser restores a hidden language input on Back, the script show
     await route.fulfill({ response, body: updated });
   });
 
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await addFooterLanguage(page, 0, "de");
   await page.locator("#footerLinks-0-labels-de").fill("Datenschutz");
   await addFooterLanguage(page, 0, "pt-BR");

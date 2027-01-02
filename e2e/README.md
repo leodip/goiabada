@@ -357,10 +357,13 @@ rules, which is what lets the suite run again and again without a reset:
 
 - **It creates what it needs under a unique name** (`e2e-<kind>-<random>`, `lib/unique.ts`) through a
   fixture that removes it afterwards, pass or fail (`clients`, `resources`, `groups`, `roles`, `legalDocuments`
-  and `users` in `lib/fixtures.ts`). A legal document that was published can't be deleted, so the
-  fixture retires it. The console hides retired documents by default. Choose **Show retired documents**
-  under **Legal documents** to see them. The setup step (`tests/admin.setup.ts`) sweeps leftovers
-  with that prefix after a crash and leaves retired documents alone.
+  and `users` in `lib/fixtures.ts`). The fixtures' removals share a time limit of their own, so they
+  also run after a test that timed out, where a `finally` in the test is cut off and hides what
+  stalled. When that limit runs out too, something can be left behind: the setup step
+  (`tests/admin.setup.ts`) sweeps leftovers with that prefix before the next run. A legal document
+  that was published can't be deleted, so the fixture retires it, and the sweep leaves retired
+  documents alone. The console hides retired documents by default. Choose **Show retired documents**
+  under **Legal documents** to see them.
 - **It changes nothing global**: no settings, and the system client and the system resource
   (`authserver`) are only read; a test reaching their save answers Cancel to the confirmation. A
   legal document it publishes applies to selected apps, clients of its own, set before it is
@@ -375,6 +378,10 @@ rules, which is what lets the suite run again and again without a reset:
   and `recover --register-admin-console-uris` (`infra/register-admin-console-uris.sh`) on the target
   host first.
 - **It never depends on what another test did**, or on counts or order.
+- **It waits for a page's autofocus before typing in several of its fields**, with `waitForAutofocus`
+  (`lib/focus.ts`), which the helpers that submit a form call themselves; a new brand's page opens with
+  `openNewBrandPage` (`lib/brands.ts`), which does too. WebKit can move the focus back to the autofocus
+  field after the test has gone on to the next one, whose text then lands in the wrong field.
 - **Users other than the administrator sign in through the browser** where the subject needs it
   (`lib/console-user.ts`, `lib/browser-sign-in.ts`), always from an empty browser state: inside a test,
   `browser.newContext()` starts from the test's options, which carry the administrator's session.

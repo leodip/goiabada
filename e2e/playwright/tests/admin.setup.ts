@@ -1,15 +1,15 @@
 // Runs before every other test: sweeps what earlier runs that stopped half way may have left behind.
-import type { Page } from "@playwright/test";
 import {
   deleteClient,
   deleteGroup,
   deleteResource,
   deleteRole,
-  deleteUser,
   idFromListLink,
+  leftoversOn,
   legalDocumentIdFrom,
   putAwayLegalDocument,
   signInAsAdmin,
+  sweepUsers,
 } from "../lib/admin-console";
 import { deleteBrand, listBrands } from "../lib/brands";
 import { env } from "../lib/environment";
@@ -19,14 +19,6 @@ import { testPrefix } from "../lib/unique";
 
 // The setup signs the administrator in for itself, from an empty browser, not with a worker's session.
 setup.use({ storageState: { cookies: [], origins: [] } });
-
-// The names a list page links to that the tests made: each row's identifier or email is a link.
-async function leftoversOn(page: Page, listUrl: string): Promise<string[]> {
-  await page.goto(listUrl);
-  return (await page.getByRole("table").getByRole("link").allInnerTexts())
-    .map((text) => text.trim())
-    .filter((text) => text.startsWith(testPrefix));
-}
 
 setup("sweep what earlier runs left", async ({ page }, testInfo) => {
   await signInAsAdmin(page);
@@ -72,9 +64,5 @@ setup("sweep what earlier runs left", async ({ page }, testInfo) => {
   for (const brand of (await listBrands(page)).filter((listed) => listed.name.startsWith(testPrefix))) {
     await deleteBrand(page, brand.id);
   }
-  // The users list is paged; a search narrows it to the test users, a page at a time.
-  const users = `${env.adminUrl}/admin/users?query=${testPrefix}`;
-  for (let emails = await leftoversOn(page, users); emails.length > 0; emails = await leftoversOn(page, users)) {
-    for (const email of emails) await deleteUser(page, await idFromListLink(page, users, email));
-  }
+  await sweepUsers(page);
 });

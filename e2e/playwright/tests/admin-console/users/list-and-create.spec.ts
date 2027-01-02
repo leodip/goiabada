@@ -67,37 +67,27 @@ test("the search box finds a user, whose pages lead back to the search, and Clea
   await expect(search).toHaveValue("");
 });
 
-test("a search matching more than a page of users is paged, and the pager keeps the search", async ({ page }) => {
-  // Eleven users, one more than a page holds, sharing a token in their addresses: created by hand to
-  // choose those addresses, and deleted below.
+test("a search matching more than a page of users is paged, and the pager keeps the search", async ({ page, users }) => {
+  // Eleven users, one more than a page holds, sharing a token in their addresses.
   test.slow();
   const token = uniqueIdentifier("u");
-  const ids: number[] = [];
-  try {
-    for (let i = 0; i < 11; i++) {
-      await submitNewUser(page, { email: `${token}-${i}@example.com`, password: "a-good-password" });
-      await expect(page).toHaveURL(/\/admin\/users\/\d+\/details/);
-      ids.push(Number(page.url().match(/\/admin\/users\/(\d+)\/details/)![1]));
-    }
+  for (let i = 0; i < 11; i++) await users.create({ email: `${token}-${i}@example.com` });
 
-    await page.goto(`${list}?query=${token}`);
-    const rows = page.locator("#usersTable tbody tr");
-    const pager = page.getByRole("navigation", { name: "Pagination" });
-    await expect(rows).toHaveCount(10);
-    await expect(pager.getByRole("link", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(pager.getByRole("link", { name: "Previous page" })).toHaveCount(0);
+  await page.goto(`${list}?query=${token}`);
+  const rows = page.locator("#usersTable tbody tr");
+  const pager = page.getByRole("navigation", { name: "Pagination" });
+  await expect(rows).toHaveCount(10);
+  await expect(pager.getByRole("link", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(pager.getByRole("link", { name: "Previous page" })).toHaveCount(0);
 
-    await pager.getByRole("link", { name: "Next page" }).click();
-    await expect(page).toHaveURL((url) => url.searchParams.get("page") === "2" && url.searchParams.get("query") === token);
-    await expect(rows).toHaveCount(1);
-    await expect(pager.getByRole("link", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(pager.getByRole("link", { name: "Next page" })).toHaveCount(0);
+  await pager.getByRole("link", { name: "Next page" }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("page") === "2" && url.searchParams.get("query") === token);
+  await expect(rows).toHaveCount(1);
+  await expect(pager.getByRole("link", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(pager.getByRole("link", { name: "Next page" })).toHaveCount(0);
 
-    await pager.getByRole("link", { name: "Previous page" }).click();
-    await expect(rows).toHaveCount(10);
-  } finally {
-    for (const id of ids) await deleteUser(page, id);
-  }
+  await pager.getByRole("link", { name: "Previous page" }).click();
+  await expect(rows).toHaveCount(10);
 });
 
 test("choosing to email a link hides the password field, and setting it now shows it again", async ({ page }) => {

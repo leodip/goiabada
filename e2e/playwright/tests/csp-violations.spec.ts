@@ -3,7 +3,7 @@
 // one watched and one not, as the auth server's is and the test app's is not. Needs no environment.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Browser } from "@playwright/test";
+import { webkit, type Browser } from "@playwright/test";
 import { CspViolationWatcher, expect, test as watched } from "../lib/csp-violations";
 
 const policy =
@@ -222,6 +222,40 @@ test("the watcher names each style, image and font the policy refuses", async ({
       `${origin}/styled: style-src-elem blocked inline`,
     ]);
   await context.close();
+});
+
+// A failed WebKit test leaves out the <style> element Playwright's screenshot adds (expectNone), and
+// must leave out nothing else. WebKit is started here because only it names no place for that element.
+test("a failed WebKit test leaves out the screenshot's style element alone", async ({ otherPort }) => {
+  const origin = `http://127.0.0.1:${otherPort}`;
+  const watcher = new CspViolationWatcher([origin]);
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext();
+    await watcher.watch(context);
+    const page = await context.newPage();
+    await page.goto(`${origin}/styled`);
+    await expect.poll(() => watcher.violations().length).toBe(5);
+
+    expect(() => watcher.expectNone()).toThrow(`${origin}/styled: style-src-elem blocked inline`);
+    let report = "";
+    try {
+      watcher.expectNone({ screenshotInWebKit: true });
+    } catch (error) {
+      report = String(error);
+    }
+    for (const kept of [
+      "font-src blocked https://fonts.invalid/remote.woff2",
+      "img-src blocked https://images.invalid/picture.png",
+      "style-src-attr blocked inline",
+      "style-src-elem blocked https://styles.invalid/page.css",
+    ]) {
+      expect(report).toContain(`${origin}/styled: ${kept}`);
+    }
+    expect(report).not.toContain("style-src-elem blocked inline");
+  } finally {
+    await browser.close();
+  }
 });
 
 // A test or a helper that closes its context or a page as soon as it is done must not lose a

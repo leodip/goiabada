@@ -2,6 +2,8 @@
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { submitPassword } from "./browser-sign-in";
 import { env } from "./environment";
+import { waitForAutofocus } from "./focus";
+import { testPrefix } from "./unique";
 
 export type ClientTab =
   | "settings"
@@ -154,6 +156,7 @@ export interface NewClient {
 // Fills and submits the new client form, leaving the page wherever the console answers.
 export async function submitNewClient(page: Page, client: NewClient) {
   await page.goto(`${env.adminUrl}/admin/clients/new`);
+  await waitForAutofocus(page);
   await page.locator('input[name="clientIdentifier"]').fill(client.identifier);
   if (client.displayName) await page.locator('input[name="displayName"]').fill(client.displayName);
   await page.locator('input[name="authorizationCodeEnabled"]').setChecked(client.authorizationCode ?? true);
@@ -297,6 +300,27 @@ export async function deleteUser(page: Page, id: number) {
   await deleteTyping(page, `${env.adminUrl}/admin/users/${id}/delete`, "email", new RegExp(`^${env.adminUrl}/admin/users/?(\\?|$)`));
 }
 
+// The names a list page links to that the tests made: each row's identifier or email is a link.
+export async function leftoversOn(page: Page, listUrl: string): Promise<string[]> {
+  await page.goto(listUrl);
+  return (await page.getByRole("table").getByRole("link").allInnerTexts())
+    .map((text) => text.trim())
+    .filter((text) => text.startsWith(testPrefix));
+}
+
+// Deletes the users tests left behind. The users list is paged; a search narrows it to the test
+// users, a page at a time.
+export async function sweepUsers(page: Page) {
+  const users = `${env.adminUrl}/admin/users?query=${testPrefix}`;
+  for (let emails = await leftoversOn(page, users); emails.length > 0; emails = await leftoversOn(page, users)) {
+    const table = page.getByRole("table");
+    const ids = await Promise.all(
+      emails.map((email) => idInRowLink(table.getByRole("link", { name: email, exact: true }), `${email} on ${users}`)),
+    );
+    for (const id of ids) await deleteUser(page, id);
+  }
+}
+
 // The database id in the link a list names a row by, its identifier or email, such as
 // /admin/resources/7/settings.
 export async function idFromListLink(page: Page, listUrl: string, text: string): Promise<number> {
@@ -321,6 +345,7 @@ export function resourceUrl(id: number, tab: ResourceTab): string {
 // Fills and submits the new resource form, leaving the page wherever the console answers.
 export async function submitNewResource(page: Page, identifier: string, description = "") {
   await page.goto(`${env.adminUrl}/admin/resources/new`);
+  await waitForAutofocus(page);
   await page.locator("#resourceIdentifier").fill(identifier);
   await page.locator('textarea[name="description"]').fill(description);
   await page.locator("#btnCreate").click();
@@ -360,6 +385,7 @@ export interface NewUser {
 // when SMTP is configured; without it the password is set now.
 export async function submitNewUser(page: Page, user: NewUser) {
   await page.goto(`${env.adminUrl}/admin/users/new`);
+  await waitForAutofocus(page);
   await page.locator("#email").fill(user.email);
   await page.locator('input[name="emailVerified"]').setChecked(user.emailVerified ?? false);
   await page.locator("#givenName").fill(user.givenName ?? "");
@@ -423,6 +449,7 @@ export interface NewGroup {
 // switches start on, as the form opens.
 export async function submitNewGroup(page: Page, group: NewGroup) {
   await page.goto(`${env.adminUrl}/admin/groups/new`);
+  await waitForAutofocus(page);
   await page.locator("#groupIdentifier").fill(group.identifier);
   await page.locator('textarea[name="description"]').fill(group.description ?? "");
   await page.locator('input[name="includeInAccessToken"]').setChecked(group.includeInAccessToken ?? true);
@@ -489,6 +516,7 @@ export interface NewRole {
 // preset is given, its suggested description is kept unless description is explicitly provided.
 export async function submitNewRole(page: Page, role: NewRole) {
   await page.goto(`${env.adminUrl}/admin/roles/new`);
+  await waitForAutofocus(page);
   if (role.preset) {
     await page.locator(`input[name="preset"][value="${role.preset}"]`).check();
   }
@@ -658,6 +686,7 @@ export interface NewLegalDocument {
 // kind is chosen unless one is given, as the form opens.
 export async function submitNewLegalDocument(page: Page, doc: NewLegalDocument) {
   await page.goto(`${env.adminUrl}/admin/legal-documents/new`);
+  await waitForAutofocus(page);
   if (doc.kind) await page.locator(doc.kind === "must_accept" ? "#kindMustAccept" : "#kindForInformation").check();
   await page.locator("#title").fill(doc.title);
   if (doc.shortName !== undefined) await page.locator("#shortName").fill(doc.shortName);

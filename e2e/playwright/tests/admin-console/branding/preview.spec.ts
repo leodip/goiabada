@@ -46,6 +46,7 @@ import {
   footerLanguageRemoveButton,
   kitFiles,
   newBrandUrl,
+  openNewBrandPage,
   paletteField,
   paletteTokens,
   paletteWarningItems,
@@ -166,7 +167,7 @@ const notes = {
 // transition is caught half way.
 async function openNewBrand(page: Page, colorScheme: PreviewMode) {
   await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-  await page.goto(newBrandUrl);
+  await openNewBrandPage(page);
   await expect(page.locator("#appearance-auto")).toBeChecked();
   await expect(page.locator("#theme-blueberry")).toBeChecked();
 }
@@ -749,7 +750,7 @@ for (const viewport of desktops) {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const locale of locales) {
-      await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
+      await openNewBrandPage(page, locale);
       await expectWholePreviewOnScreen(page, viewport, locale);
     }
   });
@@ -764,7 +765,7 @@ for (const viewport of desktops) {
       async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
+        await openNewBrandPage(page, locale);
         await page.locator("#theme-custom").check();
         for (const mode of ["basic", "advanced"] as const) {
           await page.locator(`#paletteMode-${mode}`).check();
@@ -786,7 +787,7 @@ for (const viewport of desktops) {
       async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: locale })}`);
+        await openNewBrandPage(page, locale);
         await fillBrandFooter(page, fullFooterFor(locale));
         await expect
           .poll(async () => (await sampleFooter(previewSample(page, "light"))).links, `the sample's links (${locale})`)
@@ -801,7 +802,7 @@ for (const viewport of desktops) {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: "reduce" });
     const name = uniqueIdentifier("brand");
-    await page.goto(newBrandUrl);
+    await openNewBrandPage(page);
     await fillBrandForm(page, { name, font: "uploaded", hideAppName: false });
     await uploadKit(page, ["logo", "darkLogo", "background", "regularFont"]);
     await page.locator("#btnCreate").click();
@@ -899,7 +900,7 @@ test("the sample draws each mode's logo, the background at each fit and the uplo
 // brand has a background image, whatever its fit, and gone again once nothing is left in it.
 test("the sample draws the footer as its fields are typed, each label in the page's language, on a panel over a background image", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  await page.goto(`${newBrandUrl}?${new URLSearchParams({ ui_locales: "de" })}`);
+  await openNewBrandPage(page, "de");
   await expectPreviewDrawn(page);
   await page.waitForLoadState("load");
   const light = previewSample(page, "light");

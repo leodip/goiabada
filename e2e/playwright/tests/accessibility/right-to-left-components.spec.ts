@@ -3,7 +3,7 @@
 // it reads right to left (#667). The walk of every page at a phone's width is the Arabic row's of
 // the translations walk (lib/translations.ts), in Chromium.
 import type { Locator, Page } from "@playwright/test";
-import { clientUrl, deleteUser, submitNewUser, userUrl } from "../../lib/admin-console";
+import { clientUrl, userUrl } from "../../lib/admin-console";
 import { env } from "../../lib/environment";
 import { expect, test as base } from "../../lib/fixtures";
 import { twoTonePng } from "../../lib/images";
@@ -24,7 +24,9 @@ const test = base.extend<{ arabic: Page }>({
 
 // A box's edges, in CSS pixels from the window's left.
 async function edges(locator: Locator) {
-  const box = await locator.boundingBox();
+  // With a limit of its own: an element that is not on the page is then named, not waited for until the
+  // test's time is up.
+  const box = await locator.boundingBox({ timeout: 10_000 });
   expect(box, `${locator} is drawn`).not.toBeNull();
   return { left: box!.x, right: box!.x + box!.width, top: box!.y, width: box!.width };
 }
@@ -100,60 +102,51 @@ test("the console's shell mirrors: the sidebar and its drawer at the right, the 
   expect((await edges(arabic.locator(".app-sidebar"))).left).toBeGreaterThanOrEqual(0);
 });
 
-test("the pager and a back link point the other way, and a left-to-right value reads left to right in a cell, in a stacked table and in a field", async ({ page, arabic }) => {
-  // Eleven users, one more than a page holds, sharing a token in their addresses: created by hand to
-  // choose those addresses, and deleted below.
+test("the pager and a back link point the other way, and a left-to-right value reads left to right in a cell, in a stacked table and in a field", async ({ arabic, users }) => {
+  // Eleven users, one more than a page holds, sharing a token in their addresses.
   test.slow();
   const token = uniqueIdentifier("u");
   const ids: number[] = [];
-  try {
-    for (let i = 0; i < 11; i++) {
-      await submitNewUser(page, { email: `${token}-${i}@example.com`, password: "a-good-password" });
-      await expect(page).toHaveURL(/\/admin\/users\/\d+\/details/);
-      ids.push(Number(page.url().match(/\/admin\/users\/(\d+)\/details/)![1]));
-    }
+  for (let i = 0; i < 11; i++) ids.push((await users.create({ email: `${token}-${i}@example.com` })).id);
 
-    await open(arabic, `${env.adminUrl}/admin/users?query=${token}`);
-    const pager = arabic.getByRole("navigation", { name: "التنقل بين الصفحات" });
-    const next = pager.getByRole("link", { name: "الصفحة التالية" });
-    // The next page lies to the left of the first, and its arrow points left.
-    expect((await edges(next)).right).toBeLessThanOrEqual((await edges(pager.getByRole("link", { name: "1", exact: true }))).left);
-    await expect(next.locator("svg")).toHaveCSS("transform", mirrored);
-    await expect(pager.locator('[aria-disabled="true"] svg')).toHaveCSS("transform", mirrored);
+  await open(arabic, `${env.adminUrl}/admin/users?query=${token}`);
+  const pager = arabic.getByRole("navigation", { name: "التنقل بين الصفحات" });
+  const next = pager.getByRole("link", { name: "الصفحة التالية" });
+  // The next page lies to the left of the first, and its arrow points left.
+  expect((await edges(next)).right).toBeLessThanOrEqual((await edges(pager.getByRole("link", { name: "1", exact: true }))).left);
+  await expect(next.locator("svg")).toHaveCSS("transform", mirrored);
+  await expect(pager.locator('[aria-disabled="true"] svg')).toHaveCSS("transform", mirrored);
 
-    // A cell's address and subject read left to right, in a cell that follows the page.
-    const row = arabic.locator("#usersTable tbody tr").first();
-    const subject = row.locator("td.cell-mono");
-    await expect(subject).toHaveCSS("direction", "rtl");
-    await expect(subject.locator("bdi")).toHaveCSS("direction", "ltr");
-    expect(await readsLeftToRight(row.locator("td").first().locator("bdi"))).toBe(true);
-    expect(await readsLeftToRight(subject.locator("bdi"))).toBe(true);
+  // A cell's address and subject read left to right, in a cell that follows the page.
+  const row = arabic.locator("#usersTable tbody tr").first();
+  const subject = row.locator("td.cell-mono");
+  await expect(subject).toHaveCSS("direction", "rtl");
+  await expect(subject.locator("bdi")).toHaveCSS("direction", "ltr");
+  expect(await readsLeftToRight(row.locator("td").first().locator("bdi"))).toBe(true);
+  expect(await readsLeftToRight(subject.locator("bdi"))).toBe(true);
 
-    // On a phone the table stacks into cards, each line starting at the right: the card's title and
-    // its action at the right edge, and the subject still left to right.
-    await arabic.setViewportSize({ width: 320, height: 740 });
-    await open(arabic, `${env.adminUrl}/admin/users?query=${token}`);
-    const card = arabic.locator("#usersTable tbody tr").first();
-    await expect(card).toHaveCSS("display", "block");
-    for (const cell of [card.locator("td").first(), card.locator("td.cell-actions")]) {
-      expect((await edges(cell.locator("a"))).right).toBeCloseTo((await edges(cell)).right, 0);
-    }
-    expect(await readsLeftToRight(card.locator("td.cell-mono bdi"))).toBe(true);
-
-    // A record's back link: its arrow at the start, its right, pointing right.
-    await arabic.setViewportSize({ width: 1280, height: 800 });
-    await open(arabic, userUrl(ids[0], "delete"));
-    const back = arabic.locator(".page-eyebrow a");
-    await expect(back.locator("svg")).toHaveCSS("transform", mirrored);
-    expect((await edges(back.locator("svg"))).right).toBeCloseTo((await edges(back)).right, 0);
-
-    // An email field reads left to right in a form that follows the page.
-    await open(arabic, userUrl(ids[0], "email"));
-    await expect(arabic.locator("form").filter({ has: arabic.locator("#email") })).toHaveCSS("direction", "rtl");
-    await expect(arabic.locator("#email")).toHaveCSS("direction", "ltr");
-  } finally {
-    for (const id of ids) await deleteUser(page, id);
+  // On a phone the table stacks into cards, each line starting at the right: the card's title and
+  // its action at the right edge, and the subject still left to right.
+  await arabic.setViewportSize({ width: 320, height: 740 });
+  await open(arabic, `${env.adminUrl}/admin/users?query=${token}`);
+  const card = arabic.locator("#usersTable tbody tr").first();
+  await expect(card).toHaveCSS("display", "block");
+  for (const cell of [card.locator("td").first(), card.locator("td.cell-actions")]) {
+    expect((await edges(cell.locator("a"))).right).toBeCloseTo((await edges(cell)).right, 0);
   }
+  expect(await readsLeftToRight(card.locator("td.cell-mono bdi"))).toBe(true);
+
+  // A record's back link: its arrow at the start, its right, pointing right.
+  await arabic.setViewportSize({ width: 1280, height: 800 });
+  await open(arabic, userUrl(ids[0], "delete"));
+  const back = arabic.locator(".page-eyebrow a");
+  await expect(back.locator("svg")).toHaveCSS("transform", mirrored);
+  expect((await edges(back.locator("svg"))).right).toBeCloseTo((await edges(back)).right, 0);
+
+  // An email field reads left to right in a form that follows the page.
+  await open(arabic, userUrl(ids[0], "email"));
+  await expect(arabic.locator("form").filter({ has: arabic.locator("#email") })).toHaveCSS("direction", "rtl");
+  await expect(arabic.locator("#email")).toHaveCSS("direction", "ltr");
 });
 
 test("a searchable select's chevron is at its left, and its popup opens under it", async ({ arabic, users }) => {

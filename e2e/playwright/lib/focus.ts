@@ -2,7 +2,20 @@
 // its ring, and is not hidden under the console's header, which stays pinned to the top of the page
 // as it scrolls (WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum)). Axe cannot check that, since it
 // depends on where the page has scrolled to when the focus arrives.
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+// Waits until the page's autofocus field, if it has one, has the focus. A helper or a test that types
+// in several fields of a page it has just opened calls this first. WebKit gives that field the focus
+// with the first frame it draws, even when another field already has it
+// (https://bugs.webkit.org/show_bug.cgi?id=308393), and on a busy computer that frame comes after the
+// test has moved on: what it types next lands in the autofocus field, and a wrong value is saved.
+// Where something has the focus already, the autofocus has landed or the test has used the page
+// before, and there is nothing to wait for.
+export async function waitForAutofocus(page: Page) {
+  if ((await page.locator(":focus").count()) > 0) return;
+  const field = page.locator("[autofocus]").first();
+  if ((await field.count()) > 0) await expect(field).toBeFocused();
+}
 
 // The focus ring ui.css draws, a 2px outline 2px outside the control, reaches this far past its box.
 const focusRingReach = 4;
