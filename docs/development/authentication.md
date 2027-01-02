@@ -946,8 +946,9 @@ the ceremony store's save, clear and rotation read the session afresh, refuse wh
 the ceremony (ended by another request of it, or pushed out by newer ones) or is gone (signed out,
 expired, or rotated away by another request of the browser), apply only their own change to what
 they read, touching no other ceremony but, at a rotation, those carrying another user, and write on
-condition the stored row is unchanged, trying again at most three times in all when another write
-lands between. A step so refused writes nothing and answers the "no longer active" page
+condition the stored row is unchanged, trying again after a short random pause, at most ten times in
+all, when another write lands between: tabs reopened together each write the one session several
+times as they sign in. A step so refused writes nothing and answers the "no longer active" page
 (`ceremony.ErrCeremonyReplaced`), so the ceremonies the browser holds carry on. The create arm of
 `/auth/completed` asks first (`ConfirmCeremony`), before it ends a foreign session or commits a new
 one, and its rotation carries the same condition and every held ceremony. `/auth/authorize`'s add is

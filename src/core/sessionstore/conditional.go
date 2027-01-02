@@ -3,6 +3,7 @@ package sessionstore
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net/http"
 	"time"
 
@@ -10,10 +11,32 @@ import (
 )
 
 // conditionalAttempts bounds how many times a conditional write reads, applies its change and
-// writes before it gives up: the bound RunInTransaction puts on a deadlock victim, and for the
-// same reason, since each loss means another request of this browser wrote in between and a
-// browser that keeps doing so is better answered with the failure than retried forever (#579).
-const conditionalAttempts = 3
+// writes before it gives up. Each loss means another request of this browser wrote in between, and
+// a browser that keeps doing so is better answered with the failure than retried forever (#579).
+// The bound leaves room for the tabs a browser reopens at once: each signs in with several writes
+// of the one session, and any of them makes the others' comparisons lose.
+const conditionalAttempts = 10
+
+// conditionalPause is how much longer the longest pause before an attempt grows with each loss.
+const conditionalPause = 25 * time.Millisecond
+
+// pauseAfterLosses waits a random time before the next attempt, so that the requests which lost to
+// one write do not all read and write again together. It returns the context's error when the caller
+// is gone. Nothing precedes the first attempt.
+func pauseAfterLosses(ctx context.Context, losses int) error {
+	if losses == 0 {
+		return nil
+	}
+	//nolint:gosec // G404: spreads attempts in time, which no one gains by predicting
+	timer := time.NewTimer(time.Duration(rand.Int64N(int64(losses) * int64(conditionalPause))))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+	// Asked whichever came first, since both can be ready at once.
+	return errs.Wrap(ctx.Err(), "gave up on the browser session between attempts")
+}
 
 // ErrChanged is "the stored session is not the one that was read": a conditional write or
 // delete found no live row holding the expected contents, because another request wrote the
@@ -73,8 +96,8 @@ func NewConditionalStore(store *ServerSideStore, backend ConditionalBackend) (*C
 //     began with
 //  2. apply change to the values that read found, so only this caller's change is written
 //  3. write on condition the stored contents are still the ones read, and on losing to another
-//     write go back to 1, at most conditionalAttempts times in all, then read once more and fail
-//     as that read answers (see outOfAttempts)
+//     write go back to 1 after a short random pause, at most conditionalAttempts times in all,
+//     then read once more and fail as that read answers (see outOfAttempts)
 //  4. update the request's session with what was stored, and name it with a cookie as Save does
 //
 // A session the request loaded that is gone by the fresh read is not put back: the answer is
@@ -91,7 +114,10 @@ func (s *ConditionalStore) ChangeAndSave(r *http.Request, w http.ResponseWriter,
 	}
 
 	ctx := requestContext(r)
-	for attempt := 1; attempt <= conditionalAttempts; attempt++ {
+	for losses := range conditionalAttempts {
+		if err := pauseAfterLosses(ctx, losses); err != nil {
+			return err
+		}
 		record, values, err := s.freshRead(ctx, session)
 		if err != nil {
 			return err
@@ -148,7 +174,10 @@ func (s *ConditionalStore) ChangeAndRegenerate(w http.ResponseWriter, r *http.Re
 	}
 
 	ctx := requestContext(r)
-	for attempt := 1; attempt <= conditionalAttempts; attempt++ {
+	for losses := range conditionalAttempts {
+		if err := pauseAfterLosses(ctx, losses); err != nil {
+			return err
+		}
 		record, values, err := s.freshRead(ctx, session)
 		if err != nil {
 			return err

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/core/errs"
@@ -773,7 +774,7 @@ func (s *ServerSideStore) deleteSession(ctx context.Context, w http.ResponseWrit
 
 	opts := *session.Options
 	opts.MaxAge = -1
-	http.SetCookie(w, s.buildCookie(session.Name(), "", &opts))
+	setOnlyCookie(w, s.buildCookie(session.Name(), "", &opts))
 	return nil
 }
 
@@ -824,8 +825,24 @@ func (s *ServerSideStore) writeCookie(w http.ResponseWriter, session *Session, i
 	if err != nil {
 		return err
 	}
-	http.SetCookie(w, cookie)
+	setOnlyCookie(w, cookie)
 	return nil
+}
+
+// setOnlyCookie sets cookie in place of any the answer already sets under its name. A request can
+// write the session more than once, such as a sign-in that rotates the identifier for a session it
+// then finds gone and rotates again for a new one, and only the last names a stored row. RFC 6265
+// section 4.1.1: a server SHOULD NOT send two Set-Cookie fields of one name in one response.
+func setOnlyCookie(w http.ResponseWriter, cookie *http.Cookie) {
+	const field = "Set-Cookie"
+	earlier := w.Header().Values(field)
+	w.Header().Del(field)
+	for _, line := range earlier {
+		if !strings.HasPrefix(line, cookie.Name+"=") {
+			w.Header().Add(field, line)
+		}
+	}
+	http.SetCookie(w, cookie)
 }
 
 // sessionCookie is the cookie naming id, sealed, with session's options and maxAge.

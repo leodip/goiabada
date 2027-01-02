@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -218,32 +219,81 @@ func TestConditionalStore_ChangeAndSaveThatLosesOnceTriesAgain(t *testing.T) {
 	assert.Len(t, w.Result().Cookies(), 1)
 }
 
-// The retry is bounded: three attempts, then the failure, with nothing of this request's written
+// The retry is bounded: ten attempts, then the failure, with nothing of this request's written
 // and no cookie.
-func TestConditionalStore_ChangeAndSaveGivesUpAfterThreeAttempts(t *testing.T) {
-	backend := newFakeBackend()
-	store := newConditionalTestStore(backend)
-	cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
-	id := decodeCookieID(t, store.ServerSideStore, cookie)
+func TestConditionalStore_ChangeAndSaveGivesUpAfterTenAttempts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		backend := newFakeBackend()
+		store := newConditionalTestStore(backend)
+		cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
+		id := decodeCookieID(t, store.ServerSideStore, cookie)
 
-	req, session := loadedRequest(t, store, cookie)
-	writes := 0
-	backend.beforeConditional = func(string) {
-		writes++
-		anotherRequestWrites(t, store, cookie, "counter", writes)
-	}
+		req, session := loadedRequest(t, store, cookie)
+		writes := 0
+		backend.beforeConditional = func(string) {
+			writes++
+			anotherRequestWrites(t, store, cookie, "counter", writes)
+		}
 
-	w := httptest.NewRecorder()
-	err := store.ChangeAndSave(req, w, session, set("locale", "pt-BR"))
+		w := httptest.NewRecorder()
+		err := store.ChangeAndSave(req, w, session, set("locale", "pt-BR"))
 
-	require.ErrorIs(t, err, ErrChanged)
-	assert.Equal(t, 3, backend.conditionalUpdates)
-	assert.NotContains(t, storedValues(t, store, backend, id), "locale")
-	assert.Empty(t, w.Result().Cookies())
+		require.ErrorIs(t, err, ErrChanged)
+		assert.Equal(t, 10, backend.conditionalUpdates)
+		assert.NotContains(t, storedValues(t, store, backend, id), "locale")
+		assert.Empty(t, w.Result().Cookies())
+
+		// Nine pauses, the longest allowed 25 ms more after each loss.
+		waited := time.Since(started)
+		assert.Positive(t, waited)
+		assert.Less(t, waited, 1125*time.Millisecond)
+	})
 }
 
-// losesLastTo is the interleaving the bound must not misread: two unrelated writes win the first
-// two comparisons, and then last wins the third. The change refuses any session not holding
+// A caller that leaves while the write waits to try again ends it there, in the middle of its pause,
+// with nothing written and no cookie.
+func TestConditionalStore_AWriteWaitingToTryAgainStopsWithItsCaller(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		backend := newFakeBackend()
+		store := newConditionalTestStore(backend)
+		cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
+		id := decodeCookieID(t, store.ServerSideStore, cookie)
+
+		req, session := loadedRequest(t, store, cookie)
+		writes := 0
+		backend.beforeConditional = func(string) {
+			writes++
+			anotherRequestWrites(t, store, cookie, "counter", writes)
+		}
+
+		// Only the pauses take time here, so the caller leaves during one of them: the nine together
+		// are far longer than this.
+		const patience = time.Millisecond
+		ctx, cancel := context.WithTimeout(req.Context(), patience)
+		defer cancel()
+		started := time.Now()
+		w := httptest.NewRecorder()
+		err := store.ChangeAndSave(req.WithContext(ctx), w, session, set("locale", "pt-BR"))
+
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, patience, time.Since(started), "it does not wait its pause out")
+		assert.Less(t, backend.conditionalUpdates, 10)
+		assert.NotContains(t, storedValues(t, store, backend, id), "locale")
+		assert.Empty(t, w.Result().Cookies())
+	})
+}
+
+// A caller that has already left gets no further attempt, however short the pause drawn.
+func TestPauseAfterLosses_ACallerAlreadyGone(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorIs(t, pauseAfterLosses(ctx, 1), context.Canceled)
+	require.NoError(t, pauseAfterLosses(ctx, 0), "nothing precedes the first attempt")
+}
+
+// losesLastTo is the interleaving the bound must not misread: unrelated writes win every comparison
+// but the last, and then last wins that one. The change refuses any session not holding
 // ceremony A, as a ceremony's writes do.
 type losesLastTo struct {
 	name string
@@ -279,32 +329,70 @@ var lastLosses = []losesLastTo{
 func TestConditionalStore_ChangeAndSaveThatLosesLastAnswersWhatWon(t *testing.T) {
 	for _, tc := range lastLosses {
 		t.Run(tc.name, func(t *testing.T) {
-			backend := newFakeBackend()
-			store := newConditionalTestStore(backend)
-			cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
-			id := decodeCookieID(t, store.ServerSideStore, cookie)
+			synctest.Test(t, func(t *testing.T) {
+				backend := newFakeBackend()
+				store := newConditionalTestStore(backend)
+				cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
+				id := decodeCookieID(t, store.ServerSideStore, cookie)
 
-			req, session := loadedRequest(t, store, cookie)
-			attempt := 0
-			backend.beforeConditional = func(string) {
-				attempt++
-				if attempt == conditionalAttempts {
-					tc.last(t, store, backend, cookie, id)
-					return
+				req, session := loadedRequest(t, store, cookie)
+				attempt := 0
+				backend.beforeConditional = func(string) {
+					attempt++
+					if attempt == conditionalAttempts {
+						tc.last(t, store, backend, cookie, id)
+						return
+					}
+					anotherRequestWrites(t, store, cookie, "counter", attempt)
 				}
-				anotherRequestWrites(t, store, cookie, "counter", attempt)
-			}
 
-			w := httptest.NewRecorder()
-			err := store.ChangeAndSave(req, w, session, onlyWhileCeremonyA("locale", "pt-BR"))
+				w := httptest.NewRecorder()
+				err := store.ChangeAndSave(req, w, session, onlyWhileCeremonyA("locale", "pt-BR"))
 
-			require.ErrorIs(t, err, tc.want)
-			require.NotErrorIs(t, err, ErrChanged)
-			assert.Equal(t, conditionalAttempts, backend.conditionalUpdates)
-			if _, stored := backend.rows[id]; stored {
-				assert.NotContains(t, storedValues(t, store, backend, id), "locale")
-			}
-			assert.Empty(t, w.Result().Cookies())
+				require.ErrorIs(t, err, tc.want)
+				require.NotErrorIs(t, err, ErrChanged)
+				assert.Equal(t, conditionalAttempts, backend.conditionalUpdates)
+				if _, stored := backend.rows[id]; stored {
+					assert.NotContains(t, storedValues(t, store, backend, id), "locale")
+				}
+				assert.Empty(t, w.Result().Cookies())
+			})
+		})
+	}
+}
+
+// Several tabs of one browser signing in at the same moment write one session, each write making the
+// others' comparisons lose. A write that loses to each step of four other tabs lands all the same.
+func TestConditionalStore_AWriteThatLosesToOtherTabsSigningInLands(t *testing.T) {
+	const otherTabsWrites = 8
+	for name, change := range map[string]func(*ConditionalStore, http.ResponseWriter, *http.Request, *Session) error{
+		"save": func(store *ConditionalStore, w http.ResponseWriter, r *http.Request, session *Session) error {
+			return store.ChangeAndSave(r, w, session, set("locale", "pt-BR"))
+		},
+		"rotation": func(store *ConditionalStore, w http.ResponseWriter, r *http.Request, session *Session) error {
+			return store.ChangeAndRegenerate(w, r, session, set("locale", "pt-BR"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				backend := newFakeBackend()
+				store := newConditionalTestStore(backend)
+				cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
+
+				req, session := loadedRequest(t, store, cookie)
+				writes := 0
+				backend.beforeConditional = func(string) {
+					if writes < otherTabsWrites {
+						writes++
+						anotherRequestWrites(t, store, cookie, "counter", writes)
+					}
+				}
+
+				require.NoError(t, change(store, httptest.NewRecorder(), req, session))
+				stored := storedValues(t, store, backend, session.ID)
+				assert.Equal(t, "pt-BR", stored["locale"])
+				assert.EqualValues(t, otherTabsWrites, stored["counter"], "the other tabs' writes are kept")
+			})
 		})
 	}
 }
@@ -431,6 +519,25 @@ func TestConditionalStore_ChangeAndRegenerateMovesTheFreshValuesToANewIdentifier
 	assert.False(t, session.IsNew)
 }
 
+// A request that rotates twice, as a sign-in does when the session it rotated for turns out to be
+// gone, tells the browser one identifier, the last, and leaves the answer's other cookies alone.
+func TestConditionalStore_TwoRotationsInOneAnswerSetOneCookie(t *testing.T) {
+	backend := newFakeBackend()
+	store := newConditionalTestStore(backend)
+	req, session := loadedRequest(t, store, saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"}))
+
+	w := httptest.NewRecorder()
+	http.SetCookie(w, &http.Cookie{Name: "another", Value: "kept"})
+	require.NoError(t, store.ChangeAndRegenerate(w, req, session, set("step", 1)))
+	require.NoError(t, store.ChangeAndRegenerate(w, req, session, set("step", 2)))
+
+	cookies := w.Result().Cookies()
+	require.Len(t, cookies, 2)
+	assert.Equal(t, "another", cookies[0].Name)
+	assert.Equal(t, session.ID, decodeCookieID(t, store.ServerSideStore, cookies[1]))
+	assert.Equal(t, map[string]any{"ceremony": "A", "step": 2}, storedValues(t, store, backend, session.ID))
+}
+
 // The old row written between the fresh read and its removal: it is kept, the new row built from
 // the stale read is removed, and the attempt repeated from a fresh read.
 func TestConditionalStore_ChangeAndRegenerateThatLosesRemovesItsNewRowAndTriesAgain(t *testing.T) {
@@ -509,64 +616,74 @@ func TestConditionalStore_ChangeAndRegenerateRefusedCreatesNothing(t *testing.T)
 	assert.Empty(t, w.Result().Cookies())
 }
 
-// Losing three times gives up with the old row as the other request left it, no new row
+// Losing ten times gives up with the old row as the other request left it, no new row
 // standing, and no cookie.
-func TestConditionalStore_ChangeAndRegenerateGivesUpAfterThreeAttempts(t *testing.T) {
-	backend := newFakeBackend()
-	store := newConditionalTestStore(backend)
-	cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
-	oldID := decodeCookieID(t, store.ServerSideStore, cookie)
+func TestConditionalStore_ChangeAndRegenerateGivesUpAfterTenAttempts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		backend := newFakeBackend()
+		store := newConditionalTestStore(backend)
+		cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
+		oldID := decodeCookieID(t, store.ServerSideStore, cookie)
 
-	req, session := loadedRequest(t, store, cookie)
-	writes := 0
-	backend.beforeConditional = func(string) {
-		writes++
-		anotherRequestWrites(t, store, cookie, "counter", writes)
-	}
+		req, session := loadedRequest(t, store, cookie)
+		writes := 0
+		backend.beforeConditional = func(string) {
+			writes++
+			anotherRequestWrites(t, store, cookie, "counter", writes)
+		}
 
-	w := httptest.NewRecorder()
-	err := store.ChangeAndRegenerate(w, req, session, set("state", "password verified"))
+		w := httptest.NewRecorder()
+		err := store.ChangeAndRegenerate(w, req, session, set("state", "password verified"))
 
-	require.ErrorIs(t, err, ErrChanged)
-	assert.Equal(t, 3, backend.conditionalDeletes)
-	require.Len(t, backend.rows, 1)
-	assert.Equal(t, map[string]any{"ceremony": "A", "counter": 3}, storedValues(t, store, backend, oldID))
-	assert.Empty(t, w.Result().Cookies())
-	assert.Equal(t, oldID, session.ID)
+		require.ErrorIs(t, err, ErrChanged)
+		assert.Equal(t, 10, backend.conditionalDeletes)
+		require.Len(t, backend.rows, 1)
+		assert.Equal(t, map[string]any{"ceremony": "A", "counter": 10}, storedValues(t, store, backend, oldID))
+		assert.Empty(t, w.Result().Cookies())
+		assert.Equal(t, oldID, session.ID)
+
+		// Nine pauses, the longest allowed 25 ms more after each loss.
+		waited := time.Since(started)
+		assert.Positive(t, waited)
+		assert.Less(t, waited, 1125*time.Millisecond)
+	})
 }
 
-// The rotation's twin of ChangeAndSaveThatLosesLastAnswersWhatWon: the third losing attempt's new
+// The rotation's twin of ChangeAndSaveThatLosesLastAnswersWhatWon: the last losing attempt's new
 // row is removed as every losing one is, and then what won is answered.
 func TestConditionalStore_ChangeAndRegenerateThatLosesLastAnswersWhatWon(t *testing.T) {
 	for _, tc := range lastLosses {
 		t.Run(tc.name, func(t *testing.T) {
-			backend := newFakeBackend()
-			store := newConditionalTestStore(backend)
-			cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
-			oldID := decodeCookieID(t, store.ServerSideStore, cookie)
+			synctest.Test(t, func(t *testing.T) {
+				backend := newFakeBackend()
+				store := newConditionalTestStore(backend)
+				cookie := saveNew(t, store.ServerSideStore, map[string]any{"ceremony": "A"})
+				oldID := decodeCookieID(t, store.ServerSideStore, cookie)
 
-			req, session := loadedRequest(t, store, cookie)
-			attempt := 0
-			backend.beforeConditional = func(string) {
-				attempt++
-				if attempt == conditionalAttempts {
-					tc.last(t, store, backend, cookie, oldID)
-					return
+				req, session := loadedRequest(t, store, cookie)
+				attempt := 0
+				backend.beforeConditional = func(string) {
+					attempt++
+					if attempt == conditionalAttempts {
+						tc.last(t, store, backend, cookie, oldID)
+						return
+					}
+					anotherRequestWrites(t, store, cookie, "counter", attempt)
 				}
-				anotherRequestWrites(t, store, cookie, "counter", attempt)
-			}
 
-			w := httptest.NewRecorder()
-			err := store.ChangeAndRegenerate(w, req, session, onlyWhileCeremonyA("state", "password verified"))
+				w := httptest.NewRecorder()
+				err := store.ChangeAndRegenerate(w, req, session, onlyWhileCeremonyA("state", "password verified"))
 
-			require.ErrorIs(t, err, tc.want)
-			require.NotErrorIs(t, err, ErrChanged)
-			assert.Equal(t, conditionalAttempts, backend.conditionalDeletes)
-			for rowID := range backend.rows {
-				assert.Equal(t, oldID, rowID, "every losing attempt's new row is removed")
-			}
-			assert.Empty(t, w.Result().Cookies())
-			assert.Equal(t, oldID, session.ID)
+				require.ErrorIs(t, err, tc.want)
+				require.NotErrorIs(t, err, ErrChanged)
+				assert.Equal(t, conditionalAttempts, backend.conditionalDeletes)
+				for rowID := range backend.rows {
+					assert.Equal(t, oldID, rowID, "every losing attempt's new row is removed")
+				}
+				assert.Empty(t, w.Result().Cookies())
+				assert.Equal(t, oldID, session.ID)
+			})
 		})
 	}
 }
