@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/stretchr/testify/require"
@@ -274,8 +275,6 @@ func TestSignIn_OneUsersConcurrentSignInsTakeTurns(t *testing.T) {
 		t.Fatal("the first sign-in never reached its hold point")
 	}
 
-	// On SQL Server the sign-in's read of the user, before its transaction, is what waits: it meets
-	// the same row lock.
 	secondDB := &sessionWriteRecorder{txAttemptCounter: txAttemptCounter{Database: other}}
 	second := goBlocked(t, "the same user's second sign-in", firstDB.heldTx, func(reached func()) signInOut {
 		reached()
@@ -296,4 +295,150 @@ func TestSignIn_OneUsersConcurrentSignInsTakeTurns(t *testing.T) {
 	require.Len(t, out.removed, 1, "the second sign-in must count the session the first committed")
 	require.Equal(t, first.session.ID, out.removed[0].Session.ID)
 	require.Equal(t, audit.DeletedUserSessionSessionCap, out.removed[0].Reason)
+}
+
+// sessionsReadSignal counts an operation's transaction attempts and calls reading just before it
+// reads all of a user's sessions.
+type sessionsReadSignal struct {
+	txAttemptCounter
+	reading func()
+}
+
+func (d *sessionsReadSignal) GetUserSessionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserSession, error) {
+	d.reading()
+	return d.txAttemptCounter.GetUserSessionsByUserID(ctx, tx, userID)
+}
+
+// TestSignIn_DoesNotDeadlockWithACodeBeingIssuedToTheSameUser is one user signing in from two
+// browsers at once: the first is being issued its authorization code, holding its session's row,
+// when the second takes the user's row, writes its session and waits to read the first's. The code's
+// insert then checks its foreign key on the user's row, which the waiting sign-in holds. That check
+// has to go through, or the two wait on each other and SQL Server ends one of them.
+//
+// SQL Server only: on the other engines the sign-in's read does not wait on an uncommitted row.
+// Serial, for the shared database handles.
+func TestSignIn_DoesNotDeadlockWithACodeBeingIssuedToTheSameUser(t *testing.T) {
+	if dbType() != data.MSSQL {
+		t.Skip("only SQL Server's read of the user's sessions waits on an uncommitted session")
+	}
+	other := secondDatabase(t) // before anything is held: see secondDatabase for why
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	settings := &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 86400,
+		MaxUserSessionsPerUser:          10,
+	}
+	now := time.Now().UTC()
+	user := createTestUser(t)
+	client := createTestClient(t)
+	session := createTestUserSession(t, user.ID)
+
+	tx, err := database.BeginTransaction(ctx)
+	require.NoError(t, err)
+	defer func() { _ = database.RollbackTransaction(context.Background(), tx) }()
+	live, err := database.AcquireUserSessionRow(ctx, tx, session.SessionIdentifier)
+	require.NoError(t, err)
+	require.True(t, live)
+
+	signInDB := &sessionsReadSignal{txAttemptCounter: txAttemptCounter{Database: other}}
+	signIn := goBlocked(t, "the same user's other sign-in", tx, func(reached func()) error {
+		signInDB.reading = reached
+		_, _, signInErr := usersession.NewManager(signInDB).StartNewUserSession(ctx, client.ID, usersession.Authentication{
+			UserID: user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+			AuthTime: &now, Level1AuthTime: &now,
+		}, user.AuthStateGeneration, nil, usersession.Device{Identifier: "code-and-sign-in-" + fake.UUID(), New: true}, "127.0.0.1", nil, settings)
+		return signInErr
+	})
+	signIn.requireBlocked(t)
+
+	_, err = issuance.NewCodeIssuer(database).IssueAuthCode(ctx, tx, ceremonyCodeInput(client, user, session.SessionIdentifier))
+	require.NoError(t, err, "the code must be issued while the other sign-in holds the user's row")
+	require.NoError(t, database.CommitTransaction(ctx, tx))
+
+	require.NoError(t, signIn.await(t))
+	require.Equal(t, int64(1), signInDB.attempts.Load(), "the sign-in must finish in one transaction attempt")
+}
+
+// sessionTakeSignal counts an operation's transaction attempts, and calls taking just before it takes
+// a session's row and taken once it holds it.
+type sessionTakeSignal struct {
+	txAttemptCounter
+	taking func()
+	taken  func(tx *sql.Tx)
+}
+
+func (d *sessionTakeSignal) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (bool, error) {
+	if d.taking != nil {
+		d.taking()
+	}
+	held, err := d.txAttemptCounter.AcquireUserSessionRow(ctx, tx, sessionIdentifier)
+	if held && d.taken != nil {
+		d.taken(tx)
+	}
+	return held, err
+}
+
+// TestSignIn_ReplacingASessionBeingIssuedACode is a user signing in again in a browser one of whose
+// tabs is being issued a code: the issuance holds the session's row, and the sign-in holds the user's
+// and waits for the session's, to remove it. On MySQL the code's foreign key check waits for the
+// user's row, which closes a cycle, and this shows the retry resolving it: one side reruns, the
+// sign-in succeeds, and the code is issued or refused because its session has ended. On the other two
+// engines the check goes through and neither side reruns.
+//
+// SQLite's one connection cannot overlap the two. Serial, for the shared database handles.
+func TestSignIn_ReplacingASessionBeingIssuedACode(t *testing.T) {
+	skipWhereTransactionsCannotOverlap(t)
+	other := secondDatabase(t) // before anything is held: see secondDatabase for why
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	settings := &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 86400,
+		MaxUserSessionsPerUser:          10,
+	}
+	user := createTestUser(t)
+	client := createTestClient(t)
+	session := createTestUserSession(t, user.ID)
+	now := session.AuthTime.Add(time.Second) // a newer password entry than the session's
+
+	signInDB := &sessionTakeSignal{txAttemptCounter: txAttemptCounter{Database: other}}
+	var signIn *blockedParty[error]
+	issuing := &sessionTakeSignal{txAttemptCounter: txAttemptCounter{Database: database}}
+	issuing.taken = func(tx *sql.Tx) {
+		if signIn != nil {
+			return // a rerun of the issuance, which the sign-in no longer waits for
+		}
+		signIn = goBlocked(t, "the sign-in replacing the session", tx, func(reached func()) error {
+			signInDB.taking = reached
+			_, _, signInErr := usersession.NewManager(signInDB).StartNewUserSession(ctx, client.ID, usersession.Authentication{
+				UserID: user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+				AuthTime: &now, Level1AuthTime: &now,
+			}, user.AuthStateGeneration, nil, usersession.Device{Identifier: "replacing-" + fake.UUID(), New: true}, "127.0.0.1", session, settings)
+			return signInErr
+		})
+		signIn.requireBlocked(t)
+	}
+	issueErr := issuing.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		_, err := issuance.NewCodeIssuer(issuing).IssueAuthCode(ctx, tx, ceremonyCodeInput(client, user, session.SessionIdentifier))
+		return err
+	})
+
+	require.NoError(t, signIn.await(t))
+	if issueErr != nil {
+		require.ErrorIs(t, issueErr, issuance.ErrIssuingSessionGone, "the only refusal is that the sign-in ended the session first")
+	}
+	gone, err := database.GetUserSessionBySessionIdentifier(ctx, nil, session.SessionIdentifier)
+	require.NoError(t, err)
+	require.Nil(t, gone, "the sign-in replaced the session")
+
+	wantAttempts := int64(2)
+	if dbType() == data.MySQL {
+		wantAttempts = 3
+	}
+	require.Equal(t, wantAttempts, signInDB.attempts.Load()+issuing.attempts.Load(), "attempts by both sides together")
 }

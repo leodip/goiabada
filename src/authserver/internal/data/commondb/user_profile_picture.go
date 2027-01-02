@@ -130,16 +130,6 @@ func (d *Database) DeleteUserProfilePicture(ctx context.Context, tx *sql.Tx, use
 
 func (d *Database) UserHasProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
 
-	rows, err := d.QuerySQL(ctx, tx, selectUserHasProfilePicture.text(d.Dialect), userID)
-	if err != nil {
-		return false, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	exists := rows.Next()
-	if err := rows.Err(); err != nil {
-		return false, errs.Wrap(err, "unable to read query results")
-	}
-
-	return exists, nil
+	hit, err := queryOne(ctx, d, tx, selectUserHasProfilePicture.text(d.Dialect), []any{userID}, scanInt64, "profile picture check")
+	return hit != nil, err
 }

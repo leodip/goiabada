@@ -3,6 +3,7 @@ package commondb
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"log/slog"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -360,6 +362,248 @@ func TestInTransaction_OnlyTheOwnerRetries(t *testing.T) {
 		assert.Zero(t, held.commits, "and it neither commits nor rolls back what is not its own")
 		assert.Zero(t, held.rollbacks)
 		require.NoError(t, db.RollbackTransaction(context.Background(), tx))
+	})
+}
+
+// A statement with no transaction around it is a transaction of its own, so a deadlock victim is run
+// again as RunInTransaction reruns a body: a write, a read and an insert that reads its id, whether
+// the driver reports the deadlock before a row or after one. What the aborted run read is not the
+// answer: an insert's id names a row that was rolled back. A statement of a caller's transaction runs
+// once, since rerunning it alone would lose what the transaction had already done.
+func TestAStatementAbortedAsADeadlockVictim(t *testing.T) {
+	ctx := context.Background()
+	scanID := func(rows rowScanner, id *int64) error { return rows.Scan(id) }
+	readOne := func(db *Database, tx *sql.Tx) (any, error) {
+		id, err := queryOne(ctx, db, tx, "SELECT id FROM codes", nil, scanID, "code")
+		if id == nil {
+			return nil, err
+		}
+		return *id, err
+	}
+	insert := func(db *Database, tx *sql.Tx) (any, error) {
+		return db.insertReadingReturnedID(ctx, tx, "INSERT INTO codes", "code", nil)
+	}
+	// The first run is aborted, before its row or after it, and the second answers id 8.
+	beforeARow := func() []*scriptedRows {
+		return []*scriptedRows{{cols: []string{"id"}, err: errDeadlock}, {cols: []string{"id"}, values: [][]driver.Value{{int64(8)}}}}
+	}
+	afterARow := func() []*scriptedRows {
+		rows := beforeARow()
+		rows[0].values, rows[0].failAt = [][]driver.Value{{int64(7)}}, 1
+		return rows
+	}
+
+	for _, tc := range []struct {
+		name   string
+		script func() *scriptedDriver
+		run    func(*Database, *sql.Tx) (any, error)
+		want   any
+	}{
+		{
+			name:   "a write",
+			script: func() *scriptedDriver { return &scriptedDriver{execs: []*scriptedExec{{err: errDeadlock}}} },
+			run: func(db *Database, tx *sql.Tx) (any, error) {
+				_, err := db.ExecSQL(ctx, tx, "DELETE FROM codes WHERE id = 7")
+				return nil, err
+			},
+		},
+		{
+			name:   "a read of every row, after one",
+			script: func() *scriptedDriver { return &scriptedDriver{rows: afterARow()} },
+			run: func(db *Database, tx *sql.Tx) (any, error) {
+				return queryAll(ctx, db, tx, []int64{1}, "SELECT id FROM codes", nil, scanID, "code")
+			},
+			want: []int64{1, 8},
+		},
+		{name: "a read of one row", script: func() *scriptedDriver { return &scriptedDriver{rows: beforeARow()} }, run: readOne, want: int64(8)},
+		{name: "a read of one row, after it", script: func() *scriptedDriver { return &scriptedDriver{rows: afterARow()} }, run: readOne, want: int64(8)},
+		{name: "an insert", script: func() *scriptedDriver { return &scriptedDriver{rows: beforeARow()} }, run: insert, want: int64(8)},
+		{name: "an insert, after its id", script: func() *scriptedDriver { return &scriptedDriver{rows: afterARow()} }, run: insert, want: int64(8)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			db := retryingDB(t, tc.script())
+			requested := recordBackoff(db)
+			got, err := tc.run(db, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, []time.Duration{25 * time.Millisecond}, *requested, "one pause, before the rerun")
+			assert.Equal(t, 1, warningsContaining(logs, "rerunning a statement"))
+
+			owned := retryingDB(t, tc.script())
+			requested = recordBackoff(owned)
+			tx, err := owned.BeginTransaction(ctx)
+			require.NoError(t, err)
+			_, err = tc.run(owned, tx)
+			require.ErrorIs(t, err, errDeadlock, "the transaction's owner reruns it")
+			assert.Empty(t, *requested)
+			require.NoError(t, owned.RollbackTransaction(ctx, tx))
+		})
+	}
+
+	// The reads a token is accepted or refused by compare what came back in Go, and must not decide on
+	// a row of a read that failed: the aborted run answers one way and the rerun the other.
+	revocation := func(values ...[]driver.Value) *scriptedRows {
+		return &scriptedRows{cols: []string{"jti"}, values: values}
+	}
+	aborted := func(rows *scriptedRows) *scriptedRows {
+		rows.failAt, rows.err = len(rows.values), errDeadlock
+		return rows
+	}
+	member := func(values ...[]driver.Value) *scriptedRows {
+		return &scriptedRows{cols: []string{"recorded", "jti", "code_id"}, values: values}
+	}
+	owner := func(values ...[]driver.Value) *scriptedRows {
+		return &scriptedRows{cols: []string{"jti", "client_id"}, values: values}
+	}
+	for _, tc := range []struct {
+		name string
+		rows func() []*scriptedRows
+		run  func(*Database, *sql.Tx) (any, error)
+		want any
+	}{
+		{
+			name: "a revoked access token",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{aborted(revocation([]driver.Value{"jti-1"})), revocation()}
+			},
+			run:  func(db *Database, tx *sql.Tx) (any, error) { return db.IsAccessTokenRevoked(ctx, tx, "jti-1") },
+			want: false,
+		},
+		{
+			name: "a revoked family",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{aborted(revocation([]driver.Value{"jti-1"})), revocation()}
+			},
+			run:  func(db *Database, tx *sql.Tx) (any, error) { return db.IsRefreshTokenFamilyRevoked(ctx, tx, "jti-1") },
+			want: false,
+		},
+		{
+			name: "a live family",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{aborted(member([]driver.Value{nil, "jti-1", int64(5)})), member()}
+			},
+			run:  func(db *Database, tx *sql.Tx) (any, error) { return db.GetRefreshTokenFamilyLiveness(ctx, tx, "jti-1") },
+			want: record.RefreshTokenFamilyLiveness{},
+		},
+		{
+			name: "a refresh token's owner",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{aborted(owner([]driver.Value{"jti-1", int64(3)})), owner([]driver.Value{"jti-1", int64(4)})}
+			},
+			run: func(db *Database, tx *sql.Tx) (any, error) {
+				clientID, _, err := db.GetRefreshTokenOwnerClientIDByJTI(ctx, tx, "jti-1")
+				return clientID, err
+			},
+			want: int64(4),
+		},
+		{
+			name: "a deleted client",
+			rows: func() []*scriptedRows {
+				deleted := &scriptedRows{cols: []string{"client_identifier", "deleted_at"},
+					values: [][]driver.Value{{"client-1", time.Unix(0, 0).UTC()}}}
+				return []*scriptedRows{aborted(deleted), {cols: deleted.cols}}
+			},
+			run: func(db *Database, tx *sql.Tx) (any, error) {
+				deleted, err := db.GetDeletedClientByClientIdentifier(ctx, tx, "client-1")
+				return deleted != nil, err
+			},
+			want: false,
+		},
+		{
+			name: "a default group",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{aborted(&scriptedRows{cols: []string{"hit"}, values: [][]driver.Value{{int64(1)}}}), {cols: []string{"hit"}}}
+			},
+			run:  func(db *Database, tx *sql.Tx) (any, error) { return db.IsGroupInNewUserDefaults(ctx, tx, 7) },
+			want: false,
+		},
+		{
+			name: "a default role",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{aborted(&scriptedRows{cols: []string{"hit"}, values: [][]driver.Value{{int64(1)}}}), {cols: []string{"hit"}}}
+			},
+			run:  func(db *Database, tx *sql.Tx) (any, error) { return db.IsRoleInNewUserDefaults(ctx, tx, 7) },
+			want: false,
+		},
+		{
+			name: "the administrators who remain",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{
+					aborted(&scriptedRows{cols: []string{"count"}, values: [][]driver.Value{{int64(3)}}}),
+					{cols: []string{"count"}, values: [][]driver.Value{{int64(4)}}},
+				}
+			},
+			run:  func(db *Database, tx *sql.Tx) (any, error) { return db.CountEnabledUsersHoldingPermission(ctx, tx, 7) },
+			want: 4,
+		},
+		{
+			name: "one row of several",
+			rows: func() []*scriptedRows {
+				return []*scriptedRows{
+					aborted(&scriptedRows{cols: []string{"id"}, values: [][]driver.Value{{int64(7)}, {int64(9)}}}),
+					{cols: []string{"id"}, values: [][]driver.Value{{int64(8)}, {int64(9)}}},
+				}
+			},
+			run:  readOne,
+			want: int64(8),
+		},
+	} {
+		t.Run("a failure after the rows, "+tc.name, func(t *testing.T) {
+			db := retryingDB(t, &scriptedDriver{rows: tc.rows()})
+			recordBackoff(db)
+			got, err := tc.run(db, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+
+			owned := retryingDB(t, &scriptedDriver{rows: tc.rows()})
+			tx, err := owned.BeginTransaction(ctx)
+			require.NoError(t, err)
+			_, err = tc.run(owned, tx)
+			require.ErrorIs(t, err, errDeadlock, "the transaction's owner reruns it")
+			require.NoError(t, owned.RollbackTransaction(ctx, tx))
+		})
+	}
+
+	// A generation is read back in the transaction that raised it, which commits what it answers.
+	for name, raise := range map[string]func(*Database, *sql.Tx) (int64, error){
+		"auth state": func(db *Database, tx *sql.Tx) (int64, error) { return db.IncrementUserAuthStateGeneration(ctx, tx, 7) },
+		"level 2":    func(db *Database, tx *sql.Tx) (int64, error) { return db.IncrementUserLevel2Generation(ctx, tx, 7) },
+	} {
+		t.Run("a failure after the row, the "+name+" generation", func(t *testing.T) {
+			db := retryingDB(t, &scriptedDriver{rows: []*scriptedRows{
+				aborted(&scriptedRows{cols: []string{"generation"}, values: [][]driver.Value{{int64(2)}}}),
+			}})
+			tx, err := db.BeginTransaction(ctx)
+			require.NoError(t, err)
+			_, err = raise(db, tx)
+			require.ErrorIs(t, err, errDeadlock)
+			require.NoError(t, db.RollbackTransaction(ctx, tx))
+		})
+	}
+
+	const write = "DELETE FROM codes WHERE id = 7"
+	t.Run("every run aborted", func(t *testing.T) {
+		db := retryingDB(t, &scriptedDriver{execs: []*scriptedExec{{err: errDeadlock}, {err: errDeadlock}, {err: errDeadlock}}})
+		requested := recordBackoff(db)
+		_, err := db.ExecSQL(ctx, nil, write)
+		require.ErrorIs(t, err, errDeadlock)
+		assert.Len(t, *requested, 2, "three runs, and the last deadlock surfaces")
+	})
+
+	// As RunInTransaction answers it (#386 decision 13): the cancellation decided the outcome, and the
+	// deadlock is why there was a rerun to cancel.
+	t.Run("a cancellation inside the rerun", func(t *testing.T) {
+		cancelled, cancel := context.WithCancel(ctx)
+		defer cancel()
+		script := &scriptedDriver{execs: []*scriptedExec{{err: errDeadlock}, {during: cancel, err: context.Canceled}}}
+		db := retryingDB(t, script)
+		recordBackoff(db)
+		_, err := db.ExecSQL(cancelled, nil, write)
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, err, errDeadlock)
+		assert.Contains(t, err.Error(), "statement abandoned after the engine aborted it")
+		assert.Len(t, script.statements, 2)
 	})
 }
 

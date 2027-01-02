@@ -128,16 +128,6 @@ func (d *Database) DeleteClientLogo(ctx context.Context, tx *sql.Tx, clientID in
 
 func (d *Database) ClientHasLogo(ctx context.Context, tx *sql.Tx, clientID int64) (bool, error) {
 
-	rows, err := d.QuerySQL(ctx, tx, selectClientHasLogo.text(d.Dialect), clientID)
-	if err != nil {
-		return false, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	exists := rows.Next()
-	if err := rows.Err(); err != nil {
-		return false, errs.Wrap(err, "unable to read query results")
-	}
-
-	return exists, nil
+	hit, err := queryOne(ctx, d, tx, selectClientHasLogo.text(d.Dialect), []any{clientID}, scanInt64, "client logo check")
+	return hit != nil, err
 }

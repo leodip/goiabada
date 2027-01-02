@@ -231,20 +231,12 @@ func storedSecretBatch(table, column string) statement {
 // readStoredSecret reads one row's column again, after the sweep's write found other bytes than it
 // read. found is false when the row is gone.
 func (d *Database) readStoredSecret(ctx context.Context, table, column string, id int64) ([]byte, bool, error) {
-	rows, err := d.QuerySQL(ctx, nil, storedSecretByID(table, column).text(d.Dialect), id)
-	if err != nil {
+	value, err := queryOne(ctx, d, nil, storedSecretByID(table, column).text(d.Dialect), []any{id},
+		func(row rowScanner, stored *[]byte) error { return row.Scan(stored) }, "stored secret")
+	if err != nil || value == nil {
 		return nil, false, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		return nil, false, rows.Err()
-	}
-	var value []byte
-	if err := rows.Scan(&value); err != nil {
-		return nil, false, err
-	}
-	return value, true, rows.Err()
+	return *value, true, nil
 }
 
 // storedSecretByID is readStoredSecret's statement for one column.

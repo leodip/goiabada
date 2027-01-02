@@ -3,10 +3,14 @@ package datatests
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -284,4 +288,50 @@ func TestBrowserSession_ConditionalEnlistsInTheCallersTransaction(t *testing.T) 
 		assert.Equal(t, bs.Data, loadBrowserSession(t, bs.Owner, bs.SessionIDHash, now),
 			"a rolled back delete must leave the row in place")
 	})
+}
+
+// Tabs of one browser read its session while another rotates it, which removes the row. On SQL Server
+// the two deadlock: the read holds the row's index entry and waits for the row, which the delete holds
+// while it waits for the entry. Neither has a transaction for a caller to rerun, so the data layer
+// reruns the statement, and nobody sees an error: each read finds the session or none, and the
+// removal always lands.
+//
+// The other engines' reads wait for no writer. Before the rerun, one round in four failed here. Serial,
+// for the shared database handle.
+func TestBrowserSession_ReadsDoNotDeadlockWithARemoval(t *testing.T) {
+	if dbType() != data.MSSQL {
+		t.Skip("only SQL Server's reads wait for a writer")
+	}
+	const rounds, readers, readsEach = 40, 6, 4
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for range rounds {
+		bs := createTestBrowserSession(t, ownerAuthServer, now, time.Hour)
+		var removed bool
+		var removeErr error
+		readErrs := make([]error, readers)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for reader := range readers {
+			wg.Go(func() {
+				<-start
+				for range readsEach {
+					found, err := database.GetBrowserSessionByOwnerAndSessionIDHash(ctx, nil, bs.Owner, bs.SessionIDHash, now)
+					if err == nil && found != nil && found.ID != bs.ID {
+						err = fmt.Errorf("read browser session %d, not %d", found.ID, bs.ID)
+					}
+					readErrs[reader] = errors.Join(readErrs[reader], err)
+				}
+			})
+		}
+		wg.Go(func() {
+			<-start
+			removed, removeErr = database.DeleteBrowserSessionIfUnchanged(ctx, nil, bs.Owner, bs.SessionIDHash, bs.Data, now)
+		})
+		close(start)
+		wg.Wait()
+		require.NoError(t, errors.Join(readErrs...))
+		require.NoError(t, removeErr)
+		require.True(t, removed, "nothing else writes the row, so the removal lands")
+	}
 }

@@ -298,14 +298,14 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_ValidationAndErrorSanitiza
 		const sensitiveDetail = "secret-sweep-a8ae6e6ee929abea"
 		for _, dialect := range allDialects {
 			t.Run("deadlock/"+string(dialect), func(t *testing.T) {
-				script := &scriptedDriver{
-					execs: []*scriptedExec{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
-				}
+				deadlock := &scriptedExec{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}
+				script := &scriptedDriver{execs: []*scriptedExec{deadlock, deadlock, deadlock}}
 				db := scriptedDBFor(t, script, dialect)
 				db.IsDeadlock = func(err error) bool {
 					var dl *driverDeadlockError
 					return errors.As(err, &dl)
 				}
+				recordBackoff(db)
 
 				_, err := db.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, now)
 				require.Error(t, err)

@@ -446,22 +446,12 @@ func (d *Database) RolesLoadPermissions(ctx context.Context, tx *sql.Tx, roles [
 }
 
 func (d *Database) queryCount(ctx context.Context, tx *sql.Tx, query string, args ...any) (int, error) {
-	rows, err := d.QuerySQL(ctx, tx, query, args...)
-	if err != nil {
-		return 0, errs.Wrap(err, "unable to query database")
+	total, err := queryOne(ctx, d, tx, query, args,
+		func(row rowScanner, count *int) error { return row.Scan(count) }, "count")
+	if err != nil || total == nil {
+		return 0, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	var total int
-	if rows.Next() {
-		if err := rows.Scan(&total); err != nil {
-			return 0, errs.Wrap(err, "unable to scan count")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, errs.Wrap(err, "unable to read count results")
-	}
-	return total, nil
+	return *total, nil
 }
 
 func (d *Database) GetRolesByPermissionIDPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Role, int, error) {
@@ -569,23 +559,15 @@ func (d *Database) CountRoleHolders(ctx context.Context, tx *sql.Tx, roleID int6
 		return record.RoleHolderCounts{}, errs.New("role id must be greater than 0")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countRoleHolders.text(d.Dialect), roleID, roleID, roleID)
-	if err != nil {
-		return record.RoleHolderCounts{}, errs.Wrap(err, "unable to count role holders")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var counts record.RoleHolderCounts
-	if rows.Next() {
-		if err := rows.Scan(&counts.UserCount, &counts.GroupCount, &counts.ClientCount); err != nil {
-			return record.RoleHolderCounts{}, errs.Wrap(err, "unable to scan role holder counts")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return record.RoleHolderCounts{}, errs.Wrap(err, "unable to read role holder counts")
+	counts, err := queryOne(ctx, d, tx, countRoleHolders.text(d.Dialect), []any{roleID, roleID, roleID},
+		func(row rowScanner, c *record.RoleHolderCounts) error {
+			return row.Scan(&c.UserCount, &c.GroupCount, &c.ClientCount)
+		}, "role holder counts")
+	if err != nil || counts == nil {
+		return record.RoleHolderCounts{}, err
 	}
 
-	return counts, nil
+	return *counts, nil
 }
 
 func (d *Database) CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error) {

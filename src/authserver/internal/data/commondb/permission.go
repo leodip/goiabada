@@ -260,9 +260,8 @@ func (d *Database) DeletePermission(ctx context.Context, tx *sql.Tx, permissionI
 }
 
 // AcquireManagePermissionRow takes the authserver resource's manage permission row and holds it for
-// the rest of the caller's transaction, the way AcquireUserRow holds a user's: one UPDATE assigning
-// a column to itself, which waits for any transaction holding the row and makes the next one wait
-// for this. It answers the permission's id, read on the transaction after the acquisition.
+// the rest of the caller's transaction: one UPDATE assigning a column to itself, which waits for any
+// transaction holding the row and makes the next one wait for this. It answers the permission's id, read on the transaction after the acquisition.
 //
 // Every write that can remove the last holder of authserver:manage takes this row first, then
 // decides under it whether it removes a holder and counts the holders left (#402 decision 11). Two

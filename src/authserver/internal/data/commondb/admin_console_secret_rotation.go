@@ -260,14 +260,7 @@ func (d *Database) RecordAdminConsoleSecretRotationUsage(ctx context.Context, tx
 	// same microsecond write byte-identical values and answer zero rows affected even while the
 	// rotation row is still active (see TouchBrowserSession). Confirm absence by primary key
 	// before reporting that the rotation ended.
-	rows, queryErr := d.QuerySQL(ctx, tx, selectAdminConsoleSecretRotationExistsByID.text(d.Dialect), rotationID)
-	if queryErr != nil {
-		return false, errs.Wrap(queryErr, "unable to confirm admin console secret rotation after usage update")
-	}
-	defer func() { _ = rows.Close() }()
-	exists := rows.Next()
-	if rowsErr := rows.Err(); rowsErr != nil {
-		return false, errs.Wrap(rowsErr, "unable to read admin console secret rotation confirmation")
-	}
-	return exists, nil
+	hit, err := queryOne(ctx, d, tx, selectAdminConsoleSecretRotationExistsByID.text(d.Dialect), []any{rotationID}, scanInt64,
+		"admin console secret rotation after usage update")
+	return hit != nil, err
 }

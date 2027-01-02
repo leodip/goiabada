@@ -135,24 +135,12 @@ func (d *Database) IsRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, 
 		return false, errs.New("can't look up a refresh token family with an empty first refresh token jti")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectRefreshTokenFamilyRevocation.text(d.Dialect), firstRefreshTokenJTI)
+	found, err := queryOne(ctx, d, tx, selectRefreshTokenFamilyRevocation.text(d.Dialect), []any{firstRefreshTokenJTI},
+		scanString, "refresh token family revocation")
 	if err != nil {
-		return false, errs.Wrap(err, "unable to query database")
+		return false, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	if rows.Next() {
-		var found string
-		if err := rows.Scan(&found); err != nil {
-			return false, errs.Wrap(err, "unable to scan refresh token family revocation")
-		}
-		return !engineFoldedTheMatch(found, firstRefreshTokenJTI), nil
-	}
-	if err := rows.Err(); err != nil {
-		return false, errs.Wrap(err, "unable to read query results")
-	}
-
-	return false, nil
+	return found != nil && !engineFoldedTheMatch(*found, firstRefreshTokenJTI), nil
 }
 
 // GetRefreshTokenFamilyLiveness reports whether the family stands for a live grant, which is what
@@ -179,33 +167,25 @@ func (d *Database) GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx
 		return record.RefreshTokenFamilyLiveness{}, errs.New("can't look up a refresh token family with an empty first refresh token jti")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectRefreshTokenFamilyLiveness.text(d.Dialect),
-		firstRefreshTokenJTI, firstRefreshTokenJTI, false)
-	if err != nil {
-		return record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "unable to query database")
+	type member struct {
+		recorded sql.NullString
+		jti      string
+		codeID   sql.NullInt64
 	}
-	defer func() { _ = rows.Close() }()
-
-	for rows.Next() {
-		var recorded sql.NullString
-		var liveMember string
-		var codeID sql.NullInt64
-		if err := rows.Scan(&recorded, &liveMember, &codeID); err != nil {
-			return record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "unable to scan refresh token family liveness")
-		}
-		if recorded.Valid && !engineFoldedTheMatch(recorded.String, firstRefreshTokenJTI) {
+	members, err := queryAll(ctx, d, tx, nil, selectRefreshTokenFamilyLiveness.text(d.Dialect),
+		[]any{firstRefreshTokenJTI, firstRefreshTokenJTI, false},
+		func(row rowScanner, m *member) error { return row.Scan(&m.recorded, &m.jti, &m.codeID) }, "refresh token family liveness")
+	if err != nil {
+		return record.RefreshTokenFamilyLiveness{}, err
+	}
+	for _, m := range members {
+		if m.recorded.Valid && !engineFoldedTheMatch(m.recorded.String, firstRefreshTokenJTI) {
 			return record.RefreshTokenFamilyLiveness{}, nil
 		}
-		if engineFoldedTheMatch(liveMember, firstRefreshTokenJTI) {
+		if engineFoldedTheMatch(m.jti, firstRefreshTokenJTI) {
 			continue
 		}
-		return record.RefreshTokenFamilyLiveness{
-			Live:   true,
-			IsROPC: !codeID.Valid,
-		}, nil
-	}
-	if err := rows.Err(); err != nil {
-		return record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "unable to read query results")
+		return record.RefreshTokenFamilyLiveness{Live: true, IsROPC: !m.codeID.Valid}, nil
 	}
 	return record.RefreshTokenFamilyLiveness{}, nil
 }

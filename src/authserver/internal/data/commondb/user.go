@@ -368,12 +368,13 @@ var deleteUser = statement{
 	mssql:    "DELETE FROM users WHERE id = @p1",
 }
 
-// acquireUserRow assigns auth_state_generation to itself: see AcquireUserRow.
+// acquireUserRow assigns auth_state_generation to itself, and on SQL Server reads the row under an
+// update lock instead: see AcquireUserRow.
 var acquireUserRow = statement{
 	sqlite:   "UPDATE users SET auth_state_generation = auth_state_generation WHERE id = ?",
 	mysql:    "UPDATE users SET auth_state_generation = auth_state_generation WHERE id = ?",
 	postgres: "UPDATE users SET auth_state_generation = auth_state_generation WHERE id = $1",
-	mssql:    "UPDATE users SET auth_state_generation = auth_state_generation WHERE id = @p1",
+	mssql:    "SELECT id FROM users WITH (UPDLOCK, ROWLOCK) WHERE id = @p1",
 }
 
 func (d *Database) CreateUser(ctx context.Context, tx *sql.Tx, user *record.User) error {
@@ -788,21 +789,9 @@ func (d *Database) SearchUsersPaginated(ctx context.Context, tx *sql.Tx, query s
 		return nil, 0, err
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countQuery.text(d.Dialect), filterArgs...)
+	count, err := d.queryCount(ctx, tx, countQuery.text(d.Dialect), filterArgs...)
 	if err != nil {
-		return nil, 0, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var count int
-	if rows.Next() {
-		err = rows.Scan(&count)
-		if err != nil {
-			return nil, 0, errs.Wrap(err, "unable to scan count")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "unable to read count results")
+		return nil, 0, err
 	}
 
 	return users, count, nil
@@ -861,8 +850,8 @@ func (d *Database) DeleteUser(ctx context.Context, tx *sql.Tx, userID int64) err
 }
 
 // AcquireUserRow takes the user's row and holds it for the rest of the caller's transaction, the
-// way AcquireUserSessionRow and AcquireClientRow hold theirs: one unconditional UPDATE on the row,
-// which waits for any transaction writing it and makes the next writer wait for this one (#131).
+// way AcquireUserSessionRow and AcquireClientRow hold theirs: one unconditional statement on the
+// row, which waits for any transaction writing it and makes the next writer wait for this one (#131).
 //
 // A refresh rotation takes this row first, and a credential change takes it first too, because
 // its credential write and IncrementUserAuthStateGeneration both update it. Whichever arrives
@@ -872,10 +861,15 @@ func (d *Database) DeleteUser(ctx context.Context, tx *sql.Tx, userID int64) err
 // revocation has already left behind. A sign-in takes it first as well, so one user's concurrent
 // sign-ins take turns (usersession's startNewUserSession).
 //
-// It assigns auth_state_generation to itself and never touches updated_at, unlike its two
-// siblings: the admin console shows users.updated_at as "Last updated at", and a refresh is not an
-// edit of the account. Assigning a column to its own value is the same text on every engine and
-// locks the row on each, which the data tier shows on each.
+// It changes nothing and never touches updated_at, unlike its two siblings: the admin console shows
+// users.updated_at as "Last updated at", and a refresh is not an edit of the account. Three engines
+// assign auth_state_generation to itself. SQL Server would hold the row exclusively for that, and
+// block the foreign key check of a code being issued to the same user, which holds its session's row
+// while a sign-in holding this one waits to read it: a deadlock. So it reads the row under an update
+// lock there, which the check passes, as it passes PostgreSQL's lock for the UPDATE. On MySQL the
+// check waits. The sign-in's read of the sessions does not wait there, but its removal of a session
+// does, so a sign-in replacing a session a code is being issued for can still deadlock, and
+// RunInTransaction's rerun resolves it.
 //
 // A user that is not there affects no rows and is not reported here, as AcquireClientRow does not
 // report a missing client: there is nothing to hold, and the read that follows decides whether the
@@ -966,25 +960,15 @@ func (d *Database) IncrementUserAuthStateGeneration(ctx context.Context, tx *sql
 
 	// Read back rather than computing the successor in Go: the increment happened in the
 	// database, so this is the value that actually landed.
-	var generation int64
-	rows, err := d.QuerySQL(ctx, tx, selectUserAuthStateGeneration.text(d.Dialect), userID)
+	generation, err := queryOne(ctx, d, tx, selectUserAuthStateGeneration.text(d.Dialect), []any{userID}, scanInt64, "user auth state generation")
 	if err != nil {
-		return 0, errs.Wrap(err, "unable to read back user auth state generation")
+		return 0, err
 	}
-	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		// Next answers false on a read error as well as on no row, and only rows.Err tells
-		// them apart.
-		if err := rows.Err(); err != nil {
-			return 0, errs.Wrap(err, "unable to read back user auth state generation")
-		}
+	if generation == nil {
 		return 0, errs.New("user vanished while incrementing auth state generation")
 	}
-	if err := rows.Scan(&generation); err != nil {
-		return 0, errs.Wrap(err, "unable to scan user auth state generation")
-	}
 
-	return generation, nil
+	return *generation, nil
 }
 
 // incrementUserLevel2Generation and selectUserLevel2Generation are the increment and the
@@ -1047,25 +1031,15 @@ func (d *Database) IncrementUserLevel2Generation(ctx context.Context, tx *sql.Tx
 	// database, so this is the value that actually landed. The browser enrollment caller
 	// promotes this value onto the session it is about to create, and computing N+1 here
 	// would promote a number a concurrent change may already have passed.
-	var generation int64
-	rows, err := d.QuerySQL(ctx, tx, selectUserLevel2Generation.text(d.Dialect), userID)
+	generation, err := queryOne(ctx, d, tx, selectUserLevel2Generation.text(d.Dialect), []any{userID}, scanInt64, "user level 2 generation")
 	if err != nil {
-		return 0, errs.Wrap(err, "unable to read back user level 2 generation")
+		return 0, err
 	}
-	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		// Next answers false on a read error as well as on no row, and only rows.Err tells
-		// them apart.
-		if err := rows.Err(); err != nil {
-			return 0, errs.Wrap(err, "unable to read back user level 2 generation")
-		}
+	if generation == nil {
 		return 0, errs.New("user vanished while incrementing level 2 generation")
 	}
-	if err := rows.Scan(&generation); err != nil {
-		return 0, errs.Wrap(err, "unable to scan user level 2 generation")
-	}
 
-	return generation, nil
+	return *generation, nil
 }
 
 // setUserPasswordHash writes the hash and clears any outstanding reset code.

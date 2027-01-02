@@ -381,20 +381,10 @@ func (d *Database) DeleteBrand(ctx context.Context, tx *sql.Tx, brandID int64) (
 // readDefaultBrandID reads the settings row's pointer. A missing row reads as an empty pointer:
 // there is no default to move from or to protect.
 func (d *Database) readDefaultBrandID(ctx context.Context, tx *sql.Tx) (sql.NullInt64, error) {
-	var id sql.NullInt64
-	rows, err := d.QuerySQL(ctx, tx, selectDefaultBrandID.text(d.Dialect), int64(initialSettingsID))
-	if err != nil {
-		return id, errs.Wrap(err, "unable to read the default brand")
+	id, err := queryOne(ctx, d, tx, selectDefaultBrandID.text(d.Dialect), []any{int64(initialSettingsID)},
+		scanNullInt64, "the default brand")
+	if err != nil || id == nil {
+		return sql.NullInt64{}, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	if rows.Next() {
-		if err := rows.Scan(&id); err != nil {
-			return id, errs.Wrap(err, "unable to scan the default brand")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return id, errs.Wrap(err, "unable to read the default brand")
-	}
-	return id, nil
+	return *id, nil
 }

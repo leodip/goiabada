@@ -208,8 +208,10 @@ type Database interface {
 	// child token is never stamped from a parent a revocation has already moved past (#131). A
 	// sign-in takes it first too, so one user's concurrent sign-ins take turns.
 	//
-	// It assigns auth_state_generation to itself and leaves updated_at alone, because the admin
-	// console shows that column as "Last updated at" and a refresh is not an edit of the account.
+	// It changes nothing and leaves updated_at alone, because the admin console shows that column as
+	// "Last updated at" and a refresh is not an edit of the account. Inserting a row that references
+	// the user does not wait for a transaction that holds the row only through this, except on MySQL.
+	//
 	// A user that is not there is not an error: there is nothing to hold, and the read that follows
 	// decides whether the user exists.
 	//

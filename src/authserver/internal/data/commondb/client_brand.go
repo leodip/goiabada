@@ -139,23 +139,11 @@ func (d *Database) SetClientBrand(ctx context.Context, tx *sql.Tx, clientID int6
 
 // readClientBrandID reads one client's brand_id, and whether the client is there.
 func (d *Database) readClientBrandID(ctx context.Context, tx *sql.Tx, clientID int64) (sql.NullInt64, bool, error) {
-	var id sql.NullInt64
-	rows, err := d.QuerySQL(ctx, tx, selectClientBrandID.text(d.Dialect), clientID)
-	if err != nil {
-		return id, false, errs.Wrap(err, "unable to read the client's brand")
+	id, err := queryOne(ctx, d, tx, selectClientBrandID.text(d.Dialect), []any{clientID}, scanNullInt64, "the client's brand")
+	if err != nil || id == nil {
+		return sql.NullInt64{}, false, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	found := rows.Next()
-	if found {
-		if err := rows.Scan(&id); err != nil {
-			return id, false, errs.Wrap(err, "unable to scan the client's brand")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return id, false, errs.Wrap(err, "unable to read the client's brand")
-	}
-	return id, found, nil
+	return *id, true, nil
 }
 
 // clearBrandFromClients puts every client given brandID back on the default, and answers how many

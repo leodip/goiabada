@@ -30,7 +30,7 @@ import (
 
 // AcquireUserRow's contract. It writes nothing a reader can observe, so what there is to pin is when
 // it refuses and what it leaves alone: the column the admin console shows as "Last updated at", and
-// the generation it assigns to itself.
+// the generation three of the engines assign to itself.
 func TestAcquireUserRow(t *testing.T) {
 	user := createTestUser(t)
 	before, err := database.GetUserByID(context.Background(), nil, user.ID)
@@ -46,7 +46,7 @@ func TestAcquireUserRow(t *testing.T) {
 	require.NotNil(t, after)
 	assert.True(t, before.UpdatedAt.Time.Equal(after.UpdatedAt.Time),
 		"a refresh is not an edit of the account: updated_at is %v and was %v", after.UpdatedAt.Time, before.UpdatedAt.Time)
-	assert.Equal(t, before.AuthStateGeneration, after.AuthStateGeneration, "assigned to itself, so it does not move")
+	assert.Equal(t, before.AuthStateGeneration, after.AuthStateGeneration, "acquiring the row does not move the generation")
 
 	t.Run("a user that is not there is not an error", func(t *testing.T) {
 		tx := beginTx(t)
@@ -75,9 +75,9 @@ func TestAcquireUserRow_RefusesAnAlreadyCancelledContext(t *testing.T) {
 
 // The acquisition holds the row until its transaction ends: a writer of the user's row on another
 // connection waits for it. Without this, the rotation would not stop a credential change from
-// writing the row between the claim and the insert, which is the whole of #131. The statement
-// assigns a column to itself, and whether an engine takes a row lock for a write that changes
-// nothing is the engine's to say, so this runs on every engine that can overlap.
+// writing the row between the claim and the insert, which is the whole of #131. Three engines assign
+// a column to itself and SQL Server reads the row under an update lock, and whether either holds the
+// row is the engine's to say, so this runs on every engine that can overlap.
 func TestAcquireUserRow_HoldsTheRowUntilTheTransactionEnds(t *testing.T) {
 	skipWhereTransactionsCannotOverlap(t)
 	other := secondDatabase(t)

@@ -118,6 +118,11 @@ func sessionStatements() []narrowWrite {
 			},
 			answer:     false,
 			statements: []string{"UPDATE user_sessions SET updated_at = <now> WHERE session_identifier = 'sid-1'"},
+			// MySQL counts rows changed, so it is asked whether the row is there.
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"UPDATE user_sessions SET updated_at = <now> WHERE session_identifier = 'sid-1'",
+				"SELECT id FROM user_sessions WHERE session_identifier = 'sid-1' FOR UPDATE",
+			}},
 		},
 		{
 			name: "PromoteUserSessionGeneration",
@@ -680,6 +685,25 @@ func inTxBool(ctx context.Context, d *Database, write func(ctx context.Context, 
 
 func TestSessionStatements_SendTheirStatementOnEveryEngine(t *testing.T) {
 	assertNarrowWritesOnEveryEngine(t, sessionStatements(), true)
+}
+
+// The transaction a sign-in waited for can have written the session's row in the microsecond this one
+// stamps it with, and MySQL then counts no row changed. The session is live all the same.
+func TestAcquireUserSessionRow_MySQLFindsARowThatAlreadyHoldsTheInstant(t *testing.T) {
+	assertNarrowWriteOn(t, narrowWrite{
+		execs: []*scriptedExec{{rowsAffected: 0}},
+		rows:  []*scriptedRows{{cols: []string{"id"}, values: [][]driver.Value{{int64(9)}}}},
+		run: func(ctx context.Context, d *Database) (any, error) {
+			return inTxBool(ctx, d, func(ctx context.Context, d *Database, tx *sql.Tx) (bool, error) {
+				return d.AcquireUserSessionRow(ctx, tx, "sid-1")
+			})
+		},
+		answer: true,
+		statements: []string{
+			"UPDATE user_sessions SET updated_at = <now> WHERE session_identifier = 'sid-1'",
+			"SELECT id FROM user_sessions WHERE session_identifier = 'sid-1' FOR UPDATE",
+		},
+	}, data.MySQL, false)
 }
 
 // TestSessionStatements_TheEnginesPageAClientsSessions holds the page of a client's sessions to its

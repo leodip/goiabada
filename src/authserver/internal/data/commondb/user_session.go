@@ -195,6 +195,10 @@ var acquireUserSessionRow = statement{
 	mssql:    "UPDATE user_sessions SET updated_at = @p1 WHERE session_identifier = @p2",
 }
 
+// selectUserSessionForUpdateMySQL binds the session identifier. Only MySQL runs it: see
+// AcquireUserSessionRow.
+const selectUserSessionForUpdateMySQL = "SELECT id FROM user_sessions WHERE session_identifier = ? FOR UPDATE"
+
 // deleteIdleSessions binds false and the regular cutoff, then true and the kept cutoff, so each
 // session is reaped by its own keep_signed_in answer.
 var deleteIdleSessions = statement{
@@ -378,21 +382,9 @@ func (d *Database) GetUserSessionsByClientIDPaginated(ctx context.Context, tx *s
 		return nil, 0, err
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countUserSessionsByClientID.text(d.Dialect), clientID)
+	total, err := d.queryCount(ctx, tx, countUserSessionsByClientID.text(d.Dialect), clientID)
 	if err != nil {
-		return nil, 0, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var total int
-	if rows.Next() {
-		err = rows.Scan(&total)
-		if err != nil {
-			return nil, 0, errs.Wrap(err, "unable to scan total")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "unable to read count results")
+		return nil, 0, err
 	}
 
 	return userSessions, total, nil
@@ -549,6 +541,18 @@ func (d *Database) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessio
 	// caller acts on and no later read re-asks the question. A failure above returns the error
 	// instead of a benign false: a statement that did not run has not established that the session
 	// is absent.
+	//
+	// On MySQL, RowsAffected counts changed rows rather than matched ones, so a row that already holds
+	// this microsecond, written by the transaction this one waited for, reports 0. The read that
+	// settles it is a locking one, which answers the row as it is now rather than from a snapshot.
+	if rowsAffected == 0 && d.Dialect == data.MySQL {
+		id, err := queryOne(ctx, d, tx, selectUserSessionForUpdateMySQL, []any{sessionIdentifier},
+			func(row rowScanner, id *int64) error { return row.Scan(id) }, "user session id")
+		if err != nil {
+			return false, errs.Wrap(err, "unable to confirm that the user session exists")
+		}
+		return id != nil, nil
+	}
 	return rowsAffected == 1, nil
 }
 
@@ -667,16 +671,9 @@ func (d *Database) PromoteUserSessionLevel2Generation(ctx context.Context, tx *s
 }
 
 func (d *Database) confirmUserSessionExists(ctx context.Context, tx *sql.Tx, userSessionID int64) (bool, error) {
-	rows, err := d.QuerySQL(ctx, tx, selectUserSessionExists.text(d.Dialect), userSessionID)
-	if err != nil {
-		return false, errs.Wrap(err, "unable to confirm user session existence when promoting its level 2 generation")
-	}
-	defer func() { _ = rows.Close() }()
-	exists := rows.Next()
-	if rowsErr := rows.Err(); rowsErr != nil {
-		return false, errs.Wrap(rowsErr, "unable to read user session existence confirmation when promoting its level 2 generation")
-	}
-	return exists, nil
+	hit, err := queryOne(ctx, d, tx, selectUserSessionExists.text(d.Dialect), []any{userSessionID}, scanInt64,
+		"user session existence when promoting its level 2 generation")
+	return hit != nil, err
 }
 
 // LowerUserSessions lowers every session of userID that claims more than remainingAuthMethods,
@@ -800,14 +797,7 @@ func (d *Database) ClearUserSessionRememberedBrowserManagementID(ctx context.Con
 }
 
 func (d *Database) confirmOwnedUserSessionExists(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error) {
-	rows, err := d.QuerySQL(ctx, tx, selectOwnedUserSessionExists.text(d.Dialect), userSessionID, userID)
-	if err != nil {
-		return false, d.sanitizeRememberedBrowserError(err, "unable to confirm user session ownership")
-	}
-	defer func() { _ = rows.Close() }()
-	exists := rows.Next()
-	if rowsErr := rows.Err(); rowsErr != nil {
-		return false, d.sanitizeRememberedBrowserError(rowsErr, "unable to read user session ownership confirmation")
-	}
-	return exists, nil
+	hit, err := queryOne(ctx, d, tx, selectOwnedUserSessionExists.text(d.Dialect), []any{userSessionID, userID}, scanInt64,
+		"user session ownership")
+	return hit != nil, d.sanitizeRememberedBrowserError(err, "unable to confirm user session ownership")
 }

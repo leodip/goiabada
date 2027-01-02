@@ -372,21 +372,9 @@ func (d *Database) GetUsersByPermissionIDPaginated(ctx context.Context, tx *sql.
 		return nil, 0, err
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countUsersByPermissionID.text(d.Dialect), permissionID)
+	total, err := d.queryCount(ctx, tx, countUsersByPermissionID.text(d.Dialect), permissionID)
 	if err != nil {
-		return nil, 0, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var total int
-	if rows.Next() {
-		err = rows.Scan(&total)
-		if err != nil {
-			return nil, 0, errs.Wrap(err, "unable to scan total")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "unable to read count results")
+		return nil, 0, err
 	}
 
 	return users, total, nil
@@ -412,24 +400,8 @@ func (d *Database) CountEnabledUsersHoldingPermission(ctx context.Context, tx *s
 		return 0, errs.New("permission id must be greater than 0")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countEnabledUsersHoldingPermission.text(d.Dialect),
+	return d.queryCount(ctx, tx, countEnabledUsersHoldingPermission.text(d.Dialect),
 		true, permissionID, permissionID, permissionID, permissionID)
-	if err != nil {
-		return 0, errs.Wrap(err, "unable to count the enabled users holding the permission")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var holders int
-	if rows.Next() {
-		if err := rows.Scan(&holders); err != nil {
-			return 0, errs.Wrap(err, "unable to scan the count of the enabled users holding the permission")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, errs.Wrap(err, "unable to read query results")
-	}
-
-	return holders, nil
 }
 
 // GetUserPermissionScopes returns the distinct permission scopes (resource:permission) userID holds

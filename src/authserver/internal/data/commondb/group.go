@@ -401,21 +401,9 @@ func (d *Database) GetAllGroupsPaginated(ctx context.Context, tx *sql.Tx, page i
 		return nil, 0, err
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countGroups.text(d.Dialect))
+	total, err := d.queryCount(ctx, tx, countGroups.text(d.Dialect))
 	if err != nil {
-		return nil, 0, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var total int
-	if rows.Next() {
-		err = rows.Scan(&total)
-		if err != nil {
-			return nil, 0, errs.Wrap(err, "unable to scan count")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "unable to read count results")
+		return nil, 0, err
 	}
 
 	return groups, total, nil
@@ -440,21 +428,9 @@ func (d *Database) GetGroupMembersPaginated(ctx context.Context, tx *sql.Tx, gro
 		return nil, 0, err
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countGroupMembersJoined.text(d.Dialect), groupID)
+	total, err := d.queryCount(ctx, tx, countGroupMembersJoined.text(d.Dialect), groupID)
 	if err != nil {
-		return nil, 0, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var total int
-	if rows.Next() {
-		err = rows.Scan(&total)
-		if err != nil {
-			return nil, 0, errs.Wrap(err, "unable to scan count")
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "unable to read count results")
+		return nil, 0, err
 	}
 
 	return users, total, nil
@@ -465,25 +441,7 @@ func (d *Database) CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID in
 		return 0, errs.New("group id must be greater than 0")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, countGroupMembers.text(d.Dialect), groupID)
-	if err != nil {
-		return 0, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var count int
-	if rows.Next() {
-		err = rows.Scan(&count)
-		if err != nil {
-			return 0, errs.Wrap(err, "unable to scan count")
-		}
-		return count, nil
-	}
-	if err := rows.Err(); err != nil {
-		return 0, errs.Wrap(err, "unable to read query results")
-	}
-
-	return 0, nil
+	return d.queryCount(ctx, tx, countGroupMembers.text(d.Dialect), groupID)
 }
 
 func (d *Database) GetGroupClientMembersPaginated(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.Client, int, error) {

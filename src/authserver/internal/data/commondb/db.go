@@ -253,12 +253,12 @@ func (d *Database) runInTransaction(ctx context.Context, settleWhateverTheStop b
 	var lastDeadlock error
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return abandoned(err, lastDeadlock)
+			return abandoned("transaction", err, lastDeadlock)
 		}
 
 		if attempt > 1 {
 			if err := d.sleep(ctx, runInTransactionBackoff[attempt-2]); err != nil {
-				return abandoned(err, lastDeadlock)
+				return abandoned("transaction", err, lastDeadlock)
 			}
 			slog.WarnContext(ctx, "rerunning a transaction the engine aborted as a deadlock victim",
 				"attempt", attempt, "error", lastDeadlock)
@@ -281,7 +281,7 @@ func (d *Database) runInTransaction(ctx context.Context, settleWhateverTheStop b
 		// finished by something other than this helper, which is a defect and keeps its own
 		// error, exactly as the deferred rollback's suppression is written (#386 decision 13).
 		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, sql.ErrTxDone) {
-			return abandoned(ctxErr, lastDeadlock)
+			return abandoned("transaction", ctxErr, lastDeadlock)
 		}
 		// The sixth exit: a cancellation that lands while a RERUN is running. The attempt
 		// answers with the context's own error -- from BeginTx, from a statement fn issued, or
@@ -301,7 +301,7 @@ func (d *Database) runInTransaction(ctx context.Context, settleWhateverTheStop b
 		// is err rather than ctxErr that is joined, so the statement's own wrapping survives
 		// beside the abort (#386 decision 13, final review round 2 finding 1).
 		if ctxErr := ctx.Err(); ctxErr != nil && lastDeadlock != nil && errors.Is(err, ctxErr) {
-			return abandoned(err, lastDeadlock)
+			return abandoned("transaction", err, lastDeadlock)
 		}
 		if !d.deadlock(err) {
 			return err
@@ -331,12 +331,14 @@ func (d *Database) runInTransaction(ctx context.Context, settleWhateverTheStop b
 // A cancellation arriving between a SUCCESSFUL fn and the commit does come through here, and the
 // commit's sql.ErrTxDone is dropped rather than joined: unlike a deadlock it carries no fact worth
 // keeping, saying only that the transaction database/sql had already rolled back was over.
-func abandoned(cancelled error, lastDeadlock error) error {
+//
+// work names what was abandoned: a transaction, or a statement that had none around it.
+func abandoned(work string, cancelled error, lastDeadlock error) error {
 	if lastDeadlock != nil {
 		return errs.Wrap(errs.Join(cancelled, lastDeadlock),
-			"transaction abandoned after the engine aborted it as a deadlock victim")
+			work+" abandoned after the engine aborted it as a deadlock victim")
 	}
-	return errs.Wrap(cancelled, "transaction abandoned")
+	return errs.Wrap(cancelled, work+" abandoned")
 }
 
 // runTransactionOnce is one attempt. Its own function so the rollback is deferred, which is
@@ -475,6 +477,36 @@ func (d *Database) inTransaction(ctx context.Context, tx *sql.Tx, fn func(tx *sq
 	return d.RunInTransaction(ctx, fn)
 }
 
+// rerunningVictim runs one statement, and answers a deadlock as RunInTransaction does when the
+// statement has no transaction around it: it is a transaction of its own, which the engine rolled
+// back whole, so it is run again, up to three times in all with the same pauses, and only the last
+// deadlock surfaces. On SQL Server even a read can be the victim: one that finds its row through a
+// secondary index holds the index's entry while it waits for the row, and a delete holds the row
+// while it waits for the entry. Any other error is returned as it is, and one that a cancelled ctx
+// ended a rerun with is joined to the deadlock that caused the rerun (see abandoned).
+//
+// A statement of a caller's transaction runs once: the victim is the whole transaction, and its
+// owner reruns it.
+func rerunningVictim[T any](ctx context.Context, d *Database, tx *sql.Tx, run func() (T, error)) (T, error) {
+	result, err := run()
+	for i, pause := range runInTransactionBackoff {
+		if err == nil || tx != nil || !d.deadlock(err) {
+			return result, err
+		}
+		victim := err
+		if stopped := d.sleep(ctx, pause); stopped != nil {
+			return result, abandoned("statement", stopped, victim)
+		}
+		// The driver's text stays out of the record: a caller may keep it out of its error too.
+		slog.WarnContext(ctx, "rerunning a statement the engine aborted as a deadlock victim", "attempt", i+2)
+		result, err = run()
+		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+			return result, abandoned("statement", err, victim)
+		}
+	}
+	return result, err
+}
+
 // log writes one record per statement when GOIABADA_AUTHSERVER_LOG_SQL is on.
 //
 // It takes no arguments beyond the statement, and that is the point rather than a
@@ -491,23 +523,26 @@ func (d *Database) log(ctx context.Context, sql string) {
 	}
 }
 
-func (d *Database) ExecSQL(ctx context.Context, tx *sql.Tx, sql string, args ...any) (sql.Result, error) {
+// ExecSQL runs a statement that answers no rows, and runs it again when it has no transaction and the
+// engine aborts it as a deadlock victim (rerunningVictim).
+func (d *Database) ExecSQL(ctx context.Context, tx *sql.Tx, statement string, args ...any) (sql.Result, error) {
+	return rerunningVictim(ctx, d, tx, func() (sql.Result, error) {
+		d.log(ctx, statement)
 
-	d.log(ctx, sql)
+		if tx != nil {
+			result, err := tx.ExecContext(ctx, statement, args...)
+			if err != nil {
+				return nil, d.wrapSQLError(err, "unable to execute SQL")
+			}
+			return result, nil
+		}
 
-	if tx != nil {
-		result, err := tx.ExecContext(ctx, sql, args...)
+		result, err := d.DB.ExecContext(ctx, statement, args...)
 		if err != nil {
 			return nil, d.wrapSQLError(err, "unable to execute SQL")
 		}
 		return result, nil
-	}
-
-	result, err := d.DB.ExecContext(ctx, sql, args...)
-	if err != nil {
-		return nil, d.wrapSQLError(err, "unable to execute SQL")
-	}
-	return result, nil
+	})
 }
 
 // QuerySQL runs a query and returns its rows.
@@ -586,14 +621,24 @@ func (d *Database) insertReadingLastInsertID(ctx context.Context, tx *sql.Tx,
 func (d *Database) insertReadingReturnedID(ctx context.Context, tx *sql.Tx,
 	statement string, noun string, args []any) (int64, error) {
 
+	return rerunningVictim(ctx, d, tx, func() (int64, error) {
+		return d.insertReadingReturnedIDOnce(ctx, tx, statement, noun, args)
+	})
+}
+
+func (d *Database) insertReadingReturnedIDOnce(ctx context.Context, tx *sql.Tx,
+	statement string, noun string, args []any) (int64, error) {
+
 	rows, err := d.QuerySQL(ctx, tx, statement, args...)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to insert "+noun)
 	}
 	defer func() { _ = rows.Close() }()
 
+	// The result is read to its end: SQL Server sends the row before the statement finishes, and can
+	// still report that it rolled the insert back.
 	var id int64
-	if rows.Next() {
+	for rows.Next() {
 		if err := rows.Scan(&id); err != nil {
 			return 0, errs.Wrap(err, "unable to scan "+noun+" id")
 		}

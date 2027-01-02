@@ -304,59 +304,21 @@ func (d *Database) GetAuditLogsPaginated(ctx context.Context, tx *sql.Tx, page i
 	}
 	pageArgs := append(append([]any{}, filterArgs...), pageSize, offset)
 
-	rows, err := d.QuerySQL(ctx, tx, pageQuery.text(d.Dialect), pageArgs...)
+	found, err := queryAll(ctx, d, tx, nil, pageQuery.text(d.Dialect), pageArgs, scanAuditLog, "audit log")
 	if err != nil {
-		return nil, 0, errs.Wrap(err, "unable to query database")
+		return nil, 0, err
 	}
-	defer func() { _ = rows.Close() }()
-
 	var auditLogs []record.AuditLog
-	for rows.Next() {
-		var auditLog record.AuditLog
-		if scanErr := scanAuditLog(rows, &auditLog); scanErr != nil {
-			return nil, 0, errs.Wrap(scanErr, "unable to scan audit log")
-		}
-		// The request id is client-chosen and is looked up with `=`, so the engine and not
-		// this package would otherwise decide which ids are the same id. A row the engine
-		// folded in carries an id the caller did not ask for, and listing it would put one
-		// request's audit entries under another request's id (#328, and see
-		// engineFoldedTheMatch). On SQL Server the statement has already closed the fold, so
-		// this finds nothing to drop there.
+	for _, auditLog := range found {
 		if filter.RequestID != "" && engineFoldedTheMatch(auditLog.RequestID, filter.RequestID) {
 			continue
 		}
 		auditLogs = append(auditLogs, auditLog)
 	}
 
-	// ceiling: the count cannot apply the guard above, which needs the rows, so on MySQL
-	// a stored id that differs from the filter only by a fold `=` accepts at equal length
-	// (a decomposed accent against its precomposed spelling) would be counted and not
-	// listed, showing as a page total one higher than the rows shown. SQLite and
-	// PostgreSQL have no such fold, and SQL Server's are closed in its statements above.
-	// Nothing reaches it today: the only writer stores the id as
-	// logging.FieldForLog renders it, which percent-escapes every byte outside printable
-	// ASCII, so no combining mark survives into the column. Revisit when a second writer
-	// can store a non-ASCII id, or when the total is read for anything but the pager; a
-	// MySQL-only binary predicate beside this equality is the next shape (#328).
-	countRows, err := d.QuerySQL(ctx, tx, countQuery.text(d.Dialect), filterArgs...)
+	total, err := d.queryCount(ctx, tx, countQuery.text(d.Dialect), filterArgs...)
 	if err != nil {
-		return nil, 0, errs.Wrap(err, "unable to query count")
-	}
-	defer func() { _ = countRows.Close() }()
-
-	var total int
-	if countRows.Next() {
-		err = countRows.Scan(&total)
-		if err != nil {
-			return nil, 0, errs.Wrap(err, "unable to scan count")
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "unable to read query results")
-	}
-	if err := countRows.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "unable to read count results")
+		return nil, 0, err
 	}
 
 	return auditLogs, total, nil

@@ -623,28 +623,23 @@ func (d *Database) GetRefreshTokenOwnerClientIDByJTI(ctx context.Context, tx *sq
 		return 0, false, errs.New("can't look up a refresh token owner with an empty jti")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectRefreshTokenOwnerClientIDByJTI.text(d.Dialect), jti)
-	if err != nil {
-		return 0, false, errs.Wrap(err, "unable to query refresh token owner")
+	type owned struct {
+		jti      string
+		clientID sql.NullInt64
 	}
-	defer func() { _ = rows.Close() }()
-
-	for rows.Next() {
-		var foundJTI string
-		var clientID sql.NullInt64
-		if err := rows.Scan(&foundJTI, &clientID); err != nil {
-			return 0, false, errs.Wrap(err, "unable to scan refresh token owner")
-		}
-		if engineFoldedTheMatch(foundJTI, jti) {
+	tokens, err := queryAll(ctx, d, tx, nil, selectRefreshTokenOwnerClientIDByJTI.text(d.Dialect), []any{jti},
+		func(row rowScanner, t *owned) error { return row.Scan(&t.jti, &t.clientID) }, "refresh token owner")
+	if err != nil {
+		return 0, false, err
+	}
+	for _, token := range tokens {
+		if engineFoldedTheMatch(token.jti, jti) {
 			continue
 		}
-		if !clientID.Valid || clientID.Int64 <= 0 {
+		if !token.clientID.Valid || token.clientID.Int64 <= 0 {
 			return 0, false, nil
 		}
-		return clientID.Int64, true, nil
-	}
-	if err := rows.Err(); err != nil {
-		return 0, false, errs.Wrap(err, "unable to read refresh token owner results")
+		return token.clientID.Int64, true, nil
 	}
 	return 0, false, nil
 }

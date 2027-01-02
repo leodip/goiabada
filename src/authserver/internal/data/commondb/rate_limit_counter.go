@@ -26,7 +26,7 @@ var errNoRateLimitCounter = errors.New("no rate limit counter for this window")
 var errRateLimitRefused = errors.New("rate limit refused")
 
 // lockRateLimitCounter assigns hits to itself on one window's row, which takes the row and changes
-// nothing, as AcquireUserRow does.
+// nothing.
 var lockRateLimitCounter = statement{
 	sqlite:   "UPDATE rate_limit_counters SET hits = hits WHERE key_hash = ? AND window_start = ?",
 	mysql:    "UPDATE rate_limit_counters SET hits = hits WHERE key_hash = ? AND window_start = ?",
@@ -162,8 +162,8 @@ func (d *Database) chargeRateLimitHit(ctx context.Context, keyHash string, curre
 	var found rateLimitRows
 	err := d.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		// The previous row first. Assigning a column to itself is the same text on every engine and
-		// locks the row on each, as AcquireUserRow does; whether the row exists is the read below's
-		// to say, since MySQL counts a row whose columns did not change as unaffected.
+		// locks the row on each; whether the row exists is the read below's to say, since MySQL counts
+		// a row whose columns did not change as unaffected.
 		if _, err := d.ExecSQL(ctx, tx, lockRateLimitCounter.text(d.Dialect), keyHash, previous); err != nil {
 			return errs.Wrap(err, "unable to lock the previous rate limit counter")
 		}
@@ -273,18 +273,17 @@ func (d *Database) readRateLimitRows(ctx context.Context, tx *sql.Tx, keyHash st
 		return rateLimitRows{}, errs.New("can't read rate limit counts with an empty key hash")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectRateLimitCounters.text(d.Dialect), keyHash, previous)
+	counters, err := queryAll(ctx, d, tx, nil, selectRateLimitCounters.text(d.Dialect), []any{keyHash, previous},
+		func(row rowScanner, c *record.RateLimitCounter) error {
+			return row.Scan(&c.KeyHash, &c.WindowStart, &c.Hits)
+		},
+		"rate limit counter")
 	if err != nil {
-		return rateLimitRows{}, errs.Wrap(err, "unable to query database")
+		return rateLimitRows{}, err
 	}
-	defer func() { _ = rows.Close() }()
 
 	var found rateLimitRows
-	for rows.Next() {
-		var counter record.RateLimitCounter
-		if err := rows.Scan(&counter.KeyHash, &counter.WindowStart, &counter.Hits); err != nil {
-			return rateLimitRows{}, errs.Wrap(err, "unable to scan rate limit counter")
-		}
+	for _, counter := range counters {
 		if engineFoldedTheMatch(counter.KeyHash, keyHash) {
 			continue
 		}
@@ -297,10 +296,6 @@ func (d *Database) readRateLimitRows(ctx context.Context, tx *sql.Tx, keyHash st
 			found.curr, found.hasCurr = counter.Hits, true
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return rateLimitRows{}, errs.Wrap(err, "unable to read query results")
-	}
-
 	return found, nil
 }
 

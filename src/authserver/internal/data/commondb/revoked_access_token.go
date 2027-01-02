@@ -93,24 +93,11 @@ func (d *Database) IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti str
 		return false, errs.New("can't look up a revoked access token with an empty jti")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectRevokedAccessToken.text(d.Dialect), jti)
+	found, err := queryOne(ctx, d, tx, selectRevokedAccessToken.text(d.Dialect), []any{jti}, scanString, "revoked access token")
 	if err != nil {
-		return false, errs.Wrap(err, "unable to query database")
+		return false, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	if rows.Next() {
-		var found string
-		if err := rows.Scan(&found); err != nil {
-			return false, errs.Wrap(err, "unable to scan revoked access token")
-		}
-		return !engineFoldedTheMatch(found, jti), nil
-	}
-	if err := rows.Err(); err != nil {
-		return false, errs.Wrap(err, "unable to read query results")
-	}
-
-	return false, nil
+	return found != nil && !engineFoldedTheMatch(*found, jti), nil
 }
 
 // DeleteExpiredRevokedAccessTokens reaps on expires_at alone, deleting rows whose expires_at is

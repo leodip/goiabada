@@ -60,6 +60,16 @@ transaction as a deadlock victim, including a deadlock reported at commit. Keep 
 inside the callback, return failures, and write the response and external effects after it succeeds.
 Audit events describe the committed outcome.
 
+A statement with no transaction around it is a transaction of its own, and the same file reruns it
+after a deadlock in the same way (`rerunningVictim`): `ExecSQL`, `queryOne`, `queryAll` and the
+inserts do. On SQL Server a plain read can be the victim. One that finds its row through a secondary
+index holds the index's entry while it waits for the row, and a delete holds the row while it waits
+for the entry, so reading a browser session while another tab's sign-in rotated it answered a 500
+(`TestBrowserSession_ReadsDoNotDeadlockWithARemoval`). Write a new getter through `queryOne` or
+`queryAll`, which also read a result to its end: SQL Server can report that a statement was rolled
+back after it has sent rows. A getter that calls `QuerySQL` and scans the rows itself is not rerun
+outside a transaction, and has to read its result to the end and check `rows.Err()` itself.
+
 **MySQL snapshots.** Under InnoDB's REPEATABLE READ, a transaction's first ordinary read fixes the
 snapshot that every later ordinary read in it answers. PostgreSQL and SQL Server read at READ
 COMMITTED, each statement seeing what was committed when it began. SQLite in WAL mode keeps a
@@ -318,9 +328,17 @@ all on SQL Server:
   counts the sessions committed before it against the cap. #301 had removed that lock as one that
   only prevented rare deadlocks. Reading the sessions before the insert instead, with no lock, is
   not enough: a sign-in replacing the browser's own session holds that row when it reads, and 12 of
-  16 such sign-ins still failed. `session_concurrent_reads_test.go`'s
-  `TestSignIn_OneUsersConcurrentSignInsTakeTurns` shows the second sign-in waiting before it writes
-  and both committing in one transaction attempt.
+  16 such sign-ins still failed. On SQL Server `AcquireUserRow` reads the row `WITH (UPDLOCK,
+  ROWLOCK)` rather than updating it: issuing a code holds its session's row and then checks the
+  code's foreign key on the user's, which an exclusive lock blocks, so a sign-in waiting to read
+  that session deadlocked with it (8 of 48 console sign-ins failed in bursts of 8). An update lock
+  lets the check through, as `FOR NO KEY UPDATE` does on PostgreSQL. On MySQL the check waits, so a
+  sign-in replacing or removing the session a code is being issued for can still deadlock with the
+  issuance; the retry resolves it, so MySQL's lock stays
+  (`TestSignIn_ReplacingASessionBeingIssuedACode`). `session_concurrent_reads_test.go` also shows
+  the second sign-in waiting before it writes (`TestSignIn_OneUsersConcurrentSignInsTakeTurns`) and
+  a code issued to the same user while a sign-in waits for its session
+  (`TestSignIn_DoesNotDeadlockWithACodeBeingIssuedToTheSameUser`), each in one transaction attempt.
 
 SQLite's pool has one connection and cannot deadlock this way.
 

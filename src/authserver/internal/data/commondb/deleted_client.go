@@ -72,25 +72,16 @@ func (d *Database) GetDeletedClientByClientIdentifier(ctx context.Context, tx *s
 		return nil, errs.New("can't look up a deleted client with an empty identifier")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectDeletedClient.text(d.Dialect), clientIdentifier)
+	deleted, err := queryOne(ctx, d, tx, selectDeletedClient.text(d.Dialect), []any{clientIdentifier},
+		func(row rowScanner, c *record.DeletedClient) error {
+			return row.Scan(&c.ClientIdentifier, &c.DeletedAt)
+		},
+		"deleted client")
 	if err != nil {
-		return nil, errs.Wrap(err, "unable to query database")
+		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-
-	if rows.Next() {
-		var deleted record.DeletedClient
-		if err := rows.Scan(&deleted.ClientIdentifier, &deleted.DeletedAt); err != nil {
-			return nil, errs.Wrap(err, "unable to scan deleted client")
-		}
-		if engineFoldedTheMatch(deleted.ClientIdentifier, clientIdentifier) {
-			return nil, nil
-		}
-		return &deleted, nil
+	if deleted == nil || engineFoldedTheMatch(deleted.ClientIdentifier, clientIdentifier) {
+		return nil, nil
 	}
-	if err := rows.Err(); err != nil {
-		return nil, errs.Wrap(err, "unable to read query results")
-	}
-
-	return nil, nil
+	return deleted, nil
 }

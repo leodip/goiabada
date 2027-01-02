@@ -553,28 +553,19 @@ func (d *Database) CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx,
 }
 
 func (d *Database) loadRememberedBrowserLastUsedSQLite(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (int64, sql.NullTime, bool, error) {
-	rows, err := d.QuerySQL(ctx, tx, selectRememberedBrowserLastUsedSQLite, userID, managementID)
+	type use struct {
+		id int64
+		at sql.NullTime
+	}
+	last, err := queryOne(ctx, d, tx, selectRememberedBrowserLastUsedSQLite, []any{userID, managementID},
+		func(row rowScanner, u *use) error { return row.Scan(&u.id, &u.at) }, "remembered browser last_used_at")
 	if err != nil {
 		return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(err, "unable to read remembered browser last_used_at")
 	}
-	defer func() { _ = rows.Close() }()
-
-	if !rows.Next() {
-		if rowsErr := rows.Err(); rowsErr != nil {
-			return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(rowsErr, "unable to read remembered browser last_used_at")
-		}
+	if last == nil {
 		return 0, sql.NullTime{}, false, nil
 	}
-
-	var id int64
-	var lastUsedAt sql.NullTime
-	if scanErr := rows.Scan(&id, &lastUsedAt); scanErr != nil {
-		return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(scanErr, "unable to scan remembered browser last_used_at")
-	}
-	if rowsErr := rows.Err(); rowsErr != nil {
-		return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(rowsErr, "unable to read remembered browser last_used_at")
-	}
-	return id, lastUsedAt, true, nil
+	return last.id, last.at, true, nil
 }
 
 func (d *Database) recordRememberedBrowserLastUsedSQLite(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAtUTC time.Time) (bool, error) {

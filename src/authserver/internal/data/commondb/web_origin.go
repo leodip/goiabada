@@ -117,24 +117,8 @@ func (d *Database) GetAllWebOrigins(ctx context.Context, tx *sql.Tx) ([]record.W
 // one that reported true would fail open; either way every mock-backed test above stays green.
 func (d *Database) WebOriginExists(ctx context.Context, tx *sql.Tx, origin string) (bool, error) {
 
-	rows, err := d.QuerySQL(ctx, tx, countWebOriginsByOrigin.text(d.Dialect), origin)
-	if err != nil {
-		return false, errs.Wrap(err, "unable to query database")
-	}
-	defer func() { _ = rows.Close() }()
-
-	var count int
-	if rows.Next() {
-		if err := rows.Scan(&count); err != nil {
-			return false, errs.Wrap(err, "unable to scan web origin count")
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		return false, errs.Wrap(err, "unable to read query results")
-	}
-
-	return count > 0, nil
+	count, err := d.queryCount(ctx, tx, countWebOriginsByOrigin.text(d.Dialect), origin)
+	return count > 0, err
 }
 
 func (d *Database) DeleteWebOrigin(ctx context.Context, tx *sql.Tx, webOriginID int64) error {
