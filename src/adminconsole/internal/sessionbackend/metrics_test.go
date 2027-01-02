@@ -2,7 +2,6 @@ package sessionbackend
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -49,15 +48,13 @@ func TestHTTPBackend_RecordsEachAttemptUnderTheSessionsTarget(t *testing.T) {
 }
 
 func TestHTTPBackend_AnEndpointNothingAnswersIsAnErrorPerAttempt(t *testing.T) {
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	baseURL := "http://" + closed.Addr().String()
-	require.NoError(t, closed.Close())
+	// Not a port just freed, which another package's test server can take between the two attempts.
+	const baseURL = "http://127.0.0.1:1"
 
 	reg := metrics.NewRegistry()
 	backend := New(baseURL, newStubTokens(), nil, upstreammetrics.Register(reg))
 
-	_, err = backend.Load(context.Background(), httpTestSessionID)
+	_, err := backend.Load(context.Background(), httpTestSessionID)
 	require.Error(t, err)
 
 	assert.Contains(t, scrape(t, reg), `goiabada_upstream_requests_total{target="sessions",status="error"} 2`+"\n")

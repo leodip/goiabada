@@ -23,6 +23,7 @@ func TestRender_SignInErrorPage(t *testing.T) {
 		code        string
 		description string
 		serverFault bool
+		showsID     bool
 		wantTitle   string
 		wantMessage string
 	}{
@@ -30,6 +31,14 @@ func TestRender_SignInErrorPage(t *testing.T) {
 			name:        "session",
 			titleKey:    "adminconsole.sign_in_error.session.title",
 			messageKey:  "adminconsole.sign_in_error.session.body",
+			wantTitle:   "Não foi possível concluir este acesso",
+			wantMessage: "Ele pode ter expirado, sido iniciado em outra aba ou janela, ou sido interrompido.",
+		},
+		{
+			name:        "the code was refused",
+			titleKey:    "adminconsole.sign_in_error.session.title",
+			messageKey:  "adminconsole.sign_in_error.session.body",
+			showsID:     true,
 			wantTitle:   "Não foi possível concluir este acesso",
 			wantMessage: "Ele pode ter expirado, sido iniciado em outra aba ou janela, ou sido interrompido.",
 		},
@@ -90,6 +99,7 @@ func TestRender_SignInErrorPage(t *testing.T) {
 				"code":           tc.code,
 				"description":    tc.description,
 				"serverFault":    tc.serverFault,
+				"showRequestId":  tc.showsID,
 				"requestId":      requestID,
 				"startAgainLink": "/",
 			})
@@ -98,12 +108,15 @@ func TestRender_SignInErrorPage(t *testing.T) {
 			assert.Contains(t, out, tc.wantMessage)
 			if tc.serverFault {
 				assert.Contains(t, out, logLine)
-				assert.Contains(t, out, requestID)
 				assert.NotContains(t, out, startAgain)
 			} else {
 				assert.Contains(t, out, `href="/"`)
 				assert.Contains(t, out, startAgain)
-				assert.NotContains(t, out, logLine)
+				assert.NotContains(t, out, logLine, "a Warn record, which the log level may leave out")
+			}
+			if tc.serverFault || tc.showsID {
+				assert.Contains(t, out, requestID)
+			} else {
 				assert.NotContains(t, out, requestID)
 			}
 		})

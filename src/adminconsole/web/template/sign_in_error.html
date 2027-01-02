@@ -9,6 +9,10 @@
   <p>{{ T $.ctx .messageKey "description" .description "code" .code }}</p>
   {{ if .serverFault }}
   <p class="text-sm text-ink-muted">{{ T $.ctx "adminconsole.sign_in_error.log_line" }}{{ SentenceSeparator $.ctx }}<code class="break-all font-mono text-ink" dir="ltr">{{ .requestId }}</code></p>
+  {{ else if .showRequestId }}
+  <p class="text-sm text-ink-muted">{{ T $.ctx "adminconsole.error.request_id_label" }}{{ SentenceSeparator $.ctx }}<code class="break-all font-mono text-ink" dir="ltr">{{ .requestId }}</code></p>
+  {{ end }}
+  {{ if .serverFault }}
   {{ else if .homeLink }}
   <div class="mt-6 grid gap-2">
     <a class="button button-primary button-block" href="{{ .startAgainLink }}">{{ if .actionKey }}{{ T $.ctx .actionKey }}{{ else }}{{ T $.ctx "adminconsole.sign_in_error.start_again" }}{{ end }}</a>

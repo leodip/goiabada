@@ -308,6 +308,7 @@ func (h *callbackHarness) assertRefused(w *httptest.ResponseRecorder, removed bo
 	serverFault := want.status == http.StatusInternalServerError
 	assert.Equal(h.t, serverFault, bind["serverFault"], "the request id and log line on a 500, the start-again link on a 400")
 	assert.Equal(h.t, callbackRequestID, bind["requestId"])
+	assert.Equal(h.t, want.showsRequestID, bind["showRequestId"])
 
 	records := h.logs.Records()
 	require.NotEmpty(h.t, records)
@@ -465,7 +466,7 @@ func TestHandleAuthCallbackPost_RefusesFromTheRequestBeforeTheExchange(t *testin
 			form: url.Values{"state": {callbackState}, "error": {"access_denied"},
 				"error_description": {"The user is disabled."}},
 			want: signInRefusal{http.StatusBadRequest,
-				"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_description"},
+				"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_description", false},
 			wantCode:        "access_denied",
 			wantDescription: "The user is disabled.",
 		},
@@ -473,7 +474,7 @@ func TestHandleAuthCallbackPost_RefusesFromTheRequestBeforeTheExchange(t *testin
 			name: "the auth server posted an error with no description",
 			form: url.Values{"state": {callbackState}, "error": {"access_denied"}},
 			want: signInRefusal{http.StatusBadRequest,
-				"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_code"},
+				"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_code", false},
 			wantCode: "access_denied",
 		},
 		{
@@ -483,7 +484,7 @@ func TestHandleAuthCallbackPost_RefusesFromTheRequestBeforeTheExchange(t *testin
 			form: url.Values{"state": {callbackState}, "error": {"bad\"code"},
 				"error_description": {"line one\nline \"two\""}},
 			want: signInRefusal{http.StatusBadRequest,
-				"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_description"},
+				"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_description", false},
 			wantCode:        "bad?code",
 			wantDescription: "line one?line ?two?",
 		},
@@ -523,13 +524,36 @@ func TestHandleAuthCallbackPost_RefusesFromTheRequestBeforeTheExchange(t *testin
 }
 
 // The refusals of what the auth server answered, after the code is spent: 500 at Error, and the
-// token rows through the real parser. They share one message on purpose (decision 10).
+// token rows through the real parser. They share one message on purpose (decision 10). A code it no
+// longer accepts is the exception: 400 at Warn, with the page that says to start again.
 func TestHandleAuthCallbackPost_RefusesWhatTheAuthServerAnswered(t *testing.T) {
 	testCases := []struct {
 		name     string
 		exchange func(h *callbackHarness) (*oauth.TokenResponse, error)
 		want     signInRefusal
 	}{
+		{
+			name: "the code is no longer good",
+			exchange: func(*callbackHarness) (*oauth.TokenResponse, error) {
+				return nil, errs.WithStack(&oauthclient.TokenEndpointError{StatusCode: http.StatusBadRequest,
+					ErrorCode: "invalid_grant", ErrorDescription: "Code is invalid."})
+			},
+			want: refusalCode,
+		},
+		{
+			name: "a proxy's fault that says invalid_grant",
+			exchange: func(*callbackHarness) (*oauth.TokenResponse, error) {
+				return nil, errs.WithStack(&oauthclient.TokenEndpointError{StatusCode: http.StatusBadGateway, ErrorCode: "invalid_grant"})
+			},
+			want: refusalExchange,
+		},
+		{
+			name: "the client is refused",
+			exchange: func(*callbackHarness) (*oauth.TokenResponse, error) {
+				return nil, errs.WithStack(&oauthclient.TokenEndpointError{StatusCode: http.StatusUnauthorized, ErrorCode: "invalid_client"})
+			},
+			want: refusalExchange,
+		},
 		{
 			name: "the exchange fails",
 			exchange: func(*callbackHarness) (*oauth.TokenResponse, error) {
@@ -605,8 +629,13 @@ func TestHandleAuthCallbackPost_RefusesWhatTheAuthServerAnswered(t *testing.T) {
 
 			w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(handshake())}, callbackForm())
 
-			bind := h.assertRefused(w, true, tc.want, slog.LevelError)
+			level := slog.LevelError
+			if tc.want.status == http.StatusBadRequest {
+				level = slog.LevelWarn
+			}
+			bind := h.assertRefused(w, true, tc.want, level)
 			assert.True(t, exchanger.called)
+			assert.Equal(t, tc.want.status == http.StatusBadRequest, bind["showRequestId"], "beside Start again when the code was refused")
 			assert.Empty(t, bind["code"])
 			assert.Empty(t, bind["description"])
 		})
@@ -1319,6 +1348,7 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 			http.StatusBadRequest,
 			"adminconsole.sign_in_error.refused.title",
 			"adminconsole.sign_in_error.refused.body_description",
+			false,
 		}, slog.LevelWarn)
 		assert.Empty(t, w.Header().Get("Location"))
 		sess := h.readBack([]*http.Cookie{existingCookie})

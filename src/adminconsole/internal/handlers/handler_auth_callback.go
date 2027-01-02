@@ -42,28 +42,37 @@ type signInRefusal struct {
 	status     int
 	titleKey   string
 	messageKey string
+	// showsRequestID puts the request ID beside Start again. A 500 always shows it, with the sentence
+	// that the log holds the cause, which is true of an Error record whatever the log level.
+	showsRequestID bool
 }
 
-// The six refusals (#427 decisions 6, 10 and 11; the fifth #632 item 3; the sixth #1171 decision
+// The refusals (#427 decisions 6, 10 and 11; the 405 #632 item 3; the different user #1171 decision
 // 5). The 400s are what came from the browser's handshake or request, and say what the
 // administrator can do about it; the 500s are what the auth server answered, which someone must
-// fix, and point at the log. The two 500s that concern the tokens share one message on purpose:
+// fix, and point at the log. refusalCode is between the two: the auth server accepted the console
+// and refused the code. The code expired, or the session it was issued for ended meanwhile, as when
+// another tab signed in, and starting again is what to do, which also brings out a cause that
+// stays, such as a callback no longer registered. So it is a 400 that also gives the request ID,
+// for when it keeps happening. The two 500s that concern the tokens share one message on purpose:
 // those are the refusals an attacker is likeliest to be reading, and naming the check that stopped
 // them would tell them which one to work on. The 405 is the one a request by any method but POST
 // gets, a browser's GET above all, which carries no authorization response at all.
 var (
 	refusalSession = signInRefusal{http.StatusBadRequest,
-		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.session.body"}
+		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.session.body", false}
 	refusalNoSession = signInRefusal{http.StatusBadRequest,
-		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.no_session.body"}
+		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.no_session.body", false}
+	refusalCode = signInRefusal{http.StatusBadRequest,
+		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.session.body", true}
 	refusalExchange = signInRefusal{http.StatusInternalServerError,
-		"adminconsole.sign_in_error.failed.title", "adminconsole.sign_in_error.exchange.body"}
+		"adminconsole.sign_in_error.failed.title", "adminconsole.sign_in_error.exchange.body", false}
 	refusalUnverified = signInRefusal{http.StatusInternalServerError,
-		"adminconsole.sign_in_error.failed.title", "adminconsole.sign_in_error.unverified.body"}
+		"adminconsole.sign_in_error.failed.title", "adminconsole.sign_in_error.unverified.body", false}
 	refusalWrongMethod = signInRefusal{http.StatusMethodNotAllowed,
-		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.wrong_method.body"}
+		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.wrong_method.body", false}
 	refusalDifferentUser = signInRefusal{http.StatusBadRequest,
-		"adminconsole.sign_in_error.different_user.title", "adminconsole.sign_in_error.different_user.body"}
+		"adminconsole.sign_in_error.different_user.title", "adminconsole.sign_in_error.different_user.body", false}
 )
 
 // callbackSessionStore is what the callback calls on the browser session store. Regenerate is
@@ -224,7 +233,12 @@ func HandleAuthCallbackPost(
 		tokenResponse, err := exchanger.ExchangeCode(r.Context(), code,
 			handshake[sessionkeys.RedirectURI], handshake[sessionkeys.CodeVerifier])
 		if err != nil {
-			refuseSignIn(httpHelper, w, r, refusalExchange, errs.Wrap(err, "unable to exchange the code for tokens"))
+			refusal := refusalExchange
+			if endpointErr := (*oauthclient.TokenEndpointError)(nil); errors.As(err, &endpointErr) &&
+				endpointErr.StatusCode == http.StatusBadRequest && endpointErr.ErrorCode == "invalid_grant" {
+				refusal = refusalCode
+			}
+			refuseSignIn(httpHelper, w, r, refusal, errs.Wrap(err, "unable to exchange the code for tokens"))
 			return
 		}
 
@@ -495,7 +509,7 @@ func refuseSignInByAuthServer(httpHelper HTTPHelper, w http.ResponseWriter, r *h
 	errorCode, errorDescription string) {
 
 	refusal := signInRefusal{http.StatusBadRequest,
-		"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_code"}
+		"adminconsole.sign_in_error.refused.title", "adminconsole.sign_in_error.refused.body_code", false}
 	if errorDescription != "" {
 		refusal.messageKey = "adminconsole.sign_in_error.refused.body_description"
 	}
@@ -538,6 +552,7 @@ func renderSignInRefusal(httpHelper HTTPHelper, w http.ResponseWriter, r *http.R
 		"code":           errorCode,
 		"description":    errorDescription,
 		"serverFault":    serverFault,
+		"showRequestId":  refusal.showsRequestID,
 		"requestId":      requestid.FromContext(r.Context()),
 		"startAgainLink": startAgainLink,
 		"_httpStatus":    refusal.status,
