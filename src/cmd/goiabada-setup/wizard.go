@@ -259,8 +259,13 @@ func (w *wizard) chooseDeployment() error {
 }
 
 // confirmOverwrite stops before any other question when the description or secrets file this run
-// would write already exists (skipped under --keep-secrets, and excluding the answers file, which
-// a run overwrites without asking).
+// would write already exists (excluding the answers file, which a run overwrites without asking).
+// Under --keep-secrets it is skipped when a separate secrets file already exists, since the
+// description and the answers file hold no secret: writing them over what a run wrote before is
+// what --keep-secrets is for. An existing description with no secrets file beside it may instead
+// come from an older single-file release that embedded the secrets, so refusing to overwrite it
+// unless --overwrite is given (or the operator answers yes) keeps --keep-secrets from losing the
+// AES key (#1325).
 // The secrets file (or goiabada.env for native binaries) holds the secrets of whatever deployment
 // was set up from it, the AES key among them, and a run writes newly generated ones over it: with
 // no other copy of the old AES key, the data it encrypts can never be read again, and new secrets
@@ -270,11 +275,6 @@ func (w *wizard) chooseDeployment() error {
 // embedded secrets, so the warning never promises an existing file holds no secrets (#1320). An
 // interactive run asks, defaulting to no; a run without prompts needs --overwrite.
 func (w *wizard) confirmOverwrite() error {
-	if w.config.KeepSecrets {
-		// The secrets file is never written, and the description and the answers file hold no secret:
-		// writing them over what a run wrote before is what --keep-secrets is for.
-		return nil
-	}
 	var existing []string
 	secretsExists := false
 	for _, path := range w.paths.files() {
@@ -284,6 +284,13 @@ func (w *wizard) confirmOverwrite() error {
 				secretsExists = true
 			}
 		}
+	}
+	if w.config.KeepSecrets && (!w.paths.separate() || secretsExists || len(existing) == 0) {
+		// The secrets file is never written, and the description and the answers file hold no secret:
+		// writing them over what a run wrote before is what --keep-secrets is for. Without a separate
+		// secrets file beside the description, the description may be a legacy single-file setup
+		// holding the secrets, so it falls through to the overwrite warning below (#1325).
+		return nil
 	}
 	if len(existing) == 0 {
 		return nil
@@ -298,6 +305,12 @@ func (w *wizard) confirmOverwrite() error {
 		w.out.printf("%s%s     %s%s\n", w.out.bold, w.out.red, path, w.out.reset)
 	}
 	switch {
+	case w.config.KeepSecrets:
+		w.out.printf("%s   No %s is beside it, so it may come from an older single-file setup and%s\n", w.out.bold, filepath.Base(w.paths.secrets), w.out.reset)
+		w.out.printf("%s   hold your deployment's secrets, its AES key among them. --keep-secrets writes%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   no secrets file, so overwriting it loses them: without another copy of the old%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   AES key, the data it encrypts can never be read again. Back it up first, or%s\n", w.out.bold, w.out.reset)
+		w.out.printf("%s   write elsewhere with --output.%s\n", w.out.bold, w.out.reset)
 	case secretsExists && len(existing) > 1:
 		w.out.printf("%s   %s holds the secrets of any deployment set up from it, its AES key among them,%s\n", w.out.bold, filepath.Base(w.paths.secrets), w.out.reset)
 		w.out.printf("%s   and this run writes newly generated ones. Without another copy of the old AES key,%s\n", w.out.bold, w.out.reset)

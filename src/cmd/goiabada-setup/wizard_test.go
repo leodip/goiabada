@@ -2334,6 +2334,195 @@ func TestWizard_AsksBeforeOverwritingItsOutput(t *testing.T) {
 	})
 }
 
+// Under --keep-secrets, a separate secrets file beside the description is left as it is and the
+// description is written again without asking. An existing description with no secrets file beside
+// it may instead come from an older single-file release that embedded the secrets, so
+// --keep-secrets stops before overwriting it as a full run does: without prompts it needs
+// --overwrite, and an interactive run asks, defaulting to no (#1325).
+func TestWizard_KeepSecretsRefusesToOverwriteALegacySingleFileOutput(t *testing.T) {
+	const previous = "# the previous single-file setup, secrets embedded\n"
+	for _, tc := range []struct {
+		name, description, secrets string
+		kind                       deploymentType
+	}{
+		{"kubernetes", "goiabada-k8s.yaml", "goiabada-secrets.yaml", deploymentKubernetes},
+		{"compose", "docker-compose.yml", "docker-compose.override.yml", deploymentProduction},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			legacy := func(t *testing.T) (dir, description, secrets string) {
+				t.Helper()
+				dir = t.TempDir()
+				description = filepath.Join(dir, tc.description)
+				secrets = filepath.Join(dir, tc.secrets)
+				if err := os.WriteFile(description, []byte(previous), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return dir, description, secrets
+			}
+			keptFlags := func(output string) *CLIFlags {
+				flags := flagsFor(tc.kind, output)
+				flags.KeepSecrets = true
+				flags.InternalTransport = transportHTTPS
+				return flags
+			}
+			warned := func(t *testing.T, out, description, secrets string) {
+				t.Helper()
+				for _, want := range []string{"ALREADY EXIST", description, filepath.Base(secrets), "older single-file setup", "AES key", "Back it up"} {
+					if !strings.Contains(out, want) {
+						t.Errorf("the warning does not mention %q:\n%s", want, out)
+					}
+				}
+			}
+			unchanged := func(t *testing.T, description, secrets string) {
+				t.Helper()
+				if got := readFile(t, description); got != previous {
+					t.Errorf("%s was written over after the refusal", description)
+				}
+				if _, err := os.Lstat(secrets); !os.IsNotExist(err) {
+					t.Errorf("%s exists after a --keep-secrets refusal: %v", secrets, err)
+				}
+			}
+			keptScript := func(d *deployment, e *engine) []scriptedStep {
+				var steps []scriptedStep
+				for _, step := range interactiveScript(d, e) {
+					if strings.HasPrefix(step.prompt, "Internal transport") {
+						step = scriptedStep{prompt: "Internal transport (https, mtls or legacy-http): ", answer: transportHTTPS}
+					}
+					if !step.hidden && step.prompt != "Test database connection? [Y/n]: " {
+						steps = append(steps, step)
+					}
+				}
+				return steps
+			}
+
+			t.Run("without prompts, stops unless --overwrite", func(t *testing.T) {
+				dir, description, secrets := legacy(t)
+				w, _, out, _ := testWizard(t, keptFlags(dir), nil)
+				err := w.setup()
+				if err == nil || !strings.Contains(err.Error(), "--overwrite") || !strings.Contains(err.Error(), "back them up") {
+					t.Fatalf("setup answered %v, want a refusal naming --overwrite and backing up\n%s", err, out)
+				}
+				warned(t, out.String(), description, secrets)
+				unchanged(t, description, secrets)
+
+				overwrite := keptFlags(dir)
+				overwrite.Overwrite = true
+				w, _, out, _ = testWizard(t, overwrite, nil)
+				if err = w.setup(); err != nil {
+					t.Fatalf("setup with --overwrite: %v\n%s", err, out)
+				}
+				if got := readFile(t, description); got == previous {
+					t.Error("--overwrite did not write the description")
+				}
+				if _, err := os.Lstat(secrets); !os.IsNotExist(err) {
+					t.Errorf("--keep-secrets wrote %s, want no secrets file: %v", secrets, err)
+				}
+				if !strings.Contains(out.String(), "Not written: "+secrets) {
+					t.Errorf("the run does not say it left %s as it is:\n%s", secrets, out)
+				}
+			})
+
+			t.Run("named --output checks the secrets file beside it", func(t *testing.T) {
+				dir := t.TempDir()
+				description := filepath.Join(dir, "custom.yaml")
+				secrets := filepath.Join(dir, deployments[tc.kind].secretsFileBeside("custom.yaml"))
+				if err := os.WriteFile(description, []byte(previous), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				w, _, out, _ := testWizard(t, keptFlags(description), nil)
+				err := w.setup()
+				if err == nil || !strings.Contains(err.Error(), "--overwrite") {
+					t.Fatalf("setup answered %v, want a refusal naming --overwrite\n%s", err, out)
+				}
+				warned(t, out.String(), description, secrets)
+
+				if writeErr := os.WriteFile(secrets, []byte(keptSecrets), 0o600); writeErr != nil {
+					t.Fatal(writeErr)
+				}
+				w, _, out, _ = testWizard(t, keptFlags(description), nil)
+				if err = w.setup(); err != nil {
+					t.Fatalf("setup with the secrets file beside it: %v\n%s", err, out)
+				}
+				if got := readFile(t, secrets); got != keptSecrets {
+					t.Errorf("--keep-secrets wrote %s:\n%s", secrets, got)
+				}
+			})
+
+			t.Run("interactive, Enter stops before any other question", func(t *testing.T) {
+				dir, description, secrets := legacy(t)
+				steps := []scriptedStep{
+					{prompt: "Select deployment type [1-4]", answer: deployments[tc.kind].number},
+					{prompt: "Overwrite them? [y/N]: ", answer: ""},
+				}
+				w, in, out, _ := testWizard(t, &CLIFlags{KeepSecrets: true, Output: dir}, steps)
+				if err := w.setup(); err == nil {
+					t.Fatal("setup went on after the overwrite was refused")
+				}
+				in.assertConsumed()
+				warned(t, out.String(), description, secrets)
+				unchanged(t, description, secrets)
+			})
+
+			t.Run("interactive, y writes the description alone", func(t *testing.T) {
+				dir, description, secrets := legacy(t)
+				steps := keptScript(deployments[tc.kind], testEngine("postgres"))
+				steps = append(steps[:1], append([]scriptedStep{{prompt: "Overwrite them? [y/N]: ", answer: "y"}}, steps[1:]...)...)
+				w, in, out, _ := testWizard(t, &CLIFlags{KeepSecrets: true, Output: dir}, steps)
+				if err := w.setup(); err != nil {
+					t.Fatalf("setup: %v\n%s", err, out)
+				}
+				in.assertConsumed()
+				if got := readFile(t, description); got == previous {
+					t.Error("the description was not written after y")
+				}
+				if _, err := os.Lstat(secrets); !os.IsNotExist(err) {
+					t.Errorf("--keep-secrets wrote %s, want no secrets file: %v", secrets, err)
+				}
+			})
+
+			t.Run("a separate secrets file beside it keeps the non-prompting run", func(t *testing.T) {
+				dir := t.TempDir()
+				description := filepath.Join(dir, tc.description)
+				secrets := filepath.Join(dir, tc.secrets)
+				for path, content := range map[string]string{description: previous, secrets: keptSecrets} {
+					if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				w, _, out, _ := testWizard(t, keptFlags(dir), nil)
+				if err := w.setup(); err != nil {
+					t.Fatalf("setup: %v\n%s", err, out)
+				}
+				if got := readFile(t, description); got == previous {
+					t.Error("the description was not written")
+				}
+				if got := readFile(t, secrets); got != keptSecrets {
+					t.Errorf("--keep-secrets wrote %s:\n%s", secrets, got)
+				}
+				if strings.Contains(out.String(), "ALREADY EXIST") {
+					t.Errorf("a run with a separate secrets file warned about overwriting:\n%s", out)
+				}
+			})
+
+			t.Run("no existing file writes the description and no secrets", func(t *testing.T) {
+				dir := t.TempDir()
+				description := filepath.Join(dir, tc.description)
+				secrets := filepath.Join(dir, tc.secrets)
+				w, _, out, _ := testWizard(t, keptFlags(dir), nil)
+				if err := w.setup(); err != nil {
+					t.Fatalf("setup: %v\n%s", err, out)
+				}
+				if got := readFile(t, description); got == "" {
+					t.Error("the description is empty")
+				}
+				if _, err := os.Lstat(secrets); !os.IsNotExist(err) {
+					t.Errorf("--keep-secrets wrote %s, want no secrets file: %v", secrets, err)
+				}
+			})
+		})
+	}
+}
+
 func TestWizard_UsernameWithoutEmail(t *testing.T) {
 	flags := nonInteractiveFlags(deploymentNative, testEngine("sqlite"), false)
 	flags.AdminUsername = "Ana23"
