@@ -298,6 +298,11 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 		}
 	} else {
 		_, err = o.sessions.BumpUserSession(ctx, sessionIdentifier, client.ID, "", "", ipAddress)
+		if errors.Is(err, usersession.ErrSessionGone) {
+			return SilentAuthenticationResult{
+				Refusal: &ClientError{Client: client, Code: oidc.ErrorLoginRequired, Description: "User authentication is required"},
+			}, nil
+		}
 		if err != nil {
 			return SilentAuthenticationResult{}, err
 		}

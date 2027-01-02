@@ -76,6 +76,11 @@ var (
 	// so the claim on the presented token is undone and no child is inserted (#132, #259).
 	ErrRefreshFamilyRevoked = errors.New("the refresh token's family was revoked before its rotation committed")
 
+	// ErrRefreshSessionGone is a refresh whose user session ended between the validator's read and
+	// the rotation's own. The rotation rolls back, so the presented token is not spent; it is
+	// refused all the same, because the session's end is what ends it.
+	ErrRefreshSessionGone = errors.New("the refresh token's user session ended before its rotation committed")
+
 	// ErrRefreshTokenBindingMismatch is a refresh of a token bound to a DPoP key whose request did
 	// not prove that key: it carried no proof, or one by another key (#42 decision 11). The token
 	// endpoint's validator refuses such a request before the issuer is asked; the rotation refuses it
@@ -103,8 +108,8 @@ var (
 // (#131).
 //
 // A refusal is a *RefreshTokenReplayedError, ErrRefreshFlowDisabled, ErrRefreshTokenNotClaimed,
-// ErrRefreshFamilyRevoked or ErrRefreshTokenBindingMismatch, which the token handler answers;
-// anything else is a fault.
+// ErrRefreshFamilyRevoked, ErrRefreshSessionGone or ErrRefreshTokenBindingMismatch, which the token
+// handler answers; anything else is a fault.
 func (t *TokenIssuer) IssueRefreshTokenGrant(ctx context.Context, settings *record.Settings,
 	input *RefreshTokenGrantInput) (*oauth.TokenResponse, *RefreshOutcome, error) {
 
@@ -258,6 +263,9 @@ func (t *TokenIssuer) IssueRefreshTokenGrant(ctx context.Context, settings *reco
 			tokenResponse, err = t.mintROPCRefreshTokens(ctx, tx, settings, &parent, input.ScopeRequested, input.DPoPThumbprint)
 		} else {
 			tokenResponse, err = t.mintCodeRefreshTokens(ctx, tx, settings, &parent.Code, &parent, input.ScopeRequested, input.DPoPThumbprint)
+		}
+		if errors.Is(err, errSessionRowGone) {
+			return ErrRefreshSessionGone
 		}
 		return err
 	})

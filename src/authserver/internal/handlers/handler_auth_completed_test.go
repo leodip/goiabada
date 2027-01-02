@@ -4064,6 +4064,98 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 	}
 }
 
+// A session that ended after /auth/completed read it, by a sign-out in another tab or a newer sign-in
+// that removed it, is found gone by the bind, which is no fault. A ceremony that only adopted the
+// session has nothing left to stand on and restarts at level 1. One whose user has just authenticated
+// binds a session of its own, rather than asking for the same password again.
+func TestHandleAuthCompletedGet_ASessionEndedBeforeTheBindIsNoFault(t *testing.T) {
+	adopted := time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
+	entered := time.Now().UTC().Add(-time.Minute)
+
+	for _, fresh := range []bool{false, true} {
+		name := "an adopted session restarts at level 1"
+		if fresh {
+			name = "a user who has just authenticated gets a session of their own"
+		}
+		t.Run(name, func(t *testing.T) {
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			permissionChecker := handlersmocks.NewPermissionChecker(t)
+
+			handler := buildAuthCompletedGet(authCompletedGetDeps{
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				templateFS:         fstest.MapFS{},
+				auditLogger:        auditLogger,
+				permissionChecker:  permissionChecker,
+			})
+
+			req, _ := http.NewRequest("GET", "/auth/completed?ceremony="+testCeremonyID, nil)
+			req = withSessionSettings(req)
+			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "test-session"))
+			rr := httptest.NewRecorder()
+
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID:     testCeremonyID,
+				ClientID:       "test-client",
+				RequestedScope: "openid",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			authContext.AuthMethods = "pwd"
+			if fresh {
+				authContext.AuthenticatedAt = &entered
+				authContext.Level1VerifiedAt = &entered
+				authContext.Level1AuthCompleted = true
+			} else {
+				authContext.AdoptedSessionAuthTime = &adopted
+			}
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+
+			session := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd"}
+			user := &record.User{ID: 1, Enabled: true}
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "test-session").Return(session, nil)
+			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, session).Return(nil)
+			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+				Return(&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel1}, nil)
+			userSessionManager.On("HasValidUserSession", session, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds,
+				mock.AnythingOfType("*int64")).Return(true)
+			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+			userSessionManager.On("BindUserSession", mock.Anything, "test-session", int64(1), mock.Anything, fresh, (*int64)(nil), "").
+				Return(nil, errs.WithStack(usersession.ErrSessionGone)).Once()
+
+			wantState, wantStep := ceremony.AuthStateRequiresLevel1, "/auth/level1"
+			if fresh {
+				wantState, wantStep = ceremony.AuthStateReadyToIssueCode, "/auth/issue"
+				database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
+				expectCeremonyConfirmed(ceremonyStore, rr, req)
+				var minted string
+				userSessionManager.On("StartNewUserSession", mock.Anything, int64(1), mock.Anything, int64(0), (*int64)(nil),
+					aNewDeviceOf(req, &minted), "", session, testSessionSettings).
+					Return(&record.UserSession{ID: 10, SessionIdentifier: "a-session-of-its-own", UserID: 1,
+						ACRLevel: record.ACRLevel1, AuthTime: entered}, nil, nil).Once()
+				expectNewSessionBound(ceremonyStore, rr, req, 1, "a-session-of-its-own")
+				auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
+				permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", user).Return("openid", nil)
+			}
+			ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+				return ac.AuthState == wantState
+			})).Return(nil).Once()
+
+			handler.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusFound, rr.Code)
+			assertStepLocation(t, rr.Header().Get("Location"), wantStep)
+		})
+	}
+}
+
 // A reuse arm that rotates the browser session's identifier asks the ordering rule first (#538).
 // Regenerate writes this request's copy of the browser session, read when it began, under the new
 // identifier and deletes the old one, so a ceremony a newer sign-in had overtaken rotated the newer

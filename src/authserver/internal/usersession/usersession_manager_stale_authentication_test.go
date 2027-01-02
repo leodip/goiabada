@@ -343,8 +343,8 @@ func TestStaleAuthentication_TheCeremonysOwnInstantAtTheColumnsPrecision(t *test
 
 // AuthenticationIsStale is the ordering rule asked of the session row as it is now, with no lock
 // and no write, which /auth/completed asks before it rotates the browser session's identifier. A
-// session that is gone is not stale here, since the bind answers that itself, and a failed read is
-// returned rather than read as either answer.
+// session that is gone is answered as the bind answers it, before anything is rotated for it, and a
+// failed read is returned rather than read as either answer.
 func TestAuthenticationIsStale_AsksTheRuleOfTheRowAsItIsNow(t *testing.T) {
 	adopted := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
 	moved := adopted.Add(2 * time.Minute)
@@ -355,11 +355,12 @@ func TestAuthenticationIsStale_AsksTheRuleOfTheRowAsItIsNow(t *testing.T) {
 		row       *record.UserSession
 		readErr   error
 		wantStale bool
+		wantErr   error
 	}{
-		{"a row a newer sign-in has reached is stale", &record.UserSession{UserID: 123, AuthTime: moved}, nil, true},
-		{"a row that still holds the adopted instant is not", &record.UserSession{UserID: 123, AuthTime: adopted}, nil, false},
-		{"a session that is gone is not stale here", nil, nil, false},
-		{"a failed read is returned", nil, readFailure, false},
+		{"a row a newer sign-in has reached is stale", &record.UserSession{UserID: 123, AuthTime: moved}, nil, true, nil},
+		{"a row that still holds the adopted instant is not", &record.UserSession{UserID: 123, AuthTime: adopted}, nil, false, nil},
+		{"a session that is gone is answered as gone", nil, nil, false, ErrSessionGone},
+		{"a failed read is returned", nil, readFailure, false, readFailure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
@@ -372,11 +373,7 @@ func TestAuthenticationIsStale_AsksTheRuleOfTheRowAsItIsNow(t *testing.T) {
 			stale, err := manager.AuthenticationIsStale(context.Background(), bumpSessionIdentifier,
 				Authentication{UserID: 123, AuthMethods: "pwd otp", AdoptedAuthTime: &adoptedInstant})
 
-			if tc.readErr != nil {
-				require.ErrorIs(t, err, readFailure)
-			} else {
-				require.NoError(t, err)
-			}
+			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, tc.wantStale, stale)
 
 			// It writes nothing and locks nothing.

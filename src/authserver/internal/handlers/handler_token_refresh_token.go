@@ -62,6 +62,12 @@ func (tr tokenResponder) respondRefreshToken(w http.ResponseWriter, r *http.Requ
 		tr.refuse(w, r, oidc.GrantTypeRefreshToken, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			revokedRefreshTokenMessage, http.StatusBadRequest))
 		return
+	case errors.Is(err, issuance.ErrRefreshSessionGone):
+		// A session that ended between the validator's read and the rotation gets the validator's
+		// answer for one already gone.
+		tr.refuse(w, r, oidc.GrantTypeRefreshToken, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			protocolvalidation.EndedSessionRefreshTokenMessage, http.StatusBadRequest))
+		return
 	case errors.Is(err, issuance.ErrRefreshTokenBindingMismatch):
 		// The validator refuses a refresh without the bound key before the redemption; the
 		// rotation refusing it again, on the row it holds, gets the validator's answer (#42

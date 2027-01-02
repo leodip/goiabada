@@ -48,6 +48,12 @@ const invalidRefreshTokenMessage = "The refresh token is invalid."
 // nothing a holder of the token cannot work out, and nothing about the key.
 const BoundRefreshTokenMessage = "The refresh token is bound to a DPoP key, and the request carries no proof by that key."
 
+// EndedSessionRefreshTokenMessage refuses a refresh token the grant's session has stopped backing. One
+// text, so the cases cannot drift into several spellings of one fact: a terminated grant, a session
+// gone, past its bounds, or of another user. "Expired or terminated" already covers each, and another
+// wording would tell a presenter that the session exists and belongs to someone else.
+const EndedSessionRefreshTokenMessage = "The refresh token is invalid because the associated session has expired or been terminated."
+
 // expiredRefreshTokenMessage refuses a token the parser found expired, which it says only once the
 // signature verified. It is the one distinction among the parser's refusals a client acts on, and
 // it names nothing a holder of the token cannot read from its exp (#680).
@@ -197,12 +203,6 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 
 	refusal, err := liveness.RefreshToken(ctx, val.database, stored, *refreshTokenInfo, settings, time.Now().UTC())
 
-	// One message for every way a grant's session can stop backing it, so they cannot drift into
-	// several spellings of one fact: a terminated grant, a session gone, past its bounds, or of
-	// another user. "Expired or terminated" already covers each, and another wording would tell a
-	// presenter that the session exists and belongs to someone else.
-	const invalidTokenMessage = "The refresh token is invalid because the associated session has expired or been terminated."
-
 	// The refusals the check reads off the token's claims and what was loaded with the row answer
 	// first, in its order. A live token of an earlier issuer gets the wording that says nothing
 	// about why, before anything is rotated, and the Warn record is what tells the operator (#710).
@@ -229,7 +229,7 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 			invalidRefreshTokenMessage, http.StatusBadRequest)
 	case liveness.RefreshCodeRevoked:
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-			invalidTokenMessage, http.StatusBadRequest)
+			EndedSessionRefreshTokenMessage, http.StatusBadRequest)
 	}
 
 	// Every refusal below, and every fault the check met, comes from what it read after those, and
@@ -253,7 +253,7 @@ func (val *TokenValidator) validateRefreshTokenGrant(ctx context.Context, settin
 			invalidRefreshTokenMessage, http.StatusBadRequest)
 	case liveness.RefreshSessionNotFound, liveness.RefreshSessionOfAnotherUser, liveness.RefreshSessionExpired:
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-			invalidTokenMessage, http.StatusBadRequest)
+			EndedSessionRefreshTokenMessage, http.StatusBadRequest)
 	case liveness.RefreshOfflineExpired:
 		return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			"The refresh token is invalid because it has expired (offline_access_max_lifetime).",

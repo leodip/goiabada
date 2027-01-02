@@ -540,9 +540,10 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}
 		boundSession, optInResult, skipResult, err = o.bindReusedSession(ctx, browser, mode, authContext, settings, activePolicy, client, sessionIdentifier,
 			targetACRLevel, ipAddress, keepSignedIn, pendingOptIn, pendingSkip)
-		if mode.replaceAuthentication && errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid) {
-			// The owned session expired under its pre-entry or proposed KeepSignedIn lifetimes
-			// between planning and acquiring its locked row. Route through the existing
+		if mode.replaceAuthentication &&
+			(errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid) || errors.Is(err, usersession.ErrSessionGone)) {
+			// The owned session ended, or expired under its pre-entry or proposed KeepSignedIn
+			// lifetimes, between planning and acquiring its locked row. Route through the existing
 			// expired-session replacement path using the already-consumed opt-in or skip without
 			// spending pending work a second time (#1107 decision 5, #1172 decisions 3, 4 and 5).
 			boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
@@ -568,7 +569,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			ClientError: &ClientError{Client: client, Code: "access_denied", Description: userDisabledDescription},
 			ClearErr:    browser.ClearAuthContext(req.CeremonyID),
 		}, nil
-	case errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid):
+	case errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid), errors.Is(err, usersession.ErrSessionGone):
 		return restartCompletion(browser, authContext), nil
 	case errors.Is(err, usersession.ErrLevel1ProofExpired):
 		slog.WarnContext(ctx, "the level 1 proof in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",

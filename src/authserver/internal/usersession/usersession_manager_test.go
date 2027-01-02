@@ -500,9 +500,8 @@ func TestBumpUserSession_StepUpAuthentication(t *testing.T) {
 		result, err := manager.BumpUserSession(context.Background(), "non-existent-session", 456,
 			"pwd", record.ACRLevel1, "192.168.1.1")
 
-		require.Error(t, err)
+		require.ErrorIs(t, err, ErrSessionGone)
 		assert.Nil(t, result)
-		assert.Contains(t, err.Error(), "can't bump user session because user session is nil")
 		require.Error(t, stub.BodyErr, "the transaction rolled back, and nothing was written")
 
 		database.AssertExpectations(t)

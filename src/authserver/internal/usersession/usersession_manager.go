@@ -164,6 +164,12 @@ type Authentication struct {
 	FreshLevel1Method string
 }
 
+// ErrSessionGone is returned by a bind or a bump that found no session under its row lock: a
+// sign-out, a newer sign-in or the sweep removed it after the caller read it. /auth/completed starts
+// the sign-in again, or a session of its own when the user has just authenticated, and prompt=none
+// answers login_required.
+var ErrSessionGone = errors.New("the user session is gone")
+
 // ErrStaleAuthentication is returned by a bind or same-user replacement that refused to write onto
 // or replace a session a newer authentication had already reached, the ordering rule applied under
 // the session's row lock (#538, #1107). A transaction alone serialises two writes, but it does not
@@ -475,7 +481,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 				return acquireErr
 			}
 		default:
-			if authentication.Level2Evidence.Claimed && authentication.Level2Evidence.Policy == nil && settings != nil {
+			if authentication.Level2Evidence.Policy == nil && settings != nil {
 				resolvedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
 				if policyErr != nil {
 					return policyErr
@@ -815,7 +821,7 @@ func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string,
 
 // AuthenticationIsStale answers, from the session row as it is now, whether the ordering rule would
 // refuse a bind of authentication (#538). It locks nothing and writes nothing, and a session that is
-// gone is not stale here: the bind answers that itself.
+// gone is ErrSessionGone, as the bind answers it.
 //
 // /auth/completed's reuse arm asks it before it rotates the browser session's identifier, so a
 // ceremony the bind would refuse rotates nothing. The bind asks again under the row lock, for a
@@ -827,7 +833,7 @@ func (u *Manager) AuthenticationIsStale(ctx context.Context, sessionIdentifier s
 		return false, err
 	}
 	if userSession == nil {
-		return false, nil
+		return false, errs.WithStack(ErrSessionGone)
 	}
 	return staleAuthentication(userSession, authentication), nil
 }
@@ -991,7 +997,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			return err
 		}
 		if !live {
-			return errs.New("can't bump user session because user session is nil")
+			return errs.WithStack(ErrSessionGone)
 		}
 
 		userSession, err := u.database.GetUserSessionBySessionIdentifier(ctx, tx, sessionIdentifier)
@@ -999,7 +1005,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			return err
 		}
 		if userSession == nil {
-			return errs.New("can't bump user session because user session is nil")
+			return errs.WithStack(ErrSessionGone)
 		}
 		if authentication.UserID != 0 && userSession.UserID != authentication.UserID {
 			return errs.Errorf("refusing to bind user session %v of user %v to a sign-in of user %v",

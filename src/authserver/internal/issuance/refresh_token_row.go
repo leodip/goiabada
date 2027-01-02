@@ -209,7 +209,8 @@ func (t *TokenIssuer) getRefreshTokenExpiration(refreshTokenType TokenType, now 
 // the row its lifetimes are computed from is gone, swept once the session idled out or
 // reached its maximum lifetime, or deleted by a sign-out or a newer sign-in from the same
 // device. It is named rather than failed over inline, because the initial code exchange
-// refuses it with invalid_grant, as a revoked code is refused (#530).
+// refuses it with invalid_grant, as a revoked code is refused (#530), and a rotation does too
+// (ErrRefreshSessionGone).
 var errSessionRowGone = errors.New("the user session backing a session-bound refresh token is gone")
 
 // getRefreshTokenMaxLifetime is the instant a grant's refresh tokens stop being redeemable.

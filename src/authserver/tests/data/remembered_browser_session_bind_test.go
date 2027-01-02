@@ -409,8 +409,7 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 			true, &otpGen, "198.51.100.32",
 			makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, now),
 		)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "user session is nil")
+		require.ErrorIs(t, err, usersession.ErrSessionGone)
 		assert.False(t, optRes.Created)
 		assert.True(t, optRes.Issued.IsZero())
 

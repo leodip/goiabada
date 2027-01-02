@@ -12,12 +12,14 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/requestid"
 )
 
@@ -492,6 +494,25 @@ func TestHandlePromptNone_TheCeremonyCarriesTheSessionsAuthTime(t *testing.T) {
 	require.NotNil(t, saved.AuthenticatedAt)
 	assert.Equal(t, authTime, *saved.AuthenticatedAt)
 	assert.Equal(t, ceremony.AuthStateReadyToIssueCode, saved.AuthState)
+}
+
+// A session signed out, or replaced by a newer sign-in, after the silent request read it answers the
+// client login_required, as one already gone at the read does (OIDC Core 1.0 section 3.1.2.6).
+func TestHandlePromptNone_ASessionEndedBeforeItsBumpAnswersLoginRequired(t *testing.T) {
+	f := newSilentSessionFixture(t, time.Date(2026, 10, 14, 8, 15, 0, 0, time.UTC))
+	f.expectScopeFiltered()
+	stubRegisteredRedirectURI(f.database, "https://example.com")
+	f.userSessionManager.On("BumpUserSession", mock.Anything, "session-1", int64(1), "", record.ACRLevel(""), mock.Anything).
+		Return(nil, errs.WithStack(usersession.ErrSessionGone)).Once()
+
+	f.handler.ServeHTTP(f.rr, f.req)
+
+	require.Equal(t, http.StatusFound, f.rr.Code)
+	location, err := url.Parse(f.rr.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, "login_required", location.Query().Get("error"))
+	f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	f.ceremonyStore.AssertNotCalled(t, "AddAuthContext", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // A session with a zero AuthTime has no auth_time to give the ceremony that adopts it. That cannot

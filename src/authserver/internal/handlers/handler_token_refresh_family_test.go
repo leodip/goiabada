@@ -100,3 +100,25 @@ func TestHandleTokenPost_Refresh_AFamilyRevokedInTheGapIsRefusedAsARevokedToken(
 		})
 	}
 }
+
+// A session that ended between the validator's read and the rotation's transaction is refused as the
+// validator refuses one already gone, not answered as a fault, and audited as nothing (RFC 6749
+// section 5.2).
+func TestHandleTokenPost_Refresh_ASessionEndedInTheGapIsRefused(t *testing.T) {
+	endpoint := newTokenEndpoint(t)
+	endpoint.validates(codeRefreshGrant(false))
+	endpoint.issuer.On("IssueRefreshTokenGrant", mock.Anything, mock.Anything, mock.Anything).
+		Return(nil, nil, issuance.ErrRefreshSessionGone).Once()
+	endpoint.jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+		var detail *oauth.ErrorDetail
+		ok := errors.As(err, &detail)
+		return ok && detail.Code() == "invalid_grant" &&
+			detail.Description() == "The refresh token is invalid because the associated session has expired or been terminated." &&
+			detail.HTTPStatus() == http.StatusBadRequest
+	})).Return().Once()
+
+	endpoint.post(t, "grant_type=refresh_token&refresh_token=presented")
+
+	endpoint.assertExpectations(t)
+	endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}

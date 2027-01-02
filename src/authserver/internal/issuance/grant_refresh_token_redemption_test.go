@@ -709,6 +709,34 @@ func TestIssueRefreshTokenGrant_AFailedMintBumpsNothing(t *testing.T) {
 	mockDB.AssertExpectations(t)
 }
 
+// A session that ended after the validator read it, by a sign-out or a newer sign-in the rotation
+// waited for, refuses the refresh: it is no fault, no child is inserted, and the claim is rolled back.
+func TestIssueRefreshTokenGrant_ASessionEndedInTheGapIsRefused(t *testing.T) {
+	mockDB := datamocks.NewDatabase(t)
+	sessions := &fakeSessions{}
+	issuer := NewTokenIssuer(mockDB, "http://localhost:8081", testDataCipher, sessions)
+
+	input := codeRefreshInput()
+	stub := armRotation(mockDB, input, true, false, func(string) {})
+	mockDB.On("GetCurrentSigningKey", mock.Anything, rotationTx).Return(&record.KeyPair{
+		KeyIdentifier: "test-key-id",
+		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
+	}, nil).Once()
+	mockDB.On("CodeLoadClient", mock.Anything, rotationTx, &input.RefreshToken.Code).Return(nil).Once()
+	mockDB.On("CodeLoadUser", mock.Anything, rotationTx, &input.RefreshToken.Code).Return(nil).Once()
+	mockDB.On("UserHasProfilePicture", mock.Anything, rotationTx, mock.Anything).Return(false, nil).Maybe()
+	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, rotationTx, "sid-1").Return(nil, nil).Once()
+
+	response, outcome, err := issuer.IssueRefreshTokenGrant(context.Background(), refreshGrantSettings(), input)
+
+	require.ErrorIs(t, err, ErrRefreshSessionGone)
+	require.ErrorIs(t, stub.BodyErr, ErrRefreshSessionGone, "the body asked for the rollback")
+	assert.Nil(t, response)
+	assert.Nil(t, outcome)
+	assert.Empty(t, sessions.bumps)
+	mockDB.AssertExpectations(t)
+}
+
 // The same for a password grant's token, whose mint reads its user off the token row.
 func TestIssueRefreshTokenGrant_AFailedROPCMintIsAFault(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
@@ -920,7 +948,7 @@ func TestIssueRefreshTokenGrant_AFailedBumpStillHandsOutTheTokens(t *testing.T) 
 		failure error
 	}{
 		{"a database fault", errs.New("connection refused")},
-		{"the refusal a session that ended since the validator read it answers", errs.New("can't bump user session because user session is nil")},
+		{"the refusal a session that ended since the validator read it answers", errs.New("the user session is gone")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
