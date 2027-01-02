@@ -293,9 +293,9 @@ Production Compose and Kubernetes save `internal-transport` with the answers. Wi
 | `--local-proxy` | Native: `true` when a reverse proxy on the same machine forwards to Goiabada. Default: `true`. |
 | `--output`, `-o` | Where to write the files: a directory, or the name of the main file. Default: the current directory. |
 | `--no-color` | Turns off colored output. |
-| `--overwrite` | Without prompts: writes over output files that already exist, and the secrets in them. Without it, the wizard stops, unless you pass `--keep-secrets`. |
+| `--overwrite` | Without prompts: writes over output files that already exist, and the secrets in them. Without it, the wizard stops, unless you pass `--keep-secrets` and the secrets file is already there. |
 | `--answers` | Kubernetes, `local` and `production`: reads the answers from an [answers file](#run-it-again-on-a-deployment) instead of asking. A flag given beside it replaces the answer of its name. |
-| `--keep-secrets` | Kubernetes, `local` and `production`: writes every file but the secrets file, which it leaves as it is, and generates no secret. |
+| `--keep-secrets` | Kubernetes, `local` and `production`: writes every file but the secrets file, which it leaves as it is, and generates no secret. Stops without `--overwrite` when the description already exists with no secrets file beside it, since the description may hold the secrets itself. |
 | `--version`, `-v` | Prints the wizard's version. |
 
 ## Next steps
